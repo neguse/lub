@@ -52,7 +52,7 @@ class TestPick : IGame
         }
         if (frames < 23)
         {
-            Test.Check(lider.Work().Focus() == null, $"a click on the running game opened {(lider.Work().Focus() is { } found ? found.Path : "")}");
+            Test.Check(lider.Work().Focus() == null, $"a click on the running game opened {(lider.Work().Focus() is { } found ? found.Path() : "")}");
             return;
         }
         if (frames == 23)
@@ -60,7 +60,7 @@ class TestPick : IGame
         if (frames <= 23)
             return;
         waited += dt;
-        if (lider.Work().Focus() is not { } focus || !focus.Path.EndsWith("Game.cs"))
+        if (lider.Work().Focus() is not { } focus || !focus.Path().EndsWith("Game.cs"))
         {
             Test.Check(waited < 30, "the drawing code was not opened in 30 seconds");
             return;

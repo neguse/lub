@@ -5,10 +5,10 @@ using Microsoft.Playwright;
 
 namespace LubTest.Tests;
 
-/// <summary>The order in which a page tears down the web player of src/tcs_host.c (the C that tcs c makes of a game, linked with lub for the browser).
-/// When the page calls Module._lub_tcs_shutdown(), the game's OnQuit runs exactly once and no frame runs after it,
-/// even when it is called twice, or again right when the output of OnQuit arrives, and when input arrives after it.
-/// The player is built by scripts/web-tcs-host-build.sh from tests/c/tcs_shutdown.cs into build/wasm-tcs/.
+/// <summary>The order in which a page tears down the web player of a game made with tcs c.
+/// When the page calls Module._lub_player_shutdown(), the game gets its last frame (App.Quitting) exactly once and no frame runs after it,
+/// even when it is called twice, or again right when the output of the last frame arrives, and when input arrives after it.
+/// The player is built by scripts/web-tcs-host-build.sh from tests/c/shutdown.cs into build/wasm-tcs/.
 /// Built only with -p:Web=true.</summary>
 public static class WebTcsPlayer
 {
@@ -30,7 +30,7 @@ public static class WebTcsPlayer
           preinitializedWebGPUDevice: await adapter.requestDevice({ requiredFeatures: features }),
           print: (t) => {
             console.log(t);
-            if (t.startsWith("quit after ")) Module._lub_tcs_shutdown();
+            if (t.startsWith("quit after ")) Module._lub_player_shutdown();
           },
           printErr: (t) => console.error(t),
         };
@@ -72,7 +72,7 @@ public static class WebTcsPlayer
             await page.WaitForFunctionAsync("() => window.Module && window.Module.calledRun", null, new() { Timeout = 60000 });
             for (var end = DateTime.Now.AddSeconds(60); !Lines().Contains("frame 3"); await Task.Delay(100))
                 run.Check(DateTime.Now < end, "the game did not reach frame 3");
-            await page.EvaluateAsync("() => { Module._lub_tcs_shutdown(); Module._lub_tcs_shutdown(); }");
+            await page.EvaluateAsync("() => { Module._lub_player_shutdown(); Module._lub_player_shutdown(); }");
             // Input that arrives after the shutdown must not break it
             await page.Mouse.MoveAsync(10, 10);
             await page.Mouse.ClickAsync(20, 20);
@@ -83,7 +83,7 @@ public static class WebTcsPlayer
             var quits = lines.Count(l => l.StartsWith("quit after ", StringComparison.Ordinal));
             var quitAt = lines.FindIndex(l => l.StartsWith("quit after ", StringComparison.Ordinal));
             var after = lines.Skip(quitAt + 1).Where(l => l.StartsWith("frame ", StringComparison.Ordinal)).ToList();
-            run.Check(quits == 1, $"OnQuit ran {quits} times (want 1)");
+            run.Check(quits == 1, $"the last frame ran {quits} times (want 1)");
             run.Check(after.Count == 0, "frames ran after the shutdown: " + string.Join(", ", after.Take(3)));
             var errors = lines.Where(l => l.StartsWith("[pageerror]", StringComparison.Ordinal)).ToList();
             run.Check(errors.Count == 0, errors.FirstOrDefault() ?? "");

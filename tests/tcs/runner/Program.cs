@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text;
+using System.Xml.Linq;
 
 namespace TcsTests;
 
@@ -11,8 +12,9 @@ namespace TcsTests;
 //                 `//! one //! two` gives two, and a line that is nothing but `//! text` speaks of the next line. No other line gives any
 //   run/*.cs      programs that print: taken like those of accept/. run/run.sh runs them
 //   the repo      all TinyC# in it: tcs reads the tree that the C# compiler reads, and takes itself, the engine with lubx, and every game as it
-//                 takes a file of accept/. A game is a folder with a .csproj, with all that stands in it and below (src/project.c). One that does
-//                 not compile says which error it gives, as docs/manual does
+//                 takes a file of accept/. A game is a folder with a .csproj, with all that stands in it and below, and with the same of
+//                 every folder that its .csproj refers to with Lub="Source" (src/project.c). One that does not compile says which error it
+//                 gives, as docs/manual does
 //   edits         accept/parse-*.cs with one token taken out, doubled or moved: never a crash, few errors for one mistake, and what tcs still
 //                 takes, the C# compiler reads as the same tree
 //   pack          made-up programs with every kind of instruction and type: what Pack writes is read back as the same
@@ -36,7 +38,7 @@ static class Program
     static readonly string[] Programs = ["tests/tcs/run"];
 
     // The folders that games stand in.
-    static readonly string[] Games = ["samples", "templates", "lider/samples", "lider/src", "tests/cs", "tests/vm", "tests/dotnet/Lubx", ".claude/skills/verify-lub/features"];
+    static readonly string[] Games = ["samples", "templates", "lider/samples", "lider/src", "lider/tests", "tests/cs", "tests/vm", "tests/dotnet/Lubx", ".claude/skills/verify-lub/features"];
 
     static readonly ConcurrentQueue<string> failures = [];
 
@@ -50,8 +52,9 @@ static class Program
         var self = Files(Path.Combine(root, "src", "tcs"), "*").Where(file => !file.IsIn("dotnet")).ToArray();
         var engine = Engine.SelectMany(folder => Files(Path.Combine(root, folder), "")).Select(file => file with { IsLibrary = true }).ToArray();
         var games = Games.SelectMany(folder => Directory.GetFiles(Path.Combine(root, folder), "*.csproj", SearchOption.AllDirectories))
-            .Select(project => Path.GetDirectoryName(project)!).Distinct().Order(StringComparer.Ordinal).Select(folder => (Folder: folder, Files: Files(folder, "*").ToArray())).ToArray();
-        SourceText[] repo = [.. self, .. library, .. engine, .. Programs.SelectMany(folder => Files(Path.Combine(root, folder), "")), .. games.SelectMany(game => game.Files)];
+            .GroupBy(project => Path.GetDirectoryName(project)!).OrderBy(game => game.Key, StringComparer.Ordinal)
+            .Select(game => (Folder: game.Key, Taken: game.SelectMany(TakenBy).Distinct().Order(StringComparer.Ordinal).ToArray())).ToArray();
+        SourceText[] repo = [.. self, .. library, .. engine, .. Programs.SelectMany(folder => Files(Path.Combine(root, folder), "")), .. games.SelectMany(game => Files(game.Folder, "*")).DistinctBy(file => file.Path)];
         var watch = Stopwatch.StartNew();
         foreach (var file in repo) Tcs.Read(file.Text, file.IsLibrary);
         var reading = watch.ElapsedMilliseconds;
@@ -87,18 +90,30 @@ static class Program
         var engineInNet = Files(Path.Combine(root, "dotnet", "Lub"), "").ToArray();
         var csharpOfEngine = new Lazy<CSharp>(() => csharp.Value.And(engineInNet));
         all.Add(("the engine", name => Accept(name, engine, [], tcs, csharpOfEngine.Value)));
-        var tcsWithEngine = new Tcs([.. library, .. engine]);
+        var tcsWithEngine = new Tcs([.. library, .. engine], goesOn: true);
         var csharpWithEngine = new Lazy<CSharp>(() => csharpOfEngine.Value.And(engine));
         // The errors that a line speaks of (`// error: text`), or else both compilers take the files.
-        void Play(string name, SourceText[] files, IReadOnlyList<Mistake> expected)
+        static void Play(string name, SourceText[] files, IReadOnlyList<Mistake> expected, Tcs tcs, CSharp csharp)
         {
-            if (expected.Count == 0) Accept(name, files, [], tcsWithEngine, csharpWithEngine.Value);
-            else Judge(name, tcsWithEngine.Check(tcsWithEngine.With(files)), expected);
+            if (expected.Count == 0) Accept(name, files, [], tcs, csharp);
+            else Judge(name, tcs.Check(tcs.With(files)), expected);
         }
-        foreach (var game in games)
-            all.Add(($"{Path.GetRelativePath(root, game.Folder).Replace('\\', '/')} as a game", name => Play(name, game.Files, game.Files.SelectMany(Block.ErrorsIn).ToArray())));
+        // The files of other folders are looked at in the game that they are, so here they stand with the library, and are read once for all games that take them.
+        foreach (var alike in games.GroupBy(game => string.Join("\n", game.Taken)))
+        {
+            var taken = alike.First().Taken.SelectMany(folder => Files(folder, "*")).ToArray();
+            var tcsWithTaken = taken.Length == 0 ? tcsWithEngine : new Tcs([.. library, .. engine, .. taken], goesOn: true);
+            var csharpWithTaken = new Lazy<CSharp>(() => taken.Length == 0 ? csharpWithEngine.Value : csharpWithEngine.Value.And(taken));
+            foreach (var (folder, _) in alike)
+                all.Add(($"{Path.GetRelativePath(root, folder).Replace('\\', '/')} as a game", name =>
+                {
+                    var files = Files(folder, "*").ToArray();
+                    Play(name, files, files.SelectMany(Block.ErrorsIn).ToArray(), tcsWithTaken, csharpWithTaken.Value);
+                }
+                ));
+        }
         foreach (var page in Files(Path.Combine(root, "docs", "manual"), "", "*.md"))
-            foreach (var block in Block.Split(page)) all.Add(($"{page.NameIn(root)} {block.Title}", name => Play(name, block.Files, block.Expected)));
+            foreach (var block in Block.Split(page)) all.Add(($"{page.NameIn(root)} {block.Title}", name => Play(name, block.Files, block.Expected, tcsWithEngine, csharpWithEngine.Value)));
         SourceText[] inNet = [.. Files(Path.Combine(system, "dotnet"), ""), .. engineInNet];
         all.Add(("names of a game", name => AnyNames(name, library, engine, inNet, tcs, csharp.Value)));
 
@@ -127,9 +142,15 @@ static class Program
     static IEnumerable<SourceText> Files(string folder, string below, string named = "*.cs") =>
         Directory.GetFiles(folder, named, below == "*" ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly)
             .Order(StringComparer.Ordinal)
+            .Where(path => !Path.GetRelativePath(folder, path).Split(Path.DirectorySeparatorChar).Any(part => part is "obj" or "bin" || part.StartsWith('.')))
             .Select(path => new SourceText(path, File.ReadAllText(path), Tcs.IsLibrary(path)))
-            .Where(file => !file.IsIn("obj") && !file.IsIn("bin"))
             .ToArray();
+
+    // The other folders that a game takes its files from, those of the folders that it takes among them.
+    static IEnumerable<string> TakenBy(string project) =>
+        XDocument.Load(project).Descendants("ProjectReference").Where(reference => (string?)reference.Attribute("Lub") == "Source")
+            .Select(reference => Path.GetFullPath((string)reference.Attribute("Include")!, Path.GetDirectoryName(project)!))
+            .SelectMany(other => TakenBy(other).Append(Path.GetDirectoryName(other)!));
 
     // The text as another editor would save it: with a mark in front and two characters at the end of each line.
     static SourceText Windows(SourceText file) => file with { Text = "\uFEFF" + file.Text.ReplaceLineEndings("\r\n") };
@@ -172,24 +193,22 @@ static class Program
     // The files as one program. `beside` is what only the C# compiler needs of it.
     static void Accept(string name, SourceText[] files, SourceText[] beside, Tcs tcs, CSharp csharp)
     {
-        var parsed = tcs.With(files);
-        if (tcs.Check(parsed) is { Count: > 0 } mistakes)
-        {
-            Fail(name, Show(mistakes));
-            return;
-        }
         var trees = files.Select(file => CSharp.Read(file.Text, file.Path)).ToArray();
         var program = csharp.With([.. trees, .. beside.Select(file => CSharp.Read(file.Text, file.Path))]);
-        var meaning = new Semantics(parsed, program);
-        Parallel.For(0, files.Length, new ParallelOptions { MaxDegreeOfParallelism = Threads }, i =>
+        var mistakes = tcs.Look(tcs.With(files), known =>
         {
-            var file = files[i];
-            var own = files.Length == 1 ? name : $"{name} {Path.GetFileName(file.Path)}";
-            var errors = CSharp.Mistakes(program, trees[i], file.IsLibrary).ToArray();
-            if (errors.Length > 0) Fail(own, $"the C# compiler refuses it\n  {string.Join("\n  ", errors)}");
-            else if (meaning.Differences(tcs.Count + i, file.Text, trees[i]) is { Count: > 0 } differences)
-                Fail(own, $"{differences.Count} differences to C#\n  {string.Join("\n  ", differences.Take(MostShown))}");
+            var meaning = new Semantics(known, program);
+            Parallel.For(0, files.Length, new ParallelOptions { MaxDegreeOfParallelism = Threads }, i =>
+            {
+                var file = files[i];
+                var own = files.Length == 1 ? name : $"{name} {Path.GetFileName(file.Path)}";
+                var errors = CSharp.Mistakes(program, trees[i], file.IsLibrary).ToArray();
+                if (errors.Length > 0) Fail(own, $"the C# compiler refuses it\n  {string.Join("\n  ", errors)}");
+                else if (meaning.Differences(tcs.Count + i, file.Text, trees[i]) is { Count: > 0 } differences)
+                    Fail(own, $"{differences.Count} differences to C#\n  {string.Join("\n  ", differences.Take(MostShown))}");
+            });
         });
+        if (mistakes.Count > 0) Fail(name, Show(mistakes));
     }
 
     // `inNet` holds the files that only the C# compiler reads, those of the library among them.

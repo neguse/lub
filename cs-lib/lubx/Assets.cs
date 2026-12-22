@@ -41,7 +41,7 @@ static class Assets
     }
 
     /// pass で描き、shader で読む texture を宣言する。
-    /// 大きさや format を変えると、空に作り直す。
+    /// 作ったときの中身は全部 0 で、大きさや format を変えると作り直す。
     public static TextureRef RenderTarget(
         string key, int w, int h, GfxPixelFormat format,
         GfxFilter filter = GfxFilter.Linear, GfxWrap wrap = GfxWrap.Clamp) =>

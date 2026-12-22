@@ -57,7 +57,7 @@ class Shadow11 : IGame
     static Mat4 CameraView(float time)
     {
         var eye = new Vec3(2 + Math.Sin(time * 0.25f) * 0.12f, 1.35f, -2.85f);
-        return Mat4.PerspectiveLh(52, 16f / 9, 0.1f, 40) * Mat4.LookAtLh(eye, new Vec3(0.05f, 0.34f, 0.12f), Vec3.Up);
+        return Mat4.PerspectiveLh(MathUtil.Radians(52), 16f / 9, 0.1f, 40) * Mat4.LookAtLh(eye, new Vec3(0.05f, 0.34f, 0.12f), Vec3.Up);
     }
 
     // The light shines from one direction, so it sees without perspective

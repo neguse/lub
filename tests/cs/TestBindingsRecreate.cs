@@ -109,7 +109,7 @@ class TestBindingsRecreate : IGame
         Gfx.EndPass();
         BindingsTestUtil.EmptyMainPass();
 
-        if (requested < stage) _ = Gfx.RequestRead("bindings_recreate", rt, stage);
+        if (requested < stage) Gfx.RequestRead("bindings_recreate", rt, stage);
         requested = stage;
         if (Gfx.TakeRead("bindings_recreate") is not { } read || read.Id != stage)
             return;

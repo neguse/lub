@@ -22,12 +22,12 @@ static class Claw
 
     public static void Declare(BodyRef3d body, float side)
     {
-        _ = Phys3d.Shape(body, "pad", new BoxShape3d { HalfSize = PlateHalfSize, Center = PlateCenter(side) },
+        Phys3d.Shape(body, "pad", new BoxShape3d { HalfSize = PlateHalfSize, Center = PlateCenter(side) },
             new ShapeOptions { Density = 2000, Friction = 0.9f });
         for (var i = 0; i < Rods.Count; i++)
         {
             var rod = Rods[i];
-            _ = Phys3d.Shape(body, $"rod:{i}", new CapsuleShape3d(OnSide(rod.A, side), OnSide(rod.B, side), rod.Radius),
+            Phys3d.Shape(body, $"rod:{i}", new CapsuleShape3d(OnSide(rod.A, side), OnSide(rod.B, side), rod.Radius),
                 new ShapeOptions { Density = 2000 });
         }
     }

@@ -52,10 +52,10 @@ class Rack
                 AngularDamping = 0.05f,
                 Position = pin.Spot,
             });
-            _ = Phys3d.Shape(body, "base", new CylinderShape3d { Height = 0.10f, Radius = 0.051f, CenterY = 0.05f }, options);
-            _ = Phys3d.Shape(body, "belly", new SphereShape3d { Radius = 0.0605f, Center = new Vec3(0, 0.155f, 0) }, options);
-            _ = Phys3d.Shape(body, "neck", new CapsuleShape3d(new Vec3(0, 0.21f, 0), new Vec3(0, 0.31f, 0), 0.032f), options);
-            _ = Phys3d.Shape(body, "head", new SphereShape3d { Radius = 0.040f, Center = new Vec3(0, 0.335f, 0) }, options);
+            Phys3d.Shape(body, "base", new CylinderShape3d { Height = 0.10f, Radius = 0.051f, CenterY = 0.05f }, options);
+            Phys3d.Shape(body, "belly", new SphereShape3d { Radius = 0.0605f, Center = new Vec3(0, 0.155f, 0) }, options);
+            Phys3d.Shape(body, "neck", new CapsuleShape3d(new Vec3(0, 0.21f, 0), new Vec3(0, 0.31f, 0), 0.032f), options);
+            Phys3d.Shape(body, "head", new SphereShape3d { Radius = 0.040f, Center = new Vec3(0, 0.335f, 0) }, options);
         }
     }
 
@@ -101,9 +101,9 @@ class Rack
         var neck = Sdf.Capsule(new Vec3(0, 0.22f, 0), new Vec3(0, 0.30f, 0), 0.034f);
         var head = Sdf.Sphere(0.040f).Move(0, 0.335f, 0);
         var body = foot.Smin(belly, 0.03f).Smin(shoulder, 0.035f).Smin(neck, 0.045f).Smin(head, 0.025f);
-        return Stripe(body, 0.265f).Union(Stripe(body, 0.298f)).Union(body.Paint(0xFFF8E9, 0, 0.18f));
+        return Stripe(body, 0.265f).Union(Stripe(body, 0.298f)).Union(body.Paint(Color.Hex(0xFFF8E9), 0, 0.18f));
     }
 
     static SdfShape Stripe(SdfShape body, float y) =>
-        body.Intersect(Sdf.Box(0.1f, 0.008f, 0.1f).Move(0, y, 0)).Paint(0xD53242, 0, 0.18f);
+        body.Intersect(Sdf.Box(0.1f, 0.008f, 0.1f).Move(0, y, 0)).Paint(Color.Hex(0xD53242), 0, 0.18f);
 }

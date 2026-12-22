@@ -16,7 +16,8 @@ class TestPhysicsBox2d : IGame
         if (Check.Over()) return;
         frame = frame + 1;
 
-        var world = Phys2d.World("smoke", new WorldOptions2d {
+        var world = Phys2d.World("smoke", new WorldOptions2d
+        {
             Gravity = new Vec2(0, -10),
             FixedDt = 1.0f / 60.0f,
             Substeps = 4,
@@ -25,7 +26,7 @@ class TestPhysicsBox2d : IGame
         Phys2d.Begin(world);
 
         var ground = Phys2d.Body(world, "ground", new BodyOptions2d { Type = Phys2dBodyType.Static, Position = new Vec2(0, -0.25f) });
-        _ = Phys2d.Shape(ground, "solid", new BoxShape2d { HalfSize = new Vec2(4, 0.25f) }, new ShapeOptions
+        Phys2d.Shape(ground, "solid", new BoxShape2d { HalfSize = new Vec2(4, 0.25f) }, new ShapeOptions
         {
             Density = 0,
             Friction = 0.8f,
@@ -33,14 +34,14 @@ class TestPhysicsBox2d : IGame
         });
 
         var ball = Phys2d.Body(world, "ball", new BodyOptions2d { Type = Phys2dBodyType.Dynamic, Position = new Vec2(0, 2.0f) });
-        _ = Phys2d.Shape(ball, "solid", new CircleShape2d { Radius = 0.25f }, new ShapeOptions
+        Phys2d.Shape(ball, "solid", new CircleShape2d { Radius = 0.25f }, new ShapeOptions
         {
             Density = 1,
             Friction = 0.4f,
             ContactEvents = true,
         });
 
-        _ = Phys2d.Step(world, 1.0f / 60.0f);
+        Phys2d.Step(world, 1.0f / 60.0f);
 
         var pose = Phys2d.BodyState(ball);
 

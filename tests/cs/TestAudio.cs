@@ -36,7 +36,8 @@ class TestAudio : IGame
 
     public void Init()
     {
-        App.Config(new ConfigOptions {
+        App.Config(new ConfigOptions
+        {
             Width = 320,
             Height = 180,
             ResourceSweepAfterFrames = sweepFrames,
@@ -92,8 +93,6 @@ class TestAudio : IGame
             // Content dedupe: declaring the same waveform under a different key gives the same handle (the key to hot reload)
             var again = Audio.UseSound("long_again", Sine(220, 48000, 96000), 1, 48000, 1);
             Check.That(again == sndLong, $"content dedupe failed: {again} vs {sndLong}");
-            Check.That(Audio.Play(new SoundRef(999999)) == false, "play with bogus snd must fail");
-
             // Pure decode function: wav bytes -> pcm (view valid for the frame) -> snd
             Check.That(decoded.Channels == 1 && decoded.Rate == 22050, $"decode meta mismatch: ch={decoded.Channels} rate={decoded.Rate}");
             Check.That(sndDecoded != none, "snd from decoded bytes failed");
@@ -106,6 +105,22 @@ class TestAudio : IGame
             Check.That(decoded2 == null, "bogus decode must return nil");
             Check.That(Audio.Info().Sounds == 3, $"expected 3 snds, got {Audio.Info().Sounds}");
 
+            SetPhase("bogus");
+            return;
+        }
+
+        if (phase == "bogus")
+        {
+            if (phaseFrame == 1)
+            {
+                Check.Error("play of a sound that was never declared", "sound 999999 is not declared");
+                Audio.Play(new SoundRef(999999));
+            }
+            if (phaseFrame == 2)
+            {
+                Check.Error("a voice of a sound that was never declared", "sound 999999 is not declared");
+                Audio.Voice("bogus", new SoundRef(999999), loop: true);
+            }
             SetPhase("oneshot");
             return;
         }
@@ -116,7 +131,7 @@ class TestAudio : IGame
             if (phaseFrame == 1)
             {
                 baselineVoices = Audio.Info().Voices;
-                Check.That(Audio.Play(sndShort, volume: 0), "oneshot play failed");
+                Audio.Play(sndShort, volume: 0);
                 Check.That(Audio.Info().Voices == baselineVoices + 1, "oneshot voice not spawned");
                 return;
             }
@@ -133,8 +148,8 @@ class TestAudio : IGame
         if (phase == "declared")
         {
             // A looping declared voice lives as long as it keeps being declared, and its pitch/volume can be updated every frame (this also checks that a negative pitch = reverse playback can be declared)
-            _ = Audio.Voice("bgm", sndLong, volume: 0, pitch: 1 + 0.001f * phaseFrame, loop: true);
-            _ = Audio.Voice("scratch", sndLong, volume: 0, pitch: -0.5f, loop: true);
+            Audio.Voice("bgm", sndLong, volume: 0, pitch: 1 + 0.001f * phaseFrame, loop: true);
+            Audio.Voice("scratch", sndLong, volume: 0, pitch: -0.5f, loop: true);
             if (phaseFrame == 1)
             {
                 Check.That(Audio.Info().Voices >= 2, "declared voices not spawned");
@@ -142,7 +157,7 @@ class TestAudio : IGame
             }
             if (phaseFrame >= 20)
             {
-                Check.That(Audio.Info().Voices >= 2, "declared voices died while declared");
+                Check.That(Audio.VoicePlaying("bgm") && Audio.VoicePlaying("scratch"), "declared voices died while declared");
                 SetPhase("undeclare");
             }
             return;
@@ -151,7 +166,9 @@ class TestAudio : IGame
         if (phase == "undeclare")
         {
             // Keep declaring only "bgm" and stop declaring "scratch" → it fades out and is released
-            _ = Audio.Voice("bgm", sndLong, volume: 0, loop: true);
+            Audio.Voice("bgm", sndLong, volume: 0, loop: true);
+            if (phaseFrame == 2)
+                Check.That(!Audio.VoicePlaying("scratch"), "a voice that is not declared any more still plays");
             if (Audio.Info().Voices == 1)
             {
                 SetPhase("tombstone");
@@ -166,8 +183,8 @@ class TestAudio : IGame
         {
             // When a non-loop declared voice finishes naturally, it does not retrigger even if the same key keeps being declared (scratch retriggers are done by changing the key).
             // sndShort is 100 frames @48kHz ≈ 2ms, but the audio callback period grows with load, so "until it ends" is waited for by voice count, not frame count.
-            _ = Audio.Voice("bgm", sndLong, volume: 0, loop: true);
-            _ = Audio.Voice("blip", sndShort, volume: 0);
+            Audio.Voice("bgm", sndLong, volume: 0, loop: true);
+            Audio.Voice("blip", sndShort, volume: 0);
             if (Audio.Info().Voices == 1)
             {
                 SetPhase("tombstone_hold");
@@ -182,9 +199,10 @@ class TestAudio : IGame
         {
             // Keep declaring after it ends.
             // Retriggers happen on the game thread side, synchronously with the Voice call, so if voices stays 1, it has not retriggered
-            _ = Audio.Voice("bgm", sndLong, volume: 0, loop: true);
-            _ = Audio.Voice("blip", sndShort, volume: 0);
+            Audio.Voice("bgm", sndLong, volume: 0, loop: true);
+            Audio.Voice("blip", sndShort, volume: 0);
             Check.That(Audio.Info().Voices == 1, $"ended declared key must not retrigger: voices={Audio.Info().Voices}");
+            Check.That(Audio.VoicePlaying("bgm") && !Audio.VoicePlaying("blip"), "VoicePlaying does not tell the voice that ended from the one that goes on");
             if (phaseFrame >= 60)
             {
                 // "long_again" has not been declared since init, but "long" keeps declaring the same snd, so the snd stays alive even after a sweep
@@ -196,32 +214,36 @@ class TestAudio : IGame
 
         if (phase == "sweep")
         {
-            _ = Audio.Voice("bgm", sndLong, volume: 0, loop: true);
+            Audio.Voice("bgm", sndLong, volume: 0, loop: true);
             if (phaseFrame == 1)
             {
                 // Declare for just 1 frame and play.
                 // A snd whose declarations stopped is retired by the sweep, and its PCM is reclaimed after the playing voice ends
                 sndSwept = Audio.UseSound("swept", Sine(550, 48000, 4800), 1, 48000, 1);
                 Check.That(sndSwept != none, "snd for sweep test failed");
-                Check.That(Audio.Play(sndSwept, volume: 0), "play before sweep failed");
+                Audio.Play(sndSwept, volume: 0);
                 Check.That(Audio.Info().Sounds == 4, $"expected 4 snds, got {Audio.Info().Sounds}");
                 return;
             }
             if (phaseFrame <= sweepFrames)
             {
-                Check.That(Audio.Play(sndSwept, volume: 0), "play within the sweep window must succeed");
+                // Still declared as long as the sweep has not come
+                Audio.Play(sndSwept, volume: 0);
                 return;
             }
             var info = Audio.Info();
             if (info.Voices == 1 && info.Sounds == 3)
             {
-                Check.That(Audio.Play(sndSwept) == false, "play after sweep must fail");
-                Check.Pass();
+                SetPhase("swept");
+                Check.Error("play of a swept sound", $"sound {sndSwept.Id} is not declared");
+                Audio.Play(sndSwept);
                 return;
             }
             if (TimedOut())
                 Fail($"swept snd not reclaimed: voices={info.Voices} snds={info.Sounds}");
             return;
         }
+
+        Check.Pass();
     }
 }

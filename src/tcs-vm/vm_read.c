@@ -929,6 +929,8 @@ static void place_statics(Maker *m) {
       continue;
     }
     const TcsType *type = &program->base.types[one->type];
+    if (one->initial >= program->routine_count)
+      bad(&m->reader, "%s has no initial value", one->name);
     int32_t file = program->homes[one->initial].file;
     all[i] = (TcsStatic){.name = one->name,
                          .type = type,

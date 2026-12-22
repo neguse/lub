@@ -126,6 +126,7 @@ typedef struct PhysWorld {
   PhysList contacts[3]; // LubContactEvent2d, by LubPhys2dEventKind
   PhysList sensors[2];  // LubSensorEvent2d, by LubPhys2dEventKind
   PhysList moves;       // LubBodyEvent2d
+  LubStepInfo last;
   // Room for one call.
   PhysList hits;
   PhysList ids;
@@ -916,7 +917,7 @@ static void apply_shape(PhysShape *s, const LubShapeOptions *o) {
 
 LubStatus lub_phys2d_shape(LubContext *ctx, LubBodyRef2d body, LubStr key,
                            const LubShape2d *form,
-                           const LubShapeOptions *options, LubShapeRef2d *out) {
+                           const LubShapeOptions *options) {
   App *app = lub_api_app(ctx);
   const char *fn = "phys2d.shape";
   char name[PHYS_KEY_MAX];
@@ -951,7 +952,6 @@ LubStatus lub_phys2d_shape(LubContext *ctx, LubBodyRef2d body, LubStr key,
   }
   apply_shape(s, options);
   s->entry.seen = b->world->generation;
-  *out = (LubShapeRef2d){s->entry.handle};
   return LUB_OK;
 }
 
@@ -1065,8 +1065,7 @@ static void apply_chain(PhysShape *c, const LubChainOptions2d *o) {
 
 LubStatus lub_phys2d_chain(LubContext *ctx, LubBodyRef2d body, LubStr key,
                            const LubVec2 *points, int32_t points_count,
-                           const LubChainOptions2d *options,
-                           LubChainRef2d *out) {
+                           const LubChainOptions2d *options) {
   App *app = lub_api_app(ctx);
   const char *fn = "phys2d.chain";
   char name[PHYS_KEY_MAX];
@@ -1096,7 +1095,6 @@ LubStatus lub_phys2d_chain(LubContext *ctx, LubBodyRef2d body, LubStr key,
   }
   apply_chain(c, options);
   c->entry.seen = b->world->generation;
-  *out = (LubChainRef2d){c->entry.handle};
   return LUB_OK;
 }
 
@@ -1467,8 +1465,7 @@ static PhysBody *joint_body(App *app, const char *fn, const char *what,
 }
 
 LubStatus lub_phys2d_joint(LubContext *ctx, LubWorldRef2d world, LubStr key,
-                           const LubJointOptions2d *options,
-                           LubJointRef2d *out) {
+                           const LubJointOptions2d *options) {
   App *app = lub_api_app(ctx);
   const char *fn = "phys2d.joint";
   char name[PHYS_KEY_MAX];
@@ -1512,7 +1509,6 @@ LubStatus lub_phys2d_joint(LubContext *ctx, LubWorldRef2d world, LubStr key,
   }
   j->applied = applied;
   j->entry.seen = w->generation;
-  *out = (LubJointRef2d){j->entry.handle};
   return LUB_OK;
 }
 
@@ -1851,8 +1847,7 @@ static void fixed_step(PhysWorld *w, const StepFunctions *functions) {
   clear_buried(w);
 }
 
-static LubStatus step_world(PhysWorld *w, float dt, StepFunctions *functions,
-                            LubStepInfo *out) {
+static void step_world(PhysWorld *w, float dt, StepFunctions *functions) {
   if (!w->begun && !w->begin_missed) {
     SDL_Log("phys2d.step: no Phys2d.Begin since the last Step of world '%s'; "
             "what was declared before stays",
@@ -1883,7 +1878,7 @@ static LubStatus step_world(PhysWorld *w, float dt, StepFunctions *functions,
   set_functions(w->id, &(StepFunctions){0});
   w->begun = false;
 
-  *out = (LubStepInfo){
+  w->last = (LubStepInfo){
       .steps = steps,
       .alpha = (float)(w->accumulator / (double)w->fixed_dt),
       .dropped = dropped,
@@ -1894,7 +1889,6 @@ static LubStatus step_world(PhysWorld *w, float dt, StepFunctions *functions,
       .sensor_ends = w->sensors[LUB_PHYS2D_EVENT_KIND_END].count,
       .body_events = w->moves.count,
   };
-  return LUB_OK;
 }
 
 LubStatus lub_phys2d_step(
@@ -1905,7 +1899,7 @@ LubStatus lub_phys2d_step(
     float (*friction)(void *user, LubMaterialValue, LubMaterialValue),
     void *friction_user,
     float (*restitution)(void *user, LubMaterialValue, LubMaterialValue),
-    void *restitution_user, LubStepInfo *out) {
+    void *restitution_user) {
   App *app = lub_api_app(ctx);
   const char *fn = "phys2d.step";
   StepFunctions functions = {
@@ -1919,16 +1913,17 @@ LubStatus lub_phys2d_step(
       .restitution = restitution,
       .restitution_user = restitution_user,
   };
-  LubStatus status = LUB_ERROR;
   PhysWorld *w = check_world(app, world, fn);
   if (w && CHECK_FINITE(app, fn, "dt", dt))
-    status = step_world(w, dt, &functions, out);
+    step_world(w, dt, &functions);
+  else
+    w = NULL;
   if (app->digest.enabled) {
     digest_tag(app, "phys2d_step");
     digest_i32(app, world.id);
-    digest_i32(app, status == LUB_OK ? out->steps : -1);
+    digest_i32(app, w ? w->last.steps : -1);
   }
-  return status;
+  return w ? LUB_OK : LUB_ERROR;
 }
 
 // ------------------------------------------------------------------ find
@@ -1960,6 +1955,21 @@ LubStatus lub_phys2d_find_shape(LubContext *ctx, LubBodyRef2d body, LubStr key,
   if (!s)
     return LUB_NONE;
   *out = (LubShapeRef2d){s->entry.handle};
+  return LUB_OK;
+}
+
+LubStatus lub_phys2d_find_chain(LubContext *ctx, LubBodyRef2d body, LubStr key,
+                                LubChainRef2d *out) {
+  App *app = lub_api_app(ctx);
+  const char *fn = "phys2d.find_chain";
+  char name[PHYS_KEY_MAX];
+  PhysBody *b = check_body(app, body, fn);
+  if (!b || !check_key(app, key, name, fn))
+    return LUB_ERROR;
+  const PhysShape *c = entry_find(b->chains, CHAIN_BUCKETS, name);
+  if (!c)
+    return LUB_NONE;
+  *out = (LubChainRef2d){c->entry.handle};
   return LUB_OK;
 }
 
@@ -2316,6 +2326,15 @@ LubStatus lub_phys2d_world_info(LubContext *ctx, LubWorldRef2d world,
       .accumulator = (float)w->accumulator,
       .awake_bodies = b2World_GetAwakeBodyCount(w->id),
   };
+  return LUB_OK;
+}
+
+LubStatus lub_phys2d_step_info(LubContext *ctx, LubWorldRef2d world,
+                               LubStepInfo *out) {
+  const PhysWorld *w = check_world(lub_api_app(ctx), world, "phys2d.step_info");
+  if (!w)
+    return LUB_ERROR;
+  *out = w->last;
   return LUB_OK;
 }
 
@@ -2829,30 +2848,31 @@ LubStatus lub_phys2d_profile(LubContext *ctx, LubWorldRef2d world,
   if (!w)
     return LUB_ERROR;
   b2Profile p = b2World_GetProfile(w->id);
+  // The library counts in milliseconds
   *out = (LubPhysicsProfile){
-      .step = p.step,
-      .pairs = p.pairs,
-      .collide = p.collide,
-      .solve = p.solve,
-      .solver_setup = p.solverSetup,
-      .constraints = p.constraints,
-      .prepare_constraints = p.prepareConstraints,
-      .integrate_velocities = p.integrateVelocities,
-      .warm_start = p.warmStart,
-      .solve_impulses = p.solveImpulses,
-      .integrate_positions = p.integratePositions,
-      .relax_impulses = p.relaxImpulses,
-      .restitution = p.restitution,
-      .store_impulses = p.storeImpulses,
-      .split_islands = p.splitIslands,
-      .transforms = p.transforms,
-      .sensor_hits = p.sensorHits,
-      .joint_events = p.jointEvents,
-      .hit_events = p.hitEvents,
-      .refit = p.refit,
-      .bullets = p.bullets,
-      .sleep_islands = p.sleepIslands,
-      .sensors = p.sensors,
+      .step = p.step / 1000,
+      .pairs = p.pairs / 1000,
+      .collide = p.collide / 1000,
+      .solve = p.solve / 1000,
+      .solver_setup = p.solverSetup / 1000,
+      .constraints = p.constraints / 1000,
+      .prepare_constraints = p.prepareConstraints / 1000,
+      .integrate_velocities = p.integrateVelocities / 1000,
+      .warm_start = p.warmStart / 1000,
+      .solve_impulses = p.solveImpulses / 1000,
+      .integrate_positions = p.integratePositions / 1000,
+      .relax_impulses = p.relaxImpulses / 1000,
+      .restitution = p.restitution / 1000,
+      .store_impulses = p.storeImpulses / 1000,
+      .split_islands = p.splitIslands / 1000,
+      .transforms = p.transforms / 1000,
+      .sensor_hits = p.sensorHits / 1000,
+      .joint_events = p.jointEvents / 1000,
+      .hit_events = p.hitEvents / 1000,
+      .refit = p.refit / 1000,
+      .bullets = p.bullets / 1000,
+      .sleep_islands = p.sleepIslands / 1000,
+      .sensors = p.sensors / 1000,
   };
   return LUB_OK;
 }

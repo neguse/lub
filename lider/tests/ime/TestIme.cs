@@ -54,10 +54,10 @@ class TestIme : IGame
 
         lider.PressInCode(Space);
         Ed.Step();
-        var n = Ed.Draw(doc.Id, PanelView.BasePxW, PanelView.BasePxH);
+        var n = Ed.Draw(doc.View, PanelView.BasePxW, PanelView.BasePxH);
         var candidates = 0;
         for (var i = 0; i < n; i++)
-            if (Ed.CmdKind(i) == Ed.Glyphs && Ed.CmdLine(i) == -1 && Ed.CmdText(i).StartsWith("1 "))
+            if (Ed.CmdKind(i) == DrawKind.Text && Ed.CmdLine(i) == -1 && Ed.CmdText(i).StartsWith("1 "))
                 candidates++;
         Test.Check(candidates == 1, $"the candidate list is not drawn in the front layer ({candidates} first candidates)");
 

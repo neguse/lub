@@ -10,10 +10,9 @@ class FpsMeter
     /// 起動した直後はまだ測れていないので、`new` で渡した値のまま。
     public float Fps = 60;
 
-    public float Tick()
+    public void Tick()
     {
         var measured = Sys.ActualFps();
         if (measured > 0) Fps = measured;
-        return Fps;
     }
 }

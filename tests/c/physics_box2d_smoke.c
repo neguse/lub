@@ -66,6 +66,46 @@ static const LubCollisionFilter ALL = {1, -1, 0};
 static LubStr S(const char *s) { return lub_str_c(s); }
 static LubVec2 V(float x, float y) { return (LubVec2){x, y}; }
 
+// The declarations and Step give nothing back. The checks want the ref of what
+// was declared, and the numbers of the step.
+static LubStatus shape_and_find(LubContext *c, LubBodyRef2d body, LubStr key,
+                                const LubShape2d *form,
+                                const LubShapeOptions *options,
+                                LubShapeRef2d *out) {
+  LubStatus status = lub_phys2d_shape(c, body, key, form, options);
+  return status == LUB_OK ? lub_phys2d_find_shape(c, body, key, out) : status;
+}
+
+static LubStatus joint_and_find(LubContext *c, LubWorldRef2d world, LubStr key,
+                                const LubJointOptions2d *options,
+                                LubJointRef2d *out) {
+  LubStatus status = lub_phys2d_joint(c, world, key, options);
+  return status == LUB_OK ? lub_phys2d_find_joint(c, world, key, out) : status;
+}
+
+static LubStatus chain_and_find(LubContext *c, LubBodyRef2d body, LubStr key,
+                                const LubVec2 *points, int32_t count,
+                                const LubChainOptions2d *options,
+                                LubChainRef2d *out) {
+  LubStatus status = lub_phys2d_chain(c, body, key, points, count, options);
+  return status == LUB_OK ? lub_phys2d_find_chain(c, body, key, out) : status;
+}
+
+static LubStatus step_and_info(
+    LubContext *c, LubWorldRef2d world, float dt,
+    bool (*filter)(void *, const LubShapeView2d *, const LubShapeView2d *),
+    void *filter_user, bool (*pre_solve)(void *, const LubContact2d *),
+    void *pre_solve_user,
+    float (*friction)(void *, LubMaterialValue, LubMaterialValue),
+    void *friction_user,
+    float (*restitution)(void *, LubMaterialValue, LubMaterialValue),
+    void *restitution_user, LubStepInfo *out) {
+  LubStatus status = lub_phys2d_step(
+      c, world, dt, filter, filter_user, pre_solve, pre_solve_user, friction,
+      friction_user, restitution, restitution_user);
+  return status == LUB_OK ? lub_phys2d_step_info(c, world, out) : status;
+}
+
 // ---------------------------------------------------------- declarations
 // The values that the declaration of the engine gives to what a game leaves
 // out.
@@ -166,7 +206,7 @@ static LubShapeRef2d declare_shape(LubBodyRef2d body, const char *key,
                                    LubShape2d form,
                                    const LubShapeOptions *options) {
   LubShapeRef2d shape = {0};
-  OK(lub_phys2d_shape(ctx, body, S(key), &form, options, &shape));
+  OK(shape_and_find(ctx, body, S(key), &form, options, &shape));
   return shape;
 }
 
@@ -184,15 +224,15 @@ static LubJointOptions2d joint_options(LubBodyRef2d a, LubBodyRef2d b,
 static LubJointRef2d declare_joint(LubWorldRef2d world, const char *key,
                                    const LubJointOptions2d *options) {
   LubJointRef2d joint = {0};
-  OK(lub_phys2d_joint(ctx, world, S(key), options, &joint));
+  OK(joint_and_find(ctx, world, S(key), options, &joint));
   return joint;
 }
 
 static void end_frame(void) { app_frame_garbage_drain(&app); }
 
 static LubStatus step_status(LubWorldRef2d world, float dt, LubStepInfo *info) {
-  return lub_phys2d_step(ctx, world, dt, NULL, NULL, NULL, NULL, NULL, NULL,
-                         NULL, NULL, info);
+  return step_and_info(ctx, world, dt, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+                       NULL, info);
 }
 
 static LubStepInfo step(LubWorldRef2d world, float dt) {
@@ -787,7 +827,7 @@ static void test_chain(void) {
     LubVec2 back[5];
     for (int i = 0; i < 5; ++i)
       back[i] = (part == 0 ? low : high)[4 - i];
-    OK(lub_phys2d_chain(ctx, ground, S("floor"), back, 5, &o, &chain));
+    OK(chain_and_find(ctx, ground, S("floor"), back, 5, &o, &chain));
     LubBodyOptions2d b = body_options(LUB_PHYS2D_BODY_TYPE_DYNAMIC, 1, 3);
     ball = declare_body(world, "ball", &b);
     LubShapeOptions s = shape_options();
@@ -827,30 +867,30 @@ static void test_chain(void) {
   LubChainOptions2d o = chain_options();
   o.materials = materials;
   o.materials_count = 5;
-  OK(lub_phys2d_chain(ctx, body, S("open"), low, 5, &o, &chain));
+  OK(chain_and_find(ctx, body, S("open"), low, 5, &o, &chain));
   OK(lub_phys2d_chain_segments(ctx, chain, &views, &count));
   // The end points are ghosts, and a segment has the material of its start.
   CHECK(count == 2 && views[0].material_id == 12 && views[1].material_id == 13);
   LubVec2 loop[] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
   o.loop = true;
   o.materials_count = 4;
-  OK(lub_phys2d_chain(ctx, body, S("loop"), loop, 4, &o, &chain));
+  OK(chain_and_find(ctx, body, S("loop"), loop, 4, &o, &chain));
   OK(lub_phys2d_chain_segments(ctx, chain, &views, &count));
   CHECK(count == 4 && views[0].material_id == 11 && views[3].material_id == 14);
   o.materials_count = 0;
   o.material_id = 21;
   o.version = 1;
   LubChainRef2d same;
-  OK(lub_phys2d_chain(ctx, body, S("loop"), loop, 4, &o, &same));
+  OK(chain_and_find(ctx, body, S("loop"), loop, 4, &o, &same));
   CHECK(same.id == chain.id);
   o.material_id = 22;
-  OK(lub_phys2d_chain(ctx, body, S("loop"), loop, 4, &o, &chain));
+  OK(chain_and_find(ctx, body, S("loop"), loop, 4, &o, &chain));
   OK(lub_phys2d_chain_segments(ctx, chain, &views, &count));
   CHECK(count == 4 && views[0].material_id == 22 && views[3].material_id == 22);
   OK(lub_phys2d_body_shapes(ctx, body, &views, &count));
   CHECK(count == 6 && views[0].valid);
   o.loop = false;
-  OK(lub_phys2d_chain(ctx, body, S("loop"), loop, 4, &o, &chain));
+  OK(chain_and_find(ctx, body, S("loop"), loop, 4, &o, &chain));
   OK(lub_phys2d_chain_segments(ctx, chain, &views, &count));
   CHECK(count == 1);
   end_frame();
@@ -863,7 +903,7 @@ static void test_chain(void) {
     o = chain_options();
     o.sensor_events = frame / 2 == 1;
     o.filter.category = frame >= 4 ? 4 : 2;
-    OK(lub_phys2d_chain(ctx, body, S("line"), low, 5, &o, &chain));
+    OK(chain_and_find(ctx, body, S("line"), low, 5, &o, &chain));
     LubShapeOptions z = shape_options();
     z.sensor = z.sensor_events = true;
     declare_shape(moving_body(world, "zone", 2, 0), "area", box(1, 1), &z);
@@ -1286,7 +1326,7 @@ static void test_refs(void) {
   LubVec2 line[] = {{0, 5}, {1, 5}, {2, 5}, {3, 5}};
   LubChainOptions2d chain_o = chain_options();
   LubChainRef2d chain;
-  OK(lub_phys2d_chain(ctx, a, S("line"), line, 4, &chain_o, &chain));
+  OK(chain_and_find(ctx, a, S("line"), line, 4, &chain_o, &chain));
   LubJointOptions2d o = joint_options(a, b, distance_joint(5));
   LubJointRef2d joint = declare_joint(world, "joint", &o);
   LubBodyRef2d found_body;
@@ -1379,7 +1419,7 @@ static void test_prune(void) {
     if (frame == 0) {
       LubVec2 line[] = {{0, 5}, {1, 5}, {2, 5}, {3, 5}};
       LubChainOptions2d chain_o = chain_options();
-      OK(lub_phys2d_chain(ctx, stays, S("line"), line, 4, &chain_o, &chain));
+      OK(chain_and_find(ctx, stays, S("line"), line, 4, &chain_o, &chain));
       o = joint_options(stays, goes, distance_joint(5));
       joint = declare_joint(world, "joint", &o);
     }
@@ -1422,7 +1462,7 @@ static void test_two_worlds(void) {
   LubJointRef2d joint;
   a = begin("world a", 10);
   moving_body(a, "body", 0, 0);
-  REFUSED(lub_phys2d_joint(ctx, a, S("joint"), &o, &joint), "another world");
+  REFUSED(joint_and_find(ctx, a, S("joint"), &o, &joint), "another world");
 
   // Another version makes the world anew with nothing in it.
   LubBodyRef2d other = moving_body(a, "other", 5, 0);
@@ -2103,11 +2143,11 @@ static LubBodyState2d ask_step(const char *key, int with, Asked *asked,
     o.pre_solve = true;
     declare_shape(ball, "skin", box(0.5f, 0.5f), &o);
     LubStepInfo info;
-    OK(lub_phys2d_step(ctx, world, DT, with & FILTER ? ask_filter : NULL, asked,
-                       with & PRE_SOLVE ? ask_pre_solve : NULL, asked,
-                       with & FRICTION ? ask_friction : NULL, asked,
-                       with & RESTITUTION ? ask_restitution : NULL, asked,
-                       &info));
+    OK(step_and_info(ctx, world, DT, with & FILTER ? ask_filter : NULL, asked,
+                     with & PRE_SOLVE ? ask_pre_solve : NULL, asked,
+                     with & FRICTION ? ask_friction : NULL, asked,
+                     with & RESTITUTION ? ask_restitution : NULL, asked,
+                     &info));
     end_frame();
   }
   return state_of(ball);
@@ -2151,8 +2191,8 @@ static void test_step_functions(void) {
       o.pre_solve = true;
       declare_shape(ball, "skin", circle(0, 0, 0.1f), &o);
       LubStepInfo info;
-      OK(lub_phys2d_step(ctx, world, DT, NULL, NULL, ask_pre_solve, &asked,
-                         NULL, NULL, NULL, NULL, &info));
+      OK(step_and_info(ctx, world, DT, NULL, NULL, ask_pre_solve, &asked, NULL,
+                       NULL, NULL, NULL, &info));
       end_frame();
     }
     CHECK(asked.pre_solve > 0);
@@ -2193,8 +2233,8 @@ static void test_step_functions(void) {
     rests = declare_body(world, "box", &b);
     plain_shape(rests, "skin", box(0.5f, 0.5f));
     LubStepInfo info;
-    OK(lub_phys2d_step(ctx, world, DT, NULL, NULL, NULL, NULL, ask_friction,
-                       &asked, NULL, NULL, &info));
+    OK(step_and_info(ctx, world, DT, NULL, NULL, NULL, NULL, ask_friction,
+                     &asked, NULL, NULL, &info));
     end_frame();
   }
   NEAR(state_of(rests).velocity.x, 1.5, 0.02);
@@ -2232,8 +2272,8 @@ static void test_app_in_app(void) {
     b = declare_body(world, "b", &o);
     plain_shape(b, "skin", box(0.5f, 0.5f));
     LubStepInfo info;
-    OK(lub_phys2d_step(ctx, world, DT, NULL, NULL, NULL, NULL, steps_an_app,
-                       &inner, NULL, NULL, &info));
+    OK(step_and_info(ctx, world, DT, NULL, NULL, NULL, NULL, steps_an_app,
+                     &inner, NULL, NULL, &info));
     end_frame();
   }
   CHECK(inner.friction > 0);
@@ -2366,50 +2406,49 @@ static void test_mistakes(void) {
   LubShapeOptions so = shape_options();
   LubShapeRef2d kept = plain_shape(a, "skin", box(1, 1)), shape;
   for (size_t i = 0; i < SDL_arraysize(forms); ++i)
-    REFUSED(lub_phys2d_shape(ctx, a, S("skin"), &forms[i].form, &so, &shape),
+    REFUSED(shape_and_find(ctx, a, S("skin"), &forms[i].form, &so, &shape),
             forms[i].text);
   LubShapeInfo2d info;
   OK(lub_phys2d_shape_info(ctx, kept, &info)); // the one before is still there
   CHECK(info.kind == LUB_PHYS2D_SHAPE_KIND_BOX);
   so.friction = -1;
   LubShape2d good = box(1, 1);
-  REFUSED(lub_phys2d_shape(ctx, a, S("skin"), &good, &so, &shape), "Friction");
+  REFUSED(shape_and_find(ctx, a, S("skin"), &good, &so, &shape), "Friction");
 
   LubChainOptions2d co = chain_options();
   LubChainRef2d chain;
-  REFUSED(lub_phys2d_chain(ctx, a, S("c"), line, 3, &co, &chain), "4 points");
-  REFUSED(lub_phys2d_chain(ctx, a, S("c"), line, 5, &co, &chain),
+  REFUSED(chain_and_find(ctx, a, S("c"), line, 3, &co, &chain), "4 points");
+  REFUSED(chain_and_find(ctx, a, S("c"), line, 5, &co, &chain),
           "points 2 and 3");
   LubSurfaceMaterial material = {0};
   LubVec2 square[] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
   co.materials = &material;
   co.materials_count = 1;
-  REFUSED(lub_phys2d_chain(ctx, a, S("c"), square, 4, &co, &chain),
+  REFUSED(chain_and_find(ctx, a, S("c"), square, 4, &co, &chain),
           "1 materials");
 
   LubJointRef2d joint;
   LubJointOptions2d jo = joint_options(a, a, distance_joint(1));
-  REFUSED(lub_phys2d_joint(ctx, world, S("j"), &jo, &joint), "both 'a'");
+  REFUSED(joint_and_find(ctx, world, S("j"), &jo, &joint), "both 'a'");
   jo = joint_options(a, (LubBodyRef2d){0}, distance_joint(1));
-  REFUSED(lub_phys2d_joint(ctx, world, S("j"), &jo, &joint), "BodyB");
+  REFUSED(joint_and_find(ctx, world, S("j"), &jo, &joint), "BodyB");
   jo = joint_options(a, b, distance_joint(0));
-  REFUSED(lub_phys2d_joint(ctx, world, S("j"), &jo, &joint), "Length");
+  REFUSED(joint_and_find(ctx, world, S("j"), &jo, &joint), "Length");
   jo = joint_options(a, b, prismatic_joint(V(0, 0)));
-  REFUSED(lub_phys2d_joint(ctx, world, S("j"), &jo, &joint), "Axis");
+  REFUSED(joint_and_find(ctx, world, S("j"), &jo, &joint), "Axis");
   jo = joint_options(a, b, revolute_joint());
   jo.kind.of.revolute_joint2d.has_limit = true;
   jo.kind.of.revolute_joint2d.limit = (LubJointLimit){1, 0};
-  REFUSED(lub_phys2d_joint(ctx, world, S("j"), &jo, &joint), "Lower");
+  REFUSED(joint_and_find(ctx, world, S("j"), &jo, &joint), "Lower");
   jo.kind.of.revolute_joint2d.has_limit = false;
   jo.kind.of.revolute_joint2d.has_spring = true;
   jo.kind.of.revolute_joint2d.spring.hertz = -1;
-  REFUSED(lub_phys2d_joint(ctx, world, S("j"), &jo, &joint), "Hertz");
+  REFUSED(joint_and_find(ctx, world, S("j"), &jo, &joint), "Hertz");
   step(world, 0);
   OK(lub_phys2d_begin(ctx, world, true));
   moving_body(world, "a", 0, 0);
   jo = joint_options(a, b, distance_joint(2));
-  REFUSED(lub_phys2d_joint(ctx, world, S("j"), &jo, &joint),
-          "declare body 'b'");
+  REFUSED(joint_and_find(ctx, world, S("j"), &jo, &joint), "declare body 'b'");
 
   LubStepInfo step_i;
   REFUSED(step_status(world, NAN, &step_i), "dt");

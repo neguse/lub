@@ -10,9 +10,9 @@ static class Daruma
     // How many cells the longest side is cut into
     const int Resolution = 56;
 
-    public static MeshData Make(int bodyRgb) => Sdf.ToMesh(Model(bodyRgb), Resolution);
+    public static MeshData Make(Color body) => Sdf.ToMesh(Model(body), Resolution);
 
-    static SdfShape Model(int bodyRgb)
+    static SdfShape Model(Color color)
     {
         var leftShoulder = new Vec3(0.40f, 0.76f, -0.06f);
         var rightShoulder = leftShoulder with { X = -0.40f };
@@ -21,11 +21,11 @@ static class Daruma
         var head = Sdf.Sphere(0.30f).Move(0, 1.02f, 0).Bone("head", new Vec3(0, 0.80f, 0));
         var body = Sdf.Sphere(0.50f).Move(0, 0.52f, 0).Bone("body", new Vec3(0, 0.25f, 0))
             .Smin(head, 0.12f).Smin(leftArm, 0.06f).Smin(rightArm, 0.06f)
-            .Paint(bodyRgb);
+            .Paint(color);
         // A sphere in the color of skin, most of it inside of the head, leaves the round window of a daruma face
-        var face = Sdf.Sphere(0.20f).Move(0, 1.02f, -0.17f).Paint(0xF2D1AC);
-        var belt = Sdf.Torus(0.40f, 0.10f).Move(0, 0.24f, 0).Paint(0xF2EEDC);
-        var eyes = Sdf.Sphere(0.05f).Move(0.10f, 1.08f, -0.30f).MirrorX().Paint(0x241F1F, roughness: 0.2f);
+        var face = Sdf.Sphere(0.20f).Move(0, 1.02f, -0.17f).Paint(Color.Hex(0xF2D1AC));
+        var belt = Sdf.Torus(0.40f, 0.10f).Move(0, 0.24f, 0).Paint(Color.Hex(0xF2EEDC));
+        var eyes = Sdf.Sphere(0.05f).Move(0.10f, 1.08f, -0.30f).MirrorX().Paint(Color.Hex(0x241F1F), roughness: 0.2f);
         return body.Smin(face, 0.04f).Union(belt).Union(eyes);
     }
 

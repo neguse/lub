@@ -65,7 +65,7 @@ class TestAppPick : IGame
         var rt = Gfx.UseTextureEmpty("child", 16, 8, GfxPixelFormat.Rgba8,
             new TextureOptions { Target = true, Filter = GfxFilter.Nearest });
         var sh = TestAppPickChild.Shader("app_pick_parent");
-        var child = App.Use("child", ".lub/all.tcsb", "TestAppPickChild");
+        var child = App.Use("child", "all.tcsb", "TestAppPickChild");
         Check.That(App.Step(child, rt, dt, new StepInput { }), "Step failed");
         // The opener also draws 3 planes to its own main (they must not mix into the draw indices of the opened app)
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });

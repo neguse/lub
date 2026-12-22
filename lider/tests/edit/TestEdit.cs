@@ -77,7 +77,7 @@ class TestEdit : IGame
             Test.Check(false, $"cannot open {path}");
             return;
         }
-        Test.Check(doc.Find("return 1;"), $"no 'return 1;' in {path}");
+        Test.Check(Ed.GoTo(doc, "return 1;"), $"no 'return 1;' in {path}");
         // Move after `return `, delete 1, type 2, and save with Ctrl+S
         for (var i = 0; i < 7; i++)
             lider.PressInCode(Key.Right);
@@ -98,8 +98,8 @@ class TestEdit : IGame
     {
         _ = Io.SaveText(path, "a\r\nb\r\n");
         lider.Work().FocusOn(path);
-        lider.FocusFile().Type("x");
-        lider.FocusFile().Save();
+        Ed.Put(lider.FocusFile(), "x");
+        Ed.SaveFile(lider.FocusFile());
         var text = Io.LoadText(path).Text;
         Test.Check(text == "xa\r\nb\r\n", $"saved a CRLF file as {(text ?? "null").Replace("\r", "\\r").Replace("\n", "\\n")}");
     }
@@ -112,9 +112,9 @@ class TestEdit : IGame
         for (var l = 0; l < doc.LineCount() && line < 0; l++)
             if (doc.Text(l).Contains(text))
                 line = l + 1;
-        var n = Ed.Draw(doc.Id, PanelView.BasePxW, PanelView.BasePxH);
+        var n = Ed.Draw(doc.View, PanelView.BasePxW, PanelView.BasePxH);
         for (var i = 0; i < n; i++)
-            if (line > 0 && Ed.CmdKind(i) == Ed.Glyphs && Ed.CmdLine(i) == line)
+            if (line > 0 && Ed.CmdKind(i) == DrawKind.Text && Ed.CmdLine(i) == line)
                 return PanelView.Front(doc, Ed.CmdLine(i));
         Test.Check(false, $"no text command for '{text}'");
         return false;

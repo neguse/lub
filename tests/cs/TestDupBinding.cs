@@ -31,11 +31,13 @@ class TestDupBinding : IGame
         var sh = Gfx.UseShader("sh", vs, fs, vsFile.Version ^ fsFile.Version);
         var item = Gfx.UseBuffer("item", [1f, 0, 0, 0, 0, 0, 1, 0], 1);
         List<byte> pixels = [0, 128, 0, 255];
-        var tex = Gfx.UseTexture("tex", 1, 1, GfxPixelFormat.Rgba8, pixels, 1, new TextureOptions {
+        var tex = Gfx.UseTexture("tex", 1, 1, GfxPixelFormat.Rgba8, pixels, 1, new TextureOptions
+        {
             Filter = GfxFilter.Nearest,
             Wrap = GfxWrap.Clamp,
         });
-        var rt = Gfx.UseTextureEmpty("rt", 4, 4, GfxPixelFormat.Rgba8, new TextureOptions {
+        var rt = Gfx.UseTextureEmpty("rt", 4, 4, GfxPixelFormat.Rgba8, new TextureOptions
+        {
             Target = true,
             Filter = GfxFilter.Nearest,
             Wrap = GfxWrap.Clamp,
@@ -49,7 +51,7 @@ class TestDupBinding : IGame
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();
 
-        if (!requested) _ = Gfx.RequestRead("dup_binding", rt, 1);
+        if (!requested) Gfx.RequestRead("dup_binding", rt, 1);
         requested = true;
         if (Gfx.TakeRead("dup_binding") is not { } read)
             return;

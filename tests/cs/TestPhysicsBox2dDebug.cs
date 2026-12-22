@@ -11,7 +11,8 @@ class TestPhysicsBox2dDebug : IGame
     public void Frame(float dt)
     {
         if (Check.Over()) return;
-        var world = Phys2d.World("debug", new WorldOptions2d {
+        var world = Phys2d.World("debug", new WorldOptions2d
+        {
             Gravity = new Vec2(0, -10),
             FixedDt = 1.0f / 60.0f,
             Substeps = 4,
@@ -20,16 +21,16 @@ class TestPhysicsBox2dDebug : IGame
         Phys2d.Begin(world);
 
         var ground = Phys2d.Body(world, "ground", new BodyOptions2d { Type = Phys2dBodyType.Static, Position = new Vec2(0, -1) });
-        _ = Phys2d.Shape(ground, "box", new BoxShape2d { HalfSize = new Vec2(2, 0.1f) }, new ShapeOptions { Density = 0 });
-        _ = Phys2d.Shape(ground, "rail", new SegmentShape2d(new Vec2(-2, 0.3f), new Vec2(2, 0.3f)), new ShapeOptions { });
+        Phys2d.Shape(ground, "box", new BoxShape2d { HalfSize = new Vec2(2, 0.1f) }, new ShapeOptions { Density = 0 });
+        Phys2d.Shape(ground, "rail", new SegmentShape2d(new Vec2(-2, 0.3f), new Vec2(2, 0.3f)), new ShapeOptions { });
 
         var ball = Phys2d.Body(world, "ball", new BodyOptions2d { Type = Phys2dBodyType.Dynamic, Position = new Vec2(-0.5f, 1) });
-        _ = Phys2d.Shape(ball, "circle", new CircleShape2d { Radius = 0.2f }, new ShapeOptions { Density = 1 });
+        Phys2d.Shape(ball, "circle", new CircleShape2d { Radius = 0.2f }, new ShapeOptions { Density = 1 });
 
         var capsuleBody = Phys2d.Body(world, "capsule", new BodyOptions2d { Type = Phys2dBodyType.Dynamic, Position = new Vec2(0.6f, 1.2f) });
-        _ = Phys2d.Shape(capsuleBody, "capsule", new CapsuleShape2d(new Vec2(-0.2f, 0), new Vec2(0.2f, 0), 0.1f), new ShapeOptions { Density = 1 });
+        Phys2d.Shape(capsuleBody, "capsule", new CapsuleShape2d(new Vec2(-0.2f, 0), new Vec2(0.2f, 0), 0.1f), new ShapeOptions { Density = 1 });
 
-        _ = Phys2d.Step(world, 1.0f / 60.0f);
+        Phys2d.Step(world, 1.0f / 60.0f);
 
         var dbg = Phys2d.Debug(world, new DebugOptions2d { Shapes = true, Bounds = true, Mass = true });
         Check.That(dbg.Polygons.Count >= 1, $"expected polygon data, got {dbg.Polygons.Count}");

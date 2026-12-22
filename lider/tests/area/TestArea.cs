@@ -63,8 +63,8 @@ class TestArea : IGame
         var y = lider.WindowY(window);
         var top = y + (window.UnscaledSize().Y + PanelView.TitleH) * 0.5f * window.Scale;
         var bottom = y - window.UnscaledSize().Y * 0.5f * window.Scale;
-        var left = lider.ViewportPoint(Space.At(angle - half / Space.R, top, Space.R));
-        var right = lider.ViewportPoint(Space.At(angle + half / Space.R, bottom, Space.R));
+        var left = lider.ViewportPoint(lider.PointAt(angle - half / Space.R, top));
+        var right = lider.ViewportPoint(lider.PointAt(angle + half / Space.R, bottom));
         Test.Check(Near(right.X, X + W), $"the window's right edge is at {right.X}, want {X + W}");
         Test.Check(left.X > X && left.Y >= Y - 2 && right.Y <= Y + H + 2, $"the window is outside the area: {left.X},{left.Y} - {right.X},{right.Y}");
         var board = lider.BoardViewport();

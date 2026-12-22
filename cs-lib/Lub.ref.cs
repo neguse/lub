@@ -441,7 +441,7 @@ static partial class Gfx
     public static partial BufferRef UseIndices(string key, List<int> indices, int version);
 
     /// compute shader が書く buffer を宣言する。
-    /// 大きさが変わると、空に作り直す。
+    /// 作ったときの中身は全部 0 で、大きさが変わると作り直す。
     public static partial BufferRef UseBufferEmpty(string key, int bytes);
 
     /// key の buffer が version のまま残っていれば、宣言したことにして返す。
@@ -465,7 +465,7 @@ static partial class Gfx
         int version, TextureOptions options);
 
     /// pass や compute shader が描き込む texture を宣言する。
-    /// 大きさか format か options が変わると、空に作り直す。
+    /// 作ったときの中身は全部 0 で、大きさか format か options が変わると作り直す。
     public static partial TextureRef UseTextureEmpty(string key, int width, int height, GfxPixelFormat format,
         TextureOptions options);
 
@@ -493,8 +493,8 @@ static partial class Gfx
     /// 結果は、同じ key の `TakeRead` に求めた順で届く。
     /// id は結果に付いて戻る番号。
     /// pass の外で呼ぶ。
-    /// key で待てる数 (`ConfigOptions.ReadbackDepth`) を超えたら、求めずに false を返す。
-    public static partial bool RequestRead(string key, TextureRef texture, int id);
+    /// key で待っている数が `ConfigOptions.ReadbackDepth` に達していれば、何もしない。
+    public static partial void RequestRead(string key, TextureRef texture, int id);
 
     /// 読み戻しが終わった画素を 1 つ受け取る。
     /// まだなら null。
@@ -653,8 +653,11 @@ static partial class Input
     /// mouse を window に閉じ込めて動いた量だけを読む (`MouseDelta`) か、解除するか。
     /// 閉じ込めている間は cursor が見えない。
     /// web は Pointer Lock を要求し、次の入力 (click など) のときに有効になる。
-    /// 適用できなかったら false。
-    public static partial bool CaptureMouse(bool captured);
+    /// window が無ければ何もしない。
+    public static partial void CaptureMouse(bool captured);
+
+    /// `CaptureMouse` で mouse を閉じ込めているか。
+    public static partial bool MouseCaptured();
 
     /// slot (0 から 3) に gamepad がつながっているか。
     /// 挿した pad は空いている最初の slot に入り、抜いても他の slot は動かない。
@@ -1044,16 +1047,20 @@ static partial class Audio
     /// 1 回鳴らす。
     /// pitch は速さで、2 なら 1 オクターブ上。
     /// pan は -1 が左、1 が右。
-    /// 鳴らせなければ false (device が無い、同時に鳴る数を超えた)。
-    public static partial bool Play(SoundRef sound, float volume = 1, float pitch = 1, float pan = 0);
+    /// device が無いか、同時に鳴る数を超えたら、鳴らない。
+    public static partial void Play(SoundRef sound, float volume = 1, float pitch = 1, float pan = 0);
 
     /// key の付いた音を鳴らし続ける。
     /// 毎 frame 呼び、呼ぶのをやめると止まる。
     /// volume などは、鳴っている間も変えられる。
     /// loop が false なら、終わりまで鳴って止まる。
-    /// 鳴らせなければ false。
-    public static partial bool Voice(string key, SoundRef sound, float volume = 1, float pitch = 1, float pan = 0,
+    /// device が無いか、同時に鳴る数を超えたら、鳴らない。
+    public static partial void Voice(string key, SoundRef sound, float volume = 1, float pitch = 1, float pan = 0,
         bool loop = false);
+
+    /// `Voice` の key の音が、まだ鳴っているか。
+    /// 終わりまで鳴って止まった音は false。
+    public static partial bool VoicePlaying(string key);
 
     /// 全部の音にかける音量。
     public static partial void MasterVolume(float volume);
@@ -1083,13 +1090,13 @@ record struct InspectNode(string Path, string Name, string Text, string Type, st
 record struct InspectInstance(string Type, string Path, string Id);
 
 /// `Sys.TakeProfile` の 1 件 (前に取り出してからの和)。
-/// Site は "file:line"。Ms はその行を実行していた時間の見積もり (0.25 ms ごとに、いま実行している行に足したもの) で、行が呼んだ API と cs-lib の時間を含み、ゲームの関数の時間は含まない。
+/// Site は "file:line"。Seconds はその行を実行していた秒の見積もり (0.25 ms ごとに、いま実行している行に足したもの) で、行が呼んだ API と cs-lib の時間を含み、ゲームの関数の時間は含まない。
 /// Bytes と Allocs はその行が作った物の byte と数で、呼んだ先の数え方は時間と同じ。
-record struct ProfileLine(string Site, float Ms, int Bytes, int Allocs);
+record struct ProfileLine(string Site, float Seconds, int Bytes, int Allocs);
 
 /// `Sys.TakeGcPauses` の 1 件。
-/// Ms は GC が止めた時間 (行の時間には入らない)、LiveKb は回収の後に生きている KB。
-record struct GcPause(float Ms, int LiveKb);
+/// Seconds は GC が止めた秒 (行の時間には入らない)、LiveBytes は回収の後に生きている byte (2^31 - 1 で頭打ち)。
+record struct GcPause(float Seconds, int LiveBytes);
 
 /// `Sys.TakeKept` の 1 件。
 /// Site は作った行 ("file:line")、Holder はそれを持つ field ("型.field"。static は "class.field")。
@@ -1099,8 +1106,8 @@ record struct KeptObject(string Site, string Holder, int Count, int Bytes);
 
 /// `Sys.TakeGpuPasses` の 1 件 (1 frame の 1 つの pass)。
 /// Site は pass を始めた行 ("file:line"。負荷を数えていない間は空)、Target は描き先 (texture の key、MainTex は "main"、XR の眼は "xr0" と "xr1"、depth だけの pass は depth の key)。
-/// Ms は pass の GPU の時間で、測れない backend (metal、webgpu、sdlgpu) と測れなかった pass では -1。Draws はその pass の draw の数。
-record struct GpuPass(string Site, string Target, float Ms, int Draws);
+/// Seconds は pass の GPU の秒で、測れない backend (metal、webgpu、sdlgpu) と測れなかった pass では null。Draws はその pass の draw の数。
+record struct GpuPass(string Site, string Target, float? Seconds, int Draws);
 
 /// 時計と、動いている app の観察。
 /// 観察の関数は、`App.Self` か、`App.Use` で開いた app を受ける。閉じた app では、何も無いときと同じ結果になる。
@@ -1265,7 +1272,7 @@ class ShapeOptions
     public bool PreSolve = false;
 }
 
-/// `Step` の結果。
+/// `StepInfo` の結果で、前の `Step` がしたこと。
 /// Steps は進めた固定刻みの数。
 /// Alpha は次の刻みまでの割合で、前と今の姿勢を混ぜて描くときに使う。
 /// Dropped は、MaxSteps を超えて捨てた時間があるか。
@@ -1273,7 +1280,7 @@ class ShapeOptions
 record struct StepInfo(int Steps, float Alpha, bool Dropped, int ContactBegins, int ContactEnds, int ContactHits,
     int SensorBegins, int SensorEnds, int BodyEvents, int JointEvents);
 
-/// `Step` の中の時間 (ms)。
+/// `Step` の中の時間 (秒)。
 record struct PhysicsProfile(float Step, float Pairs, float Collide, float Solve, float SolverSetup, float Constraints,
     float PrepareConstraints, float IntegrateVelocities, float WarmStart, float SolveImpulses, float IntegratePositions,
     float RelaxImpulses, float Restitution, float StoreImpulses, float SplitIslands, float Transforms, float SensorHits,
@@ -1632,15 +1639,15 @@ static partial class Phys2d
     public static partial BodyRef2d Body(WorldRef2d world, string key, BodyOptions2d options);
 
     /// body に shape を付ける。
-    public static partial ShapeRef2d Shape(BodyRef2d body, string key, Shape2d form, ShapeOptions options);
+    public static partial void Shape(BodyRef2d body, string key, Shape2d form, ShapeOptions options);
 
     /// body に、点をつないだ片面の線を付ける。
     /// 点は 4 つ以上で、進む向きの右側が表になる。
-    public static partial ChainRef2d Chain(BodyRef2d body, string key, List<Vec2> points, ChainOptions2d options);
+    public static partial void Chain(BodyRef2d body, string key, List<Vec2> points, ChainOptions2d options);
 
     /// 2 つの body をつなぐ。
     /// body を作り直すとその joint も消えるので、毎 frame、両方の body の後に宣言する。
-    public static partial JointRef2d Joint(WorldRef2d world, string key, JointOptions2d options);
+    public static partial void Joint(WorldRef2d world, string key, JointOptions2d options);
 
     /// 時間を dt 秒進める。
     /// 溜まった時間が FixedDt を超えた回数だけ刻みを進める。
@@ -1648,7 +1655,7 @@ static partial class Phys2d
     /// preSolve は、PreSolve を付けた shape の接触を、この刻みで効かせるか。
     /// friction と restitution は、2 つの材質の値を混ぜる。渡さなければ、摩擦は積の平方根、反発は大きいほう。
     /// どの関数も `Step` の間だけ呼ばれ、中で `Phys2d` は呼べない。
-    public static partial StepInfo Step(WorldRef2d world, float dt,
+    public static partial void Step(WorldRef2d world, float dt,
         Func<ShapeView2d, ShapeView2d, bool>? filter = null,
         Func<Contact2d, bool>? preSolve = null,
         Func<MaterialValue, MaterialValue, float>? friction = null,
@@ -1659,6 +1666,9 @@ static partial class Phys2d
 
     /// key の shape。無ければ null。
     public static partial ShapeRef2d? FindShape(BodyRef2d body, string key);
+
+    /// key の chain。無ければ null。
+    public static partial ChainRef2d? FindChain(BodyRef2d body, string key);
 
     /// key の joint。無ければ null。
     public static partial JointRef2d? FindJoint(WorldRef2d world, string key);
@@ -1708,6 +1718,10 @@ static partial class Phys2d
 
     /// world の今の値。
     public static partial WorldInfo2d WorldInfo(WorldRef2d world);
+
+    /// 前の `Step` がしたこと。
+    /// まだ `Step` していなければ、どの値も 0。
+    public static partial StepInfo StepInfo(WorldRef2d world);
 
     /// 前の `Step` で起きた接触の event。
     /// Begin と End は ContactEvents、Hit は HitEvents を付けた shape だけ。
@@ -2245,11 +2259,11 @@ static partial class Phys3d
     public static partial BodyRef3d Body(WorldRef3d world, string key, BodyOptions3d options);
 
     /// body に shape を付ける。
-    public static partial ShapeRef3d Shape(BodyRef3d body, string key, Shape3d form, ShapeOptions options);
+    public static partial void Shape(BodyRef3d body, string key, Shape3d form, ShapeOptions options);
 
     /// 2 つの body をつなぐ。
     /// body を作り直すとその joint も消えるので、毎 frame、両方の body の後に宣言する。
-    public static partial JointRef3d Joint(WorldRef3d world, string key, JointOptions3d options);
+    public static partial void Joint(WorldRef3d world, string key, JointOptions3d options);
 
     /// 時間を dt 秒進める。
     /// 溜まった時間が FixedDt を超えた回数だけ刻みを進める。
@@ -2258,7 +2272,7 @@ static partial class Phys3d
     /// 片方が三角形の mesh、地形、複合の shape なら聞かれず、いつも効く。
     /// friction と restitution は、2 つの材質の値を混ぜる。渡さなければ、摩擦は積の平方根、反発は大きいほう。
     /// どの関数も `Step` の間だけ呼ばれ、中で `Phys3d` は呼べない。
-    public static partial StepInfo Step(WorldRef3d world, float dt,
+    public static partial void Step(WorldRef3d world, float dt,
         Func<ShapeView3d, ShapeView3d, bool>? filter = null,
         Func<Contact3d, bool>? preSolve = null,
         Func<MaterialValue, MaterialValue, float>? friction = null,
@@ -2313,6 +2327,10 @@ static partial class Phys3d
 
     /// world の今の値。
     public static partial WorldInfo3d WorldInfo(WorldRef3d world);
+
+    /// 前の `Step` がしたこと。
+    /// まだ `Step` していなければ、どの値も 0。
+    public static partial StepInfo StepInfo(WorldRef3d world);
 
     /// 前の `Step` で起きた接触の event。
     /// Begin と End は ContactEvents、Hit は HitEvents を付けた shape だけ。

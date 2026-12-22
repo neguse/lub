@@ -13,6 +13,7 @@
     <LubProject Condition="'$(LubProject)' == ''">$(MSBuildProjectFullPath)</LubProject>
     <!-- Where the shared library is: bin/ of the release kit, or the release build of the checkout -->
     <LubNativeDir Condition="'$(LubNativeDir)' == '' and Exists('$(MSBuildThisFileDirectory)../../bin')">$(MSBuildThisFileDirectory)../../bin</LubNativeDir>
+    <LubNativeDir Condition="'$(LubNativeDir)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">$(MSBuildThisFileDirectory)../../build-release</LubNativeDir>
     <LubNativeDir Condition="'$(LubNativeDir)' == ''">$(MSBuildThisFileDirectory)../../build-release-linux</LubNativeDir>
   </PropertyGroup>
   <ItemGroup>

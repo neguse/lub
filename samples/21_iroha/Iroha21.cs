@@ -156,7 +156,7 @@ class Iroha21 : IGame
         Spawn(new Vec2(x, DropY), nextLevel);
         nextLevel = random.Pick(DropLevels);
         cooldown = 0.45f;
-        _ = Audio.Play(Sfx.Blip(420, 260, 0.06f, 0.3f));
+        Audio.Play(Sfx.Blip(420, 260, 0.06f, 0.3f));
     }
 
     void Spawn(Vec2 at, int level)
@@ -172,7 +172,7 @@ class Iroha21 : IGame
         Phys2d.Begin(world);
         DeclareContainer(world);
         var bodies = balls.Select(ball => DeclareBall(world, ball));
-        _ = Phys2d.Step(world, dt);
+        Phys2d.Step(world, dt);
 
         Dictionary<string, Ball> byKey = [];
         for (var i = 0; i < balls.Count; i++)
@@ -193,14 +193,14 @@ class Iroha21 : IGame
     static void DeclareContainer(WorldRef2d world)
     {
         var container = Phys2d.Body(world, "arena", new BodyOptions2d { });
-        _ = Phys2d.Shape(container, "floor",
+        Phys2d.Shape(container, "floor",
             new BoxShape2d { HalfSize = new Vec2(HalfWidth + 0.3f, 0.1f), Center = new Vec2(0, -0.1f) },
             new ShapeOptions { Friction = 0.5f });
         var wall = new Vec2(0.1f, WallTop / 2);
-        _ = Phys2d.Shape(container, "wall_l",
+        Phys2d.Shape(container, "wall_l",
             new BoxShape2d { HalfSize = wall, Center = new Vec2(-HalfWidth - wall.X, wall.Y) },
             new ShapeOptions { Friction = 0.3f });
-        _ = Phys2d.Shape(container, "wall_r",
+        Phys2d.Shape(container, "wall_r",
             new BoxShape2d { HalfSize = wall, Center = new Vec2(HalfWidth + wall.X, wall.Y) },
             new ShapeOptions { Friction = 0.3f });
     }
@@ -209,7 +209,7 @@ class Iroha21 : IGame
     {
         var body = Phys2d.Body(world, ball.Key,
             new BodyOptions2d { Type = Phys2dBodyType.Dynamic, Position = ball.Start });
-        _ = Phys2d.Shape(body, "c",
+        Phys2d.Shape(body, "c",
             new CircleShape2d { Radius = Kinds[ball.Level].Radius },
             new ShapeOptions { Friction = 0.35f, Restitution = 0.12f, ContactEvents = true });
         return body;
@@ -229,7 +229,7 @@ class Iroha21 : IGame
             if (next < Kinds.Count) Spawn((a.At + b.At) * 0.5f, next);
             score += next * next;
             best = Math.Max(best, score);
-            _ = Audio.Play(Sfx.Blip(400, 840, 0.12f, 0.35f), pitch: 1 + a.Level * 0.15f);
+            Audio.Play(Sfx.Blip(400, 840, 0.12f, 0.35f), pitch: 1 + a.Level * 0.15f);
         }
         balls = balls.Where(ball => !ball.Merged);
     }
@@ -243,7 +243,7 @@ class Iroha21 : IGame
             ball.OverTime = isAbove ? ball.OverTime + dt : 0;
             if (ball.OverTime <= 1) continue;
             over = true;
-            _ = Audio.Play(Sfx.Noise(0.4f, 0.5f, 0x2468ace));
+            Audio.Play(Sfx.Noise(0.4f, 0.5f, 0x2468ace));
         }
     }
 
@@ -273,7 +273,7 @@ class Iroha21 : IGame
         {
             var kind = Kinds[ball.Level];
             fonts.Large.Char(kind.Letter, camera.Sx(ball.At.X), camera.Sy(ball.At.Y),
-                LetterSize(kind.Radius), ball.Angle, Ink, centered: true);
+                LetterSize(kind.Radius), -ball.Angle, Ink, centered: true);
         }
         if (over) DrawGameOver(fonts);
         else

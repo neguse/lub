@@ -172,7 +172,7 @@ class ModelView
         // Beside the player, who then stands to the right of the window
         var target = new Vec3(0, 1.1f, 0) + new Vec3(Math.Cos(around), 0, -Math.Sin(around)) * (distance * 0.20f);
         var way = new Vec3(Math.Sin(around) * Math.Cos(up), Math.Sin(up), Math.Cos(around) * Math.Cos(up));
-        return new Camera { Eye = target + way * distance, Target = target, Fov = 38, Near = 0.1f, Far = 40 };
+        return new Camera { Eye = target + way * distance, Target = target, Fov = MathUtil.Radians(38), Near = 0.1f, Far = 40 };
     }
 
     void DrawModel(Scene scene, Vec3 contact)

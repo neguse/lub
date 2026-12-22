@@ -110,7 +110,7 @@ class CraneGame23 : IGame
         bears.Declare(world);
         Advance(world);
         pressed = false;
-        _ = Phys3d.Step(world, step.TickDt());
+        Phys3d.Step(world, step.TickDt());
 
         var won = bears.TakeOut(world);
         if (won > 0) glowTicks = 60;

@@ -50,7 +50,7 @@ class TestDiffSide : IGame
             boardBefore = lider.BoardAngle();
             // Add one line below the '{' of Step (line 7)
             doc.MoveTo(6, doc.Text(6).ByteCount());
-            doc.Type("\n        var x = 0;");
+            Ed.Put(doc, "\n        var x = 0;");
             Ed.Step();
         }
         // After the live version board appears, advance until the board and the window finish moving into place
@@ -60,30 +60,30 @@ class TestDiffSide : IGame
         {
             Test.Check(doc.Differs() && panel.OldShown, "the board is not shown after typing");
             // The cursor is on the added line (which has no counterpart), so the '{' above it is aligned
-            var lh = Ed.LineHeight(window.Code().ViewId());
-            Test.Check(Math.Abs(panel.OldTop(doc) + 6 * lh - Ed.LineY(window.Code().ViewId(), 7)) < 0.5f,
-                $"the live line 7 is at {panel.OldTop(doc) + 6 * lh}, want {Ed.LineY(window.Code().ViewId(), 7)}");
+            var lh = Ed.LineHeight(window.Code().View());
+            Test.Check(Math.Abs(panel.OldTop() + 6 * lh - Ed.LineY(window.Code().View(), 7)) < 0.5f,
+                $"the live line 7 is at {panel.OldTop() + 6 * lh}, want {Ed.LineY(window.Code().View(), 7)}");
             oldSpan = (PanelView.OldW * window.Scale + PanelView.OldGap) / Space.R;
             Test.Check(Math.Abs(boardBefore - lider.BoardAngle()) < oldSpan * 0.01f, $"the inspector moved by {boardBefore - lider.BoardAngle()}");
             lider.Run("code:diff-side");
         }
         if (frames == 64)
         {
-            Test.Check(!PanelView.SideBySide && !panel.OldShown, "code:diff-side did not hide the board");
+            Test.Check(!lider.DiffBeside() && !panel.OldShown, "code:diff-side did not hide the board");
             Test.Check(Lider.DiffOf(window) == null && window.Children.Count == 0, "the hidden board is still a child of the window");
             Test.Check(Math.Abs(lider.BoardAngle() - boardBefore) < oldSpan * 0.01f, $"the inspector moved: {lider.BoardAngle()}, want {boardBefore}");
             lider.Run("code:diff-side");
         }
         if (frames == 66)
         {
-            Test.Check(PanelView.SideBySide && panel.OldShown, "code:diff-side did not bring the board back");
+            Test.Check(lider.DiffBeside() && panel.OldShown, "code:diff-side did not bring the board back");
             // The board is a child of the code window, is not in the screen's order, and sits in front of and to the left of its parent
             var board = Lider.DiffOf(window) ?? throw new Exception("the code window has no board beside it");
             Test.Check(board.Parent == window && board.Content is Diff, "the board is not a child of the code window");
             Test.Check(w.ScreenOf(window) is { } screen && !screen.Windows.Contains(board), "the board is in the order of the screen");
             Test.Check(LiderTest.PositionOf(board).X < -window.UnscaledSize().X * window.Scale * 0.5f && LiderTest.PositionOf(board).Z < 0,
                 "the board is not at the front left of its parent");
-            doc.Save();
+            Ed.SaveFile(doc);
             _ = doc.Reloaded();
         }
         if (frames == 68)

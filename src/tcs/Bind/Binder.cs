@@ -156,7 +156,8 @@ class Steps
         if (one is { } reading) readings.Add(reading);
     }
 
-    List<Piece> Pieces()
+    // The tests look at them as well.
+    public List<Piece> Pieces()
     {
         List<Piece> pieces = [];
         foreach (var type in Names.InOrder)
@@ -175,14 +176,5 @@ class Steps
         var readings = DeclaredReadings();
         foreach (var piece in Pieces()) AddTo(readings, piece.Reading);
         return readings;
-    }
-
-    // For the tests: every piece as it is read now.
-    public List<Written> Written()
-    {
-        List<Written> all = [];
-        foreach (var piece in Pieces())
-            if (piece.Written is { } written) all.Add(written);
-        return all;
     }
 }

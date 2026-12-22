@@ -31,7 +31,8 @@ typedef struct GpuFrame {
 
 typedef struct GpuDone {
   GpuPassRec rec;
-  float ms;
+  bool timed;
+  float seconds;
 } GpuDone;
 
 typedef struct GpuDoneList {
@@ -113,7 +114,7 @@ void gpu_time_draw(App *app) {
     g_cur->draws++;
 }
 
-static void push_done(const GpuPassRec *rec, float ms) {
+static void push_done(const GpuPassRec *rec, bool timed, float seconds) {
   GpuDoneList *l = &g_pending;
   if (l->n == l->cap) {
     if (l->cap >= GPU_TIME_KEEP)
@@ -126,21 +127,22 @@ static void push_done(const GpuPassRec *rec, float ms) {
     l->cap = cap;
   }
   l->p[l->n].rec = *rec;
-  l->p[l->n].ms = ms;
+  l->p[l->n].timed = timed;
+  l->p[l->n].seconds = seconds;
   l->n++;
 }
 
-// Output the frame's passes and free the frame. If ns is NULL, the time is -1
+// Output the frame's passes and free the frame. If ns is NULL, they have no
+// time
 static void flush(GpuFrame *f, const uint64_t *ns, uint32_t count) {
   for (uint32_t i = 0; i < f->n; i++) {
     uint64_t b = ns && 2 * i < count ? ns[2 * i] : GPU_TIME_NONE;
     uint64_t e = ns && 2 * i + 1 < count ? ns[2 * i + 1] : GPU_TIME_NONE;
-    float ms = b != GPU_TIME_NONE && e != GPU_TIME_NONE && e >= b
-                   ? (float)((double)(e - b) / 1e6)
-                   : -1.0f;
+    bool timed = b != GPU_TIME_NONE && e != GPU_TIME_NONE && e >= b;
     // Drop passes whose app no longer exists
     if (f->passes[i].owner)
-      push_done(&f->passes[i], ms);
+      push_done(&f->passes[i], timed,
+                timed ? (float)((double)(e - b) / 1e9) : 0);
   }
   f->used = false;
   f->n = 0;
@@ -171,8 +173,8 @@ void gpu_time_take(const App *app, App *asker, const LubGpuPass **out,
     const GpuDone *d = &g_pending.p[i];
     if (d->rec.owner == app)
       taken[n++] = (LubGpuPass){lub_api_frame_str(asker, d->rec.site),
-                                lub_api_frame_str(asker, d->rec.target), d->ms,
-                                d->rec.draws};
+                                lub_api_frame_str(asker, d->rec.target),
+                                d->timed, d->seconds, d->rec.draws};
     else
       g_pending.p[kept++] = *d;
   }

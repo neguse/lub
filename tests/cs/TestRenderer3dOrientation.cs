@@ -13,7 +13,8 @@ class TestRenderer3dOrientation : IGame
 
     public void Init()
     {
-        App.Config(new ConfigOptions {
+        App.Config(new ConfigOptions
+        {
             Width = W,
             Height = H,
         });
@@ -46,7 +47,7 @@ class TestRenderer3dOrientation : IGame
         Check.That(ldrOrNull != null, "r3d_orient/ldr was not declared");
         if (ldrOrNull is not { } ldr)
             return;
-        if (frame == 3) _ = Gfx.RequestRead("r3d_orient_rb", ldr, 1);
+        if (frame == 3) Gfx.RequestRead("r3d_orient_rb", ldr, 1);
         if (Gfx.TakeRead("r3d_orient_rb") is { } read)
         {
             var p = Camera3d.Project(ren.ViewProj ?? throw new Exception("no view proj"), at.X, at.Y, at.Z, read.Width, read.Height);

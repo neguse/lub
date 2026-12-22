@@ -81,7 +81,7 @@ class TestKeymap : IGame
                 search.Cancel(w);
                 // It also appears in the hints
                 var hints = "";
-                foreach (var hint in HintRules.For(new HintContext { Target = HintTarget.Nothing }))
+                foreach (var hint in HintRules.For(new HintContext { Target = HintTarget.Nothing }, w.Editor.Keymap))
                     hints = $"{hints}{hint.Key}|";
                 Test.Check(hints.Contains("Alt+O|") && !hints.Contains("Alt+I|"), $"the hints show: {hints}");
                 // Reloading from the file's lines gives the same assignments

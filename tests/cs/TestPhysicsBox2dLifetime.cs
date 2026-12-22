@@ -48,7 +48,8 @@ class TestPhysicsBox2dLifetime : IGame
         if (Check.Over()) return;
         frame++;
 
-        var world = Phys2d.World("lifetime", new WorldOptions2d {
+        var world = Phys2d.World("lifetime", new WorldOptions2d
+        {
             Gravity = new Vec2(0, 0),
             FixedDt = 1.0f / 60.0f,
             Substeps = 4,
@@ -60,20 +61,24 @@ class TestPhysicsBox2dLifetime : IGame
             Phys2d.Begin(world, prune: false);
             var kept = Phys2d.Body(world, "kept", Dyn(1, 2));
             keptRef = kept;
-            keptShapeRef = Phys2d.Shape(kept, "solid", new BoxShape2d { HalfSize = new Vec2(0.1f, 0.1f) }, new ShapeOptions { });
+            Phys2d.Shape(kept, "solid", new BoxShape2d { HalfSize = new Vec2(0.1f, 0.1f) }, new ShapeOptions { });
+            keptShapeRef = Phys2d.FindShape(kept, "solid");
             var recreate = Phys2d.Body(world, "recreate", Dyn(3, 0, 1));
             recreateRef = recreate;
-            _ = Phys2d.Shape(recreate, "solid", new BoxShape2d { HalfSize = new Vec2(0.1f, 0.1f) }, new ShapeOptions { });
+            Phys2d.Shape(recreate, "solid", new BoxShape2d { HalfSize = new Vec2(0.1f, 0.1f) }, new ShapeOptions { });
             var jointA = Phys2d.Body(world, "joint_a", Dyn(10, 0));
             var jointB = Phys2d.Body(world, "joint_b", Dyn(12, 0));
-            staleJointRef = Phys2d.Joint(world, "stale_joint", new JointOptions2d {
+            Phys2d.Joint(world, "stale_joint", new JointOptions2d
+            {
                 BodyA = jointA,
                 BodyB = jointB,
                 Kind = new DistanceJoint2d { Length = 2 },
             });
+            staleJointRef = Phys2d.FindJoint(world, "stale_joint");
             var versionedJointA = Phys2d.Body(world, "versioned_joint_a", Dyn(14, 0));
             var versionedJointB = Phys2d.Body(world, "versioned_joint_b", Dyn(16, 0));
-            _ = Phys2d.Joint(world, "versioned_joint", new JointOptions2d {
+            Phys2d.Joint(world, "versioned_joint", new JointOptions2d
+            {
                 Version = 1,
                 BodyA = versionedJointA,
                 BodyB = versionedJointB,
@@ -81,11 +86,12 @@ class TestPhysicsBox2dLifetime : IGame
                 CollideConnected = false,
             });
             var chainBody = Phys2d.Body(world, "chain_body", new BodyOptions2d { Type = Phys2dBodyType.Static, Position = new Vec2(0, -2) });
-            staleChainRef = Phys2d.Chain(chainBody, "terrain", [new Vec2(-2, 0), new Vec2(-1, 0), new Vec2(1, 0), new Vec2(2, 0)], new ChainOptions2d { Version = 1 });
+            Phys2d.Chain(chainBody, "terrain", [new Vec2(-2, 0), new Vec2(-1, 0), new Vec2(1, 0), new Vec2(2, 0)], new ChainOptions2d { Version = 1 });
+            staleChainRef = Phys2d.FindChain(chainBody, "terrain");
             _ = Phys2d.Body(world, "hash_body", Dyn(-1, 0));
             _ = Phys2d.Body(world, "explicit_body", Dyn(-3, 0, 1));
             var versionedShapeBody = Phys2d.Body(world, "versioned_shape", new BodyOptions2d { Type = Phys2dBodyType.Static, Position = new Vec2(-5, 0) });
-            _ = Phys2d.Shape(versionedShapeBody, "solid", new BoxShape2d { HalfSize = new Vec2(0.2f, 0.2f) }, new ShapeOptions
+            Phys2d.Shape(versionedShapeBody, "solid", new BoxShape2d { HalfSize = new Vec2(0.2f, 0.2f) }, new ShapeOptions
             {
                 Version = 1,
                 ContactEvents = false,
@@ -95,28 +101,29 @@ class TestPhysicsBox2dLifetime : IGame
             });
 
             var wall = Phys2d.Body(world, "wall", new BodyOptions2d { Type = Phys2dBodyType.Static, Position = new Vec2(0, 0) });
-            _ = Phys2d.Shape(wall, "solid", new BoxShape2d { HalfSize = new Vec2(0.3f, 0.3f) }, new ShapeOptions { ContactEvents = true, MaterialName = "wall", MaterialId = 10 });
+            Phys2d.Shape(wall, "solid", new BoxShape2d { HalfSize = new Vec2(0.3f, 0.3f) }, new ShapeOptions { ContactEvents = true, MaterialName = "wall", MaterialId = 10 });
             var crate = Phys2d.Body(world, "crate", Dyn(0, 0));
-            _ = Phys2d.Shape(crate, "solid", new BoxShape2d { HalfSize = new Vec2(0.2f, 0.2f) }, new ShapeOptions { ContactEvents = true, MaterialName = "crate", MaterialId = 11 });
+            Phys2d.Shape(crate, "solid", new BoxShape2d { HalfSize = new Vec2(0.2f, 0.2f) }, new ShapeOptions { ContactEvents = true, MaterialName = "crate", MaterialId = 11 });
 
             var sensor = Phys2d.Body(world, "sensor", new BodyOptions2d { Type = Phys2dBodyType.Static, Position = new Vec2(1, 0) });
-            _ = Phys2d.Shape(sensor, "zone", new BoxShape2d { HalfSize = new Vec2(0.3f, 0.3f) }, new ShapeOptions { Sensor = true, SensorEvents = true, MaterialName = "zone", MaterialId = 12 });
+            Phys2d.Shape(sensor, "zone", new BoxShape2d { HalfSize = new Vec2(0.3f, 0.3f) }, new ShapeOptions { Sensor = true, SensorEvents = true, MaterialName = "zone", MaterialId = 12 });
             var visitor = Phys2d.Body(world, "visitor", Dyn(1, 0));
-            _ = Phys2d.Shape(visitor, "solid", new BoxShape2d { HalfSize = new Vec2(0.2f, 0.2f) }, new ShapeOptions { SensorEvents = true, MaterialName = "visitor", MaterialId = 13 });
+            Phys2d.Shape(visitor, "solid", new BoxShape2d { HalfSize = new Vec2(0.2f, 0.2f) }, new ShapeOptions { SensorEvents = true, MaterialName = "visitor", MaterialId = 13 });
 
-            _ = Phys2d.Step(world, 1.0f / 60.0f);
+            Phys2d.Step(world, 1.0f / 60.0f);
         }
         else if (frame == 2)
         {
             Phys2d.Begin(world, prune: false);
             Phys2d.SetVelocity(recreateRef ?? throw new Exception("no recreate ref"), new Vec2(5, 0), 0);
             var recreated = Phys2d.Body(world, "recreate", Dyn(3, 0, 2));
-            _ = Phys2d.Shape(recreated, "solid", new BoxShape2d { HalfSize = new Vec2(0.1f, 0.1f) }, new ShapeOptions { });
+            Phys2d.Shape(recreated, "solid", new BoxShape2d { HalfSize = new Vec2(0.1f, 0.1f) }, new ShapeOptions { });
             _ = Phys2d.Body(world, "hash_body", Dyn(-2, 0));
             _ = Phys2d.Body(world, "explicit_body", Dyn(-4, 0, 1));
             var versionedJointA = Phys2d.Body(world, "versioned_joint_a", Dyn(14, 0));
             var versionedJointB = Phys2d.Body(world, "versioned_joint_b", Dyn(16, 0));
-            var versionedJoint = Phys2d.Joint(world, "versioned_joint", new JointOptions2d {
+            Phys2d.Joint(world, "versioned_joint", new JointOptions2d
+            {
                 Version = 1,
                 BodyA = versionedJointA,
                 BodyB = versionedJointB,
@@ -124,7 +131,7 @@ class TestPhysicsBox2dLifetime : IGame
                 CollideConnected = true,
             });
             var versionedShapeBody = Phys2d.Body(world, "versioned_shape", new BodyOptions2d { Type = Phys2dBodyType.Static, Position = new Vec2(-5, 0) });
-            var versionedShape = Phys2d.Shape(versionedShapeBody, "solid", new BoxShape2d { HalfSize = new Vec2(0.5f, 0.2f) }, new ShapeOptions
+            Phys2d.Shape(versionedShapeBody, "solid", new BoxShape2d { HalfSize = new Vec2(0.5f, 0.2f) }, new ShapeOptions
             {
                 Version = 1,
                 ContactEvents = true,
@@ -132,14 +139,16 @@ class TestPhysicsBox2dLifetime : IGame
                 PreSolve = true,
                 SensorEvents = true,
             });
-            _ = Phys2d.Step(world, 1.0f / 60.0f);
+            Phys2d.Step(world, 1.0f / 60.0f);
             var recreatedPoseOrNull = BodyStateOf(world, "recreate");
             Check.That(recreatedPoseOrNull is { } recreatedPose && Math.Abs(recreatedPose.Velocity.X) <= 0.001f, "stale command mutated recreated body");
             var hashPoseOrNull = BodyStateOf(world, "hash_body");
             Check.That(hashPoseOrNull is { } hashPose && hashPose.Position.X >= -2.01f && hashPose.Position.X <= -1.99f, "a new Position did not make the body anew");
             var explicitPoseOrNull = BodyStateOf(world, "explicit_body");
             Check.That(explicitPoseOrNull is { } explicitPose && explicitPose.Position.X >= -4.01f && explicitPose.Position.X <= -3.99f, "a new Position did not make the body anew because its Version was the same");
+            var versionedJoint = Phys2d.FindJoint(world, "versioned_joint") ?? throw new Exception("no versioned joint");
             Check.That(Phys2d.JointInfo(versionedJoint).View.B == "versioned_joint_b", "the joint is gone after a new CollideConnected");
+            var versionedShape = Phys2d.FindShape(versionedShapeBody, "solid") ?? throw new Exception("no versioned shape");
             var versionedInfo = Phys2d.ShapeInfo(versionedShape);
             var width = versionedInfo.Bounds.Max.X - versionedInfo.Bounds.Min.X;
             Check.That(width >= 0.95f && width <= 1.05f, $"a new form did not make the shape anew because its Version was the same: width {width}, want 1");
@@ -152,7 +161,7 @@ class TestPhysicsBox2dLifetime : IGame
             Phys2d.Begin(world);
             // A body that goes in the Step takes its commands with it
             Phys2d.SetVelocity(keptRef ?? throw new Exception("no kept ref"), new Vec2(4, 0), 0);
-            _ = Phys2d.Step(world, 1.0f / 60.0f);
+            Phys2d.Step(world, 1.0f / 60.0f);
             Check.That(BodyStateOf(world, "kept") == null, "prune=true did not remove undeclared body");
             var sawContactEnd = false;
             foreach (var e in Phys2d.Contacts(world, Phys2dEventKind.End))

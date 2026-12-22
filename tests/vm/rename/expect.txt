@@ -1,0 +1,2 @@
+Child.csproj starts again, because its state can not go on: there is no game Child any more
+PASS

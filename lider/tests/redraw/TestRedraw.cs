@@ -68,12 +68,12 @@ class TestRedraw : IGame
         if (typedAt == 0)
         {
             Ed.Step();
-            _ = drawing.Warm.Prepare(doc, text, log);
+            Ed.Prepare(drawing.Warm, text, log);
             // One more frame without a new glyph, and the atlas is complete
             if (text.Version == lastVersion)
             {
-                _ = part.Prepare(doc, text, log);
-                _ = drawing.Closing.Prepare(doc, text, log);
+                Ed.Prepare(part, text, log);
+                Ed.Prepare(drawing.Closing, text, log);
                 drawing.ClosingFace = drawing.Closing.FaceTexture;
                 typedAt = frames + 1;
             }
@@ -82,9 +82,9 @@ class TestRedraw : IGame
         }
         if (frames == typedAt)
         {
-            doc.Type("1");
+            Ed.Put(doc, "1");
             Ed.Step();
-            _ = part.Prepare(doc, text, log);
+            Ed.Prepare(part, text, log);
             Test.Check(text.Version == lastVersion, "typing drew a new glyph");
             Test.Check(part.RedrawnLines == 1, $"typing one character redrew {part.RedrawnLines} lines (-1 is all)");
             CompareWithWhole(drawing, "test_redraw_full");
@@ -92,9 +92,9 @@ class TestRedraw : IGame
         }
         if (comparedAt > 0)
             drawing.Closing.Declare(text);
-        _ = part.Prepare(doc, text, log);
+        Ed.Prepare(part, text, log);
         if (drawing.Whole is { } whole)
-            _ = whole.Prepare(doc, text, log);
+            Ed.Prepare(whole, text, log);
         if (!reads.Done())
             return;
         if (comparedAt == 0)
@@ -105,11 +105,11 @@ class TestRedraw : IGame
         else if (scrolledAt == 0 && frames >= comparedAt + LongTime)
         {
             Test.Check(drawing.Closing.FaceTexture == drawing.ClosingFace, "the textures of a panel kept by Declare were dropped");
-            var top = Ed.FirstLine(doc.Id);
-            Ed.Scroll(doc.Id, -1.3f);
+            var top = Ed.FirstLine(doc.View);
+            Ed.Scroll(doc.View, -1.3f);
             Ed.Step();
-            _ = part.Prepare(doc, text, log);
-            Test.Check(Ed.FirstLine(doc.Id) > top, "scrolling did not move the view");
+            Ed.Prepare(part, text, log);
+            Test.Check(Ed.FirstLine(doc.View) > top, "scrolling did not move the view");
             Test.Check(part.RedrawnLines >= 0, "scrolling redrew everything");
             CompareWithWhole(drawing, "test_redraw_scrolled");
             scrolledAt = frames;
@@ -131,17 +131,17 @@ class TestRedraw : IGame
         {
             Text = text,
             Doc = doc,
-            Warm = PanelView.Make("test_redraw_warm", doc.Id),
-            Part = PanelView.Make("test_redraw_partial", doc.Id),
-            Closing = PanelView.Make("test_redraw_closing", doc.Id),
+            Warm = PanelView.Make("test_redraw_warm", doc),
+            Part = PanelView.Make("test_redraw_partial", doc),
+            Closing = PanelView.Make("test_redraw_closing", doc),
         };
     }
 
     // Draws another board from scratch and asks for the pixels of it and of the one that redraws a part
     void CompareWithWhole(Drawing drawing, string key)
     {
-        var whole = PanelView.Make(key, drawing.Doc.Id);
-        _ = whole.Prepare(drawing.Doc, drawing.Text, log);
+        var whole = PanelView.Make(key, drawing.Doc);
+        Ed.Prepare(whole, drawing.Text, log);
         Test.Check(whole.RedrawnLines == -1, "a new panel did not draw everything");
         drawing.Whole = whole;
         reads.AskLayers(drawing.Part, whole);

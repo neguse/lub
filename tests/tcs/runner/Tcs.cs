@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using Bind;
 using Common;
@@ -7,11 +8,15 @@ using Parse;
 
 namespace TcsTests;
 
-// tcs, as the tests use it: a file is a program together with the library.
-sealed class Tcs(IEnumerable<SourceText> library)
+// tcs, as the tests use it: a file is a program together with the library. With goesOn, a program is read by a Binder that has read another one, as
+// after an edit: with a large library that is most of the work of a program.
+sealed class Tcs(IEnumerable<SourceText> library, bool goesOn = false)
 {
     // The library is read once. The file that a test is about comes behind it.
-    readonly Parsed[] system = library.Select((file, number) => Parser.Parse(number, new SourceFile(file.Path, file.Text, true))).ToArray();
+    readonly Parsed[] system = library.Select((file, number) => Parser.Parse(number, new SourceFile(file.Path, file.Text, file.IsLibrary))).ToArray();
+
+    // With the most files that a program of it has had.
+    readonly ConcurrentBag<(Binder Binder, int Count)> binders = [];
 
     public static bool IsLibrary(string path) => path.EndsWith(".ref.cs");
 
@@ -35,10 +40,24 @@ sealed class Tcs(IEnumerable<SourceText> library)
     public IReadOnlyList<Mistake> Check(string text, bool isLibrary) => Check(With(new SourceText("", text, isLibrary)));
 
     // What tcs says about the program. What it takes has to be sound as well.
-    public IReadOnlyList<Mistake> Check(TinySystem.List<Parsed> files)
+    public IReadOnlyList<Mistake> Check(TinySystem.List<Parsed> files) => Check(files, new Binder { });
+
+    // Gives `look` what the program means, or says what is wrong with it.
+    public IReadOnlyList<Mistake> Look(TinySystem.List<Parsed> files, Action<Steps> look)
+    {
+        var (binder, count) = binders.TryTake(out var other) ? other : (new Binder { IsTold = true }, 0);
+        // To a Binder, a file that is gone is an empty one.
+        while (files.Count < count) files.Add(Parser.Parse(files.Count, new SourceFile("", "", false)));
+        var mistakes = Check(files, binder);
+        if (mistakes.Count == 0) look(binder.Kept!);
+        if (goesOn) binders.Add((binder, files.Count));
+        return mistakes;
+    }
+
+    static IReadOnlyList<Mistake> Check(TinySystem.List<Parsed> files, Binder binder)
     {
         var mistakes = new List<Mistake>();
-        switch (new Binder { }.Bind(files))
+        switch (binder.Bind(files))
         {
             case Refused refused:
                 foreach (var error in refused.Errors)

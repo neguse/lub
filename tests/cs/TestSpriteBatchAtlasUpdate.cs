@@ -13,7 +13,8 @@ class TestSpriteBatchAtlasUpdate : IGame
 
     public void Init()
     {
-        App.Config(new ConfigOptions {
+        App.Config(new ConfigOptions
+        {
             Width = 320,
             Height = 180,
         });
@@ -41,7 +42,7 @@ class TestSpriteBatchAtlasUpdate : IGame
             batch.Quad(atlas, new Rect(1, 0, 1, 1), 2, 0, 2, 2);
             batch.Flush();
             Gfx.EndPass();
-            _ = Gfx.RequestRead("sb_update_rb", rt, 1);
+            Gfx.RequestRead("sb_update_rb", rt, 1);
         }
         if (Gfx.TakeRead("sb_update_rb") is { } read)
         {

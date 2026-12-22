@@ -89,7 +89,7 @@ class TestRelayout : IGame
             List<string> tabs = [];
             for (var i = 0; i < window.Code().Tabs.Count; i++)
             {
-                var p = window.Code().Tabs[i].Path;
+                var p = window.Code().Tabs[i].Path();
                 tabs.Add($"{(i == window.Code().Tab ? "*" : "")}{p.Slice((p.LastIndexOrNull("/") ?? -1) + 1)}");
             }
             s = $"{s}[{tabs.Join(" ")}] ";

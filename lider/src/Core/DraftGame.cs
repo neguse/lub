@@ -55,14 +55,15 @@ class DraftGame
 
     // Gives the app the unsaved texts whose typing has paused for Settle seconds, and the files on the disk again once they are saved.
     // dir is the directory of the game
-    public void PassTexts(string dir, float dt, Dictionary<string, Document> docs)
+    public void PassTexts(string dir, float dt, List<Document> docs)
     {
         if (Version.Ref is not { } app)
             return;
-        foreach (var (path, doc) in docs.Pairs())
+        foreach (var doc in docs)
         {
+            var path = doc.Path();
             // A doc without a name is no source of the game
-            if (doc.Path == "")
+            if (path == "")
                 continue;
             // The path as the build of the game names it
             var source = Paths.From(dir, path);

@@ -12,17 +12,13 @@ static class Session
     // Seconds allowed between writing and reading
     public const float Seconds = 10;
 
-    // View ids and top lines (from 1) of restored tabs. Applied by ScrollTops once the line height is known
-    static readonly List<int> topIds = [];
-    static readonly List<int> topLines = [];
-
     static string PathIn(Workspace w)
     {
         return $"{w.Root}/.lub/lider-session.txt";
     }
 
     // Line 1 is "<Sys.Seconds when written> <index of the focused window>".
-    // Per window, "window <shown tab> <width> <height> <scale> <whether the size was set>", followed per tab by "tab <line> <column> <top line> <path from Root>" (line and column from 0, top line from 1)
+    // Per window, "window <shown tab> <width> <height> <scale> <whether the size was set>", followed per tab by "tab <line> <column> <top line> <path>" (line and column from 0, top line from 1)
     public static void Save(Workspace w, float now)
     {
         List<string> lines = [$"{now} {(w.FocusWindow is { } focusWindow ? w.Windows().IndexOrNull(item => item == focusWindow) ?? -1 : -1)}"];
@@ -30,7 +26,7 @@ static class Session
         {
             lines.Add($"window {window.Code().Tab} {window.WidthPx} {window.HeightPx} {window.Scale} {(window.Sized ? 1 : 0)}");
             foreach (var doc in window.Code().Tabs)
-                lines.Add($"tab {doc.Line()} {doc.Col()} {EditorHost.FirstLine(doc.Id)} {w.Relative(doc.Path)}");
+                lines.Add($"tab {doc.Line()} {doc.Col()} {doc.View.FirstVisibleLine()} {doc.Path()}");
         }
         _ = Io.SaveText(PathIn(w), lines.Join("\n"));
     }
@@ -42,7 +38,7 @@ static class Session
         var path = PathIn(w);
         if (Io.LoadText(path).Text is not { } text || text == "")
             return false;
-        EditorHost.RemoveFile(path);
+        _ = Io.Remove(path);
         var lines = text.SplitBy("\n");
         var head = lines[0].SplitBy(" ");
         if (head.Count != 2 || head[0].ToFloatOrNull() is not { } at || head[1].ToIntOrNull() is not { } focus || now < at || now - at > Seconds)
@@ -63,15 +59,14 @@ static class Session
             if (f[0] == "tab" && f.Count >= 5 && f[4] != "")
             {
                 // The path may contain spaces
-                var rel = f[4];
+                var file = f[4];
                 for (var k = 5; k < f.Count; k++)
-                    rel = $"{rel} {f[k]}";
-                // Files outside Root are written with their path as is
-                if (w.Open(rel.StartsWith("/") ? rel : w.PathOf(rel)) is not { } doc)
+                    file = $"{file} {f[k]}";
+                if (!Paths.Exists(file))
                     continue;
+                var doc = w.Open(file);
                 doc.MoveTo(f[1].ToIntOrNull() ?? 0, f[2].ToIntOrNull() ?? 0);
-                topIds.Add(doc.Id);
-                topLines.Add(f[3].ToIntOrNull() ?? 0);
+                doc.View.ScrollToTop(f[3].ToIntOrNull() ?? 1);
                 docs.Add(doc);
             }
             if (f[0] != "window")
@@ -98,14 +93,5 @@ static class Session
         if (w.CodeScreen.Windows.Count > 0)
             w.FocusWindow = w.CodeScreen.Windows[focused];
         return true;
-    }
-
-    // Scrolls restored tabs to their top lines (once, after the editor's line height is known)
-    public static void ScrollTops()
-    {
-        for (var i = 0; i < topIds.Count; i++)
-            EditorHost.ScrollToLine(topIds[i], topLines[i]);
-        topIds.Clear();
-        topLines.Clear();
     }
 }

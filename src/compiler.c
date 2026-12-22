@@ -3,13 +3,15 @@
 // and take the answer in memory.
 #include "compiler.h"
 #include "tcs-runtime/tcs.h"
+#include <SDL3/SDL_thread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 struct Compiler {
   TcsHeap *heap;
-  bool built; // tcs has got files
+  bool built;           // tcs has got files
+  SDL_Thread *clearing; // uses the heap until it has ended
   // The request that runs
   const SourceText *changed;
   int32_t changed_count;
@@ -153,9 +155,26 @@ NATIVE(Machine_Host_SetExitCode) {
 
 Compiler *compiler_new(void) { return (Compiler *)calloc(1, sizeof(Compiler)); }
 
+static int clear(void *heap) {
+  tcs_clear((TcsHeap *)heap);
+  return 0;
+}
+
+static void begin_clearing(Compiler *c) {
+  c->clearing = SDL_CreateThread(clear, "lub tcs clear", c->heap);
+  if (!c->clearing) // the web has no threads
+    tcs_clear(c->heap);
+}
+
+static void end_clearing(Compiler *c) {
+  SDL_WaitThread(c->clearing, NULL);
+  c->clearing = NULL;
+}
+
 void compiler_free(Compiler *c) {
   if (!c)
     return;
+  end_clearing(c);
   tcs_heap_free(c->heap);
   forget_answer(c);
   free(c->texts);
@@ -183,6 +202,7 @@ static void stopped(Compiler *c) {
 }
 
 Build compiler_build(Compiler *c, const SourceText *changed, int32_t count) {
+  end_clearing(c);
   forget_answer(c);
   c->changed = changed;
   c->changed_count = count;
@@ -190,10 +210,12 @@ Build compiler_build(Compiler *c, const SourceText *changed, int32_t count) {
   c->exit_code = 0;
   bool is_first = !c->built;
   c->built = true;
-  if (!c->heap)
-    c->heap = tcs_heap_new(&tcs_program, c);
+  if (!c->heap && (c->heap = tcs_heap_new(&tcs_program, c)))
+    tcs_clear_later(c->heap);
   if (!c->heap || (is_first && !tcs_start(c->heap)) || !tcs_main(c->heap))
     stopped(c);
+  else
+    begin_clearing(c);
   c->changed = NULL;
   c->changed_count = 0;
   bool is_good = c->built && c->exit_code == 0;

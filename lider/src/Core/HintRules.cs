@@ -71,7 +71,7 @@ class HintContext
 
 static class HintRules
 {
-    public static List<Hint> For(HintContext c)
+    public static List<Hint> For(HintContext c, Keymap keys)
     {
         List<Hint> hints = [];
         var press = c.Vr ? new Hint { Icon = HintIcon.Trigger, Key = "R", Label = "" } : new Hint { Icon = HintIcon.MouseLeft, Key = "", Label = "" };
@@ -98,32 +98,32 @@ static class HintRules
                     hints.Add(new Hint
                     {
                         Icon = HintIcon.KeyCap,
-                        Key = KeysOf(["search:open"]),
+                        Key = KeysOf(keys, ["search:open"]),
                         Label = "file と宣言と命令を探す",
                     });
                     hints.Add(new Hint
                     {
                         Icon = HintIcon.KeyCap,
-                        Key = KeysOf(["code:go-to-definition", "code:back"]),
+                        Key = KeysOf(keys, ["code:go-to-definition", "code:back"]),
                         Label = "定義へ飛ぶ・戻る",
                     });
-                    hints.Add(new Hint { Icon = HintIcon.KeyCap, Key = KeysOf(["tab:next"]), Label = "隣のタブへ" });
+                    hints.Add(new Hint { Icon = HintIcon.KeyCap, Key = KeysOf(keys, ["tab:next"]), Label = "隣のタブへ" });
                     hints.Add(new Hint
                     {
                         Icon = HintIcon.KeyCap,
-                        Key = KeysOf(["tab:move-left", "tab:move-right"]),
+                        Key = KeysOf(keys, ["tab:move-left", "tab:move-right"]),
                         Label = "タブを隣の窓へ移す",
                     });
                     hints.Add(new Hint
                     {
                         Icon = HintIcon.KeyCap,
-                        Key = KeysOf(["window:focus-left", "window:focus-right", "window:focus-up", "window:focus-down"]),
+                        Key = KeysOf(keys, ["window:focus-left", "window:focus-right", "window:focus-up", "window:focus-down"]),
                         Label = "隣のウィンドウへ",
                     });
                     hints.Add(new Hint
                     {
                         Icon = HintIcon.KeyCap,
-                        Key = KeysOf(["window:close"]),
+                        Key = KeysOf(keys, ["window:close"]),
                         Label = "タブを閉じる",
                     });
                 }
@@ -176,13 +176,13 @@ static class HintRules
                     hints.Add(new Hint
                     {
                         Icon = HintIcon.KeyCap,
-                        Key = KeysOf(["search:open"]),
+                        Key = KeysOf(keys, ["search:open"]),
                         Label = "file と宣言と命令を探す",
                     });
                     hints.Add(new Hint
                     {
                         Icon = HintIcon.KeyCap,
-                        Key = KeysOf(["focus:game"]),
+                        Key = KeysOf(keys, ["focus:game"]),
                         Label = "ゲームを触る",
                     });
                 }
@@ -192,37 +192,37 @@ static class HintRules
         hints.Add(c.Vr ? new Hint { Icon = HintIcon.Face, Key = "X", Label = tree } : new Hint
         {
             Icon = HintIcon.KeyCap,
-            Key = KeysOf(["inspector:toggle"]),
+            Key = KeysOf(keys, ["inspector:toggle"]),
             Label = tree,
         });
         if (!c.Vr)
             hints.Add(new Hint
             {
                 Icon = HintIcon.KeyCap,
-                Key = KeysOf(["window:zen"]),
+                Key = KeysOf(keys, ["window:zen"]),
                 Label = c.Zen ? "窓を元の大きさに戻す" : "窓を画面いっぱいに広げる",
             });
         if (!c.Vr)
             hints.Add(new Hint
             {
                 Icon = HintIcon.KeyCap,
-                Key = KeysOf(["game:pause"]),
+                Key = KeysOf(keys, ["game:pause"]),
                 Label = c.Paused ? "ゲームを続ける" : "ゲームを止める",
             });
         if (!c.Vr)
             hints.Add(new Hint
             {
                 Icon = HintIcon.KeyCap,
-                Key = KeysOf(["game:restart"]),
+                Key = KeysOf(keys, ["game:restart"]),
                 Label = "ゲームを最初から作り直す",
             });
         if (!c.Vr && c.Errors)
-            hints.Add(new Hint { Icon = HintIcon.KeyCap, Key = KeysOf(["code:next-error"]), Label = "エラーの行へ" });
+            hints.Add(new Hint { Icon = HintIcon.KeyCap, Key = KeysOf(keys, ["code:next-error"]), Label = "エラーの行へ" });
         if (c.Paused)
             hints.Add(c.Vr ? new Hint { Icon = HintIcon.StickLeftRight, Key = "L", Label = "1 frame 戻す・進める" } : new Hint
             {
                 Icon = HintIcon.KeyCap,
-                Key = KeysOf(["game:step-back", "game:step-forward"]),
+                Key = KeysOf(keys, ["game:step-back", "game:step-forward"]),
                 Label = "1 frame 戻す・進める",
             });
         // Lines for commands with no key assigned are not shown
@@ -235,13 +235,13 @@ static class HintRules
 
     // How the keys assigned to commands are written in hints ("" if none is assigned).
     // Arrows with the same modifiers are combined into one ("Alt+←→"), keys without modifiers are joined with "/", and the others with spaces
-    static string KeysOf(List<string> names)
+    static string KeysOf(Keymap keys, List<string> names)
     {
         var text = "";
         var last = "";
         foreach (var name in names)
         {
-            var shown = Keymap.ShownOf(name);
+            var shown = keys.ShownOf(name);
             if (shown == "")
                 continue;
             var parts = shown.SplitBy("+");

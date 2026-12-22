@@ -115,8 +115,8 @@ class TestRotationConvention : IGame
                     Position = new Vec3(2, 3, 4),
                     Rotation = new Quat(q.X, q.Y, q.Z, q.W),
                 });
-                _ = Phys3d.Shape(body, "offset", new SphereShape3d { Radius = 0.05f, Center = new Vec3(p.X, p.Y, p.Z) }, new ShapeOptions { });
-                _ = Phys3d.Step(w, 1.0f / 60.0f);
+                Phys3d.Shape(body, "offset", new SphereShape3d { Radius = 0.05f, Center = new Vec3(p.X, p.Y, p.Z) }, new ShapeOptions { });
+                Phys3d.Step(w, 1.0f / 60.0f);
                 var pose = Phys3d.BodyState(body);
                 Near(Renderer3d.PoseMat(pose).MulPoint(p), expected, "PoseMat differs from physics rotation");
                 var hit = Phys3d.Raycast(w, new Vec3(expected.X, expected.Y, expected.Z - 0.5f), new Vec3(0, 0, 1), CollisionFilter.Default);
