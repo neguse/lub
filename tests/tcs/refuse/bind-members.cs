@@ -263,3 +263,33 @@ static class Vecs
     static void H(Vec a) { a -= a; } //! -
     static void I(Vec a, float b) { b *= a; } //! *
 }
+//---- a static that reads one further down
+record struct Vec(int X, int Y);
+class Bat { public Vec At = Sizes.Small; }
+static class Sizes
+{
+    static readonly Vec big = new Vec(Small.X, 3); //! put it above
+    static List<Bat> all = [];
+    public static readonly Vec Small = new Vec(1, 2);
+    static readonly Vec wide = new Vec(Small.X, 3);
+}
+//---- a static whose objects read one further down
+record struct Vec(int X, int Y);
+class Bat { public Vec At = Sizes.Small; }
+static class Sizes
+{
+    static List<Bat> all = [new Bat { }]; //! put it above
+    public static readonly Vec Small = new Vec(1, 2);
+    static List<Bat> others = [new Bat { }];
+}
+//---- statics of two types that read each other
+record struct Vec(int X, int Y);
+static class Caves
+{
+    public static readonly Vec Size = new Vec(Rooms.Door.X, 1); //! put them all into one type
+    public static readonly Vec Least = new Vec(1, 1);
+}
+static class Rooms
+{
+    public static readonly Vec Door = new Vec(Caves.Least.X, 1); //! put them all into one type
+}

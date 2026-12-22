@@ -222,7 +222,9 @@ static class Expressions
                     return Operands.Of(at, value.Type, Writer.After(first, new Conditional(new IsCase(held, 1), held, Conversions.To(body, right, value.Type))));
                 if (!Conversions.Can(body, right, inside) && right.Form is Typed typed && Conversions.CanChange(body.Contents, inside, typed.Type))
                     return Operands.Of(at, typed.Type, Writer.After(first, new Conditional(new IsCase(held, 1), Conversions.Change(body, at, content, inside, typed.Type), typed.Code)));
-                return Operands.Of(at, inside, Writer.After(first, new Conditional(new IsCase(held, 1), content, Conversions.To(body, right, inside))));
+                var rest = Conversions.To(body, right, inside);
+                if (!Conversions.Can(body, right, inside)) return Operands.Fail(at);
+                return Operands.Of(at, inside, Writer.After(first, new Conditional(new IsCase(held, 1), content, rest)));
         }
         throw new Exception("neither a value nor a throw");
     }
