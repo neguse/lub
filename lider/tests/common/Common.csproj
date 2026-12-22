@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- What the tests of lider share, with the sources of lider. The .csproj of each test takes both in from here. -->
+  <ItemGroup>
+    <ProjectReference Include="../../src/Lider.csproj" Lub="Source" />
+  </ItemGroup>
+</Project>

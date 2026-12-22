@@ -4,7 +4,7 @@ using Lub;
 
 namespace LiderCore;
 
-static class Keys
+static class UsLayout
 {
     // The keys that type a character, and their characters without and with Shift in the same order
     static readonly List<Key> typing = [
@@ -18,6 +18,6 @@ static class Keys
     const string Shifted = "ABCDEFGHIJKLMNOPQRSTUVWXYZ!@#$%^&*() _+{}|:\"~<>?";
 
     // The character the key types (0 for a key without one)
-    public static int UsCode(Key key, bool shift) =>
+    public static int Code(Key key, bool shift) =>
         typing.IndexOrNull(typed => typed == key) is { } at ? (shift ? Shifted : Plain).ByteAt(at) : 0;
 }
