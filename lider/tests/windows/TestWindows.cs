@@ -25,7 +25,7 @@ class TestWindows : IGame
         lider.Init(320, 180);
         // Put the inspector away so the first code window is at the head of the row
         lider.Inspector().Shown = false;
-        lider.Arrange(Lider.Overlay);
+        lider.Arrange(Arrangements.Overlay);
     }
 
     public void Frame(float dt)

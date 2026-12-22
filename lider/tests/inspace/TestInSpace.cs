@@ -91,7 +91,7 @@ class TestInSpace : IGame
                 // Restoring the recorded arrangement places it in Space
                 lider.Arrange("spaced");
                 Test.Check(w.InSpace == back && w.ScreenOf(back) == null, "the arrangement did not put the game in the space");
-                lider.Arrange(Lider.SideBySide);
+                lider.Arrange(Arrangements.SideBySide);
                 Test.Check(w.InSpace == null && backdrop.Windows[0] == back, "side-by-side did not take the game out of the space");
                 Test.Pass();
                 break;

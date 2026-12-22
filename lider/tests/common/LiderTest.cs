@@ -18,7 +18,7 @@ class LiderTest
         lider.Init();
         Ed.Use(Work().Editor);
         if (overlay)
-            Arrange(Lider.Overlay);
+            Arrange(Arrangements.Overlay);
     }
 
     public void Frame(float dt) => lider.Frame(dt);
@@ -67,8 +67,8 @@ class LiderTest
     // The screen that the game is on at first, behind the others
     public Screen Backdrop() => lider.Stage.Backdrop;
     public void Arrange(string name) => Test.Check(lider.Arrange(name), $"there is no arrangement {name}");
-    public string ArrangementName() => lider.ArrangementName;
-    public void SaveArrangement(string name) => lider.SaveArrangement(name);
+    public string ArrangementName() => lider.Arrangements.Current;
+    public void SaveArrangement(string name) => lider.RecordArrangement(name);
     // Whether the code windows are on the backdrop, beside the game
     public bool Tiled() => lider.Stage.Tiled();
     public void MoveToNextScreen(Window window) => lider.Stage.MoveToNextScreen(window);

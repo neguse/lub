@@ -38,6 +38,9 @@ class Lider : IGame
     public CodePanels Panels = new CodePanels { };
     public Titles Titles = new Titles { };
     public Picks Picks = new Picks { };
+    public Arrangements Arrangements = new Arrangements { };
+    SavedStates States = new SavedStates { };
+    KeyFile Keys = new KeyFile { };
     public Effects Effects = new Effects { };
     public RecordingLog Log = new RecordingLog { };
     public Fonts Fonts = new Fonts { };
@@ -136,9 +139,9 @@ class Lider : IGame
         SetHidden(true);
         if (Options.Active)
             FocusCode();
-        BuiltinArrangements(work);
-        // At startup use the side-by-side arrangement
-        _ = Arrange(SideBySide);
+        Arrangements.Init(work, Stage.Backdrop);
+        ListCommands();
+        _ = Arrange(Arrangements.SideBySide);
         if (work.Drafts is { } drafts)
             drafts.Restore(work);
         // If lider started over (a change of its own code that its state cannot live on in), restore the panels from before that
@@ -379,7 +382,11 @@ class Lider : IGame
         // While waiting for a key, bind it to the selected command
         if (Search.KeyFor() is { } command)
         {
-            TakeKey(w, command, pressedKey);
+            var refused = KeyFile.Take(w.Editor, command, pressedKey);
+            if (refused != "")
+                Search.Prompt = refused;
+            else
+                Search.Cancel(w);
             return true;
         }
         // The key that moves focus to the game works even while search is shown (search is closed)
@@ -423,15 +430,15 @@ class Lider : IGame
             case AskedName asked:
                 switch (asked)
                 {
-                    case AskedName.Command: Search.Ask(w, KeyPrompt(text), new AskedKey(text)); break;
-                    case AskedName.Arrangement: SaveArrangement(text); break;
+                    case AskedName.Command: Search.Ask(w, KeyFile.PromptFor(w.Editor.Keymap, text), new AskedKey(text)); break;
+                    case AskedName.Arrangement: RecordArrangement(text); break;
                     case AskedName.State: SaveState(text); break;
                 }
                 break;
             case AskedValue asked:
                 SetValue(asked.Path, text);
                 break;
-            // TakeKey answers this one
+            // KeyFile takes the key for this one
             case AskedKey:
                 break;
         }
@@ -523,22 +530,53 @@ class Lider : IGame
         Stage.Work.FocusWindow = window;
     }
 
-    // All commands of lider (those of the editor are in EditorCommands)
+    // The commands of lider with the arrangements and the states that have a name now
     List<Command> commands = [];
 
-    // Lists the commands (again after an arrangement or a state got a name)
     void ListCommands()
     {
-        commands = [];
-        foreach (var command in Enum.GetValues<LiderCommand>())
-            commands.Add(command);
-        for (var i = 1; i <= 9; i++)
-            commands.Add(new FocusCodeWindow(i));
-        foreach (var arrangement in Arrangements)
-            commands.Add(new GoToArrangement(arrangement.Name));
-        foreach (var name in savedStates)
-            commands.Add(new GoToState(name));
+        commands = LiderCommands.All(Arrangements.All.Select(arrangement => arrangement.Name), States.Names);
         Search.Commands = commands.Select(command => LiderCommands.InfoOf(command));
+    }
+
+    // Puts the windows as in the arrangement of that name (false if there is none)
+    public bool Arrange(string name)
+    {
+        if (Arrangements.Find(name) is not { } arrangement)
+            return false;
+        // The inspector is placed only while it is shown: before, so that the arrangement decides its place, and after, with the size of that place
+        Inspector.Arrange(Stage, Slide.Area != null);
+        arrangement.Apply(Stage.Work);
+        Arrangements.Current = name;
+        Slide.Reset();
+        // At the new place, the windows grow from a small size, the same as when opened
+        Stage.Motions.Clear();
+        Inspector.Arrange(Stage, Slide.Area != null);
+        return true;
+    }
+
+    public void RecordArrangement(string name)
+    {
+        Arrangements.Record(Stage.Work, name);
+        ListCommands();
+    }
+
+    // Records the state of the game under that name. The command state:load:NAME goes back to it
+    public void SaveState(string name)
+    {
+        if (name == "")
+            return;
+        StateNotice = States.Save(Game.Watched(), name);
+        ListCommands();
+    }
+
+    // false if there is no state of that name
+    bool LoadState(string name)
+    {
+        if (States.Load(Game.Watched(), name) is not { } notice)
+            return false;
+        StateNotice = notice;
+        return true;
     }
 
     // The command of a name (null if there is none)
@@ -604,10 +642,7 @@ class Lider : IGame
                 screen.Anchor = screen.Anchor == ScreenAnchor.View ? ScreenAnchor.World : ScreenAnchor.View;
                 return true;
             case LiderCommand.SetKey: Search.Ask(w, "key を変える命令", AskedName.Command); return true;
-            case LiderCommand.ResetKeys:
-                w.Editor.Keymap.Reset();
-                SaveKeys();
-                return true;
+            case LiderCommand.ResetKeys: KeyFile.Reset(w.Editor.Keymap); return true;
             case LiderCommand.ToggleKeyboard: Keyboard.Shown = !Keyboard.Shown; return true;
             case LiderCommand.Pause: Game.TogglePause(); return true;
             case LiderCommand.Restart: Game.Saved.Restart(); return true;
@@ -642,7 +677,7 @@ class Lider : IGame
                 if (w.Focused() is { } moving)
                     Stage.MoveToNextScreen(moving);
                 return true;
-            case LiderCommand.NextArrangement: NextArrangement(); return true;
+            case LiderCommand.NextArrangement: return Arrange(Arrangements.Next());
             case LiderCommand.SaveArrangement: Search.Ask(w, "配置の名前", AskedName.Arrangement); return true;
             case LiderCommand.SaveState: Search.Ask(w, "状態の名前", AskedName.State); return true;
             case LiderCommand.ToggleInspector:
@@ -954,218 +989,8 @@ class Lider : IGame
         DeclareFrame(w, dt);
     }
 
-    // Arrangements: the 2 built-in ones (overlay, side by side) and the ones users recorded. Looked up by name
-    public List<Arrangement> Arrangements = [];
-    // Arrangements recorded by users (written to a file)
-    List<Arrangement> savedArrangements = [];
-    // Name of the arrangement restored last
-    public string ArrangementName = "";
-    // Whether the file of recorded arrangements has been read
-    bool arrangementsLoaded = false;
-    public const string Overlay = "overlay";
-    public const string SideBySide = "side-by-side";
-
-    static string ArrangementsPath(Workspace w)
-    {
-        return $"{w.Root}/.lider/arrangements.txt";
-    }
-
-    // Creates the built-in arrangements (from the screen shapes and positions at startup)
-    void BuiltinArrangements(Workspace w)
-    {
-        // Overlay: the game image fills the display, and the inspector and code panels are overlaid translucently on the code screen in front
-        var overlay = Arrangement.Capture(Overlay, w);
-        // Side by side: the game image on the left, the code panels and inspector stacked on the right
-        var side = Arrangement.Capture(SideBySide, w);
-        Arrangements = [side, overlay];
-        foreach (var a in Arrangements)
-            foreach (var spec in a.Screens)
-            {
-                spec.Windows.Clear();
-                var tiled = a == side;
-                if (spec.Name == Stage.Backdrop.Name)
-                {
-                    // The side-by-side arrangement is placed in the world (in XR it does not follow the head, and you can turn your head to see to the edges)
-                    if (tiled)
-                        spec.Anchor = ScreenAnchor.World;
-                    spec.Layout = tiled ? "MainStack mains=1" : "Even";
-                    spec.Windows.Add("game:saved");
-                    spec.Windows.Add("game:draft");
-                    if (tiled)
-                    {
-                        spec.Windows.Add(Arrangement.AllCode);
-                        spec.Windows.Add("inspector");
-                    }
-                }
-                else if (spec.Name == w.CodeScreen.Name && !tiled)
-                {
-                    spec.Windows.Add("inspector");
-                    spec.Windows.Add(Arrangement.AllCode);
-                }
-            }
-        ArrangementName = Overlay;
-        ListCommands();
-    }
-
-    // Key bindings: users' changes are written to a per-user file (independent of the project), keys.txt in lider's data directory
-    const string KeysPath = "liderdata/keys.txt";
-    bool keysLoaded = false;
-
-    void LoadKeys()
-    {
-        if (keysLoaded)
-            return;
-        var file = Io.LoadText(KeysPath);
-        if (file.Status == IoStatus.Pending)
-            return;
-        keysLoaded = true;
-        if (file.Text is not { } text)
-            return;
-        var keys = Stage.Work.Editor.Keymap;
-        keys.Load(text);
-        // At least one key that brings focus back from the game is always needed
-        if (keys.StrokeOf("focus:game") == "")
-            keys.Bind("f1", "focus:game");
-    }
-
-    void SaveKeys()
-    {
-        _ = Io.SaveText(KeysPath, $"{Stage.Work.Editor.Keymap.Lines().Join("\n")}\n");
-    }
-
-    string KeyPrompt(string name)
-    {
-        var now = Stage.Work.Editor.Keymap.ShownOf(name);
-        return $"{name} の key を押す (今は {(now != "" ? now : "無し")}。Esc でやめる)";
-    }
-
-    // Binds the pressed key to the command that waits for one. Esc cancels. For keys that cannot be bound, shows the reason and keeps waiting
-    void TakeKey(Workspace w, string command, KeyDownEvent pressedKey)
-    {
-        if (pressedKey.Key == Key.Escape || Keymap.NameOf(pressedKey.Key, pressedKey.Plain) is not { } key)
-        {
-            Search.Cancel(w);
-            return;
-        }
-        var stroke = w.Editor.Mods.Stroke(key);
-        if (!Keymap.Assignable(stroke))
-        {
-            Search.Prompt = $"{Keymap.Shown(stroke)} は割り当てられない (Ctrl か Alt を付けた key か、F key)";
-            return;
-        }
-        // Do not let other commands take the key that brings focus back from the game
-        if (command != "focus:game" && w.Editor.Keymap.Binds(stroke, "focus:game"))
-        {
-            Search.Prompt = $"{Keymap.Shown(stroke)} は focus:game の key なので割り当てられない";
-            return;
-        }
-        w.Editor.Keymap.Bind(stroke, command);
-        SaveKeys();
-        Search.Cancel(w);
-    }
-
-    // Reads the file of recorded arrangements once, when it becomes readable. Arrangements with the same name are replaced by the recorded ones
-    void LoadArrangements(Workspace w)
-    {
-        if (arrangementsLoaded)
-            return;
-        var file = Io.LoadText(ArrangementsPath(w));
-        if (file.Status == IoStatus.Pending)
-            return;
-        arrangementsLoaded = true;
-        if (file.Text is not { } text)
-            return;
-        foreach (var a in Arrangement.Read(text))
-            Keep(a);
-        ListCommands();
-    }
-
-    // Adds recorded arrangements to the list (ones with the same name are replaced)
-    void Keep(Arrangement a)
-    {
-        Replace(savedArrangements, a);
-        Replace(Arrangements, a);
-    }
-
-    static void Replace(List<Arrangement> list, Arrangement a)
-    {
-        for (var i = 0; i < list.Count; i++)
-            if (list[i].Name == a.Name)
-            {
-                list[i] = a;
-                return;
-            }
-        list.Add(a);
-    }
-
-    // Restores the named arrangement (false if missing)
-    public bool Arrange(string name)
-    {
-        var w = Stage.Work;
-        foreach (var a in Arrangements)
-        {
-            if (a.Name != name)
-                continue;
-            // The shown inspector is also placed where the arrangement decides
-            Inspector.Arrange(Stage, Slide.Area != null);
-            a.Apply(w);
-            ArrangementName = name;
-            // Reset the sideways view slide when the arrangement changes
-            Slide.Reset();
-            // At the new place, it grows from a small size, the same as when opened
-            Stage.Motions.Clear();
-            Inspector.Arrange(Stage, Slide.Area != null);
-            return true;
-        }
-        return false;
-    }
-
-    // Restores the arrangement after the current one in the list
-    public void NextArrangement()
-    {
-        var at = 0;
-        for (var i = 0; i < Arrangements.Count; i++)
-            if (Arrangements[i].Name == ArrangementName)
-                at = i;
-        if (Arrangements.Count > 0)
-            _ = Arrange(Arrangements[(at + 1) % Arrangements.Count].Name);
-    }
-
-    // Records the current arrangement as name and writes it to the file (overwrites an arrangement with the same name)
-    public void SaveArrangement(string name)
-    {
-        var w = Stage.Work;
-        Keep(Arrangement.Capture(name, w));
-        ArrangementName = name;
-        List<string> lines = [];
-        foreach (var a in savedArrangements)
-            foreach (var line in a.Lines())
-                lines.Add(line);
-        _ = Io.SaveText(ArrangementsPath(w), $"{lines.Join("\n")}\n");
-        ListCommands();
-    }
-
-    // Game states recorded with names (the list index is the record number). Records last until lider is closed
-    List<string> savedStates = [];
-    // Start of the record numbers (a range that does not overlap the recorded frames or the record numbers copied to the draft version)
-    const int StateSlots = 2000000;
     // Reason a state could not be recorded or restored, or a value could not be written (shown in the focused window; cleared the next time it succeeds)
     public string StateNotice = "";
-
-    // Records the game state of the version lider is looking at as name (overwrites if the name exists). Each time, registers the command state:load:<name> that restores it
-    public void SaveState(string name)
-    {
-        if (name == "")
-            return;
-        var at = savedStates.IndexOrNull(item => item == name) ?? -1;
-        if (at < 0)
-        {
-            at = savedStates.Count;
-            savedStates.Add(name);
-            ListCommands();
-        }
-        StateNotice = Game.Watched().Save(StateSlots + at) is not { } error ? "" : $"状態「{name}」を控えられません: {error}";
-    }
 
     // A value was pressed while paused: a bool is toggled; for anything else, the user types a new value in the search field
     public void EditValue(Workspace w, string path, string text)
@@ -1184,22 +1009,13 @@ class Lider : IGame
         StateNotice = Game.Set(path, text) is not { } error ? "" : $"{path} に書けません: {error}";
     }
 
-    // Loads the state recorded as name into the game of the version lider is looking at. If it cannot be loaded, the game keeps running as is and the reason is reported.
-    // false if no state has this name
-    public bool LoadState(string name)
-    {
-        if (savedStates.IndexOrNull(item => item == name) is not { } at)
-            return false;
-        StateNotice = Game.Watched().Load(StateSlots + at) is not { } error ? "" : $"状態「{name}」に戻せません: {error}";
-        return true;
-    }
-
     void DeclareFrame(Workspace w, float dt)
     {
         Stage.FitCode();
         Inspector.Board.Lapse();
-        LoadArrangements(w);
-        LoadKeys();
+        if (Arrangements.Load(w))
+            ListCommands();
+        Keys.Load(w.Editor.Keymap);
         Inspector.Arrange(Stage, Slide.Area != null);
         // Records are received and discarded even while lider is not shown (not accumulated)
         Inspector.TakeTrace(w, Game);

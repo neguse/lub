@@ -28,6 +28,21 @@ union Command(EditCommand, LiderCommand, FocusCodeWindow, GoToArrangement, GoToS
 
 static class LiderCommands
 {
+    // The commands that the search lists (those of the editor are in EditorCommands)
+    public static List<Command> All(List<string> arrangements, List<string> states)
+    {
+        List<Command> all = [];
+        foreach (var command in Enum.GetValues<LiderCommand>())
+            all.Add(command);
+        for (var i = 1; i <= 9; i++)
+            all.Add(new FocusCodeWindow(i));
+        foreach (var name in arrangements)
+            all.Add(new GoToArrangement(name));
+        foreach (var name in states)
+            all.Add(new GoToState(name));
+        return all;
+    }
+
     public static CommandInfo InfoOf(Command command) => command switch
     {
         // The editor finds out itself whether its command applies
