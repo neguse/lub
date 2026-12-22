@@ -716,7 +716,7 @@ enum IoKind { Missing = 0, File = 1, Directory = 2 }
 
 /// `Io.LoadText` の結果。
 /// Text は、まだ読めていなければ null。
-/// Version は中身が変わると変わる番号で、shader などの version に使える。
+/// Version は中身が変わると変わる番号で、この Text から作る buffer などの version に使える。
 /// Error は Status が Error のときの理由で、ほかは null。
 /// 読み直しに失敗したときは、Status が Error のまま、前の Text が残る。
 record struct LoadedText(string? Text, int Version, IoStatus Status, string? Error);

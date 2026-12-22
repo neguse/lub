@@ -3734,7 +3734,7 @@
               "name": "LoadedText",
               "module": "Lub.Io",
               "file": "cs-lib/Lub.ref.cs#L722",
-              "doc": "`Io.LoadText` の結果。\nText は、まだ読めていなければ null。\nVersion は中身が変わると変わる番号で、shader などの version に使える。\nError は Status が Error のときの理由で、ほかは null。\n読み直しに失敗したときは、Status が Error のまま、前の Text が残る。",
+              "doc": "`Io.LoadText` の結果。\nText は、まだ読めていなければ null。\nVersion は中身が変わると変わる番号で、この Text から作る buffer などの version に使える。\nError は Status が Error のときの理由で、ほかは null。\n読み直しに失敗したときは、Status が Error のまま、前の Text が残る。",
               "members": [
                 {
                   "name": "Text",
