@@ -1,5 +1,5 @@
 # Read by find_package(lub). Points to a lub build tree (lub_DIR).
-# lub::lub_vm_player: the tcs VM player library (include/lub/lub_vm.h).
+# lub::lub_vm_player: the player as a library (include/lub/lub_player.h).
 # lub_vm_player_link_options(<target> <output directory>): settings for the web executable.
 set(LUB_HAS_VULKAN @LUB_HAS_VULKAN@)
 if(LUB_HAS_VULKAN AND NOT TARGET Vulkan::Vulkan)

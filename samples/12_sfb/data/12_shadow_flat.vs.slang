@@ -6,7 +6,7 @@ struct U {
 };
 ConstantBuffer<U> u;
 
-// Shapes.Stride layout (12 floats per vertex).
+// The layout of the vertices that Lubx.Shapes makes.
 struct V {
   float3 pos;
   float pad0;

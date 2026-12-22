@@ -114,7 +114,7 @@ public static class Prepare
         await run.MustTcs(["c", c, .. Sources(site, site.Path_("tests", "cs"))]);
         await site.WithCmake(async () =>
         {
-            await BuildLub(run, build, "-DLUB_PLAYERS=ON", "-DLUB_GAME_C=" + c);
+            await BuildLub(run, build, "-DLUB_GAME_C=" + c);
             return 0;
         });
     });

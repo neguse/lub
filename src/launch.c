@@ -107,7 +107,7 @@ static void print_usage(void) {
       "applied|build_failed|restarted|failed\n"
       "  {\"cmd\":\"wait\",\"for\":\"log\",\"text\":\"x\",\"frames\":N}  run "
       "until the game writes a line with x\n"
-      "  {\"cmd\":\"inspect\",\"path\":\"Game\"}  {\"cmd\":\"quit\"}\n"
+      "  {\"cmd\":\"inspect\",\"path\":\"game(Game)\"}  {\"cmd\":\"quit\"}\n"
       "answers: {\"ok\":true,\"frame\":N,...} or "
       "{\"ok\":false,\"error\":\"...\",\"frame\":N}\n"
       "events:  {\"event\":\"log\",\"frame\":N,\"text\":\"...\"}  "

@@ -35,7 +35,7 @@ static class Program
     static readonly string[] Programs = ["tests/tcs/run"];
 
     // The folders that games stand in.
-    static readonly string[] Games = ["samples", "templates", "lider/samples", "lider/src", "tests/cs", "tests/vm", "tests/dotnet/Lubx"];
+    static readonly string[] Games = ["samples", "templates", "lider/samples", "lider/src", "tests/cs", "tests/vm", "tests/dotnet/Lubx", ".claude/skills/verify-lub/features"];
 
     static readonly ConcurrentQueue<string> failures = [];
 

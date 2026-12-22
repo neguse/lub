@@ -567,7 +567,7 @@ static void control_begin(const char *text, size_t len) {
   }
   if (cmd.kind == CONTROL_WAIT_RELOAD && !g_ctl.player.reload) {
     control_line_error(&g_ctl.line, control_frame(),
-                       "this player does not reload");
+                       "this game does not reload");
     control_send();
     control_cmd_free(&cmd);
     return;

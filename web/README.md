@@ -4,12 +4,11 @@
 
 - `index.html` (`lider/main.ts`): サイトの入口。ブラウザの中でエディタ (lider、`../lider/`) を動かす。
   lider は lub のエディタの wasm (`build/wasm/edit/lub.js`。lub の wasm の build の `lub_edit`) に入っていて、page はそれを `edit` の引数で起動する。
-  ゲームの C# は lider が lub の tcs で変換し、別の app として開く。
+  ゲームの C# も、page の中の lub が読む。
   project は MEMFS に置き、保存のたびに IndexedDB に写す。保存された `.cs` は page が整形して書き戻す (`lib/format.ts`)。
   右下のメニューから、Doc の page、サンプル (`#sample=<名前>`)、zip の保存と読み込みを開く。`?gist=<id か URL>` で公開の gist を開く。
-- `player.html` (`player/main.ts`): エディタを通らない tcs VM の player (`build/wasm/vm/lub.js`)。
-  page を開いて postMessage (`setFiles`) で bytecode と file を渡すと起動する。`tests/cs` の検査が使う。
-  `argv` に `--control` を入れると、`window.lubControl.send(line)` で `--control` の命令を送れる (`docs/manual/11-export-and-run.md` の「Web の player から動かす」)。
+- `player.html` (`player/main.ts`): エディタを通らない tcs VM の player (`build/wasm/vm/lub.js`)。`tests/cs` の検査が使う。
+  page を開いて postMessage で `.tcsb` と、ゲームが読む file を渡すと起動する (下の「player の page を動かす」)。
 - `docs.html` (`docs/main.ts`): ガイド (`docs/manual/*.md`) と API reference (`cs-lib/Lub.ref.cs` の説明)。
 - `lider.html`: 前の lider の page の URL。query と hash を付けたまま入口へ移る。
 
@@ -41,11 +40,34 @@ shader compile は C 側 (`src/shader.cpp`) の `EM_JS` shim から `window.slan
 エラーは `'\x02' + msg` 形式で Slang diagnostic として err_buf に届く。
 
 runtime の `Io` は MEMFS にあるファイルだけを読み、自分では取りに行かない。
-ゲームはネイティブと同じく、`.tcsb` の project の directory からの相対 path と mount で file を名指し、MEMFS の絶対 path は何も指さない (`docs/manual/09-io.md` の「パスの規約」)。
+ゲームはネイティブと同じく、`.tcsb` のある directory からの相対 path と mount で file を名指し、MEMFS の絶対 path は何も指さない (`docs/manual/09-io.md`)。
 `.tcsb` の隣に同じ名前の `.csproj` を置けば、player はそこから mount の宣言を読む。入口の page は lider を `/lider` で起動する (lider の `work/` が `/lider` になる)。サンプルの page は `.csproj` を置かず、サンプルは mount を持たない。
 page は main() の前に、ゲームが読み得るファイルを fetch して `FS.writeFile` で置く (page が lub.wasm を lub の runtime に渡すのを、取り終わるまで待つ)。
 サンプルの file の一覧 (`sample-assets.json`。`samples/<name>/**` の data と `.cs`、entry class) は、dev では vite のミドルウェアが要求ごとに作り、build では `dist/` に書き出す (`vite.config.ts`)。
-C 側は次フレームの `stat()` で mtime 違いを検知して reload する (native と同じ hot-reload コード)。
+動いている間に MEMFS の file を書き換えると、ゲームが次に `Io` で読むときに新しい中身が返る (native と同じ)。入口の page では、lider が保存した `.cs` も MEMFS に書かれ、hot reload する。
+
+## player の page を動かす
+
+`setFiles` を 1 回送ると、file を MEMFS に置いて lub を起動する。`argv` は lub の引数である。`syncFiles` は、動いている間に file を置き直す。
+
+`argv` に `--control` を入れると、native の標準入力の代わりに `window.lubControl.send(line)` が命令を受ける。命令と答えは native と同じで、`docs/manual/11-export-and-run.md` にある。
+
+```js
+window.postMessage({
+  type: "setFiles",
+  files: { "/control/Game.tcsb": module }, // .tcsb は base64 の文字列か Uint8Array
+  entry: "Game",
+  argv: ["control/Game.tcsb", "--control", "--fixed-dt", "0.02"],
+  env: {},
+}, "*");
+const lines = await window.lubControl.send('{"cmd":"run","frames":10,"capture":"/ten.png"}');
+const png = window.FS.readFile("/ten.png");
+```
+
+- `send` は、前の答えの後に lub が書いた行を配列で返す。最後の行がその命令の答えで、前の行はその間の event である。
+- `send` は、前の答えを待たずに続けて呼べる。答えは送った順に返る。
+- ブラウザの描画の 1 回に 1 frame 進むので、`run` の N frame には描画 N 回の時間がかかる。
+- lub が終わった後の `send` は `lub ended` で reject される。最後の答えの後に書いた行は、最初に reject された error の `lines` にある。
 
 ## コマンド
 
@@ -73,7 +95,6 @@ dotnet run -p:Web=true --project tests/lub-test -- --label web-site --web-url ht
 | `web-site` | `Tests/WebSite.cs` | 入口の page。起動、保存した編集の反映、通らない build の診断、通らない project での起動、並べる表示、サンプル、メニューと Doc の page、保存した .cs の整形 (.NET の wasm)、同じ origin の 404 |
 | `web` | `Tests/Web.cs` | `tests/cs` の test を全部 player の page で走らせ、終了コードを確かめる。走らせない test とその理由は `tests/cs/tests.json` の `webSkip` |
 | `web-export` | `Tests/WebExport.cs` | `lub export web` が書いた page を 1 枚だけで開き、テストが PASS を出すことと、shader の cache と写した file を確かめる。web の player (`build/wasm/vm/`) が要る |
-| `web-tcs` | `Tests/WebTcsPlayer.cs` | tcs で C にしたゲームの web の player (`scripts/web-tcs-host-build.sh` が `build/wasm-tcs/` に作る) が、page の終了で `OnQuit` を 1 回だけ走らせて止まる |
 
 ## Browser requirements
 
