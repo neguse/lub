@@ -85,7 +85,8 @@ bool tcs_set(TcsHeap *heap, const char *path, const char *text);
 // The value at the path and what is inside of it as JSON, `depth` steps down
 // and with the first `items` of each list. The path "" gives all statics. An
 // object has "$type" and "$id", a union has "$case", and what stands for a list
-// that is deeper down has "$count".
+// that is deeper down has "$count". An object that is deeper down has nothing
+// more than those two, and a union that has itself inside only "$case".
 bool tcs_write_json(TcsHeap *heap, const char *path, int32_t depth,
                     int32_t items, TcsBytes *into);
 

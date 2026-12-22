@@ -151,6 +151,29 @@ done
 3
 done
 > costs
+==== a list becomes longer where it stands, in one statement after the other
+namespace Cave;
+static class Game
+{
+    static void Main()
+    {
+        List<int> items = [];
+        items.Add(1);
+        for (var i = 0; i < 40; i++)
+            items.Add(i);
+        Console.WriteLine($"{items.Count}");
+    }
+}
+----
+> watch costs
+> main
+41
+done
+> costs
+6: 0 microseconds, 1 things
+7: 0 microseconds, 1 things
+9: 0 microseconds, 4 things
+10: 0 microseconds, 1 things
 ==== what stays after a call, by who holds it
 namespace Cave;
 class Hero
