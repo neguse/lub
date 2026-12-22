@@ -19,6 +19,8 @@
     <WasmFingerprintAssets>false</WasmFingerprintAssets>
     <!-- IL2104 is about trimming inside of Roslyn. What this project does wrong itself has numbers of its own (IL2026 etc.) and is an error -->
     <NoWarn>$(NoWarn);IL2104</NoWarn>
+    <!-- A lock file would name the packs that the workload adds, and their version follows the patch version of the SDK -->
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
   </PropertyGroup>
 
   <ItemGroup>

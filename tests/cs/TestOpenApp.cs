@@ -55,7 +55,7 @@ class TestOpenApp : IGame
         if (Check.Over()) return;
         var rt = Gfx.UseTextureEmpty("child", 8, 4, GfxPixelFormat.Rgba8,
             new TextureOptions { Target = true, Filter = GfxFilter.Nearest });
-        var child = App.Use("child", ".lub/all.tcsb", "TestOpenAppChild");
+        var child = App.Use("child", "all.tcsb", "TestOpenAppChild");
         Check.That(App.Step(child, rt, dt, new StepInput { }), $"frame {frame}: Step failed");
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();
