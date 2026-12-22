@@ -64,7 +64,7 @@ public static class Ios
         foreach (var name in tests)
         {
             var snapshot = Path.Combine(run.Temp, "ios-" + name);
-            await run.Must(site.Lub, ["export", "ios", Prepare.AllTcsb(site), "--entry", name, "-o", snapshot]);
+            await run.Must(site.Lub, ["export", "ios", Prepare.CsProject(site, name), "-o", snapshot]);
             var shaders = Path.Combine(snapshot, "cache", "shader");
             foreach (var file in Directory.Exists(shaders) ? Directory.GetFiles(shaders) : [])
                 File.Copy(file, Path.Combine(cache, Path.GetFileName(file)), overwrite: true);
