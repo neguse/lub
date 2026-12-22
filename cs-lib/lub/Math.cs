@@ -1,7 +1,10 @@
 namespace Lub;
 
+using TinySystem;
+
 /// 2 つの float の組。位置、向き、大きさに使う。
 /// `a * b` と `a / b` は、部品ごとに掛けて割る。
+[Initial]
 record struct Vec2(float X, float Y)
 {
     public static readonly Vec2 Zero = new Vec2(0, 0);
@@ -61,6 +64,7 @@ record struct Vec2(float X, float Y)
 
 /// 3 つの float の組。位置、向き、大きさに使う。
 /// `a * b` と `a / b` は、部品ごとに掛けて割る。
+[Initial]
 record struct Vec3(float X, float Y, float Z)
 {
     public static readonly Vec3 Zero = new Vec3(0, 0, 0);
@@ -122,6 +126,7 @@ record struct Vec3(float X, float Y, float Z)
 }
 
 /// 4 つの float の組。shader に渡す値と、行列を掛ける前後の位置に使う。
+[Initial]
 record struct Vec4(float X, float Y, float Z, float W)
 {
     public static readonly Vec4 Zero = new Vec4(0, 0, 0, 0);
@@ -163,6 +168,7 @@ record struct Vec4(float X, float Y, float Z, float W)
 
 /// 3D の回転。
 /// `a * b` は b で回してから a で回す回転、`q * v` は v を回したもの。
+[Initial]
 record struct Quat(float X, float Y, float Z, float W)
 {
     /// 回さない。
@@ -298,6 +304,7 @@ record struct Quat(float X, float Y, float Z, float W)
 /// 4 行 4 列の行列。`M12` は 1 行目 2 列目 (0 から数える) で、行ごとに並ぶ。
 /// `a * b` は行列の積、`m * v` は Vec4 に掛けたもの。
 /// 頂点に掛ける行列は `projection * view * model` の順に作る。
+[Initial]
 record struct Mat4(
     float M00, float M01, float M02, float M03,
     float M10, float M11, float M12, float M13,
@@ -461,6 +468,7 @@ record struct Mat4(
 }
 
 /// Origin から Dir へ伸びる半直線。Dir は長さ 1 で、`Ray.Toward` が長さをそろえる。
+[Initial]
 record struct Ray(Vec3 Origin, Vec3 Dir)
 {
     public static Ray Toward(Vec3 origin, Vec3 direction) => new Ray(origin, direction.Normalize());
@@ -480,6 +488,7 @@ record struct Ray(Vec3 Origin, Vec3 Dir)
 }
 
 /// float の計算。
+[Initial]
 static class MathUtil
 {
     /// 度をラジアンに。

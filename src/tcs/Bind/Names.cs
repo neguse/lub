@@ -24,8 +24,12 @@ record struct TypeNumber(int Number);
 record struct DeclaredType(string Name, string WholeName, Heading Heading, Declaration Declaration, List<DeclaredAt> Sources, bool IsLibrary);
 record struct DeclaredAt(int File, Declaration Declaration);
 
-// The namespace of a file and the ones it uses, TinySystem always among them.
-record struct FileNames(string Namespace, List<string> Uses, bool IsLibrary);
+// The namespace of a file and the ones it uses. A game always uses TinySystem.
+// IsClosed: a library file with a namespace. It does not look outside of any namespace, where the types of a game stand.
+record struct FileNames(string Namespace, List<string> Uses, bool IsLibrary)
+{
+    public bool IsClosed() => IsLibrary && Namespace != "";
+}
 
 // What a name means as a type.
 union TypeByName(TypeNumber, NoType, UnclearType);
@@ -43,7 +47,7 @@ static class NameTable
         {
             var space = file.Syntax.Namespace is { } own ? own.Text : "";
             if (!names.Namespaces.ContainsKey(space)) names.Namespaces[space] = [];
-            names.Files.Add(new FileNames(space, UsesOf(file.Syntax), file.IsLibrary));
+            names.Files.Add(new FileNames(space, UsesOf(file.Syntax, file.IsLibrary && space != ""), file.IsLibrary));
         }
         foreach (var file in files)
         {
@@ -81,9 +85,9 @@ static class NameTable
         return null;
     }
 
-    static List<string> UsesOf(FileSyntax file)
+    static List<string> UsesOf(FileSyntax file, bool isClosed)
     {
-        List<string> uses = [Library];
+        List<string> uses = isClosed ? [] : [Library];
         foreach (var use in file.Usings)
             if (!uses.Contains(use.Text)) uses.Add(use.Text);
         return uses;
@@ -135,11 +139,15 @@ static class NameTable
     }
 
     // The order of C#: the own namespace, then outside of any namespace, where also the namespaces themselves are names, then what is used.
+    // A using behind the namespace, as in a library file, comes before what is outside; there tcs does not look at all.
     static TypeByName FindAny(Names names, FileNames from, string name)
     {
         if (InNamespace(names, from.Namespace, name) is { } own) return own;
-        if (InNamespace(names, "", name) is { } outside) return outside;
-        if (IsNamespace(names, name)) return new UnclearType($"{name} is a namespace, and it hides a type of that name");
+        if (!from.IsClosed())
+        {
+            if (InNamespace(names, "", name) is { } outside) return outside;
+            if (IsNamespace(names, name)) return new UnclearType($"{name} is a namespace, and it hides a type of that name");
+        }
         TypeNumber? found = null;
         foreach (var use in from.Uses)
             if (use != from.Namespace && InNamespace(names, use, name) is { } used)

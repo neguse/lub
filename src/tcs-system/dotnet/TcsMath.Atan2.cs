@@ -1,5 +1,6 @@
-using System;
 namespace TinySystem;
+
+using System;
 
 // atan2f: the C# of atan2f.c (derived from CORE-MATH, MIT. The copyright notice and
 // license text are at the top of atan2f.c)

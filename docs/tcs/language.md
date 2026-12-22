@@ -326,8 +326,9 @@ keyword と記号は次のものだけを使う。
 - 名前空間は 1 語で、1 ファイルに 1 つまで書ける。書かないファイルの型は、名前空間の外に置かれる。名前空間を前に付けて名前を呼ぶ書き方 (`Cave.World`) はない。
 - 名前空間と型を同じ名前にはできない。`System` と `Microsoft` は .NET が使っているので、どちらの名前にもできない。ゲームは、ライブラリの名前空間に型を足せない。
 - 同じ名前空間に、同じ名前の型は 1 つである。型引数の数だけが違う同じ名前の型もない。
-- `using` には、プログラムかライブラリにある名前空間を書く。標準ライブラリの名前空間 `TinySystem` は、どのファイルでも `using` してあるのと同じに見える。
+- `using` には、プログラムかライブラリにある名前空間を書く。標準ライブラリの名前空間 `TinySystem` は、書かなくても `using` してあるのと同じに見える。
 - 型の名前は、C# と同じ順に探す (7.8)。自分の名前空間、名前空間の外、`using` した名前空間の順で、先に見つかったものに決まる。`using` した名前空間の 2 つに同じ名前があり、その名前を使えば error である。だから、自分の名前空間の型は、同じ名前のライブラリの型より先に選ばれる。
+- ライブラリのファイルからゲームの型は見えない ([18 章](#18-ライブラリのファイルだけに書けるもの))。ゲームが `Key` や `Random` という型を作っても、ライブラリの中の `Key` と `Random` の意味は変わらない。
 - 見せる範囲は 2 つである。`public` を付けたメンバーはどこからでも、付けないメンバーは同じ型の中からだけ見える (7.5)。型の宣言に `public` は付けない。型はプログラムのどこからでも見える。`enum` の名前、`record struct` の部品、`interface` のメソッドは、書かなくても見える。
 
 ### 4.2 メソッドの中の名前
@@ -486,8 +487,8 @@ keyword と記号は次のものだけを使う。
   - 値だけでできた `static readonly` と、その部品 (`Up.X`)。値だけでできた型とは、数、`bool`、`string`、`enum` と、それだけでできた `record struct`、`union`、`T?` である。
   - `new`、`[ ]`、`with`。
   - 数と `bool` の計算と変換、文字列の `==`、`? :`。
-  - ライブラリが `[Initial]` ([18 章](#18-ライブラリのファイルだけに書けるもの)) を付けたメソッド (`Lists.Repeat`、`Grid<T>.Make`、`Math` のメソッド)。
-- だから、プログラムのメソッドの呼び出し、書いた演算子、`static readonly` でない `static` フィールドを読むこと、同じオブジェクトのフィールドを読むこと、`static readonly` が持つオブジェクトの中を読むことは error である。定数どうしが互いを読むことも error である。
+  - ライブラリが `[Initial]` ([18 章](#18-ライブラリのファイルだけに書けるもの)) を付けたメソッドと演算子。計算だけをするもので、`Math`、`Lists.Repeat`、`Grid<T>.Make`、エンジンの `Vec2` `Vec3` `Vec4` `Quat` `Mat4` `Color` `MathUtil` がそうである (`new Vec3(1, 2, 3).Normalize()`、`Color.Hex(0xEDC782)`)。
+- だから、プログラムのメソッドの呼び出し、プログラムに書いた演算子、`static readonly` でない `static` フィールドを読むこと、同じオブジェクトのフィールドを読むこと、`static readonly` が持つオブジェクトの中を読むことは error である。定数どうしが互いを読むことも error である。
 - 同じ型の `static readonly` を読むなら、読まれるほうを上に書く。下にあるものを読めば error である。型 A の `static` が型 B の `static readonly` を読み、B の `static` も A の `static readonly` を読むなら、どちらも error である。間にほかの型があっても同じである。C# はこのとき、まだ入っていない値を 0 や `null` として読む。
 - こうすると、初期値がいつ入るかで結果は変わらない。
 
@@ -740,11 +741,13 @@ class Game : IGame
 | `where T : struct` と `where T : class` | `T?` を返すメソッドを、値とオブジェクトのために 2 つ書く。呼ぶ側からは 1 つに見える | 15.2.5 | `TypeParameterConstraintClause`、`StructConstraint`、`ClassConstraint` |
 | `enum` の番号 | C の側の番号と合わせる | 20.4 | `EqualsValueClause` |
 | 引数の型の `Func<…>?` | 渡さなくてもよい関数 | 8.9.3 | `NullableType` |
-| `[Initial]` | メソッドの前に書けば、そのメソッドを初期値 (7.1) の中で呼べる。クラスの前に書けば、その `static` のメソッド全部。ほかの属性はない | 23.3 | `AttributeList`、`Attribute` |
+| `[Initial]` | メソッドか演算子の前に書けば、それを初期値 (7.1) の中で使える。`class` か `record struct` の前に書けば、その型のメソッドと演算子の全部。定数でない `static` を読まず、何も変えないものにだけ付ける。ほかの属性はない | 23.3 | `AttributeList`、`Attribute` |
+| `namespace` の後ろの `using` | ゲームの型を見ずに名前を探す | 7.8、14.6.3 | `FileScopedNamespaceDeclaration`、`UsingDirective` |
 
 2 章の文法は、ライブラリのファイルでは次の所が変わる。
 
 ```antlr
+file           : namespace? using* type_declaration* ;
 type_front     : initial? 'internal'? 'static'? 'partial'? ;
 member_front   : initial? ('public' | 'internal')? 'static'? ;
 partial_method : initial? ('public' | 'internal') 'static'? 'partial' signature_head constraint* ';' ;
@@ -753,8 +756,10 @@ constraint     : 'where' name ':' ('struct' | 'class') ;
 enum_member    : name ('=' expression)? ;
 ```
 
-- `type_front` は型の前に書く。`initial` と `static` は `class` だけ、`partial` は `class` と `record struct` と `union` だけに付く。
-- `member_front` はメンバーの前に書く。`initial` が付くのはメソッドだけである。
+- `using` は `namespace` の後ろに書く。C# は、そこに書いた `using` の名前空間を、名前空間の外より先に探す。TinyC# は、自分の名前空間、`using` した名前空間の順に探し、名前空間の外は見ない。`TinySystem` も、使うなら `using` に書く。
+- `namespace` のないライブラリのファイルは、ゲームのファイルと同じに名前を探す。1 つのゲームが、自分だけの C の関数を宣言するときの形である。
+- `type_front` は型の前に書く。`static` は `class` だけ、`initial` は `class` と `record struct` だけ、`partial` は `class` と `record struct` と `union` だけに付く。
+- `member_front` はメンバーの前に書く。`initial` が付くのはメソッドと演算子だけである。
 - `partial_method` は `partial` の型の中に書く。`public` も `internal` もない、中身のないメソッドは、C# が黙って消すので書けない。
 - `constraint` は、型とメソッドの `{` `;` `=>` の前に書く。
 

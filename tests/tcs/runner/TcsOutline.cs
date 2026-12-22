@@ -32,8 +32,11 @@ sealed class TcsOutline
 
     void File(FileSyntax file)
     {
-        Each(file.Usings, name => Name("using", name));
-        if (file.Namespace is { } space) Name("namespace", space);
+        // In a library file the usings stand behind the namespace.
+        bool IsBehind(Name name) => file.Namespace is { } space && name.At.Start > space.At.Start;
+        Each(file.Usings, name => { if (!IsBehind(name)) Name("using", name); });
+        if (file.Namespace is { } own) Name("namespace", own);
+        Each(file.Usings, name => { if (IsBehind(name)) Name("using", name); });
         Each(file.Types, Declaration);
     }
 

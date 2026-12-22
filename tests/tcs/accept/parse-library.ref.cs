@@ -1,7 +1,7 @@
 // The forms that only the files of a library have.
-using TinySystem;
-
 namespace Library;
+
+using TinySystem;
 
 /// The keys of the keyboard.
 enum Key
@@ -43,6 +43,7 @@ internal record struct Handle(int Number)
 {
     [Initial] public static Handle operator +(Handle a, Handle b) => new Handle(a.Number + b.Number);
 }
+[Initial] internal record struct Size(int Width, int Height);
 internal union Either(Handle, Key);
 internal interface IHidden
 {

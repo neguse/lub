@@ -1,6 +1,7 @@
-using Lub;
-
 namespace Lubx;
+
+using Lub;
+using TinySystem;
 
 /// 効果音を式から作る。
 /// 同じ引数の音は同じ波形になり、1 度だけ作って使い回す。

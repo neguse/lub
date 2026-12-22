@@ -276,8 +276,9 @@ static class Operators
         var types = sides.Select(side => side.Form is Typed typed ? body.Show(typed.Type) : "?").Join(" and ");
         if (found.Count == 0) return body.Fail(at, $"there is no {sign} for {types}");
         if (found.Count > 1) return body.Fail(at, $"there are {found.Count} operators {sign} that take {types}");
-        if (body.Purpose != Purpose.Run) return body.Fail(at, "an initial value uses no operators that the program has written");
         var by = found[0];
+        if (body.Purpose == Purpose.Constant || body.Purpose == Purpose.Initial && !body.Declarations.Methods[by.Method.Number].IsForInitial)
+            return body.Fail(at, "an initial value uses no operators that the program has written");
         List<Expression> arguments = [];
         for (var i = 0; i < sides.Count; i++) arguments.Add(Conversions.To(body, sides[i], by.Parameters[i]));
         return Operands.Of(at, by.Result, new Call(body.Use(by.Method, by.Arguments, at), arguments, by.Result));
