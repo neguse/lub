@@ -44,7 +44,7 @@ class Document
         if (Booted)
             return;
         Booted = true;
-        _ = EditorHost.ImeDict("dict/mozc.dict");
+        EditorHost.ImeDict("dict/mozc.dict");
     }
 
     // The doc for a view (id) the editor opened. The path of an unnamed doc is ""

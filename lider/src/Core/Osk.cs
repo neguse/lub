@@ -73,7 +73,7 @@ class Osk
     {
         if (key.Name != "" || key.Key == Key.Space)
             return key.Name;
-        var code = Keys.UsCode(key.Key, (Mods & KeyMods.Shift) != 0);
+        var code = UsLayout.Code(key.Key, (Mods & KeyMods.Shift) != 0);
         return code != 0 ? Texts.CharOf(code) : "";
     }
 
@@ -120,8 +120,8 @@ class Osk
             return [];
         }
         // Keys pressed with Ctrl or Alt do not produce characters
-        var plain = Keys.UsCode(key.Key, false);
-        var typed = (Mods & (KeyMods.Ctrl | KeyMods.Alt)) == 0 ? Keys.UsCode(key.Key, (Mods & KeyMods.Shift) != 0) : 0;
+        var plain = UsLayout.Code(key.Key, false);
+        var typed = (Mods & (KeyMods.Ctrl | KeyMods.Alt)) == 0 ? UsLayout.Code(key.Key, (Mods & KeyMods.Shift) != 0) : 0;
         var mods = Mods;
         Mods = 0;
         return [new KeyDownEvent(key.Key, mods, typed, plain), new KeyUpEvent(key.Key, 0, 0, 0)];

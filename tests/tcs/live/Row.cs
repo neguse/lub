@@ -19,14 +19,14 @@ sealed class Life
 
     static TinySystem.List<Parsed> Read(Doc[] files) => [.. files.Select(file => file.Parsed)];
 
-    // What a new Binder says. null where an edit of the library has taken away what the language needs: then it stops, or what it writes calls
+    // What a new Binder says that knows what the last program had. null where an edit of the library has taken away what the language needs: then it stops, or what it writes calls
     // methods that are others now. No game can do that.
-    public static Bound? Fresh(Doc[] files)
+    public Bound? Fresh(Doc[] files)
     {
         var isOther = files.Any(file => file.IsLibrary && file.IsEdited);
         try
         {
-            var made = new Binder { }.Bind(Read(files));
+            var made = Kept.Bind(Read(files), binder);
             if (isOther && made is Il.Program program && Sound.Check(program).Count > 0) return null;
             return made;
         }
@@ -40,6 +40,7 @@ sealed class Life
     public string? Next(Doc[] files, Bound fresh, bool isKept)
     {
         Bound own;
+        if (Kept.Forgotten(binder, last) is { } gone) return gone;
         try
         {
             own = binder.Bind(Read(files));
@@ -105,9 +106,11 @@ sealed class Life
             if (Taken("static", i, now.Statics[i].Name) is { } why) return why;
         for (var i = 0; i < now.Externals.Count; i++)
         {
+            // One function of C has a number for each set of types, so there the name does not tell the number.
             var one = now.Externals[i];
-            var name = one.Name == "" ? "" : $"{one.Name}({string.Join(", ", one.Parameters.Select(type => type.Number))}) {one.Result.Number}";
-            if (Taken("external", i, name) is { } why) return why;
+            if (one.Name != "" && numbers.TryAdd($"external {i}", one.Name) is false && numbers[$"external {i}"] != one.Name) return $"the external {i} was {numbers[$"external {i}"]} and is {one.Name}";
+            var whole = $"external {one.Name}({string.Join(", ", one.Parameters.Select(type => type.Number))}) {one.Result.Number}";
+            if (one.Name != "" && names.TryAdd(whole, $"{i}") is false && names[whole] != $"{i}") return $"the {whole} was {names[whole]} and is {i}";
         }
         return null;
     }
@@ -121,6 +124,58 @@ sealed class Life
     }
 }
 
+// A type and a static that were in the program stay in it for as long as they are declared, used or not. A new Binder knows none of them, so it
+// is told what the last program had, and then has to say the same.
+static class Kept
+{
+    public static Bound Bind(TinySystem.List<Parsed> files, Binder old)
+    {
+        var fresh = new Binder { };
+        var made = fresh.Bind(files);
+        if (made is Refused || old.Kept is not { } known || known.Gatherer.Kept.Count == 0) return made;
+        var from = known.Table;
+        var steps = fresh.Kept!;
+        foreach (var entry in known.Gatherer.Kept)
+            if (entry.Source is TypeSource type) steps.Gatherer.Kept.Add(steps.Gatherer.EntryOfType(Moved(from, steps.Table, type.Type)));
+            else if (entry.Source is InitialSource { Field: var field } && StaticIn(steps, from.WholeNameOf(field.In), field.Syntax.Name.Text) is { } there) steps.Gatherer.Kept.Add(steps.Gatherer.EntryOfStatic(there));
+        // Some may be declared nowhere now.
+        var most = steps.Names.Types.Count + known.Names.Types.Count;
+        while (steps.Names.Types.Count < most) steps.Names.Types.Add(null);
+        return fresh.Bind(files);
+    }
+
+    static DeclaredField? StaticIn(Steps steps, string type, string name) => steps.Names.InOrder.Where(one => steps.Table.WholeNameOf(one.Number) == type)
+        .SelectMany(one => one.Fields).FirstOrDefault(field => field.Initial is { IsThere: true } && field.Syntax.Kind is not Syntax.FieldKind.Instance && field.Syntax.Name.Text == name);
+
+    // The same type in another table.
+    static Shapes.TypeId Moved(TypeTable from, TypeTable to, Shapes.TypeId type)
+    {
+        TinySystem.List<Shapes.TypeId> every(TinySystem.List<Shapes.TypeId> types) => [.. types.Select(one => Moved(from, to, one))];
+        return from.Of(type) switch
+        {
+            Declared x => to.MakeDeclared(to.Named(SpaceOf(from, x.Type), from.NameOf(x.Type)), every(x.Arguments)),
+            Maybe x => to.MakeMaybe(Moved(from, to, x.Of)),
+            Bind.Tuple x => to.MakeTuple(every(x.Types), x.Names),
+            Callable x => to.MakeCallable(every(x.Parameters), Moved(from, to, x.Result)),
+            _ => type,
+        };
+    }
+
+    static string SpaceOf(TypeTable table, TypeNumber type)
+    {
+        var whole = table.WholeNameOf(type);
+        return whole.Length == table.NameOf(type).Length ? "" : whole[..(whole.Length - table.NameOf(type).Length - 1)];
+    }
+
+    // Whether the Binder still knows all that the last program had.
+    public static string? Forgotten(Binder binder, Il.Program? last)
+    {
+        if (last == null) return null;
+        var names = binder.Kept!.Gatherer.Kept.Select(entry => entry.Name).ToHashSet();
+        return last.Types.Select(type => type.Name).Concat(last.Statics.Select(one => one.Name)).FirstOrDefault(name => name != "" && !name.StartsWith("game(") && !names.Contains(name)) is { } gone ? $"nobody remembers {gone}" : null;
+    }
+}
+
 // A row of programs, each the one before it after an edit.
 sealed class Row
 {
@@ -131,7 +186,7 @@ sealed class Row
     {
         var life = new Life();
         for (var i = 0; i < States.Count; i++)
-            if (Life.Fresh(States[i]) is not { } fresh) return null;
+            if (life.Fresh(States[i]) is not { } fresh) return null;
             else if (life.Next(States[i], fresh, isKept) is { } why) return (i, why);
         return null;
     }

@@ -22,7 +22,7 @@ class SpriteBatch
     /// 絵 1 つが `Gfx.FrameData` で使う float の数 (Instanced のとき)。
     public const int InstanceStride = 16;
 
-    const string instancedVs = """
+    const string InstancedVs = """
         struct Uniforms { float4 params; };
         ConstantBuffer<Uniforms> u;
         struct Corner { float2 at; float2 uv; };
@@ -44,7 +44,7 @@ class SpriteBatch
         }
         """;
 
-    const string vertexVs = """
+    const string VertexVs = """
         struct Uniforms { float4 params; };
         ConstantBuffer<Uniforms> u;
         struct Vertex { float2 pos; float2 uv; float4 color; };
@@ -61,7 +61,7 @@ class SpriteBatch
         }
         """;
 
-    const string fs = """
+    const string Fs = """
         LUB_TEXTURE2D(atlas);
         struct FSIn { float2 uv : TEXCOORD0; float4 color : COLOR; };
         [shader("fragment")]
@@ -73,14 +73,14 @@ class SpriteBatch
         """;
 
     // The corners of a sprite of size 1 around its center, and where in the source they are, as a triangle strip
-    static readonly List<Vec4> corners = [
+    static readonly List<Vec4> Corners = [
         new Vec4(-0.5f, -0.5f, 0, 0),
         new Vec4(0.5f, -0.5f, 1, 0),
         new Vec4(-0.5f, 0.5f, 0, 1),
         new Vec4(0.5f, 0.5f, 1, 1),
     ];
 
-    const int discSize = 64;
+    const int DiscSize = 64;
     static Atlas? white = null;
     static Atlas? disc = null;
 
@@ -106,8 +106,8 @@ class SpriteBatch
 
     // The source is always the same, so all batches share one shader.
     ShaderRef UseShader() => Instanced
-        ? Gfx.UseShader("lubx/sprite/instanced", instancedVs, fs, 1)
-        : Gfx.UseShader("lubx/sprite/legacy", vertexVs, fs, 1);
+        ? Gfx.UseShader("lubx/sprite/instanced", InstancedVs, Fs, 1)
+        : Gfx.UseShader("lubx/sprite/legacy", VertexVs, Fs, 1);
 
     /// 絵を集め始める。前に集めたものは捨てる。
     public void Begin()
@@ -154,7 +154,7 @@ class SpriteBatch
     /// 1 色の円を、(cx, cy) が真ん中になるように置く。r は半径。
     public void Disc(float cx, float cy, float r, Color? tint = null)
     {
-        Sprite(DiscAtlas(), new Rect(0, 0, discSize, discSize), cx, cy, r * 2, r * 2, 0, tint);
+        Sprite(DiscAtlas(), new Rect(0, 0, DiscSize, DiscSize), cx, cy, r * 2, r * 2, 0, tint);
     }
 
     /// 集めた絵を描く。pass の中で呼ぶ。
@@ -174,13 +174,13 @@ class SpriteBatch
             }
             return;
         }
-        var corner = new Binding("verts", Gfx.UseBuffer($"{Key}/quad", corners, 1));
+        var corner = new Binding("verts", Gfx.UseBuffer($"{Key}/quad", Corners, 1));
         options.Primitive = GfxPrimitive.TriangleStrip;
         foreach (var layer in order)
         {
             if (TextureOf(layer) is not { } texture) continue;
             var sprites = new Binding("insts", Gfx.FrameData(layer.Sprites));
-            Gfx.Draw(shader, corners.Count, [corner, sprites, new Binding("atlas", texture), screen], options,
+            Gfx.Draw(shader, Corners.Count, [corner, sprites, new Binding("atlas", texture), screen], options,
                 layer.Sprites.Count);
         }
     }
@@ -247,20 +247,20 @@ class SpriteBatch
     {
         if (disc is { } made) return made;
         List<byte> pixels = [];
-        for (var y = 0; y < discSize; y++)
+        for (var y = 0; y < DiscSize; y++)
         {
-            for (var x = 0; x < discSize; x++)
+            for (var x = 0; x < DiscSize; x++)
             {
-                var fromCenter = new Vec2((x + 0.5f) / discSize * 2 - 1, (y + 0.5f) / discSize * 2 - 1).Length();
+                var fromCenter = new Vec2((x + 0.5f) / DiscSize * 2 - 1, (y + 0.5f) / DiscSize * 2 - 1).Length();
                 // The edge is one pixel wide
-                var alpha = MathUtil.Saturate((1 - fromCenter) * discSize * 0.5f);
+                var alpha = MathUtil.Saturate((1 - fromCenter) * DiscSize * 0.5f);
                 pixels.Add(255);
                 pixels.Add(255);
                 pixels.Add(255);
                 pixels.Add((byte)(int)(alpha * 255));
             }
         }
-        var atlas = Atlas.FromPixels("lubx_disc", discSize, discSize, pixels, 1);
+        var atlas = Atlas.FromPixels("lubx_disc", DiscSize, DiscSize, pixels, 1);
         disc = atlas;
         return atlas;
     }

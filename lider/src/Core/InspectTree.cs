@@ -1,5 +1,5 @@
 // Inspector lines: lists the game's current values (lub's Sys.Inspect) and recently executed methods (TraceLog), walking only the open nodes.
-// The roots are the classes of the game that have a value: first that of the game's object, then those with static fields. Classes of the engine are left out.
+// The roots are the classes of the game that have a value: first that of the game's object, then those with static fields.
 // Under a class, methods (with execution marks) and static fields (with values) are listed in the order of declaration in the source. Under an instance, fields are listed in declaration order.
 // Sequences (List and arrays) whose elements are all instances of the same class become a table, with one element per row and fields as columns.
 // Sequences with more than ChunkSize elements are split into nodes of ChunkSize each.
@@ -192,15 +192,13 @@ class InspectTree
         }
     }
 
-    // The roots. With a search, only the classes that are declared in the game's files
+    // The roots. The class of the game comes once, with its object and with its static fields
     List<InspectRoot> Roots()
     {
         List<InspectRoot> roots = [];
-        foreach (var n in Watched.Inspect("", 0, 1000).OrderBy(n => n.Id != "" ? 0 : 1))
+        foreach (var n in Watched.Inspect("", 0, 1000))
         {
             var name = ClassOf(n.Id != "" ? n.Type : n.Name);
-            if (search is { } s && s.Find(name) == null)
-                continue;
             if (roots.FirstOrNull(known => known.Name == name) is { } same)
                 same.Paths.Add(n.Path);
             else

@@ -8,13 +8,9 @@
 //   - Scrolling by one wheel notch moves the first visible line
 // Finally, prints the time taken by Step and Draw of a 1280 x 720 view.
 using Lub;
-using LiderEditor;
 
 class TestBasics : IGame
 {
-    const int S = 22;
-    const int Y = 28;
-    const int Z = 29;
     const string Original = "// TestBasics が開いて書き換える file。\npublic static class Target\n{\n    public static int Value()\n    {\n        return 1;\n    }\n}\n";
 
     int stage = 0;
@@ -29,8 +25,8 @@ class TestBasics : IGame
 
     public void Frame(float dt)
     {
-        if (App.TakeError() is { } error) _ = Ed.OnError(error);
-        if (Ed.Failed || Sys.Seconds() < next)
+        Test.CheckError();
+        if (Test.Failed || Sys.Seconds() < next)
             return;
         next = Sys.Seconds() + 0.4f;
         if (stage == 0)
@@ -38,70 +34,70 @@ class TestBasics : IGame
             Ed.Boot();
             path = Ed.Write("Target.cs", Original);
             id = Ed.Open(path);
-            Ed.Check(EditorHost.LineCount(id) == 8, $"opened {EditorHost.LineCount(id)} lines");
-            Ed.Check(!EditorHost.Dirty(id), "dirty after opening");
+            Test.Check(Ed.LineCount(id) == 8, $"opened {Ed.LineCount(id)} lines");
+            Test.Check(!Ed.Dirty(id), "dirty after opening");
         }
         else if (stage == 1)
         {
-            Ed.Ctrl(Ed.Home);
-            EditorHost.Text("// abc ");
-            EditorHost.Text("日本語");
-            Ed.Press(Ed.Return);
-            EditorHost.Step();
-            Ed.Check(EditorHost.Line(id, 1) == "// abc 日本語", $"typed line 1: {EditorHost.Line(id, 1)}");
-            Ed.Check(EditorHost.Line(id, 2) == "// TestBasics が開いて書き換える file。", $"line 2: {EditorHost.Line(id, 2)}");
+            Ed.Ctrl(Key.Home);
+            Ed.Text("// abc ");
+            Ed.Text("日本語");
+            Ed.Press(Key.Enter);
+            Ed.Step();
+            Test.Check(Ed.Line(id, 1) == "// abc 日本語", $"typed line 1: {Ed.Line(id, 1)}");
+            Test.Check(Ed.Line(id, 2) == "// TestBasics が開いて書き換える file。", $"line 2: {Ed.Line(id, 2)}");
             Ed.CheckCursor(id, 2, 1);
         }
         else if (stage == 2)
         {
             // 2 characters left from the end of the line, before "本" (byte position 11)
-            Ed.Press(Ed.Up);
-            Ed.Press(Ed.End);
-            Ed.Press(Ed.Left);
-            Ed.Press(Ed.Left);
-            EditorHost.Step();
+            Ed.Press(Key.Up);
+            Ed.Press(Key.End);
+            Ed.Press(Key.Left);
+            Ed.Press(Key.Left);
+            Ed.Step();
             Ed.CheckCursor(id, 1, 11);
         }
         else if (stage == 3)
         {
-            Ed.Shift(Ed.End);
-            EditorHost.Step();
-            Ed.Check(EditorHost.Selection(id) == "本語", $"selected '{EditorHost.Selection(id)}'");
-            EditorHost.Text("ほんご");
-            EditorHost.Step();
-            Ed.Check(EditorHost.Line(id, 1) == "// abc 日ほんご", $"replaced line 1: {EditorHost.Line(id, 1)}");
+            Ed.Shift(Key.End);
+            Ed.Step();
+            Test.Check(Ed.Selection(id) == "本語", $"selected '{Ed.Selection(id)}'");
+            Ed.Text("ほんご");
+            Ed.Step();
+            Test.Check(Ed.Line(id, 1) == "// abc 日ほんご", $"replaced line 1: {Ed.Line(id, 1)}");
         }
         else if (stage == 4)
         {
-            Ed.Ctrl(Z);
-            EditorHost.Step();
-            Ed.Check(EditorHost.Line(id, 1) == "// abc 日本語", $"undo: {EditorHost.Line(id, 1)}");
-            Ed.Check(EditorHost.Selection(id) == "本語", $"undo restored the selection '{EditorHost.Selection(id)}'");
+            Ed.Ctrl(Key.Z);
+            Ed.Step();
+            Test.Check(Ed.Line(id, 1) == "// abc 日本語", $"undo: {Ed.Line(id, 1)}");
+            Test.Check(Ed.Selection(id) == "本語", $"undo restored the selection '{Ed.Selection(id)}'");
         }
         else if (stage == 5)
         {
-            Ed.Ctrl(Y);
-            EditorHost.Step();
-            Ed.Check(EditorHost.Line(id, 1) == "// abc 日ほんご", $"redo: {EditorHost.Line(id, 1)}");
-            Ed.Check(EditorHost.Dirty(id), "not dirty before saving");
+            Ed.Ctrl(Key.Y);
+            Ed.Step();
+            Test.Check(Ed.Line(id, 1) == "// abc 日ほんご", $"redo: {Ed.Line(id, 1)}");
+            Test.Check(Ed.Dirty(id), "not dirty before saving");
         }
         else if (stage == 6)
         {
-            var saves = EditorHost.SaveCount(id);
-            Ed.Ctrl(S);
-            EditorHost.Step();
-            Ed.Check(!EditorHost.Dirty(id), "still dirty after Ctrl+S");
-            Ed.Check(EditorHost.SaveCount(id) == saves + 1, "Ctrl+S was not counted");
+            var saves = Ed.SaveCount(id);
+            Ed.Ctrl(Key.S);
+            Ed.Step();
+            Test.Check(!Ed.Dirty(id), "still dirty after Ctrl+S");
+            Test.Check(Ed.SaveCount(id) == saves + 1, "Ctrl+S was not counted");
             var text = Ed.Read(path);
-            Ed.Check(text == $"// abc 日ほんご\n{Original}", $"saved file: {text}");
+            Test.Check(text == $"// abc 日ほんご\n{Original}", $"saved file: {text}");
         }
         else if (stage == 7)
             CheckDraw();
         else
         {
             Measure();
-            Ed.Check(EditorHost.LastError() == "", $"error: {EditorHost.LastError()}");
-            Ed.Pass();
+            Test.Check(Ed.LastError() == "", $"error: {Ed.LastError()}");
+            Test.Pass();
             return;
         }
         stage++;
@@ -110,40 +106,40 @@ class TestBasics : IGame
     // Text command of line 1: right of the gutter, at the height of line 1, with a width of the 7 columns of "// abc " plus the 4 characters of "日ほんご" x 2 columns
     void CheckDraw()
     {
-        var n = EditorHost.Draw(id, 1280, 720);
-        Ed.Check(n > 0 && EditorHost.CmdKind(0) == 3 && EditorHost.CmdW(0) == 1280 && EditorHost.CmdH(0) == 720, "the first command is not the clip of the view");
+        var n = Ed.Draw(id, 1280, 720);
+        Test.Check(n > 0 && Ed.CmdKind(0) == Ed.Clip && Ed.CmdW(0) == 1280 && Ed.CmdH(0) == 720, "the first command is not the clip of the view");
         var found = -1;
         for (var i = 0; i < n; i++)
-            if (EditorHost.CmdKind(i) == 2 && EditorHost.CmdText(i) == "// abc 日ほんご")
+            if (Ed.CmdKind(i) == Ed.Glyphs && Ed.CmdText(i) == "// abc 日ほんご")
                 found = i;
-        Ed.Check(found >= 0, $"no text command for the typed line in {n} commands");
-        if (Ed.Failed)
+        Test.Check(found >= 0, $"no text command for the typed line in {n} commands");
+        if (Test.Failed)
             return;
-        var x = EditorHost.CmdX(found);
-        var y = EditorHost.CmdY(found);
-        var w = EditorHost.CmdW(found);
+        var x = Ed.CmdX(found);
+        var y = Ed.CmdY(found);
+        var w = Ed.CmdW(found);
         // The gutter is a 1-digit line number plus 14 px of left and right padding
-        Ed.Check(x == Ed.CellW + 28, $"typed line at x {x}");
-        Ed.Check(y == 7, $"typed line at y {y}");
-        Ed.Check(EditorHost.CmdLine(found) == 1, $"typed line is tagged {EditorHost.CmdLine(found)}");
-        Ed.Check(w == 15 * Ed.CellW, $"typed line is {w} px wide, want {15 * Ed.CellW}");
-        Ed.Check(EditorHost.FontName(EditorHost.CmdFont(found)) == "JetBrainsMono-Regular.ttf", $"typed line in font {EditorHost.FontName(EditorHost.CmdFont(found))}");
-        Ed.Check(EditorHost.TextX(id) == x && EditorHost.LineY(id, 1) == y && EditorHost.LineHeight(id) == Ed.LineH, "TextX, LineY or LineHeight do not match the command");
+        Test.Check(x == Ed.CellW + 28, $"typed line at x {x}");
+        Test.Check(y == 7, $"typed line at y {y}");
+        Test.Check(Ed.CmdLine(found) == 1, $"typed line is tagged {Ed.CmdLine(found)}");
+        Test.Check(w == 15 * Ed.CellW, $"typed line is {w} px wide, want {15 * Ed.CellW}");
+        Test.Check(Ed.CmdFont(found) == "JetBrainsMono-Regular.ttf", $"typed line in font {Ed.CmdFont(found)}");
+        Test.Check(Ed.TextX(id) == x && Ed.LineY(id, 1) == y && Ed.LineHeight(id) == Ed.LineH, "TextX, LineY or LineHeight do not match the command");
         // Line 2 is one line height lower
         var below = -1;
         for (var i = 0; i < n; i++)
-            if (EditorHost.CmdKind(i) == 2 && EditorHost.CmdText(i) == "// TestBasics が開いて書き換える file。")
+            if (Ed.CmdKind(i) == Ed.Glyphs && Ed.CmdText(i) == "// TestBasics が開いて書き換える file。")
                 below = i;
-        Ed.Check(below >= 0 && EditorHost.CmdY(below) == y + Ed.LineH && EditorHost.CmdX(below) == x, "line 2 is not one line below line 1");
+        Test.Check(below >= 0 && Ed.CmdY(below) == y + Ed.LineH && Ed.CmdX(below) == x, "line 2 is not one line below line 1");
         // Line numbers are right-aligned in the gutter and are not attached to the line
         var number = -1;
         for (var i = 0; i < n; i++)
-            if (EditorHost.CmdKind(i) == 2 && EditorHost.CmdText(i) == "9")
+            if (Ed.CmdKind(i) == Ed.Glyphs && Ed.CmdText(i) == "9")
                 number = i;
-        Ed.Check(number >= 0 && EditorHost.CmdLine(number) == 0 && EditorHost.CmdX(number) == 14, "the line number 9 is not in the gutter");
+        Test.Check(number >= 0 && Ed.CmdLine(number) == 0 && Ed.CmdX(number) == 14, "the line number 9 is not in the gutter");
         // The cursor is not drawn as a command (before "本" on line 1)
-        Ed.Check(EditorHost.CaretCount(id) == 1, $"carets: {EditorHost.CaretCount(id)}");
-        Ed.Check(EditorHost.CaretY(id, 0) == y, $"caret at y {EditorHost.CaretY(id, 0)}");
+        Test.Check(Ed.CaretCount(id) == 1, $"carets: {Ed.CaretCount(id)}");
+        Test.Check(Ed.CaretY(id, 0) == y, $"caret at y {Ed.CaretY(id, 0)}");
     }
 
     // Open a long file in a 1280 x 720 view and measure the time of one Step and one Draw
@@ -153,36 +149,36 @@ class TestBasics : IGame
         for (var i = 0; i < 2000; i++)
             text = $"{text}    public static int Value{i}() {{ return \"text\" + {i} /* note */; }} // comment\n";
         var big = Ed.Open(Ed.Write("Big.cs", text));
-        _ = EditorHost.Draw(big, 1280, 720);
-        var top = EditorHost.FirstLine(big);
-        EditorHost.Scroll(big, -3);
-        EditorHost.Step();
-        _ = EditorHost.Draw(big, 1280, 720);
-        Ed.Check(EditorHost.FirstLine(big) > top, $"scrolling 3 notches down kept the first line at {EditorHost.FirstLine(big)} (was {top})");
-        Ed.Check(EditorHost.ScrollY(big) == 150, $"scrolled to {EditorHost.ScrollY(big)} px");
+        _ = Ed.Draw(big, 1280, 720);
+        var top = Ed.FirstLine(big);
+        Ed.Scroll(big, -3);
+        Ed.Step();
+        _ = Ed.Draw(big, 1280, 720);
+        Test.Check(Ed.FirstLine(big) > top, $"scrolling 3 notches down kept the first line at {Ed.FirstLine(big)} (was {top})");
+        Test.Check(Ed.ScrollY(big) == 150, $"scrolled to {Ed.ScrollY(big)} px");
         var rounds = 100;
         var t0 = Sys.Seconds();
         for (var i = 0; i < rounds; i++)
-            EditorHost.Step();
+            Ed.Step();
         var t1 = Sys.Seconds();
         var cmds = 0;
         for (var i = 0; i < rounds; i++)
-            cmds = EditorHost.Draw(big, 1280, 720);
+            cmds = Ed.Draw(big, 1280, 720);
         var t2 = Sys.Seconds();
         for (var i = 0; i < rounds; i++)
         {
-            EditorHost.Text("x");
-            EditorHost.Step();
-            _ = EditorHost.Draw(big, 1280, 720);
+            Ed.Text("x");
+            Ed.Step();
+            _ = Ed.Draw(big, 1280, 720);
         }
         var t3 = Sys.Seconds();
         // Jumping to the end highlights the lines up to there
-        Ed.Ctrl(77);
-        EditorHost.Step();
-        _ = EditorHost.Draw(big, 1280, 720);
+        Ed.Ctrl(Key.End);
+        Ed.Step();
+        _ = Ed.Draw(big, 1280, 720);
         var t4 = Sys.Seconds();
-        Console.WriteLine($"cost: step {Ms(t1 - t0, rounds)} ms, draw {Ms(t2 - t1, rounds)} ms ({cmds} commands), type+step+draw {Ms(t3 - t2, rounds)} ms, jump to the end {Ms(t4 - t3, 1)} ms, {EditorHost.LineCount(big)} lines");
-        EditorHost.Close(big);
+        Console.WriteLine($"cost: step {Ms(t1 - t0, rounds)} ms, draw {Ms(t2 - t1, rounds)} ms ({cmds} commands), type+step+draw {Ms(t3 - t2, rounds)} ms, jump to the end {Ms(t4 - t3, 1)} ms, {Ed.LineCount(big)} lines");
+        Ed.Close(big);
     }
 
     static string Ms(float seconds, int rounds)

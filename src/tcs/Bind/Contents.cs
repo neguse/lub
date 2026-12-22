@@ -1,38 +1,76 @@
+using Common;
 using Shapes;
 using Syntax;
 
 namespace Bind;
 
-// What a type holds, with the T's of its declaration filled in.
+// The door to the facts for one reading: everything that it asks is noted for it. And what a type holds, with the T's of its declaration filled
+// in.
 class Contents
 {
-    public required Declarations Declarations;
     public required TypeTable Table;
+    public required Facts Facts;
+    public required Reading For;
 
-    public TypeMembers? MembersOf(TypeId type) => Table.Of(type) is Declared x ? Declarations.Members[x.Type.Number] : null;
+    // ---- The questions
+
+    public TypeByName TypeNamed(FileScope from, string name) => from.Find(name, For);
+    public TypeHead? HeadOf(TypeNumber type) => Facts.Of(type).Head.For(For);
+    public Content? ContentOf(TypeNumber type) => Facts.Of(type).Content.For(For);
+    public List<string> RequiredOf(TypeNumber type) => Facts.Of(type).Required.For(For);
+    // What the name means in the type.
+    public Member? MemberOf(TypeNumber type, string name) => Facts.Of(type).Member(name).For(For);
+    public bool IsAbove(TypeNumber type, StaticNumber one, StaticNumber other) => Facts.Of(type).Order.IsAbove(one, other, For);
+    public List<TypeNumber> ExtensionsOf(string space, string name) => Facts.ExtensionsOf(space, name).For(For);
+
+    public FixedValue ValueOf(ValueNumber value)
+    {
+        For.Values.Add(value);
+        return Facts.ValueOf(value).For(For);
+    }
+
+    public Span PlaceOf(ValueNumber value) => Facts.ValueOf(value).PlaceFor(For);
+
+    // One that is there for certain.
+    public Method MethodIn(TypeNumber type, string name) =>
+        MemberOf(type, name) is { } member && member is MethodMember methods ? methods.Methods[0] : throw new Exception($"there is no {Table.WholeNameOf(type)}.{name}");
+
+    // A function of the library that Bind writes calls to where the source has none.
+    public Method Helper(string type, string name) => MethodIn(Table.Named(Known.Library, type), name);
+
+    // ---- The same for a type with its arguments
+
+    public TypeKind? KindOf(TypeId type) => Table.Of(type) is Declared x && HeadOf(x.Type) is { } head ? head.Kind : null;
+
+    public Member? MemberIn(TypeId type, string name) => Table.Of(type) is Declared x ? MemberOf(x.Type, name) : null;
 
     public List<TypeId> ArgumentsOf(TypeId type) => Table.Of(type) is Declared x ? x.Arguments : [];
 
+    // What a value of it holds. Whoever needs only the kind asks for that alone: the fields of a class change more often.
+    public Content? ContentIn(TypeId type) => Table.Of(type) is Declared x ? ContentOf(x.Type) : null;
+
     public List<TypeId>? CasesOf(TypeId type) =>
-        MembersOf(type) is { } members && members.Content is UnionContent content ? Table.FillAll(content.Cases, ArgumentsOf(type)) : null;
+        KindOf(type) == TypeKind.Union && ContentIn(type) is { } content && content is UnionContent held ? Table.FillAll(held.Cases, ArgumentsOf(type)) : null;
 
     public List<TypeId>? InterfacesOf(TypeId type) =>
-        MembersOf(type) is { } members && members.Content is ClassContent content ? Table.FillAll(content.Interfaces, ArgumentsOf(type)) : null;
+        Table.Of(type) is Declared x && KindOf(type) == TypeKind.Class ? Table.FillAll(Facts.Of(x.Type).Interfaces.For(For), x.Arguments) : null;
 
-    public EnumContent? EnumOf(TypeId type) => MembersOf(type) is { } members && members.Content is EnumContent content ? content : null;
+    public EnumContent? EnumOf(TypeId type) =>
+        KindOf(type) == TypeKind.Enum && ContentIn(type) is { } content && content is EnumContent held ? held : null;
 
-    public bool IsInterface(TypeId type) => MembersOf(type) is { } members && members.Content is InterfaceContent;
-    public bool IsClass(TypeId type) => MembersOf(type) is { } members && members.Content is ClassContent;
+    public bool IsEnum(TypeId type) => KindOf(type) == TypeKind.Enum;
+    public bool IsInterface(TypeId type) => KindOf(type) == TypeKind.Interface;
+    public bool IsClass(TypeId type) => KindOf(type) == TypeKind.Class;
+
     // A record struct. A tuple has parts too, but no declaration.
-    public ValueContent? ValueOf(TypeId type) => MembersOf(type) is { } members && members.Content is ValueContent content ? content : null;
+    public ValueContent? ValueIn(TypeId type) =>
+        KindOf(type) == TypeKind.Value && ContentIn(type) is { } content && content is ValueContent held ? held : null;
 
     // The parts of a record struct or a tuple.
     public List<TypeId>? PartsOf(TypeId type) => Table.Of(type) switch
     {
         Tuple x => x.Types,
-        Declared x => Declarations.Members[x.Type.Number].Content is ValueContent content
-            ? content.Parts.Select(part => Table.Fill(part.Type, x.Arguments))
-            : null,
+        Declared x => ValueIn(type) is { } content ? content.Parts.Select(part => Table.Fill(part.Type, x.Arguments)) : null,
         _ => null,
     };
 
@@ -40,7 +78,7 @@ class Contents
     public ContainerKind ContainerOf(TypeId type)
     {
         if (Table.Of(type) is not Declared x) return ContainerKind.None;
-        var library = Declarations.Names.Library;
+        var library = Table.Library;
         if (x.Type == library.List) return ContainerKind.List;
         if (x.Type == library.Dictionary) return ContainerKind.Dictionary;
         if (x.Type == library.HashSet) return ContainerKind.HashSet;
@@ -48,6 +86,28 @@ class Contents
         if (x.Type == library.Grid) return ContainerKind.Grid;
         return ContainerKind.None;
     }
+
+    // The type as C# tells it from the others: without the ? of an object and without the names in a tuple.
+    public TypeId Bare(TypeId type) => Table.Of(type) switch
+    {
+        Maybe x => IsObject(x.Of) ? Bare(x.Of) : Table.MakeMaybe(Bare(x.Of)),
+        Tuple x => Table.MakeTuple(BareAll(x.Types), x.Names.Select(name => "")),
+        Declared x => x.Arguments.Count == 0 ? type : Table.MakeDeclared(x.Type, BareAll(x.Arguments)),
+        Callable x => Table.MakeCallable(BareAll(x.Parameters), Bare(x.Result)),
+        Plain or Variable or Missing => type,
+    };
+
+    List<TypeId> BareAll(List<TypeId> types) => types.Select(type => Bare(type));
+
+    // What is an object in .NET, where null is one more value of the type itself.
+    bool IsObject(TypeId type) => Table.Of(type) switch
+    {
+        Plain x => x == Plain.String,
+        Declared => IsClass(type) || IsInterface(type),
+        Callable => true,
+        Variable x => x.Constraint == Constraint.Class,
+        Maybe or Tuple or Missing => false,
+    };
 
     // Whether it is made of values alone, with no object and no list in it that could change.
     public bool IsOnlyValues(TypeId type) => HasOnlyValues(type, []);
@@ -57,7 +117,7 @@ class Contents
         if (!IsNew(type, seen)) return true;
         if (Table.InMaybe(type) is { } inside) return HasOnlyValues(inside, seen);
         if ((PartsOf(type) ?? CasesOf(type)) is { } held) return held.All(one => HasOnlyValues(one, seen));
-        return Table.Of(type) is Plain || EnumOf(type) != null;
+        return Table.Of(type) is Plain || IsEnum(type);
     }
 
     // A union can hold itself, and a wrong record struct too, so whoever goes into a type remembers where it has been. One that holds ever larger
@@ -68,6 +128,16 @@ class Contents
         seen.Add(type);
         return true;
     }
+
+    // Why a union can not have this case. A T says it only when it is known what it stands for.
+    public string? NoCase(TypeId type) => Table.Of(type) switch
+    {
+        Maybe => $"{Table.Show(type)} is no case; put the ? behind the union",
+        Tuple => "a tuple is no case; declare a record struct",
+        Callable => "a Func is no case",
+        Declared => IsInterface(type) ? $"the interface {Table.Show(type)} is no case; name the classes" : null,
+        _ => null,
+    };
 
     // ---- What may be asked about the values of a type. Each says why not.
 
@@ -98,12 +168,12 @@ class Contents
     }
 
     string? NoOrder(TypeId type) =>
-        Table.Of(type) is Plain or Missing || EnumOf(type) != null ? null : $"{Table.Show(type)} has no order; only numbers, bool, string and enums have one";
+        Table.Of(type) is Plain or Missing || IsEnum(type) ? null : $"{Table.Show(type)} has no order; only numbers, bool, string and enums have one";
 
     string? NoText(TypeId type, List<TypeId> seen)
     {
-        if (!IsNew(type, seen) || Table.Of(type) is Plain or Missing || EnumOf(type) != null) return null;
-        if (ValueOf(type) == null) return $"{Table.Show(type)} has no text of its own; put its parts into the string";
+        if (!IsNew(type, seen) || Table.Of(type) is Plain or Missing || IsEnum(type)) return null;
+        if (ValueIn(type) == null) return $"{Table.Show(type)} has no text of its own; put its parts into the string";
         foreach (var part in PartsOf(type) ?? [])
             if (NoText(part, seen) is { } why) return why;
         return null;

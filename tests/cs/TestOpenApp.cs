@@ -78,7 +78,7 @@ class TestOpenApp : IGame
             var missing = App.Use("missing", ".lub/missing.tcsb", "TestOpenAppChild");
             Check.That(!App.Step(missing, rt, dt, new StepInput { }), "Step of a missing module must be false");
             var status = App.Status(missing);
-            Check.That(!status.Running && status.BuildErrors.Any(e => e.Path.EndsWith(".lub/missing.tcsb")), "a missing module must be an error of the opened app");
+            Check.That(!status.Running && status.BuildErrors.Any(e => e.Path == ".lub/missing.tcsb"), "a missing module must be an error of the opened app");
         }
         frame++;
         if (frame == frames)
