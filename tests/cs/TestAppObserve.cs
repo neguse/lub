@@ -1,5 +1,6 @@
-// The app argument of the inspection APIs (Sys.Inspect and others): the opener reads the statics of an app opened with App.Use.
-// Omitting app inspects the caller itself, so a static with the same name returns a different value.
+// The app argument of the inspection APIs (Sys.Inspect and others): the opener reads the values of an app opened with App.Use.
+// App.Self is the caller itself, so a field with the same name has a different value there.
+// The object of the game stands at game(<its class>).
 using Lub;
 
 class TestAppObserveChild : IGame
@@ -22,7 +23,7 @@ class TestAppObserveChild : IGame
 
 class TestAppObserve : IGame
 {
-    const int counter = 7;
+    int counter = 7;
     int frame = 0;
 
     static string Text(List<InspectNode> nodes, string name)
@@ -53,18 +54,18 @@ class TestAppObserve : IGame
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();
         frame++;
-        // Statics of the opened app
-        var theirs = Sys.Inspect(child, "TestAppObserveChild", 0, 10);
+        // The fields of the opened app
+        var theirs = Sys.Inspect(child, "game(TestAppObserveChild)", 0, 10);
         Check.That(Text(theirs, "counter") == $"{100 + frame}", $"frame {frame}: child counter is {Text(theirs, "counter")}");
-        var items = Sys.Inspect(child, "TestAppObserveChild.items", 0, 100);
-        Check.That(items.Count >= frame, $"frame {frame}: child items has {items.Count} nodes");
-        // Also reaches the instance list of the opened app (the class has no instances, so it is empty and does not fail)
-        _ = Sys.InspectInstances(child, 4, 100);
-        // Omitting app means the caller itself
-        var mine = Sys.Inspect(App.Self, "TestAppObserve", 0, 10);
+        var items = Sys.Inspect(child, "game(TestAppObserveChild).items", 0, 100);
+        Check.That(items.Count == frame, $"frame {frame}: child items has {items.Count} nodes");
+        // The only object of the opened app is its game
+        var instances = Sys.InspectInstances(child, 4, 100);
+        Check.That(instances.Any(i => i.Path == "game(TestAppObserveChild)" && i.Type == "TestAppObserveChild"), "the game of the opened app is not among its objects");
+        var mine = Sys.Inspect(App.Self, "game(TestAppObserve)", 0, 10);
         Check.That(Text(mine, "counter") == "7", $"own counter is {Text(mine, "counter")}");
-        Check.That(Text(Sys.Inspect(App.Self, "TestAppObserveChild", 0, 10), "counter") != $"{100 + frame}",
-            "Inspect without an app must not read the opened app");
+        Check.That(Text(Sys.Inspect(App.Self, "game(TestAppObserveChild)", 0, 10), "counter") != $"{100 + frame}",
+            "Inspect of the caller must not read the opened app");
         if (frame == 5)
             Check.Pass();
     }
