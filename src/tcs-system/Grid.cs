@@ -11,10 +11,11 @@ partial class Grid<T>
 
     /// 全部のマスが `fill` の盤を作る。
     [Initial]
-    public static Grid<T> Make(int width, int height, T fill) =>
-        width >= 0 && height >= 0
-            ? new Grid<T> { width = width, height = height, cells = Lists.Repeat(fill, width * height) }
-            : throw new Exception($"a grid of {width} x {height}");
+    public static Grid<T> Make(int width, int height, T fill)
+    {
+        if (width < 0 || height < 0 || (long)width * height > int.MaxValue) throw new Exception($"a grid of {width} x {height}");
+        return new Grid<T> { width = width, height = height, cells = Lists.Repeat(fill, width * height) };
+    }
 
     /// 横のマスの数。
     public int Width() => width;

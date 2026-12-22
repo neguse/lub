@@ -27,25 +27,25 @@ static class Program
         Grow();
     }
 
-    static string Shown(Dictionary<string, int> map) => map.Pairs().Select(pair => $"{pair.Key}={pair.Value}").Join(" ");
+    static string Row(Dictionary<string, int> map) => map.Pairs().Select(pair => $"{pair.Key}={pair.Value}").Join(" ");
     static string Shown(int? number) => number is { } n ? $"{n}" : "none";
 
     static void Use()
     {
         Dictionary<string, int> map = [("a", 1), ("b", 2), ("a", 3)];
-        Console.WriteLine($"{map.Count}: {Shown(map)}");
+        Console.WriteLine($"{map.Count}: {Row(map)}");
         map["c"] = 4;
         map["b"] += 10;
-        Console.WriteLine($"{map.Count}: {Shown(map)}");
+        Console.WriteLine($"{map.Count}: {Row(map)}");
         Console.WriteLine($"{map["b"]} {Shown(map.GetOrNull("c"))} {Shown(map.GetOrNull("d"))} {map.ContainsKey("a")} {map.ContainsKey("A")}");
         map.Remove("a");
         map.Remove("a");
         map["a"] = 5;
-        Console.WriteLine($"{map.Count}: {Shown(map)}");
+        Console.WriteLine($"{map.Count}: {Row(map)}");
         map.Clear();
-        Console.WriteLine($"{map.Count}: {Shown(map)}{map.ContainsKey("a")}");
+        Console.WriteLine($"{map.Count}: {Row(map)}{map.ContainsKey("a")}");
         map["z"] = 6;
-        Console.WriteLine($"{map.Count}: {Shown(map)}");
+        Console.WriteLine($"{map.Count}: {Row(map)}");
         Dictionary<int, Hero> heroes = [];
         heroes[7] = new Hero { Name = "Ann" };
         Console.WriteLine($"{(heroes.GetOrNull(7) is { } hero ? hero.Name : "none")} {(heroes.GetOrNull(8) is { } other ? other.Name : "none")}");

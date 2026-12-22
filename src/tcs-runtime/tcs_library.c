@@ -17,6 +17,12 @@ static TcsString *string_of(TcsHeap *heap, const char *bytes, size_t count) {
   return text;
 }
 
+// A length that may be more than a size_t can say, which stops as any string
+// that is too long.
+static TcsString *string_space(TcsHeap *heap, uint64_t count) {
+  return tcs_string_space(heap, count > SIZE_MAX ? SIZE_MAX : (size_t)count);
+}
+
 static TcsString **strings(TcsList *list) { return list->items; }
 
 // ---- Looking
@@ -112,10 +118,9 @@ TcsString *TinySystem_Texts_Replaced(TcsHeap *heap, TcsString *text,
   size_t count = times(text, part), from = 0;
   if (count == 0)
     return text;
-  // The sum fits: there is at least one byte of text for each part.
-  TcsString *made =
-      tcs_string_space(heap, (size_t)text->count - count * (size_t)part->count +
-                                 count * (size_t)other->count);
+  uint64_t length = (uint64_t)text->count - count * (uint64_t)part->count +
+                    count * (uint64_t)other->count;
+  TcsString *made = string_space(heap, length);
   char *to = made->bytes;
   for (; count > 0; count--) {
     size_t at = find(text, part, from);
@@ -205,9 +210,7 @@ TcsString *TinySystem_Texts_Join(TcsHeap *heap, TcsList *parts,
   for (int32_t i = 0; i < parts->count; i++)
     count += (uint64_t)strings(parts)[i]->count +
              (i > 0 ? (uint64_t)between->count : 0);
-  // More than an address can say is more than there is memory.
-  TcsString *made =
-      tcs_string_space(heap, count > SIZE_MAX ? SIZE_MAX : (size_t)count);
+  TcsString *made = string_space(heap, count);
   char *to = made->bytes;
   for (int32_t i = 0; i < parts->count; i++) {
     const TcsString *part = strings(parts)[i];

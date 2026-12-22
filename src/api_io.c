@@ -1,7 +1,7 @@
-// C API for io / png.
+// C API of Io and Png.
 // The runtime owns the file cache (the version of the file layer as the fast
-// path + a content-hash version) and the loaders. The runtime owns the cache,
-// keyed by path, and returns results as frame-scoped views.
+// path + a content-hash version) and the loaders. The cache is keyed by path,
+// and what it holds stays until the end of the frame when it is replaced.
 #include "api_internal.h"
 #include "backend.h"
 #include "gltf.h"
@@ -182,8 +182,7 @@ typedef struct IoEntry {
   uint8_t *bytes; // TEXT: contents (NUL-terminated). Others: unused
   size_t bytes_len;
   GltfMesh *gltf;
-  LubGltfPrimitive *gltf_prims; // gltf view (points into the gltf arrays)
-  LubGltfMaterial *gltf_mats;
+  LubGltfPrimitive *gltf_prims; // points into the gltf arrays
   uint8_t *pixels;
   int32_t w, h, stride;
   struct IoEntry *next;
@@ -206,8 +205,6 @@ static void io_entry_free_parsed(IoEntry *e) {
   e->gltf = NULL;
   free(e->gltf_prims);
   e->gltf_prims = NULL;
-  free(e->gltf_mats);
-  e->gltf_mats = NULL;
   if (e->pixels)
     stbi_image_free(e->pixels);
   e->pixels = NULL;
@@ -217,20 +214,17 @@ static void io_entry_free_parsed(IoEntry *e) {
 static void gltf_free_any(void *m) { gltf_free((GltfMesh *)m); }
 
 // Before replacing the contents on reload, hand the old contents over until the
-// end of the frame. Views returned earlier in the same frame (load_bytes /
-// png_load / load_gltf) still point to the old contents and stay
-// readable after the reload.
+// end of the frame: what was given out earlier in the same frame points into
+// them.
 static void io_entry_retire_parsed(App *app, IoEntry *e) {
   app_frame_garbage_push_fn(app, e->bytes, sdl_free);
   app_frame_garbage_push_fn(app, e->gltf, gltf_free_any);
   app_frame_garbage_push(app, e->gltf_prims);
-  app_frame_garbage_push(app, e->gltf_mats);
   app_frame_garbage_push_fn(app, e->pixels, stbi_image_free);
   e->bytes = NULL;
   e->bytes_len = 0;
   e->gltf = NULL;
   e->gltf_prims = NULL;
-  e->gltf_mats = NULL;
   e->pixels = NULL;
   e->parsed_ok = false;
 }
@@ -301,18 +295,19 @@ static int32_t version_of(uint64_t hash) {
   return (int32_t)(uint32_t)(hash ^ (hash >> 32));
 }
 
-// The (version, status, error) tuple of load_*.
+// What every Load gives beside the contents.
 typedef struct IoResult {
-  int32_t status; // LubIoStatus
+  App *app;
+  LubIoStatus status;
   int32_t version;
   LubStr error;
 } IoResult;
 
-static void io_result(IoResult *r, int32_t status, int32_t version,
+static void io_result(IoResult *r, LubIoStatus status, int32_t version,
                       const char *error) {
   r->status = status;
   r->version = version;
-  r->error = lub_str_c(error);
+  r->error = lub_api_frame_str(r->app, error);
 }
 
 // true if all external gltf buffers (.bin / .glb) exist (copied to the snapshot
@@ -363,52 +358,64 @@ static bool gltf_deps_ready(const FileView *view, const char *path,
   return true;
 }
 
-static void gltf_build_view(IoEntry *e) {
-  GltfMesh *m = e->gltf;
+static void optional_str(const char *text, bool *has, LubStr *out) {
+  *has = text != NULL;
+  *out = lub_str_c(text);
+}
+
+static bool gltf_build_view(IoEntry *e) {
+  const GltfMesh *m = e->gltf;
   e->gltf_prims = (LubGltfPrimitive *)calloc(
       m->primitive_count ? m->primitive_count : 1, sizeof(LubGltfPrimitive));
-  e->gltf_mats = (LubGltfMaterial *)calloc(
-      m->material_count ? m->material_count : 1, sizeof(LubGltfMaterial));
-  if (!e->gltf_prims || !e->gltf_mats)
-    return;
-  for (int i = 0; i < m->material_count; ++i) {
-    const GltfMaterial *g = &m->materials[i];
-    LubGltfMaterial *v = &e->gltf_mats[i];
-    memcpy(v->base_color_factor, g->base_color_factor,
-           sizeof(v->base_color_factor));
-    v->base_color_factor_count = 4;
-    v->metallic_factor = g->metallic_factor;
-    v->roughness_factor = g->roughness_factor;
-    v->alpha_mode = g->alpha_mode;
-    v->alpha_cutoff = g->alpha_cutoff;
-    v->double_sided = g->double_sided;
-    v->normal_scale = g->normal_scale;
-    v->base_color_path = lub_str_c(g->base_color_path);
-    v->metallic_roughness_path = lub_str_c(g->metallic_roughness_path);
-    v->normal_path = lub_str_c(g->normal_path);
-    v->name = lub_str_c(g->name);
-  }
+  if (!e->gltf_prims)
+    return false;
   for (int i = 0; i < m->primitive_count; ++i) {
     const GltfPrimitive *p = &m->primitives[i];
     LubGltfPrimitive *v = &e->gltf_prims[i];
-    v->mesh.positions = p->positions;
-    v->mesh.positions_count = p->vert_count * 3;
-    v->mesh.normals = p->normals;
-    v->mesh.normals_count = p->normals ? p->vert_count * 3 : 0;
-    v->mesh.uvs = p->uvs;
-    v->mesh.uvs_count = p->uvs ? p->vert_count * 2 : 0;
-    v->mesh.tangents = p->tangents;
-    v->mesh.tangents_count = p->tangents ? p->vert_count * 4 : 0;
+    int32_t n = p->vert_count;
+    v->mesh.positions = (const LubVec3 *)p->positions;
+    v->mesh.positions_count = n;
+    v->mesh.normals = (const LubVec3 *)p->normals;
+    v->mesh.normals_count = p->normals ? n : 0;
+    v->mesh.uvs = (const LubVec2 *)p->uvs;
+    v->mesh.uvs_count = p->uvs ? n : 0;
+    v->mesh.tangents = (const LubVec4 *)p->tangents;
+    v->mesh.tangents_count = p->tangents ? n : 0;
     v->mesh.indices = (const int32_t *)p->indices;
     v->mesh.indices_count = p->indices ? p->index_count : 0;
-    v->mesh.vert_count = p->vert_count;
-    v->mesh.index_count = p->index_count;
-    v->material_index = p->material_index;
-    if (p->material_index >= 0 && p->material_index < m->material_count) {
-      v->has_material = true;
-      v->material = e->gltf_mats[p->material_index];
+    if (n > 0)
+      v->mesh.bounds_min = v->mesh.bounds_max = v->mesh.positions[0];
+    for (int32_t k = 1; k < n; ++k) {
+      LubVec3 at = v->mesh.positions[k];
+      LubVec3 *lo = &v->mesh.bounds_min, *hi = &v->mesh.bounds_max;
+      *lo = (LubVec3){SDL_min(lo->x, at.x), SDL_min(lo->y, at.y),
+                      SDL_min(lo->z, at.z)};
+      *hi = (LubVec3){SDL_max(hi->x, at.x), SDL_max(hi->y, at.y),
+                      SDL_max(hi->z, at.z)};
     }
+    v->material_index = p->material_index;
+    if (p->material_index < 0 || p->material_index >= m->material_count)
+      continue;
+    const GltfMaterial *g = &m->materials[p->material_index];
+    LubGltfMaterial *to = &v->material;
+    v->has_material = true;
+    to->base_color =
+        (LubColor){g->base_color_factor[0], g->base_color_factor[1],
+                   g->base_color_factor[2], g->base_color_factor[3]};
+    to->metallic = g->metallic_factor;
+    to->roughness = g->roughness_factor;
+    to->normal_scale = g->normal_scale;
+    to->alpha_mode = (LubGltfAlphaMode)g->alpha_mode;
+    to->alpha_cutoff = g->alpha_cutoff;
+    to->double_sided = g->double_sided;
+    optional_str(g->name, &to->has_name, &to->name);
+    optional_str(g->base_color_path, &to->has_base_color_path,
+                 &to->base_color_path);
+    optional_str(g->metallic_roughness_path, &to->has_metallic_roughness_path,
+                 &to->metallic_roughness_path);
+    optional_str(g->normal_path, &to->has_normal_path, &to->normal_path);
   }
+  return true;
 }
 
 // refresh shared by all loaders.
@@ -416,6 +423,7 @@ static void gltf_build_view(IoEntry *e) {
 // r receives status / version / error.
 static IoEntry *io_refresh(App *app, LubStr path_s, IoKind kind, IoResult *r) {
   char path[1024];
+  *r = (IoResult){.app = app};
   if (!lub_str_copy(path_s, path, sizeof(path))) {
     io_result(r, LUB_IO_STATUS_ERROR, 0, "path too long");
     return NULL;
@@ -445,9 +453,8 @@ static IoEntry *io_refresh(App *app, LubStr path_s, IoKind kind, IoResult *r) {
   }
   FileStat st;
   if (!files_stat(view, file, &st) || st.kind != FILE_REGULAR) {
-    // A path the game cannot name says why (kept until the next load, as err
-    // below is)
-    static FileError why;
+    // A path the game cannot name says why
+    FileError why;
     io_result(r, LUB_IO_STATUS_ERROR, 0,
               files_names(view, file, &why) ? "missing" : why.text);
     return NULL;
@@ -475,8 +482,7 @@ static IoEntry *io_refresh(App *app, LubStr path_s, IoKind kind, IoResult *r) {
     return e;
   }
 
-  static char err[512];
-  err[0] = '\0';
+  char err[512] = "";
   switch (kind) {
   case IO_TEXT: {
     io_entry_retire_parsed(app, e);
@@ -505,8 +511,7 @@ static IoEntry *io_refresh(App *app, LubStr path_s, IoKind kind, IoResult *r) {
     }
     io_entry_retire_parsed(app, e);
     e->gltf = m;
-    gltf_build_view(e);
-    e->parsed_ok = e->gltf_prims && e->gltf_mats;
+    e->parsed_ok = gltf_build_view(e);
     break;
   }
   case IO_PNG: {
@@ -540,73 +545,62 @@ static IoEntry *io_refresh(App *app, LubStr path_s, IoKind kind, IoResult *r) {
   return e;
 }
 
-static void io_tail(const IoResult *r, int32_t *version, int32_t *status,
-                    LubStr *error) {
-  *version = r->version;
-  *status = r->status;
-  *error = r->error;
+LubStatus lub_io_load_text(LubContext *ctx, LubStr path, LubLoadedText *out) {
+  IoResult r;
+  const IoEntry *e = io_refresh(lub_api_app(ctx), path, IO_TEXT, &r);
+  *out = (LubLoadedText){e != NULL, {"", 0}, r.version, r.status, r.error};
+  if (e)
+    out->text = (LubStr){(const char *)e->bytes, (int32_t)e->bytes_len};
+  return LUB_OK;
 }
 
-LubStatus lub_io_load_text(LubContext *ctx, LubStr path, LubStr *text,
-                           int32_t *version, int32_t *status, LubStr *error) {
+LubStatus lub_io_load_bytes(LubContext *ctx, LubStr path, LubLoadedBytes *out) {
   App *app = lub_api_app(ctx);
   IoResult r;
-  text->ptr = NULL;
-  text->len = 0;
-  IoEntry *e = io_refresh(app, path, IO_TEXT, &r);
+  const IoEntry *e = io_refresh(app, path, IO_TEXT, &r);
+  *out = (LubLoadedBytes){e != NULL, {0, 0}, r.version, r.status, r.error};
+  if (e)
+    out->data = lub_api_bytes(app, e->bytes, (int32_t)e->bytes_len);
+  return LUB_OK;
+}
+
+LubStatus lub_io_load_gltf(LubContext *ctx, LubStr path, LubLoadedGltf *out) {
+  IoResult r;
+  const IoEntry *e = io_refresh(lub_api_app(ctx), path, IO_GLTF, &r);
+  *out = (LubLoadedGltf){NULL, 0, r.version, r.status, r.error};
   if (e) {
-    text->ptr = (const char *)e->bytes;
-    text->len = (int32_t)e->bytes_len;
+    out->primitives = e->gltf_prims;
+    out->primitives_count = e->gltf->primitive_count;
   }
-  io_tail(&r, version, status, error);
   return LUB_OK;
 }
 
-LubStatus lub_io_save_text(LubContext *ctx, LubStr path, LubStr text) {
+LubStatus lub_png_load(LubContext *ctx, LubStr path, LubLoadedImage *out) {
   App *app = lub_api_app(ctx);
-  char key[1024], file[1024];
-  if (!path.ptr || path.len <= 0 || memchr(path.ptr, 0, (size_t)path.len) ||
-      !lub_str_copy(path, key, sizeof(key)))
-    return lub_api_fail(app, "io.save_text: invalid path");
-  if (text.len < 0 || (text.len > 0 && !text.ptr))
-    return lub_api_fail(app, "io.save_text: invalid text");
-  SavePath save = save_resolve(key, file, sizeof(file));
-  if (save == SAVE_INVALID)
-    return lub_api_fail(app,
-                        "io.save_text: invalid save path (save/<name>/<file>)");
-  if (save == SAVE_PENDING)
-    return lub_api_fail(app,
-                        "io.save_text: the save directory is still loading");
-  if (save == SAVE_UNAVAILABLE)
-    return lub_api_fail(app,
-                        "io.save_text: the save directory is not available");
-  // A save is a file of this machine (absolute); the rest goes through the
-  // file layer in the app's view
-  FileError err;
-  if (!files_write(save == SAVE_OK ? NULL : &app->view,
-                   save == SAVE_OK ? file : key, text.ptr, (size_t)text.len,
-                   &err))
-    return lub_api_fail(app, "io.save_text: %s", err.text);
-  if (app->io_cache)
-    for (int i = 0; i < IO_BUCKETS; ++i)
-      for (IoEntry *e = app->io_cache->buckets[i]; e; e = e->next)
-        if (strcmp(e->path, key) == 0)
-          e->stamp = 0;
-#ifdef __EMSCRIPTEN__
-  if (save == SAVE_OK)
-    save_flush_js();
-#endif
+  IoResult r;
+  const IoEntry *e = io_refresh(app, path, IO_PNG, &r);
+  *out = (LubLoadedImage){.format = LUB_GFX_PIXEL_FORMAT_RGBA8,
+                          .version = r.version,
+                          .status = r.status,
+                          .error = r.error};
+  if (e) {
+    out->has_pixels = true;
+    out->pixels = lub_api_bytes(app, e->pixels, e->stride * e->h);
+    out->width = e->w;
+    out->height = e->h;
+    out->stride = e->stride;
+  }
   return LUB_OK;
 }
 
-// Where Stat / List / Remove / RealPath look: a save is its file on this
-// machine (absolute), the rest goes through the file layer in the app's
-// view. false when path is a save path that is not there now (invalid, still
-// loading, unavailable): why is in err.
+// Where the functions below look: a save is its file on this machine
+// (absolute), the rest goes through the file layer in the app's view. false
+// when path is a save path that is not there now (invalid, still loading,
+// unavailable): why is in err.
 static bool io_where(App *app, LubStr path, const FileView **view, char *file,
                      size_t cap, FileError *err) {
   char key[1024];
-  if (!path.ptr || path.len <= 0 || memchr(path.ptr, 0, (size_t)path.len) ||
+  if (path.len <= 0 || memchr(path.ptr, 0, (size_t)path.len) ||
       !lub_str_copy(path, key, sizeof(key))) {
     SDL_strlcpy(err->text, "invalid path", sizeof(err->text));
     return false;
@@ -629,75 +623,75 @@ static bool io_where(App *app, LubStr path, const FileView **view, char *file,
   return false;
 }
 
-// A string the game gets, valid until the end of the frame
-static LubStr io_frame_str(App *app, const char *text, size_t len) {
-  char *copy = (char *)malloc(len + 1);
-  if (!copy)
-    return (LubStr){NULL, 0};
-  memcpy(copy, text, len);
-  copy[len] = '\0';
-  app_frame_garbage_push(app, copy);
-  return (LubStr){copy, (int32_t)len};
+// Writes the file of a game path, which the next Load reads again. LUB_NONE,
+// or the reason in out.
+static LubStatus io_write(App *app, LubStr path, const void *data, size_t size,
+                          LubStr *out) {
+  const FileView *view;
+  char file[1024];
+  FileError err;
+  if (!io_where(app, path, &view, file, sizeof(file), &err) ||
+      !files_write(view, file, data, size, &err)) {
+    *out = lub_api_frame_str(app, err.text);
+    return LUB_OK;
+  }
+  if (app->io_cache)
+    for (int i = 0; i < IO_BUCKETS; ++i)
+      for (IoEntry *e = app->io_cache->buckets[i]; e; e = e->next)
+        if (lub_str_eq(path, e->path))
+          e->stamp = 0;
+#ifdef __EMSCRIPTEN__
+  if (!view)
+    save_flush_js();
+#endif
+  return LUB_NONE;
 }
 
-LubStatus lub_io_stat(LubContext *ctx, LubStr path, int32_t *kind,
-                      int32_t *size, int32_t *version) {
-  App *app = lub_api_app(ctx);
-  *kind = LUB_IO_KIND_MISSING;
-  *size = 0;
-  *version = 0;
+LubStatus lub_io_save_text(LubContext *ctx, LubStr path, LubStr text,
+                           LubStr *out) {
+  return io_write(lub_api_app(ctx), path, text.ptr, (size_t)text.len, out);
+}
+
+LubStatus lub_io_stat(LubContext *ctx, LubStr path, LubFileStat *out) {
   const FileView *view;
   char file[1024];
   FileError err;
   FileStat st;
-  if (!io_where(app, path, &view, file, sizeof(file), &err) ||
-      !files_stat(view, file, &st))
-    return LUB_OK;
-  *kind = st.kind == FILE_DIRECTORY ? LUB_IO_KIND_DIRECTORY : LUB_IO_KIND_FILE;
-  *size = st.size > INT32_MAX ? INT32_MAX : (int32_t)st.size;
-  *version = version_of((uint64_t)st.version);
+  *out = (LubFileStat){LUB_IO_KIND_MISSING, 0, 0};
+  if (io_where(lub_api_app(ctx), path, &view, file, sizeof(file), &err) &&
+      files_stat(view, file, &st))
+    *out = (LubFileStat){st.kind == FILE_DIRECTORY ? LUB_IO_KIND_DIRECTORY
+                                                   : LUB_IO_KIND_FILE,
+                         st.size > INT32_MAX ? INT32_MAX : (int32_t)st.size,
+                         version_of((uint64_t)st.version)};
   return LUB_OK;
 }
 
-LubStatus lub_io_list(LubContext *ctx, LubStr path, LubStr *names) {
+LubStatus lub_io_list_directory(LubContext *ctx, LubStr path,
+                                const LubIoEntry **out, int32_t *out_count) {
   App *app = lub_api_app(ctx);
-  *names = (LubStr){NULL, 0};
   const FileView *view;
   char file[1024];
   FileError err;
   FileList list;
   if (!io_where(app, path, &view, file, sizeof(file), &err) ||
       !files_list(view, file, &list, &err))
-    return LUB_OK;
-  size_t len = 0;
+    return LUB_NONE;
+  LubIoEntry *entries = (LubIoEntry *)lub_api_frame_memory(
+      app, (size_t)list.count * sizeof(*entries));
   for (int i = 0; i < list.count; i++)
-    len += strlen(list.entries[i].name) + 2;
-  char *text = (char *)malloc(len + 1);
-  if (!text) {
-    files_list_free(&list);
-    return lub_api_fail(app, "io.list: out of memory");
-  }
-  size_t at = 0;
-  for (int i = 0; i < list.count; i++) {
-    size_t n = strlen(list.entries[i].name);
-    memcpy(text + at, list.entries[i].name, n);
-    at += n;
-    if (list.entries[i].kind == FILE_DIRECTORY)
-      text[at++] = '/';
-    text[at++] = '\n';
-  }
-  text[at] = '\0';
+    entries[i] = (LubIoEntry){lub_api_frame_str(app, list.entries[i].name),
+                              list.entries[i].kind == FILE_DIRECTORY
+                                  ? LUB_IO_KIND_DIRECTORY
+                                  : LUB_IO_KIND_FILE};
+  *out = entries;
+  *out_count = list.count;
   files_list_free(&list);
-  app_frame_garbage_push(app, text);
-  *names = (LubStr){text, (int32_t)at};
   return LUB_OK;
 }
 
-LubStatus lub_io_remove(LubContext *ctx, LubStr path, LubStr *error,
-                        bool *out) {
+LubStatus lub_io_remove(LubContext *ctx, LubStr path, LubStr *out) {
   App *app = lub_api_app(ctx);
-  *error = (LubStr){NULL, 0};
-  *out = false;
   const FileView *view;
   char file[1024];
   FileError err;
@@ -705,308 +699,47 @@ LubStatus lub_io_remove(LubContext *ctx, LubStr path, LubStr *error,
   if (io_where(app, path, &view, file, sizeof(file), &err)) {
     if (!files_stat(view, file, &st) && files_names(view, file, &err))
       SDL_snprintf(err.text, sizeof(err.text), "%s does not exist", file);
-    else if (files_remove(view, file, &err)) {
-      *out = true;
-      return LUB_OK;
-    }
+    else if (files_remove(view, file, &err))
+      return LUB_NONE;
   }
-  *error = io_frame_str(app, err.text, strlen(err.text));
+  *out = lub_api_frame_str(app, err.text);
   return LUB_OK;
 }
 
-LubStatus lub_io_real_path(LubContext *ctx, LubStr path, LubStr *real) {
+LubStatus lub_io_real_path(LubContext *ctx, LubStr path, LubStr *out) {
   App *app = lub_api_app(ctx);
-  *real = (LubStr){NULL, 0};
   const FileView *view;
   char file[1024], where[FILES_PATH_MAX];
   FileError err;
-  if (io_where(app, path, &view, file, sizeof(file), &err) &&
-      files_real_path(view, file, where, sizeof(where)))
-    *real = io_frame_str(app, where, strlen(where));
+  if (!io_where(app, path, &view, file, sizeof(file), &err) ||
+      !files_real_path(view, file, where, sizeof(where)))
+    return LUB_NONE;
+  *out = lub_api_frame_str(app, where);
   return LUB_OK;
 }
 
-LubStatus lub_io_load_bytes(LubContext *ctx, LubStr path, LubView *bytes,
-                            int32_t *version, int32_t *status, LubStr *error) {
+LubStatus lub_png_save(LubContext *ctx, LubStr path,
+                       const LubByteSource *pixels, int32_t width,
+                       int32_t height, int32_t stride, LubStr *out) {
   App *app = lub_api_app(ctx);
-  IoResult r;
-  memset(bytes, 0, sizeof(*bytes));
-  IoEntry *e = io_refresh(app, path, IO_TEXT, &r);
-  if (e) {
-    bytes->ptr = e->bytes;
-    bytes->len = (int32_t)e->bytes_len;
-    bytes->frame = (int32_t)app->frame_index;
-  }
-  io_tail(&r, version, status, error);
-  return LUB_OK;
-}
-
-// The top level is a copy of primitives[0] + primitives.
-LubStatus lub_io_load_gltf(LubContext *ctx, LubStr path, LubGltfMesh *mesh,
-                           bool *has_mesh, int32_t *version, int32_t *status,
-                           LubStr *error) {
-  App *app = lub_api_app(ctx);
-  IoResult r;
-  memset(mesh, 0, sizeof(*mesh));
-  *has_mesh = false;
-  IoEntry *e = io_refresh(app, path, IO_GLTF, &r);
-  if (e && e->gltf_prims && e->gltf->primitive_count > 0) {
-    mesh->primitives = e->gltf_prims;
-    mesh->primitives_count = e->gltf->primitive_count;
-    mesh->mesh = e->gltf_prims[0].mesh;
-    mesh->has_material = e->gltf_prims[0].has_material;
-    mesh->material = e->gltf_prims[0].material;
-    *has_mesh = true;
-  }
-  io_tail(&r, version, status, error);
-  return LUB_OK;
-}
-
-LubStatus lub_png_load(LubContext *ctx, LubStr path, LubView *bytes,
-                       int32_t *width, int32_t *height, int32_t *format,
-                       int32_t *stride, int32_t *version, int32_t *status,
-                       LubStr *error) {
-  App *app = lub_api_app(ctx);
-  IoResult r;
-  memset(bytes, 0, sizeof(*bytes));
-  *width = 0;
-  *height = 0;
-  *format = 0;
-  *stride = 0;
-  IoEntry *e = io_refresh(app, path, IO_PNG, &r);
-  if (e) {
-    bytes->ptr = e->pixels;
-    bytes->len = e->stride * e->h;
-    bytes->frame = (int32_t)app->frame_index;
-    *width = e->w;
-    *height = e->h;
-    *format = LUB_GFX_PIXEL_FORMAT_RGBA8;
-    *stride = e->stride;
-  }
-  io_tail(&r, version, status, error);
-  return LUB_OK;
-}
-
-LubStatus lub_png_write(LubContext *ctx, LubStr path, const uint8_t *pixels,
-                        int32_t len, int32_t w, int32_t h,
-                        const int32_t *stride_p) {
-  App *app = lub_api_app(ctx);
-  int32_t stride = stride_p ? *stride_p : 0;
-  char pbuf[1024];
-  if (!lub_str_copy(path, pbuf, sizeof(pbuf)))
-    return lub_api_fail(app, "png_write: path too long");
-  if (w <= 0 || h <= 0)
-    return lub_api_fail(app, "png_write: invalid size %dx%d", w, h);
-  if (stride <= 0)
-    stride = w * 4;
-  if (stride < w * 4)
-    return lub_api_fail(app, "png_write: stride %d is smaller than width*4 %d",
-                        stride, w * 4);
-  if (!pixels || (int64_t)len < (int64_t)stride * h)
-    return lub_api_fail(app,
-                        "png_write: byte buffer too small: got %d, need %d",
-                        len, stride * h);
-  int png_len = 0;
-  unsigned char *png = stbi_write_png_to_mem(pixels, stride, w, h, 4, &png_len);
+  const uint8_t *data;
+  int32_t count;
+  if (!lub_api_source(app, pixels, &data, &count))
+    return LUB_ERROR;
+  if (width <= 0 || height <= 0 || width > INT32_MAX / 4)
+    return lub_api_fail(app, "png_save: invalid size %dx%d", width, height);
+  if (stride < width * 4)
+    return lub_api_fail(app, "png_save: stride %d is smaller than width * 4",
+                        stride);
+  if ((int64_t)count < (int64_t)stride * height)
+    return lub_api_fail(app, "png_save: %d bytes given, %d x %d needs %lld",
+                        count, width, height, (long long)stride * height);
+  int size = 0;
+  unsigned char *png =
+      stbi_write_png_to_mem(data, stride, width, height, 4, &size);
   if (!png)
-    return lub_api_fail(app, "png_write: out of memory");
-  FileError err;
-  bool written = files_write(&app->view, pbuf, png, (size_t)png_len, &err);
+    return lub_api_fail(app, "png_save: out of memory");
+  LubStatus st = io_write(app, path, png, (size_t)size, out);
   free(png);
-  if (!written)
-    return lub_api_fail(app, "png_write: %s", err.text);
-  return LUB_OK;
-}
-
-// ------------------------------------------------------------ interleave
-
-enum {
-  LUB_MESH_LAYOUT_PN = 1,
-  LUB_MESH_LAYOUT_PNU = 2,
-  LUB_MESH_LAYOUT_PNUT = 3,
-  LUB_MESH_LAYOUT_PNCM = 4,
-  LUB_MESH_LAYOUT_PNCMW = 5,
-};
-
-// Floats per vertex. Every float3 is followed by one pad float and every
-// struct is a multiple of 16 bytes, so the same bytes match the shader-side
-// StructuredBuffer struct on every target (shader.cpp enforces the rule):
-//   pn    float3 pos; float pad; float3 nrm; float pad;
-//   pnu   pn + float2 uv; float2 pad;
-//   pnut  pnu + float4 tangent;
-//   pncm  pn + float3 albedo; float pad; float2 mr; float2 pad;
-//   pncmw pncm + float4 skin (j0, w0, j1, w1);
-static int32_t layout_stride(int32_t layout) {
-  switch (layout) {
-  case LUB_MESH_LAYOUT_PN:
-    return 8;
-  case LUB_MESH_LAYOUT_PNU:
-    return 12;
-  case LUB_MESH_LAYOUT_PNUT:
-    return 16;
-  case LUB_MESH_LAYOUT_PNCM:
-    return 16;
-  case LUB_MESH_LAYOUT_PNCMW:
-    return 20;
-  default:
-    return 0;
-  }
-}
-
-static int32_t interleave(const LubMeshData *mesh, int32_t layout, float *out,
-                          int32_t cap) {
-  int32_t stride = layout_stride(layout);
-  if (!mesh || stride == 0 || mesh->vert_count < 0 || !mesh->positions)
-    return 0;
-  int32_t n = mesh->vert_count;
-  if (mesh->positions_count < n * 3)
-    return 0;
-  int32_t need = n * stride;
-  if (!out || cap < need)
-    return need;
-  // Optional arrays are used only when they have enough elements (short / empty
-  // arrays are treated as missing)
-  bool has_normals = mesh->normals && mesh->normals_count >= n * 3;
-  bool has_uvs = mesh->uvs && mesh->uvs_count >= n * 2;
-  bool has_tangents = mesh->tangents && mesh->tangents_count >= n * 4;
-  bool has_colors = mesh->colors && mesh->colors_count >= n * 3;
-  bool has_mr = mesh->metal_rough && mesh->metal_rough_count >= n * 2;
-  bool has_skin = mesh->joints && mesh->weights &&
-                  mesh->joints_count >= n * 2 && mesh->weights_count >= n * 2;
-  float *o = out;
-  for (int32_t i = 0; i < n; ++i) {
-    const float *p = mesh->positions + i * 3;
-    *o++ = p[0];
-    *o++ = p[1];
-    *o++ = p[2];
-    *o++ = 0; // pad
-    if (has_normals) {
-      const float *nm = mesh->normals + i * 3;
-      *o++ = nm[0];
-      *o++ = nm[1];
-      *o++ = nm[2];
-    } else {
-      *o++ = 0;
-      *o++ = 0;
-      *o++ = 1;
-    }
-    *o++ = 0; // pad
-    if (layout == LUB_MESH_LAYOUT_PNU || layout == LUB_MESH_LAYOUT_PNUT) {
-      if (has_uvs) {
-        *o++ = mesh->uvs[i * 2];
-        *o++ = mesh->uvs[i * 2 + 1];
-      } else {
-        *o++ = 0;
-        *o++ = 0;
-      }
-      *o++ = 0; // pad
-      *o++ = 0;
-    }
-    if (layout == LUB_MESH_LAYOUT_PNUT) {
-      // When tangents are missing, set w=0 so the shader falls back to
-      // derivative TBN
-      if (has_tangents) {
-        const float *t = mesh->tangents + i * 4;
-        *o++ = t[0];
-        *o++ = t[1];
-        *o++ = t[2];
-        *o++ = t[3];
-      } else {
-        *o++ = 1;
-        *o++ = 0;
-        *o++ = 0;
-        *o++ = 0;
-      }
-    }
-    if (layout == LUB_MESH_LAYOUT_PNCM || layout == LUB_MESH_LAYOUT_PNCMW) {
-      // Missing colors become 0.8 gray, missing metal_rough becomes (0, 0.8)
-      if (has_colors) {
-        const float *c = mesh->colors + i * 3;
-        *o++ = c[0];
-        *o++ = c[1];
-        *o++ = c[2];
-      } else {
-        *o++ = 0.8f;
-        *o++ = 0.8f;
-        *o++ = 0.8f;
-      }
-      *o++ = 0; // pad
-      if (has_mr) {
-        *o++ = mesh->metal_rough[i * 2];
-        *o++ = mesh->metal_rough[i * 2 + 1];
-      } else {
-        *o++ = 0;
-        *o++ = 0.8f;
-      }
-      *o++ = 0; // pad
-      *o++ = 0;
-    }
-    if (layout == LUB_MESH_LAYOUT_PNCMW) {
-      // Missing joints/weights become "weight 1 on bone 0"
-      if (has_skin) {
-        *o++ = mesh->joints[i * 2];
-        *o++ = mesh->weights[i * 2];
-        *o++ = mesh->joints[i * 2 + 1];
-        *o++ = mesh->weights[i * 2 + 1];
-      } else {
-        *o++ = 0;
-        *o++ = 1;
-        *o++ = 0;
-        *o++ = 0;
-      }
-    }
-  }
-  return need;
-}
-
-// The interleave result is a runtime-owned array valid until the end of the
-// frame.
-static LubStatus interleave_view(LubContext *ctx, const LubMeshData *mesh,
-                                 int32_t layout, const char *fn,
-                                 const float **out, int32_t *out_count) {
-  App *app = lub_api_app(ctx);
-  *out = NULL;
-  *out_count = 0;
-  if (!mesh || !mesh->positions || mesh->vert_count <= 0 ||
-      mesh->positions_count < mesh->vert_count * 3)
-    return lub_api_fail(app, "%s: mesh has no positions", fn);
-  int32_t need = interleave(mesh, layout, NULL, 0);
-  float *buf = (float *)malloc(sizeof(float) * (size_t)(need > 0 ? need : 1));
-  if (!buf)
-    return lub_api_fail(app, "%s: out of memory", fn);
-  interleave(mesh, layout, buf, need);
-  app_frame_garbage_push(app, buf);
-  *out = buf;
-  *out_count = need;
-  return LUB_OK;
-}
-
-LubStatus lub_io_interleave_pn(LubContext *ctx, const LubMeshData *mesh,
-                               const float **out, int32_t *out_count) {
-  return interleave_view(ctx, mesh, LUB_MESH_LAYOUT_PN, "interleave_pn", out,
-                         out_count);
-}
-
-LubStatus lub_io_interleave_pncm(LubContext *ctx, const LubMeshData *mesh,
-                                 const float **out, int32_t *out_count) {
-  return interleave_view(ctx, mesh, LUB_MESH_LAYOUT_PNCM, "interleave_pncm",
-                         out, out_count);
-}
-
-LubStatus lub_io_interleave_pncmw(LubContext *ctx, const LubMeshData *mesh,
-                                  const float **out, int32_t *out_count) {
-  return interleave_view(ctx, mesh, LUB_MESH_LAYOUT_PNCMW, "interleave_pncmw",
-                         out, out_count);
-}
-
-LubStatus lub_io_interleave_pnu(LubContext *ctx, const LubMeshData *mesh,
-                                const float **out, int32_t *out_count) {
-  return interleave_view(ctx, mesh, LUB_MESH_LAYOUT_PNU, "interleave_pnu", out,
-                         out_count);
-}
-
-LubStatus lub_io_interleave_pnut(LubContext *ctx, const LubMeshData *mesh,
-                                 const float **out, int32_t *out_count) {
-  return interleave_view(ctx, mesh, LUB_MESH_LAYOUT_PNUT, "interleave_pnut",
-                         out, out_count);
+  return st;
 }

@@ -1,64 +1,39 @@
-// C API for mesh (surface_nets / sdf).
-// Results are returned as views valid until the end of the frame (the backing
-// data is created per call and handed to frame garbage).
+// C API of Mesh. What it gives lies in the memory of surfacenets.c and sdf.c,
+// handed over to the frame, or in the frame memory.
 #include "api_internal.h"
 #include "sdf.h"
 #include "surfacenets.h"
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-// The parts of the sdf_mesh view that SdfMeshOut does not have (bones, bounds,
-// int joints).
-typedef struct SdfMeshExtra {
-  LubSdfBone bones[SDF_MAX_PARTS];
-  SdfPart parts[SDF_MAX_PARTS]; // Storage for bones[].name
-  float bounds_min[3], bounds_max[3];
-  int32_t joints[]; // The sdf joints (float) copied to int32
-} SdfMeshExtra;
+_Static_assert(sizeof(LubVec3) == 3 * sizeof(float) &&
+                   sizeof(LubVec2) == 2 * sizeof(float),
+               "the vectors are plain floats");
 
-// Hand the SnMesh arrays over until the end of the frame (m becomes empty).
-void lub_mesh_frame_garbage(App *app, SnMesh *m) {
+void api_mesh_take(App *app, SnMesh *m, LubMeshData *out) {
+  memset(out, 0, sizeof(*out));
+  out->positions = (const LubVec3 *)m->positions;
+  out->positions_count = (int32_t)m->vert_count;
+  out->normals = (const LubVec3 *)m->normals;
+  out->normals_count = m->normals ? (int32_t)m->vert_count : 0;
+  out->indices = (const int32_t *)m->indices;
+  out->indices_count = (int32_t)m->index_count;
   app_frame_garbage_push(app, m->positions);
   app_frame_garbage_push(app, m->normals);
   app_frame_garbage_push(app, m->indices);
   memset(m, 0, sizeof(*m));
 }
 
-static void sdf_frame_garbage(App *app, SdfMeshOut *o) {
-  lub_mesh_frame_garbage(app, &o->mesh);
-  app_frame_garbage_push(app, o->colors);
-  app_frame_garbage_push(app, o->metal_rough);
-  app_frame_garbage_push(app, o->joints);
-  app_frame_garbage_push(app, o->weights);
-  memset(o, 0, sizeof(*o));
-}
-
-// Turn an SnMesh into a LubMeshData view (positions / normals / indices).
-void lub_mesh_view_from_sn(const SnMesh *m, LubMeshData *out) {
-  memset(out, 0, sizeof(*out));
-  out->positions = m->positions;
-  out->positions_count = (int32_t)m->vert_count * 3;
-  out->normals = m->normals;
-  out->normals_count = m->normals ? (int32_t)m->vert_count * 3 : 0;
-  out->indices = (const int32_t *)m->indices;
-  out->indices_count = (int32_t)m->index_count;
-  out->vert_count = (int32_t)m->vert_count;
-  out->index_count = (int32_t)m->index_count;
-}
-
 LubStatus lub_mesh_surface_nets(LubContext *ctx, const float *grid,
                                 int32_t grid_count, int32_t nx, int32_t ny,
-                                int32_t nz, const float *cell, const float *ox,
-                                const float *oy, const float *oz,
+                                int32_t nz, float cell, LubVec3 origin,
                                 LubMeshData *out) {
   App *app = lub_api_app(ctx);
-  memset(out, 0, sizeof(*out));
-  if (!grid)
-    return lub_api_fail(app, "surface_nets: grid required");
   if (nx < 2 || ny < 2 || nz < 2)
     return lub_api_fail(
         app, "surface_nets: grid dims must be >= 2 (got %dx%dx%d)", nx, ny, nz);
+  if (!(cell > 0))
+    return lub_api_fail(app, "surface_nets: cell must be > 0");
   size_t total = (size_t)nx * (size_t)ny * (size_t)nz;
   if (total > (size_t)1 << 27)
     return lub_api_fail(app, "surface_nets: grid too large (%dx%dx%d)", nx, ny,
@@ -66,80 +41,142 @@ LubStatus lub_mesh_surface_nets(LubContext *ctx, const float *grid,
   if ((size_t)grid_count < total)
     return lub_api_fail(app, "surface_nets: grid has %d values, need %zu",
                         grid_count, total);
-  float c = cell && *cell > 0 ? *cell : 1.0f;
   SnMesh nets = {0};
-  if (!sn_mesh_from_grid(grid, nx, ny, nz, c, ox ? *ox : 0.0f, oy ? *oy : 0.0f,
-                         oz ? *oz : 0.0f, &nets)) {
+  if (!sn_mesh_from_grid(grid, nx, ny, nz, cell, origin.x, origin.y, origin.z,
+                         &nets)) {
     sn_mesh_free(&nets);
     return lub_api_fail(app, "surface_nets: out of memory");
   }
-  lub_mesh_view_from_sn(&nets, out);
-  lub_mesh_frame_garbage(app, &nets);
+  api_mesh_take(app, &nets, out);
   return LUB_OK;
 }
 
-LubStatus lub_mesh_sdf_mesh(LubContext *ctx, const LubSdfNodeDesc *nodes,
+LubStatus lub_mesh_sdf_mesh(LubContext *ctx, const LubSdfNode *nodes,
                             int32_t nodes_count, int32_t root, int32_t n,
-                            const float *skin_k, LubMeshData *out) {
+                            float skin_k, LubMeshData *out) {
   App *app = lub_api_app(ctx);
-  memset(out, 0, sizeof(*out));
   char err[256];
   SdfTree tree;
   if (!sdf_tree_convert(nodes, nodes_count, root, &tree, err, sizeof(err)))
     return lub_api_fail(app, "%s", err);
   SdfMeshOut sdf;
-  bool ok =
-      sdf_mesh_build(&tree, n, skin_k ? *skin_k : 0.0f, &sdf, err, sizeof(err));
-  int32_t vc = ok ? (int32_t)sdf.mesh.vert_count : 0;
-  int32_t joint_count = ok && sdf.joints ? vc * 2 : 0;
-  SdfMeshExtra *x = NULL;
-  if (ok) {
-    x = (SdfMeshExtra *)malloc(sizeof(*x) +
-                               sizeof(int32_t) * (size_t)joint_count);
-    if (!x) {
-      ok = false;
-      snprintf(err, sizeof(err), "sdf_mesh: out of memory");
-    }
-  }
-  if (!ok) {
+  if (!sdf_mesh_build(&tree, n, skin_k, &sdf, err, sizeof(err))) {
     sdf_mesh_out_free(&sdf);
     sdf_tree_free(&tree);
     return lub_api_fail(app, "%s", err);
   }
-  // Bone names are owned by the SdfTree parts, so copy them before freeing
-  memcpy(x->parts, tree.parts, sizeof(x->parts));
-  int part_count = tree.part_count;
-  sdf_tree_free(&tree);
-  app_frame_garbage_push(app, x);
-  lub_mesh_view_from_sn(&sdf.mesh, out);
-  out->colors = sdf.colors;
-  out->colors_count = sdf.colors ? vc * 3 : 0;
-  out->metal_rough = sdf.metal_rough;
-  out->metal_rough_count = sdf.metal_rough ? vc * 2 : 0;
-  if (joint_count > 0) {
-    for (int32_t i = 0; i < joint_count; ++i)
-      x->joints[i] = (int32_t)sdf.joints[i];
-    out->joints = x->joints;
-    out->joints_count = joint_count;
+  int32_t count = (int32_t)sdf.mesh.vert_count;
+  api_mesh_take(app, &sdf.mesh, out);
+  if (sdf.colors) {
+    out->colors = (const LubVec3 *)sdf.colors;
+    out->colors_count = count;
+    app_frame_garbage_push(app, sdf.colors);
   }
-  out->weights = sdf.weights;
-  out->weights_count = sdf.weights ? vc * 2 : 0;
-  for (int i = 0; i < part_count; ++i) {
-    x->bones[i].name = lub_str_c(x->parts[i].name);
-    x->bones[i].x = x->parts[i].pivot[0];
-    x->bones[i].y = x->parts[i].pivot[1];
-    x->bones[i].z = x->parts[i].pivot[2];
+  if (sdf.metal_rough) {
+    out->metal_rough = (const LubVec2 *)sdf.metal_rough;
+    out->metal_rough_count = count;
+    app_frame_garbage_push(app, sdf.metal_rough);
   }
-  out->bones = part_count > 0 ? x->bones : NULL;
-  out->bones_count = part_count;
-  memcpy(x->bounds_min, sdf.mn, sizeof(x->bounds_min));
-  memcpy(x->bounds_max, sdf.mx, sizeof(x->bounds_max));
-  out->bounds_min = x->bounds_min;
-  out->bounds_min_count = 3;
-  out->bounds_max = x->bounds_max;
-  out->bounds_max_count = 3;
-  out->has_cell = true;
+  if (sdf.joints) {
+    int32_t *joints = (int32_t *)lub_api_frame_memory(app, (size_t)count * 2 *
+                                                               sizeof(int32_t));
+    for (int32_t i = 0; i < count * 2; ++i)
+      joints[i] = (int32_t)sdf.joints[i];
+    free(sdf.joints);
+    out->joints = joints;
+    out->joints_count = count * 2;
+  }
+  if (sdf.weights) {
+    out->weights = sdf.weights;
+    out->weights_count = count * 2;
+    app_frame_garbage_push(app, sdf.weights);
+  }
+  LubSdfBone *bones = (LubSdfBone *)lub_api_frame_memory(
+      app, (size_t)tree.part_count * sizeof(*bones));
+  for (int i = 0; i < tree.part_count; ++i) {
+    const SdfPart *part = &tree.parts[i];
+    bones[i].name = lub_api_frame_str(app, part->name);
+    bones[i].pivot = (LubVec3){part->pivot[0], part->pivot[1], part->pivot[2]};
+  }
+  out->bones = bones;
+  out->bones_count = tree.part_count;
+  out->bounds_min = (LubVec3){sdf.mn[0], sdf.mn[1], sdf.mn[2]};
+  out->bounds_max = (LubVec3){sdf.mx[0], sdf.mx[1], sdf.mx[2]};
   out->cell = sdf.cell;
-  sdf_frame_garbage(app, &sdf);
+  sdf_tree_free(&tree);
+  return LUB_OK;
+}
+
+// A column of the mesh is as long as the vertices need, or empty.
+static bool column_fits(App *app, const char *name, int32_t have,
+                        int32_t need) {
+  if (have == 0 || have == need)
+    return true;
+  lub_api_fail(app, "mesh_interleave: %s has %d items, the vertices need %d",
+               name, have, need);
+  return false;
+}
+
+LubStatus lub_mesh_interleave(LubContext *ctx, const LubMeshData *m,
+                              LubMeshLayout layout, const float **out,
+                              int32_t *out_count) {
+  App *app = lub_api_app(ctx);
+  static const int strides[] = {
+      [LUB_MESH_LAYOUT_POSITION_NORMAL] = 8,
+      [LUB_MESH_LAYOUT_POSITION_NORMAL_UV] = 12,
+      [LUB_MESH_LAYOUT_POSITION_NORMAL_UV_TANGENT] = 16,
+      [LUB_MESH_LAYOUT_POSITION_NORMAL_COLOR] = 16,
+      [LUB_MESH_LAYOUT_POSITION_NORMAL_COLOR_SKIN] = 20,
+  };
+  if (layout < LUB_MESH_LAYOUT_POSITION_NORMAL ||
+      layout > LUB_MESH_LAYOUT_POSITION_NORMAL_COLOR_SKIN)
+    return lub_api_fail(app, "mesh_interleave: unknown layout %d", (int)layout);
+  int32_t n = m->positions_count;
+  int stride = strides[layout];
+  if (!column_fits(app, "Normals", m->normals_count, n) ||
+      !column_fits(app, "Uvs", m->uvs_count, n) ||
+      !column_fits(app, "Tangents", m->tangents_count, n) ||
+      !column_fits(app, "Colors", m->colors_count, n) ||
+      !column_fits(app, "MetalRough", m->metal_rough_count, n) ||
+      !column_fits(app, "Joints", m->joints_count, n * 2) ||
+      !column_fits(app, "Weights", m->weights_count, n * 2))
+    return LUB_ERROR;
+  if ((int64_t)n * stride * (int64_t)sizeof(float) > INT32_MAX)
+    return lub_api_fail(app, "mesh_interleave: %d vertices are too many", n);
+  size_t size = (size_t)n * (size_t)stride * sizeof(float);
+  float *to = (float *)lub_api_frame_memory(app, size);
+  memset(to, 0, size);
+  bool uv = layout == LUB_MESH_LAYOUT_POSITION_NORMAL_UV ||
+            layout == LUB_MESH_LAYOUT_POSITION_NORMAL_UV_TANGENT;
+  bool color = layout >= LUB_MESH_LAYOUT_POSITION_NORMAL_COLOR;
+  for (int32_t i = 0; i < n; ++i) {
+    float *v = to + (size_t)i * (size_t)stride;
+    memcpy(v, &m->positions[i], sizeof(LubVec3));
+    LubVec3 normal = m->normals_count ? m->normals[i] : (LubVec3){0, 0, 1};
+    memcpy(v + 4, &normal, sizeof(normal));
+    if (uv && m->uvs_count)
+      memcpy(v + 8, &m->uvs[i], sizeof(LubVec2));
+    if (layout == LUB_MESH_LAYOUT_POSITION_NORMAL_UV_TANGENT) {
+      // With w = 0 the shader takes the tangent from derivatives
+      LubVec4 t = m->tangents_count ? m->tangents[i] : (LubVec4){1, 0, 0, 0};
+      memcpy(v + 12, &t, sizeof(t));
+    }
+    if (color) {
+      LubVec3 c = m->colors_count ? m->colors[i] : (LubVec3){0.8f, 0.8f, 0.8f};
+      LubVec2 mr =
+          m->metal_rough_count ? m->metal_rough[i] : (LubVec2){0, 0.8f};
+      memcpy(v + 8, &c, sizeof(c));
+      memcpy(v + 12, &mr, sizeof(mr));
+    }
+    if (layout == LUB_MESH_LAYOUT_POSITION_NORMAL_COLOR_SKIN) {
+      bool skin = m->joints_count && m->weights_count;
+      v[16] = skin ? (float)m->joints[i * 2] : 0;
+      v[17] = skin ? m->weights[i * 2] : 1;
+      v[18] = skin ? (float)m->joints[i * 2 + 1] : 0;
+      v[19] = skin ? m->weights[i * 2 + 1] : 0;
+    }
+  }
+  *out = to;
+  *out_count = n * stride;
   return LUB_OK;
 }

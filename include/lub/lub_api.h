@@ -1789,6 +1789,7 @@ typedef struct LubMoverPlane3d {
 LUB_API LubStatus lub_app_config(LubContext *ctx, const LubConfigOptions *options);
 LUB_API LubStatus lub_app_quit(LubContext *ctx, int32_t code);
 LUB_API LubStatus lub_app_quitting(LubContext *ctx, bool *out);
+LUB_API LubStatus lub_app_exporting(LubContext *ctx, bool *out);
 LUB_API LubStatus lub_app_reloaded(LubContext *ctx, bool *out);
 LUB_API LubStatus lub_app_take_error(LubContext *ctx, LubStr *out);
 LUB_API LubStatus lub_app_args(LubContext *ctx, const LubStr **out, int32_t *out_count);

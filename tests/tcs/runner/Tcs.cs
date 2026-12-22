@@ -25,16 +25,32 @@ sealed class Tcs(IEnumerable<SourceText> library)
         return mistakes;
     }
 
-    // What tcs says about the program.
-    public IReadOnlyList<Mistake> Check(string text, bool isLibrary)
+    // How many files of the library stand in front of a program.
+    public int Count => system.Length;
+
+    // The files as one program.
+    public TinySystem.List<Parsed> With(params IEnumerable<SourceText> files) =>
+        [.. system, .. files.Select((file, number) => Parser.Parse(system.Length + number, new SourceFile(file.Path, file.Text, file.IsLibrary)))];
+
+    public IReadOnlyList<Mistake> Check(string text, bool isLibrary) => Check(With(new SourceText("", text, isLibrary)));
+
+    // What tcs says about the program. What it takes has to be sound as well.
+    public IReadOnlyList<Mistake> Check(TinySystem.List<Parsed> files)
     {
-        Parsed[] files = [.. system, Read(text, isLibrary, system.Length)];
-        if (Binder.Bind([.. files]) is not Refused refused) return [];
         var mistakes = new List<Mistake>();
-        foreach (var error in refused.Errors)
+        switch (Binder.Bind(files))
         {
-            var file = files[error.At.File];
-            mistakes.Add(error.At.File == system.Length ? Of(file, error) : new(0, $"{file.File.Path}: {error.Text}"));
+            case Refused refused:
+                foreach (var error in refused.Errors)
+                {
+                    var file = files[error.At.File];
+                    var mistake = Of(file, error);
+                    mistakes.Add(error.At.File == files.Count - 1 ? mistake : new(0, $"{file.File.Path}:{mistake.Line}: {error.Text}"));
+                }
+                break;
+            case Il.Program program:
+                foreach (var wrong in Sound.Check(program)) mistakes.Add(new(0, $"the IL is not sound: {wrong}"));
+                break;
         }
         return mistakes;
     }

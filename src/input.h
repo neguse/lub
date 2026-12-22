@@ -5,7 +5,7 @@
 // InputState is a fold over InputEvents: every change to it goes through
 // input_fold. The events come from the OS (SDL events, src/host_api.c) or from
 // the program that drives lub with --control (src/control.c); both reach the
-// game the same way (the fold, then OnEvent).
+// game the same way (the fold, and the list of Input.Events).
 #include "lub/lub_api.h"
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_scancode.h>
@@ -16,7 +16,7 @@
 // Number of players for Input.Gamepad* (0..3).
 #define LUB_GAMEPAD_SLOTS 4
 
-// Bits of LubEventData.mods
+// KeyMods
 #define INPUT_MOD_SHIFT 1
 #define INPUT_MOD_CTRL 2
 #define INPUT_MOD_ALT 4
@@ -24,7 +24,7 @@
 typedef struct InputState {
   // Whether currently held
   bool keys[SDL_SCANCODE_COUNT];
-  // Press / release edges. Cleared after OnFrame (keys pressed and released
+  // Press / release edges. Cleared after Frame (keys pressed and released
   // within a frame are also visible)
   bool key_pressed[SDL_SCANCODE_COUNT];
   bool key_released[SDL_SCANCODE_COUNT];
@@ -91,13 +91,14 @@ static inline uint32_t input_mouse_bit(int button) {
 // Applies one event to the state.
 void input_fold(InputState *in, const InputEvent *e);
 // Clears the press / release edges and the motion and wheel totals (after
-// OnFrame).
+// Frame).
 void input_frame_clear(InputState *in);
-// The data OnEvent receives for the event.
-void input_event_data(const InputEvent *e, LubEventData *out);
+// The event as Input.Events gives it. false for one that it does not give (the
+// gamepad and the focus).
+bool input_event(const InputEvent *e, LubInputEvent *out);
 
-// The scancode for a key name of Input.KeyDown and the others (case is
-// ignored). SDL_SCANCODE_UNKNOWN if there is no such key.
+// The scancode for a key name of --control (case is ignored).
+// SDL_SCANCODE_UNKNOWN if there is no such key.
 SDL_Scancode input_scancode(const char *name, size_t len);
 
 // The fixed layout of --control (US QWERTY), which does not depend on the

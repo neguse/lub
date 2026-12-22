@@ -1,5 +1,5 @@
 /* logf. musl 1.2.6 src/math/logf.c and logf_data.c (from Arm's
-   optimized-routines), rewritten in the style of runtime/math.
+   optimized-routines), rewritten in the style of this folder.
    The computation steps are unchanged, and the results match the original
    implementation bit for bit on all inputs. Changes: turned the tables from
    structs into arrays, and replaced the expressions that raise floating-point

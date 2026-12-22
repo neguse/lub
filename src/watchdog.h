@@ -1,12 +1,10 @@
 #pragma once
-// The watchdog of the game's hooks. A call from lub into the game (OnInit,
-// OnFrame, OnEvent, OnReload, OnQuit, OnError, ...) that has not returned in
-// WATCHDOG_SECONDS stops the run: the game is stuck, and the tcs VM cannot
-// interrupt the code it runs. Time lub spends inside a hook on something that
-// is not the game does not count (watchdog_wait_begin): waiting for the program
-// that drives lub to read its stdout, and compiling shaders and pipelines for
-// the GPU.
-// The players (src/vm_player.c, src/tcs_host.c) mark each call into the game;
+// The watchdog of the game. A call from lub into the game (Init, Frame) that
+// has not returned in WATCHDOG_SECONDS stops the run: the game is stuck, and
+// the tcs VM cannot interrupt the code it runs. Time lub spends inside a hook
+// on something that is not the game does not count (watchdog_wait_begin):
+// waiting for the program that drives lub to read its stdout, and compiling
+// shaders and pipelines for the GPU. The players mark each call into the game;
 // lub_host_create starts the watchdog unless --debug, where a person may hold
 // a hook at a breakpoint. The watchdog runs on a thread of its own, created
 // at the first call into the game; without one (the web), nothing is watched.
