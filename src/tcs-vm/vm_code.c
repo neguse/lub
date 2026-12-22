@@ -2969,6 +2969,11 @@ bool vm_write(Vm *vm, Function *function, char *why) {
 }
 
 Function *vm_callable(Vm *vm, int32_t number, char *why) {
+  if (number >= 0 && number < vm->function_count) {
+    Function *function = function_at(vm, number);
+    if (function->keeps == 0 && function->offsets)
+      return function;
+  }
   Writer *w = writer_in(vm, NULL);
   if (!w) {
     say_no_memory(why);
