@@ -74,6 +74,7 @@ static class Use
         _ = Many(1, c: 3, b: 2);
         _ = Many(b: 1, a: 2, g: 4, h: 8);
         _ = Many(1, d: "other");
+        _ = Few(3);
         _ = Few(1, most: 3, kind: Kind.Bat) + Few(2, Kind.Slime, null) + new Look(1, "a", Kind.Bat).X;
         _ = all.Total() + all.Last() + More.Total(all) + all.Select(one => $"{one}").Last().Utf8().Count;
         Both? none = null;
