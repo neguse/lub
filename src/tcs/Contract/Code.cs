@@ -56,7 +56,7 @@ union Instruction(
     LoadStaticOp, StoreStaticOp, LoadFieldOp, StoreFieldOp, LoadPartOp, LoadItemOp, StoreItemOp, LoadCountOp, LoadCaseOp,
     AddItemOp, AddItemsOp, InsertItemOp, RemoveItemOp, ClearListOp,
     ArithmeticOp, NegateOp, ConvertOp, CompareOp, EqualOp, NotOp,
-    NewValueOp, NewCaseOp, NewObjectOp, NewListOp, NewStringOp, NewFuncOp, IsCaseOp, EnumNumberOp, AsInterfaceOp,
+    NewValueOp, NewCaseOp, NewObjectOp, NewListOp, NewFilledOp, NewStringOp, NewFuncOp, IsCaseOp, EnumNumberOp, AsInterfaceOp,
     CallOp, CallExternalOp, CallInterfaceOp, CallFuncOp,
     JumpOp, JumpIfOp, SwitchOp, ReturnOp, StopOp);
 
@@ -94,6 +94,7 @@ record struct NewValueOp(int Into, List<int> Parts);
 record struct NewCaseOp(int Into, int Case, int Of);
 record struct NewObjectOp(int Into); // and calls the Maker of its type
 record struct NewListOp(int Into, List<int> Items);
+record struct NewFilledOp(int Into, int Item, int Count);
 record struct NewStringOp(int Into, List<int> Pieces);
 record struct NewFuncOp(int Into, int Function, List<int> Keeps);
 record struct IsCaseOp(int Into, int Union, int Case);

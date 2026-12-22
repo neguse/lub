@@ -1080,6 +1080,16 @@ static void write_instruction(Writer *w, const Instruction *it, int32_t at,
         ->size = (uint32_t)it->count * size;
     break;
   }
+  case NEW_FILLED_OP: {
+    const TcsType *type = of_kind(w, v[0], TCS_LIST, "a list");
+    use->into = v[0];
+    uint32_t item = read_type_of(w, v[1], type->of);
+    uint32_t count = read_plain(w, v[2], TCS_INT);
+    Step *fill = simple(w, NEW_FILLED_OPERATION, place(w, v[0]), count, item);
+    fill->size = type->of->size;
+    fill->d = (uint32_t)number_of(w, type);
+    break;
+  }
   case NEW_STRING_OP: {
     use->into = v[0];
     uint32_t size = sizeof(void *);

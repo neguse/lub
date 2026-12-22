@@ -609,6 +609,11 @@ next:
       A(void *) = tcs_new_list(heap, &types[pc->c], 0);
     NEXT;
   }
+  CASE(NEW_FILLED) {
+    SAVE;
+    A(void *) = tcs_list_filled(heap, &types[pc->d], frame + pc->c, B(int32_t));
+    NEXT;
+  }
   CASE(NEW_STRING) {
     SAVE;
     A(void *) = new_string(heap, frame + pc->b, pc->c);

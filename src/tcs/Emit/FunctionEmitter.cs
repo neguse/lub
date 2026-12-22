@@ -300,6 +300,10 @@ class FunctionEmitter
             case NewCase x: Add(new NewCaseOp(into, x.Case, Value(x.Of))); break;
             case NewObject x: PutObject(x, into, isNew); break;
             case NewList x: Add(new NewListOp(into, Values(x.Items))); break;
+            case NewFilled x:
+                var item = Value(x.Item);
+                Add(new NewFilledOp(into, item, Value(x.Count)));
+                break;
             case NewString x:
                 if (x.Pieces.Count == 1) Put(x.Pieces[0], into, isNew);
                 else Add(new NewStringOp(into, Values(x.Pieces)));

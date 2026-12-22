@@ -22,7 +22,7 @@ sealed record Declared(string Class, string Name, string[] Parameters, string Re
             foreach (var line in System.IO.File.ReadLines(file))
             {
                 if (Class_.Match(line) is { Success: true } c) type = c.Groups[1].Value;
-                if (type == "Keys" || !line.Contains(" partial ") || !line.Contains('(')) continue;
+                if (type is "Keys" or "Lists" || !line.Contains(" partial ") || !line.Contains('(')) continue;
                 var m = Method.Match(line);
                 if (!m.Success) throw new System.Exception($"{file}: not understood: {line}");
                 var parameters = m.Groups[3].Value.Split(", ", System.StringSplitOptions.RemoveEmptyEntries);

@@ -36,7 +36,7 @@ union Expression(
     IntLiteral, LongLiteral, FloatLiteral, DoubleLiteral, BoolLiteral, StringLiteral, EnumLiteral,
     LoadLocal, LoadStatic, LoadField, LoadPart, LoadItem, LoadCount, LoadCase,
     Arithmetic, Negate, Convert, Compare, Equal, Not, And, Or, Conditional,
-    NewValue, NewCase, NewObject, NewList, NewString, NewFunc, IsCase, EnumNumber, AsInterface,
+    NewValue, NewCase, NewObject, NewList, NewFilled, NewString, NewFunc, IsCase, EnumNumber, AsInterface,
     Call, CallExternal, CallInterface, CallFunc, Sequence);
 
 record struct IntLiteral(int Value);
@@ -70,6 +70,7 @@ record struct NewCase(int Case, Expression Of, TypeId Type); // a union or a T?
 record struct NewObject(List<FieldValue> Fields, TypeId Type); // the Maker first, then these in their order; every required field is among them
 record struct FieldValue(int Field, Expression Value);
 record struct NewList(List<Expression> Items, TypeId Type);
+record struct NewFilled(Expression Item, Expression Count, TypeId Type); // a list of the same item Count times; without items where Count is below 1
 record struct NewString(List<Expression> Pieces); // strings, one behind the other
 record struct NewFunc(int Function, List<Expression> Keeps, TypeId Type); // stands only as an argument
 record struct IsCase(Expression Union, int Case);

@@ -38,7 +38,7 @@ class CFunction
         for (var i = 0; i < Function.ParameterCount; i++)
             if (i > 0 || !Unit.IsMaker(Number)) others.Add(i);
         foreach (var instruction in Function.Instructions)
-            if (Registers.IntoOf(instruction) is { } into && !(instruction is NewObjectOp or NewListOp)) others.Add(into);
+            if (Registers.IntoOf(instruction) is { } into && !(instruction is NewObjectOp or NewListOp or NewFilledOp)) others.Add(into);
         for (var i = 0; i < Function.Registers.Count; i++)
             if (!others.Contains(i)) isNew.Add(i);
     }
@@ -183,6 +183,10 @@ class CFunction
                 if (Types.ShapeOf(TypeOf(x.Into)) is ClassShape made) Say($"{Unit.NameOf(made.Maker)}(h, {R(x.Into)});");
                 break;
             case NewListOp x: WriteList(x); break;
+            case NewFilledOp x:
+                Say($"h->place = {Place()};");
+                Set(x.Into, $"tcs_list_filled(h, {TypeData(x.Into)}, ({Types.Name(TypeOf(x.Item))}[]){{{R(x.Item)}}}, {R(x.Count)})");
+                break;
             case NewStringOp x: WriteString(x); break;
             case NewFuncOp x: WriteFunc(x); break;
             case IsCaseOp x: Set(x.Into, IsCase(x)); break;

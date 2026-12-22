@@ -267,6 +267,7 @@ enum InstructionKind {
   NEW_CASE_OP,
   NEW_OBJECT_OP,
   NEW_LIST_OP,
+  NEW_FILLED_OP,
   NEW_STRING_OP,
   NEW_FUNC_OP,
   IS_CASE_OP,

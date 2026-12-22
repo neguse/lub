@@ -11,7 +11,7 @@ namespace Pack;
 static class Packer
 {
     // Goes up when the bytes of the same Patch become other ones.
-    const int Version = 2;
+    const int Version = 3;
 
     public static List<byte> Pack(Patch patch)
     {
@@ -311,46 +311,47 @@ static class Packer
                 to.WriteInt(x.Into);
                 to.WriteInts(x.Items);
                 break;
+            case NewFilledOp x: WriteThree(to, 30, x.Into, x.Item, x.Count); break;
             case NewStringOp x:
-                to.WriteInt(30);
+                to.WriteInt(31);
                 to.WriteInt(x.Into);
                 to.WriteInts(x.Pieces);
                 break;
             case NewFuncOp x:
-                WriteTwo(to, 31, x.Into, x.Function);
+                WriteTwo(to, 32, x.Into, x.Function);
                 to.WriteInts(x.Keeps);
                 break;
-            case IsCaseOp x: WriteThree(to, 32, x.Into, x.Union, x.Case); break;
-            case EnumNumberOp x: WriteTwo(to, 33, x.Into, x.Of); break;
-            case AsInterfaceOp x: WriteTwo(to, 34, x.Into, x.Object); break;
+            case IsCaseOp x: WriteThree(to, 33, x.Into, x.Union, x.Case); break;
+            case EnumNumberOp x: WriteTwo(to, 34, x.Into, x.Of); break;
+            case AsInterfaceOp x: WriteTwo(to, 35, x.Into, x.Object); break;
             case CallOp x:
-                WriteTwo(to, 35, x.Into, x.Function);
+                WriteTwo(to, 36, x.Into, x.Function);
                 to.WriteInts(x.Arguments);
                 break;
             case CallExternalOp x:
-                WriteTwo(to, 36, x.Into, x.External);
+                WriteTwo(to, 37, x.Into, x.External);
                 to.WriteInts(x.Arguments);
                 break;
             case CallInterfaceOp x:
-                WriteThree(to, 37, x.Into, x.Object, x.Method);
+                WriteThree(to, 38, x.Into, x.Object, x.Method);
                 to.WriteInts(x.Arguments);
                 break;
             case CallFuncOp x:
-                WriteTwo(to, 38, x.Into, x.Func);
+                WriteTwo(to, 39, x.Into, x.Func);
                 to.WriteInts(x.Arguments);
                 break;
             case JumpOp x:
-                to.WriteInt(39);
+                to.WriteInt(40);
                 to.WriteInt(x.To);
                 break;
             case JumpIfOp x:
-                to.WriteInt(40);
+                to.WriteInt(41);
                 to.WriteInt(x.Condition);
                 to.WriteBool(x.Wanted);
                 to.WriteInt(x.To);
                 break;
             case SwitchOp x:
-                to.WriteInt(41);
+                to.WriteInt(42);
                 to.WriteInt(x.On);
                 to.WriteInt(x.Targets.Count);
                 foreach (var target in x.Targets)
@@ -361,11 +362,11 @@ static class Packer
                 to.WriteInt(x.Else);
                 break;
             case ReturnOp x:
-                to.WriteInt(42);
+                to.WriteInt(43);
                 to.WriteInt(x.Value);
                 break;
             case StopOp x:
-                to.WriteInt(43);
+                to.WriteInt(44);
                 to.WriteInt(x.Text);
                 break;
         }
