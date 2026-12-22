@@ -55,10 +55,9 @@ public static class WebExport
         await site.Need("web-export", async () =>
         {
             await Prepare.Lub(run);
-            await Prepare.CsTests(run);
             var dir = Path.Combine(site.Logs, "web-export");
             foreach (var name in Exported)
-                await run.Must(site.Lub, ["export", "web", Prepare.AllTcsb(site), "--entry", name, "-o", Path.Combine(dir, name)],
+                await run.Must(site.Lub, ["export", "web", Prepare.CsProject(site, name), "-o", Path.Combine(dir, name)],
                     new Dictionary<string, string?> { ["DISPLAY"] = null, ["WAYLAND_DISPLAY"] = null });
             _dir = dir;
         });
