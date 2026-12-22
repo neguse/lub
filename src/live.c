@@ -173,8 +173,6 @@ static TcsProgram *next_program(Live *live, const Build *build, char **why) {
 // Builds what has changed. NULL when there are errors, which are kept then.
 static Program *build(Live *live) {
   bool is_new = compiler_is_new(live->compiler);
-  if (is_new && live->newest)
-    begin_anew(live); // tcs had a bug and has forgotten what it sent
   ProjectChange change = project_change(live->project, is_new);
   bool was_broken = live->is_broken;
   live->is_broken = change.error_count > 0;
@@ -191,25 +189,29 @@ static Program *build(Live *live) {
     return was_broken ? live->newest : NULL;
   name_changed(live, &change);
   Build made = compiler_build(live->compiler, change.files, change.count);
-  if (!made.bytes) {
-    keep_errors(live, RELOAD_BUILD_FAILED, made.errors, made.error_count);
-    return NULL;
-  }
   char *why = NULL;
-  TcsProgram *tcs = next_program(live, &made, &why);
-  if (!tcs && live->newest) {
-    // It may need C that was not there when the program was loaded. The log
-    // says why, because this is slower than a patch
-    SDL_Log("lub: compiling the whole project again, because the program that "
-            "runs can not take the change: %s",
-            why ? why : "out of memory");
+  TcsProgram *tcs = made.bytes ? next_program(live, &made, &why) : NULL;
+  bool has_stopped = compiler_is_new(live->compiler);
+  if (!is_new && !tcs && (made.bytes || has_stopped)) {
+    // The change may need C that was not there when the program was loaded. Or
+    // tcs has a bug in what it has kept from before. The log says why, because
+    // this is slower than a patch
+    SDL_Log("lub: compiling the whole project again, because %s%s",
+            has_stopped ? ""
+                        : "the program that runs can not take the change: ",
+            has_stopped ? made.errors[0].text
+            : why       ? why
+                        : "out of memory");
     free(why);
     why = NULL;
     begin_anew(live);
     change = project_change(live->project, true);
     made = compiler_build(live->compiler, change.files, change.count);
-    if (made.bytes)
-      tcs = next_program(live, &made, &why);
+    tcs = made.bytes ? next_program(live, &made, &why) : NULL;
+  }
+  if (!made.bytes) {
+    keep_errors(live, RELOAD_BUILD_FAILED, made.errors, made.error_count);
+    return NULL;
   }
   Program *program = tcs ? program_of_vm(tcs) : NULL;
   if (!program) {
