@@ -1,3 +1,4 @@
+using Common;
 using Syntax;
 
 namespace Parse;
@@ -13,29 +14,30 @@ static class StatementParser
         return new BlockSyntax(statements);
     }
 
-    // All up to the end of the block or of the section of a switch. A mistake stays in its statement.
+    // Up to the end of the block or of the section of a switch.
     static List<StatementSyntax> ReadStatements(Tokens tokens)
     {
         List<StatementSyntax> statements = [];
         while (!tokens.Is(TokenKind.CloseBrace) && !tokens.Is(TokenKind.Case) && !tokens.Is(TokenKind.Default) && !tokens.Is(TokenKind.End))
-        {
-            var start = tokens.Position();
-            statements.Add(ReadStatement(tokens));
-            tokens.GoOn(start);
-        }
+            statements.Add(ReadOne(tokens));
         return statements;
+    }
+
+    // A statement whose mistakes stay in it.
+    static StatementSyntax ReadOne(Tokens tokens)
+    {
+        var start = tokens.Position();
+        var statement = ReadStatement(tokens);
+        tokens.GoOn(start);
+        return statement;
     }
 
     // The statement of an if or a loop.
     static StatementSyntax ReadEmbedded(Tokens tokens)
     {
-        var start = tokens.Position();
-        var token = tokens.Now();
-        if (IsDeclaration(tokens)) tokens.Refuse(tokens.Of(token), "a variable is made in a block; write { }");
-        if (IsLabel(tokens)) tokens.Refuse(tokens.Of(token), "a loop with a name stands in a block; write { }");
-        var statement = ReadStatement(tokens);
-        tokens.GoOn(start);
-        return statement;
+        if (IsLabel(tokens)) tokens.Refuse(tokens.Of(tokens.Now()), "a loop with a name stands in a block; write { }");
+        else if (IsDeclaration(tokens)) tokens.Refuse(tokens.Of(tokens.Now()), "a variable is made in a block; write { }");
+        return ReadOne(tokens);
     }
 
     static StatementSyntax ReadStatement(Tokens tokens)
@@ -296,13 +298,15 @@ static class StatementParser
         tokens.Expect(TokenKind.Foreach);
         var open = tokens.Position();
         tokens.Expect(TokenKind.OpenParen);
+        List<Name> names = [];
         if (!tokens.Take(TokenKind.Var) && !tokens.Failed())
         {
-            var type = TypeParser.ReadType(tokens);
-            tokens.Refuse(type.At, "a foreach is written with var; the type follows from the List");
+            tokens.Refuse(tokens.Of(tokens.Now()), "a foreach is written with var: foreach (var x in xs)");
+            if (tokens.Is(TokenKind.OpenParen)) tokens.SkipBrackets();
+            else if (tokens.Ahead(1) != TokenKind.In) _ = TypeParser.ReadType(tokens);
+            names.Add(tokens.Is(TokenKind.In) ? new Name(tokens.Here(), "") : tokens.ExpectName("the name of the variable"));
         }
-        List<Name> names = [];
-        if (tokens.Is(TokenKind.OpenParen)) names = ReadDesignations(tokens);
+        else if (tokens.Is(TokenKind.OpenParen)) names = ReadDesignations(tokens);
         else names.Add(tokens.ExpectName("the name of the variable"));
         tokens.Expect(TokenKind.In);
         var list = ExpressionParser.ReadExpression(tokens);

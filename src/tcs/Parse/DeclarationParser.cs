@@ -179,7 +179,6 @@ static class DeclarationParser
                 _ = tokens.Next();
                 tokens.Refuse(tokens.Of(token), "there is no ; behind a type");
                 break;
-            case TokenKind.CloseBrace: tokens.Fail("this } closes nothing"); break;
             default:
                 tokens.Fail("in a file stand types; fields, methods and statements stand in a type");
                 break;
@@ -293,8 +292,8 @@ static class DeclarationParser
         tokens.Expect(TokenKind.OpenParen);
         List<TypeSyntax> cases = [ReadCase(tokens)];
         while (tokens.Take(TokenKind.Comma)) cases.Add(ReadCase(tokens));
+        if (cases.Count == 1) tokens.Refuse(cases[0].At, "a union has two cases or more");
         tokens.Close(open);
-        if (cases.Count == 1) tokens.Refuse(tokens.Since(open), "a union has two cases or more");
         if (tokens.Is(TokenKind.Colon)) tokens.Fail("only a class implements an interface");
         parameters = ReadConstraints(tokens, parameters);
         var members = ReadOptionalMembers(tokens, new Holder(HolderKind.Union, name.Text, front.IsPartial));
@@ -406,6 +405,8 @@ static class DeclarationParser
             tokens.GoOn(start);
         }
         tokens.Expect(TokenKind.CloseBrace);
+        if (!holder.IsPartial && members.Methods.FirstOrNull(method => method.Body is NoBody && method.Access != Access.Private) is { } bare)
+            tokens.Refuse(bare.Signature.Name.At, "a method without a body stands in a partial type");
         return members;
     }
 
@@ -528,12 +529,12 @@ static class DeclarationParser
         if (isExtension && !(front.IsStatic && holder.Kind == HolderKind.StaticClass)) tokens.Refuse(name.At, "a method with this in front of its first parameter is static and stands in a static class");
         var signature = ReadMethodHead(tokens, front, result, name, isExtension);
         var kind = isExtension ? MethodKind.Extension : front.IsStatic ? MethodKind.Static : MethodKind.Instance;
-        return new MethodDeclaration(signature, front.Access, kind, ReadMethodBody(tokens, holder, front, name));
+        return new MethodDeclaration(signature, front.Access, kind, ReadMethodBody(tokens, front, name));
     }
 
-    static Body ReadMethodBody(Tokens tokens, Holder holder, Front front, Name name)
+    static Body ReadMethodBody(Tokens tokens, Front front, Name name)
     {
-        if (front.IsPartial && !holder.IsPartial) tokens.Refuse(name.At, "a partial method stands in a partial type");
+        if (front.IsPartial && front.Access == Access.Private) tokens.Refuse(name.At, "a partial method is public or internal");
         if (tokens.Take(TokenKind.Semicolon))
         {
             if (!front.IsPartial) tokens.Refuse(name.At, "a method has a body: { } or =>");
