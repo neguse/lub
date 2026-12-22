@@ -37,7 +37,7 @@ $S/scripts/drive.py $S/features/lider.cmds $R -- \
 
 ## Gotchas
 
-- lider を直しているときは、`--virtual` の後ろに `--mount lider=$REPO/lider/src` を足す。lub は disk の lider を動かし、lider の C# を保存すると lider に hot reload する。
+- lider を直しているときは、`--virtual` の後ろに `--mount lider=$REPO/lider/src` を足す。lub は disk の lider を動かす。lider の C# を直した後は、`{"cmd":"wait","for":"reload"}` を送ると lider に効く (`--virtual` では、送るまで効かない)。隣のゲームへの reload は lider が自分でするので、`wait` は要らない。
 - Ctrl と key は、両方を押してから `run` 1 frame、離してから `run` を送る (`.cmds` と `tests/lub-test` の `control.lider` の順)。ほかの順はこの手順では確かめていない。
 - かな漢字変換の辞書は `lider/data/mozc.dict` (`lider/scripts/build-dict.sh data` で作ったときだけある)。無ければ漢字に変換しない。打つのは ASCII だけにする。
 - `--virtual` は lider の `liderdata/` (key の割り当てと学習の data) を run の state directory に置くので、利用者の key の割り当てを読まず、`keys:set` でも書かない。外すと、利用者が Ctrl+P や Ctrl+S を変えていれば `.cmds` が通らない。
