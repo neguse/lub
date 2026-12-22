@@ -72,9 +72,9 @@ typedef enum TcsKind {
 typedef struct TcsType TcsType;
 
 // A name of an enum, a part of a record struct or a tuple, the value of a T?, a
-// case of a union, a field of a class.
+// case of a union, a field of a class, a class that implements an interface.
 typedef struct TcsMember {
-  const char *name;    // of a case, the name of its type
+  const char *name;    // of a case and of a class, the name of its type
   const TcsType *type; // NULL for a name of an enum
   uint32_t offset;     // from the start of the value or the object
   int32_t number;      // of a name of an enum
@@ -191,7 +191,10 @@ void tcs_on_write(TcsHeap *heap, TcsWriter write);
 // Each of these runs the program and comes back when it is done. False when a
 // bug stopped it; tcs_stopped says which. The state stays as it was at that
 // moment, and the host may go on calling.
-bool tcs_start(TcsHeap *heap); // gives the statics their initial values
+//
+// tcs_start gives the statics their initial values. Nothing else runs before it
+// has gone well once.
+bool tcs_start(TcsHeap *heap);
 bool tcs_game_start(TcsHeap *heap, const TcsGame *game);
 bool tcs_game_frame(TcsHeap *heap, const TcsGame *game, float dt);
 bool tcs_main(TcsHeap *heap);
