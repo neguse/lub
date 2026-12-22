@@ -1,7 +1,9 @@
 # lider (the editor) on a copy of its flappy sample: Ctrl+P, a file name and Enter open Bird.cs,
-# a typed line goes in front, Ctrl+S saves it to the game copy, and lider applies it to the running game.
+# a typed line goes in front, Ctrl+S saves it to the copy, and the game beside it takes it in.
 # Run from the directory above the copy (game/), which lub edit takes as it takes any path.
 {"cmd":"run","frames":30,"capture":"lider-start.png"}
+# The first value is lider itself; Reloads counts how often the game took in a save
+{"cmd":"inspect","path":"","count":1}
 # Ctrl+P: both keys down in one frame, up in the next
 {"cmd":"key","key":"left ctrl","down":true}
 {"cmd":"key","key":"p","down":true}
@@ -11,8 +13,6 @@
 {"cmd":"run","frames":3}
 {"cmd":"text","text":"Bird.cs\n"}
 {"cmd":"run","frames":5,"capture":"lider-opened.png"}
-# The focused window holds one LiderCore.Document (Bird.cs)
-{"cmd":"inspect","path":"Lider.shownFocus.Content.Tabs"}
 {"cmd":"text","text":"// typed\n"}
 {"cmd":"run","frames":2}
 {"cmd":"key","key":"left ctrl","down":true}
@@ -20,11 +20,9 @@
 {"cmd":"run","frames":1}
 {"cmd":"key","key":"s","down":false}
 {"cmd":"key","key":"left ctrl","down":false}
-{"cmd":"run","frames":3,"capture":"lider-saved.png"}
+{"cmd":"run","frames":30,"capture":"lider-saved.png"}
 # The save reached the file
 $ head -2 game/Bird.cs
-# lider built the saved file at the save (the log line `lider: build saved batch` above) and applies the diff to the running game:
-# Reloads of Lider counts the reloads the game got
-{"cmd":"run","frames":30,"capture":"lider-reloaded.png"}
-{"cmd":"inspect","path":"Lider"}
+# and the game
+{"cmd":"inspect","path":"","count":1}
 {"cmd":"quit"}
