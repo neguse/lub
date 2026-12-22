@@ -14,7 +14,7 @@ out=${OUT:-$(mktemp -d)}
 mkdir -p "$out"
 tcs=${LUB_TCS:-$("$here/../../../scripts/build-tcs-dotnet.sh")} || exit 1
 libraries=()
-for file in "$src"/tcs-system/*.cs "$src"/tcs-system/tcs/*.cs; do libraries+=(--lib "$file"); done
+for file in "$src"/tcs-system/*.cs "$src"/tcs-system/tcs/*.cs "$here"/*.ref.cs; do libraries+=(--lib "$file"); done
 
 flags="-std=c17 -Wall -Wextra -Werror -ffp-contract=off -I $runtime"
 emcc_link="-sALLOW_MEMORY_GROWTH -sEXIT_RUNTIME"
@@ -39,7 +39,7 @@ variants=${VARIANTS:-gcc}
 }
 for variant in $variants; do
   mkdir -p "$out/$variant"
-  for file in "$here/host.c" "$runtime"/*.c "$runtime"/{fmt,math,utf8}/*.c; do
+  for file in "$here"/{host,engine}.c "$runtime"/*.c "$runtime"/{fmt,math,utf8}/*.c; do
     compile "$variant" -c -o "$out/$variant/$(basename "$file" .c).o" "$file" || exit 1
   done
 done
@@ -50,7 +50,7 @@ fail() {
   failed=1
 }
 names=("$@")
-[ $# -gt 0 ] || for file in "$here"/*.cs; do names+=("$(basename "$file" .cs)"); done
+[ $# -gt 0 ] || for file in "$here"/*.cs; do [[ $file == *.ref.cs ]] || names+=("$(basename "$file" .cs)"); done
 for name in "${names[@]}"; do
   times=$(sed -n 's,^// Runs \([0-9]*\) times\.$,\1,p' "$here/$name.cs")
   times=${times:-3}

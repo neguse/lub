@@ -339,7 +339,8 @@ int32_t TinySystem_Primitives_HashString(TcsHeap *heap, TcsString *value) {
     at += size;
     left -= size;
   }
-  return (int32_t)(hash ^ hash >> 29);
+  // A product mixes upwards only, and a dictionary looks at the lowest bits.
+  return (int32_t)(hash * odd >> 32);
 }
 
 int32_t TinySystem_Primitives_HashObject(TcsHeap *heap, void *value) {
