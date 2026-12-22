@@ -42,8 +42,8 @@ class UseCameras
             Far = 9,
             Aspect = 2,
         });
-        Check.That(Camera3d.Project(vp, 0, 0, -6, 200, 100) == null, "what is behind the camera is nowhere");
-        if (Camera3d.Project(vp, 0, 5, 0, 200, 100) is not { } top) throw new Exception("the point is not on the screen");
+        Check.That(Camera3d.Project(vp, new Vec3(0, 0, -6), 200, 100) == null, "what is behind the camera is nowhere");
+        if (Camera3d.Project(vp, new Vec3(0, 5, 0), 200, 100) is not { } top) throw new Exception("the point is not on the screen");
         Check.Near(top.X, 100, "a point above is in the middle");
         Check.Near(top.Y, 0, "a point above is at the upper end");
         Check.That(top.Z > 0 && top.Z < 1, "a point has a depth");

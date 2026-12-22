@@ -230,8 +230,8 @@ class Sprites13 : IGame
         var red = 0.58f + 0.42f * sin;
         var green = 0.58f + 0.42f * (-0.5f * sin + 0.8660254f * cos);
         var blue = 0.58f + 0.42f * (-0.5f * sin - 0.8660254f * cos);
-        batch.SpriteColor(atlas, sprite.Picture, sprite.Position.X * Width, sprite.Position.Y * Height, size, size,
-            sprite.Angle.X, sprite.Angle.Y, red, green, blue, alpha);
+        batch.SpriteFacing(atlas, sprite.Picture, sprite.Position.X * Width, sprite.Position.Y * Height, size, size,
+            sprite.Angle, new Color(red, green, blue, alpha));
     }
 
     void DrawText(int x, int y, string text, int scale, Color color)

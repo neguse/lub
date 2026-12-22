@@ -384,7 +384,7 @@ class Tonton22 : IGame
     {
         if (renderer.ViewProj is not { } viewProj) return;
         var position = wrestler.State.Position;
-        if (Camera3d.Project(viewProj, position.X, position.Y + 1.5f, position.Z, Width, Height) is not { } at) return;
+        if (Camera3d.Project(viewProj, position + Vec3.Up * 1.5f, Width, Height) is not { } at) return;
         var (word, color) = wrestler.Tactic switch
         {
             Tactic.Push => ("おす", new Color(1, 0.66f, 0.25f)),

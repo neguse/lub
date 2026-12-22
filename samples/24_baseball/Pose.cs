@@ -21,7 +21,7 @@ record struct Pose(float Twist, float Lean, float Drop, float Shift, float HeadP
     public Vec3 Foot(Side side) => side == Side.Right ? RightFoot : LeftFoot;
 
     public Mat4 Trunk() => Mat4.Translate(new Vec3(0, Drop, Shift))
-        * Bones.PivotRot(0, Body.WaistY, 0, Mat4.RotateY(Twist) * Mat4.RotateX(Lean));
+        * Bones.PivotRot(new Vec3(0, Body.WaistY, 0), Mat4.RotateY(Twist) * Mat4.RotateX(Lean));
 
     // From this pose (t = 0) to another one (t = 1).
     public Pose Lerp(Pose to, float t)
@@ -58,7 +58,7 @@ class Rig
         var trunk = pose.Trunk();
         var hip = new Vec3(0, pose.Drop, pose.Shift);
         rig.Matrices["torso"] = trunk;
-        rig.Matrices["head"] = trunk * Bones.PivotRot(0, Body.NeckY, 0, Mat4.RotateY(pose.HeadYaw) * Mat4.RotateX(pose.HeadPitch));
+        rig.Matrices["head"] = trunk * Bones.PivotRot(new Vec3(0, Body.NeckY, 0), Mat4.RotateY(pose.HeadYaw) * Mat4.RotateX(pose.HeadPitch));
         rig.Matrices["hips"] = Mat4.Translate(hip);
         rig.RightHand = rig.AddArm(pose, Side.Right, trunk);
         rig.AddLeg(pose, Side.Right, hip);
@@ -121,5 +121,5 @@ class Rig
     }
 
     // For Draw3dOptions.Bones.
-    public List<float> Pack(Mesh3d mesh) => Bones.Pack(mesh.Data, (name, x, y, z) => Matrices[name]);
+    public List<float> Pack(Mesh3d mesh) => Bones.Pack(mesh.Data, bone => Matrices[bone.Name]);
 }

@@ -51,7 +51,7 @@ class TestRenderer3dViewport : IGame
             var vp = ren.ViewProj ?? throw new Exception("no view proj");
             Check.That(Math.Abs(vp.M11 / vp.M00 - (float)VW / VH) < 0.001f,
                 $"the camera aspect is {vp.M11 / vp.M00}, want {(float)VW / VH}");
-            var p = Camera3d.Project(vp, at.X, at.Y, at.Z, VW, VH);
+            var p = Camera3d.Project(vp, at, VW, VH);
             Check.That(p != null, "the cube is behind the camera");
             if (p is not { } pNow) return;
             int x = (int)pNow.X;

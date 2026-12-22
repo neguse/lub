@@ -73,7 +73,7 @@ class TestLubxGameHelpers : IGame
         float w = 1280;
         float h = 720;
         var vp = Camera3d.Vp(new Camera3dOptions { Eye = new Vec3(0, 10, -10), Target = new Vec3(0, 0, 0), Aspect = w / h });
-        var center = Camera3d.Project(vp, 0, 0, 0, w, h);
+        var center = Camera3d.Project(vp, Vec3.Zero, w, h);
         Check.That(center != null, "target must project");
         if (center is not { } c)
             return;
@@ -81,15 +81,15 @@ class TestLubxGameHelpers : IGame
         Near(c.Y, h / 2, 1e-3f, "target y is the viewport center");
         Check.That(c.Z > 0 && c.Z < 1, "depth must be in (0, 1)");
 
-        var rightOrNull = Camera3d.Project(vp, 3, 0, 0, w, h);
-        var upOrNull = Camera3d.Project(vp, 0, 0, 3, w, h);
+        var rightOrNull = Camera3d.Project(vp, new Vec3(3, 0, 0), w, h);
+        var upOrNull = Camera3d.Project(vp, new Vec3(0, 0, 3), w, h);
         Check.That(rightOrNull != null && upOrNull != null, "points in front must project");
         if (rightOrNull is not { } right || upOrNull is not { } up)
             return;
         Check.That(right.X > w / 2, "+x is right of center");
         Check.That(up.Y < h / 2, "+z (away from the eye) is above center");
 
-        var behind = Camera3d.Project(vp, 0, 15, -15, w, h);
+        var behind = Camera3d.Project(vp, new Vec3(0, 15, -15), w, h);
         Check.That(behind == null, "a point behind the camera must not project");
 
         var midOrNull = PickFloor(vp, w / 2, h / 2, w, h);
@@ -103,7 +103,7 @@ class TestLubxGameHelpers : IGame
         List<float> picks = [3, 2, -5, 7, 1.5f, -4];
         for (int i = 0; i < picks.Count; i += 2)
         {
-            var sOrNull = Camera3d.Project(vp, picks[i], 0, picks[i + 1], w, h);
+            var sOrNull = Camera3d.Project(vp, new Vec3(picks[i], 0, picks[i + 1]), w, h);
             Check.That(sOrNull != null, "round trip must project");
             if (sOrNull is not { } s)
                 return;

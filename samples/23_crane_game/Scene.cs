@@ -77,7 +77,7 @@ class Scene
     static SdfShape HeadModel()
     {
         var dome = Sdf.Sphere(0.105f)
-            .Intersect(Sdf.Box(0.11f, 0.055f, 0.11f).Move(0, 0.055f, 0))
+            .Intersect(Sdf.Box(new Vec3(0.11f, 0.055f, 0.11f)).Move(new Vec3(0, 0.055f, 0)))
             .Paint(Color.Hex(0xF2F2F4), 0.1f, 0.4f);
         var ring = Sdf.Torus(0.095f, 0.032f).Paint(Color.Hex(0xE0405A), 0.2f, 0.5f);
         return dome.Smin(ring, 0.015f);

@@ -16,14 +16,14 @@ static class Daruma
         var rightShoulder = leftShoulder with { X = -0.40f };
         var leftArm = Sdf.Capsule(leftShoulder, new Vec3(0.60f, 0.40f, -0.30f), 0.11f).Bone("arm_l", leftShoulder);
         var rightArm = Sdf.Capsule(rightShoulder, new Vec3(-0.60f, 0.40f, -0.30f), 0.11f).Bone("arm_r", rightShoulder);
-        var head = Sdf.Sphere(0.30f).Move(0, 1.02f, 0).Bone("head", new Vec3(0, 0.80f, 0));
-        var body = Sdf.Sphere(0.50f).Move(0, 0.52f, 0).Bone("body", new Vec3(0, 0.25f, 0))
+        var head = Sdf.Sphere(0.30f).Move(new Vec3(0, 1.02f, 0)).Bone("head", new Vec3(0, 0.80f, 0));
+        var body = Sdf.Sphere(0.50f).Move(new Vec3(0, 0.52f, 0)).Bone("body", new Vec3(0, 0.25f, 0))
             .Smin(head, 0.12f).Smin(leftArm, 0.06f).Smin(rightArm, 0.06f)
             .Paint(color);
         // A sphere in the color of skin, most of it inside of the head, leaves the round window of a daruma face
-        var face = Sdf.Sphere(0.20f).Move(0, 1.02f, -0.17f).Paint(Color.Hex(0xF2D1AC));
-        var belt = Sdf.Torus(0.40f, 0.10f).Move(0, 0.24f, 0).Paint(Color.Hex(0xF2EEDC));
-        var eyes = Sdf.Sphere(0.05f).Move(0.10f, 1.08f, -0.30f).MirrorX().Paint(Color.Hex(0x241F1F), roughness: 0.2f);
+        var face = Sdf.Sphere(0.20f).Move(new Vec3(0, 1.02f, -0.17f)).Paint(Color.Hex(0xF2D1AC));
+        var belt = Sdf.Torus(0.40f, 0.10f).Move(new Vec3(0, 0.24f, 0)).Paint(Color.Hex(0xF2EEDC));
+        var eyes = Sdf.Sphere(0.05f).Move(new Vec3(0.10f, 1.08f, -0.30f)).MirrorX().Paint(Color.Hex(0x241F1F), roughness: 0.2f);
         return body.Smin(face, 0.04f).Union(belt).Union(eyes);
     }
 
@@ -32,7 +32,7 @@ static class Daruma
     public static List<float> BoneMatrices(MeshData mesh, Wrestler wrestler, float seconds)
     {
         var pose = wrestler.Up().Y < 0.6f ? Falling(wrestler, seconds) : Standing(wrestler, seconds);
-        return Bones.Pack(mesh, (name, x, y, z) => BoneMatrix(name, x, y, z, pose));
+        return Bones.Pack(mesh, bone => BoneMatrix(bone, pose));
     }
 
     static DarumaPose Falling(Wrestler wrestler, float seconds) => new DarumaPose(
@@ -51,15 +51,15 @@ static class Daruma
         };
     }
 
-    // null leaves the bone where it is. (x, y, z) is the joint around which it turns.
-    static Mat4? BoneMatrix(string name, float x, float y, float z, DarumaPose pose)
+    // null leaves the bone where it is.
+    static Mat4? BoneMatrix(SdfBone bone, DarumaPose pose)
     {
         var arms = Mat4.RotateX(-pose.ArmsUp);
-        return name switch
+        return bone.Name switch
         {
-            "arm_l" => Bones.PivotRot(x, y, z, arms * Mat4.RotateZ(-pose.ArmsOut)),
-            "arm_r" => Bones.PivotRot(x, y, z, arms * Mat4.RotateZ(pose.ArmsOut)),
-            "head" => Bones.PivotRot(x, y, z, Mat4.RotateX(-pose.Nod)),
+            "arm_l" => Bones.PivotRot(bone.Pivot, arms * Mat4.RotateZ(-pose.ArmsOut)),
+            "arm_r" => Bones.PivotRot(bone.Pivot, arms * Mat4.RotateZ(pose.ArmsOut)),
+            "head" => Bones.PivotRot(bone.Pivot, Mat4.RotateX(-pose.Nod)),
             _ => null,
         };
     }

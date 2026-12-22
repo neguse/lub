@@ -22,6 +22,7 @@ class UseFixedStep
         ticks += 1;
         if (step.KeyPressed(Key.Space) || step.KeyReleased(Key.Space)) pressed += 1;
         if (step.MousePressed() || step.MouseReleased(MouseButton.Right)) pressed += 1;
+        if (step.GamepadPressed(0, InputPadButton.South) || step.GamepadReleased(3, InputPadButton.Start)) pressed += 1;
     }
 
     /// 決まった dt を渡して、tick の数を確かめる。

@@ -15,6 +15,7 @@ public static class Control
         yield return new Test("control.template", ["tools", "control", "process"], Template);
         yield return new Test("control.contract", ["tools", "control", "process"], Contract);
         yield return new Test("control.clock", ["tools", "control", "process"], Clock);
+        yield return new Test("control.pad-tick", ["tools", "control", "process"], PadTick);
         yield return new Test("control.lider", ["lider", "control"], Lider);
         yield return new Test("control.tcs-c", ["tools", "control", "process"], TcsC) { Timeout = TimeSpan.FromMinutes(30) };
         yield return new Test("control.dotnet", ["tools", "control", "process"], Dotnet) { Timeout = TimeSpan.FromMinutes(30) };
@@ -121,6 +122,75 @@ public static class Control
             run.Check(lub.Events.Last()["text"]?.GetValue<string>().StartsWith("t=", StringComparison.Ordinal) == true && Frame(still) == 18,
                 "the old code did not run after the broken save");
             return await Quit(run, lub, dir);
+        }
+        finally
+        {
+            lub.Kill();
+        }
+    }
+
+    /// <summary>A button of a gamepad that is pressed and released in frames without a tick reaches the next tick of FixedStep, and only that one.
+    /// So does the release that comes with a pad that is unplugged.</summary>
+    private static async Task PadTick(Run run)
+    {
+        await Prepare.Lub(run);
+        File.WriteAllText(Path.Combine(run.Temp, "Pad.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />\n");
+        File.WriteAllText(Path.Combine(run.Temp, "Pad.cs"), """
+            using Lub;
+            using Lubx;
+
+            class Pad : IGame
+            {
+                FixedStep step = new FixedStep { Hz = 12.5f };
+                int tick = 0;
+
+                public void Init() { }
+
+                public void Frame(float dt)
+                {
+                    step.Add(dt);
+                    while (step.Next())
+                    {
+                        tick += 1;
+                        for (var slot = 0; slot < 4; slot++)
+                        {
+                            foreach (var button in Enum.GetValues<InputPadButton>())
+                            {
+                                if (step.GamepadPressed(slot, button)) Console.WriteLine($"tick {tick}: {button} of {slot} pressed");
+                                if (step.GamepadReleased(slot, button)) Console.WriteLine($"tick {tick}: {button} of {slot} released");
+                            }
+                        }
+                    }
+                    Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
+                    Gfx.EndPass();
+                }
+            }
+            """);
+        var lub = run.Control(run.Site.Lub, [Path.Combine(run.Temp, "Pad.csproj"), "--fixed-dt", FixedDt]);
+        try
+        {
+            // Four frames are one tick: the last one of them has it
+            async Task Expect(int frames, params string[] lines)
+            {
+                var first = lub.Events.Count;
+                await lub.Must($$"""{"cmd":"run","frames":{{frames}}}""", TimeSpan.FromMinutes(5));
+                var seen = lub.Events.Skip(first).Where(e => e["event"]?.GetValue<string>() == "log").Select(e => e["text"]!.GetValue<string>()).ToList();
+                run.Check(seen.SequenceEqual(lines), "the lines: " + string.Join(", ", seen));
+            }
+            await lub.Must("""{"cmd":"pad","slot":2,"connected":true}""");
+            await Expect(4);
+            await lub.Must("""{"cmd":"pad","slot":2,"button":"South","down":true}""");
+            await Expect(1);
+            await lub.Must("""{"cmd":"pad","slot":2,"button":"South","down":false}""");
+            await Expect(1);
+            await Expect(2, "tick 2: South of 2 pressed", "tick 2: South of 2 released");
+            await Expect(4);
+            await lub.Must("""{"cmd":"pad","slot":2,"button":"Start","down":true}""");
+            await Expect(1);
+            await lub.Must("""{"cmd":"pad","slot":2,"connected":false}""");
+            await Expect(3, "tick 4: Start of 2 pressed", "tick 4: Start of 2 released");
+            await Expect(4);
+            await Quit(run, lub, run.Temp);
         }
         finally
         {

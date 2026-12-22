@@ -63,21 +63,21 @@ static class Body
     static SdfShape Torso(Color jersey)
     {
         var chest = Sdf.Capsule(new Vec3(0, 0.98f, 0), new Vec3(0, 1.35f, 0), 0.23f)
-            .Intersect(Sdf.Box(0.4f, 0.4f, 0.4f).Move(0, 1.36f, 0)).Paint(jersey, 0, 0.7f);
-        var buttons = Sdf.Box(0.027f, 0.22f, 0.012f).Move(0, 1.20f, 0.226f).Paint(Color.Hex(0xFFF1D7));
-        var belt = Sdf.Box(0.23f, 0.045f, 0.18f).Move(0, 0.98f, 0).Paint(Ink);
+            .Intersect(Sdf.Box(Vec3.Splat(0.4f)).Move(new Vec3(0, 1.36f, 0))).Paint(jersey, 0, 0.7f);
+        var buttons = Sdf.Box(new Vec3(0.027f, 0.22f, 0.012f)).Move(new Vec3(0, 1.20f, 0.226f)).Paint(Color.Hex(0xFFF1D7));
+        var belt = Sdf.Box(new Vec3(0.23f, 0.045f, 0.18f)).Move(new Vec3(0, 0.98f, 0)).Paint(Ink);
         return chest.Union(buttons).Union(belt).Bone("torso", new Vec3(0, WaistY, 0));
     }
 
     static SdfShape Head(Color jersey)
     {
-        var face = Sdf.Sphere(0.225f).Move(0, 1.66f, 0).Paint(Skin, 0, 0.65f);
-        var cap = Sdf.Sphere(0.233f).Move(0, 1.73f, -0.018f)
-            .Subtract(Sdf.Box(0.4f, 0.3f, 0.4f).Move(0, 1.38f, 0)).Paint(jersey, 0, 0.45f);
-        var brim = Sdf.Box(0.21f, 0.028f, 0.14f).Move(0, 1.77f, 0.19f).Paint(jersey);
-        var eyes = Sdf.Sphere(0.030f).Move(0.084f, 1.66f, 0.202f).MirrorX().Paint(Ink);
-        var nose = Sdf.Sphere(0.047f).Move(0, 1.60f, 0.216f).Paint(Skin);
-        var ears = Sdf.Sphere(0.058f).Move(0.222f, 1.63f, 0).MirrorX().Paint(Skin);
+        var face = Sdf.Sphere(0.225f).Move(new Vec3(0, 1.66f, 0)).Paint(Skin, 0, 0.65f);
+        var cap = Sdf.Sphere(0.233f).Move(new Vec3(0, 1.73f, -0.018f))
+            .Subtract(Sdf.Box(new Vec3(0.4f, 0.3f, 0.4f)).Move(new Vec3(0, 1.38f, 0))).Paint(jersey, 0, 0.45f);
+        var brim = Sdf.Box(new Vec3(0.21f, 0.028f, 0.14f)).Move(new Vec3(0, 1.77f, 0.19f)).Paint(jersey);
+        var eyes = Sdf.Sphere(0.030f).Move(new Vec3(0.084f, 1.66f, 0.202f)).MirrorX().Paint(Ink);
+        var nose = Sdf.Sphere(0.047f).Move(new Vec3(0, 1.60f, 0.216f)).Paint(Skin);
+        var ears = Sdf.Sphere(0.058f).Move(new Vec3(0.222f, 1.63f, 0)).MirrorX().Paint(Skin);
         return face.Union(cap).Union(brim).Union(eyes).Union(nose).Union(ears).Bone("head", new Vec3(0, NeckY, 0));
     }
 
@@ -94,7 +94,7 @@ static class Body
     {
         var wrist = Wrist.On(side);
         return Sdf.Capsule(Elbow.On(side), wrist, 0.075f).Paint(Skin)
-            .Smin(Sdf.Sphere(0.10f).Move(wrist.X, wrist.Y, wrist.Z).Paint(Skin), 0.02f)
+            .Smin(Sdf.Sphere(0.10f).Move(wrist).Paint(Skin), 0.02f)
             .Bone(Bone("forearm", side), Elbow.On(side));
     }
 }

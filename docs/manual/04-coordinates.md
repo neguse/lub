@@ -48,7 +48,7 @@ var (width, height) = Gfx.Size();
 var vp = Camera3d.Vp(new Camera3dOptions { Eye = new Vec3(0, 5, -8), Target = Vec3.Zero });
 
 // 頭の上の位置が映る、ウィンドウの位置。カメラの後ろにあれば null
-if (Camera3d.Project(vp, 0, 2, 0, width, height) is { } head) Console.WriteLine($"{head.X:F0} {head.Y:F0}");
+if (Camera3d.Project(vp, new Vec3(0, 2, 0), width, height) is { } head) Console.WriteLine($"{head.X:F0} {head.Y:F0}");
 
 // マウスが指している床の位置
 var mouse = Input.MousePos();

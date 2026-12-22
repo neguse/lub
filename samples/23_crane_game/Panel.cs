@@ -28,9 +28,6 @@ record struct PanelLayout(int Width, int Height)
         var s = Scale();
         return new Rect((int)(24 * s), (int)(Height - 94 * s), (int)(128 * s), (int)(58 * s));
     }
-
-    public static bool Inside(Rect rect, Vec2 at) =>
-        at.X >= rect.X && at.X < rect.X + rect.W && at.Y >= rect.Y && at.Y < rect.Y + rect.H;
 }
 
 // What the panel shows. Lit is the button that can be pressed now, and Held whether it is down.

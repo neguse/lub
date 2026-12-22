@@ -136,13 +136,12 @@ class SpriteBatch
         Put(atlas, src, new Vec2(cx, cy), new Vec2(w, h), rot, tint ?? Color.White);
     }
 
-    /// `Sprite` に、角度の cos と sin、色の 4 つの値を別々に渡す。
-    /// 角度の変わらない絵をたくさん置くとき、cos と sin を 1 度だけ求めておける。
-    public void SpriteColor(
-        Atlas atlas, Rect src, float cx, float cy, float w, float h, float cos, float sin,
-        float r, float g, float b, float a)
+    /// `Sprite` に、角度の代わりに、絵の右の辺が向く方向を渡す。right の長さは 1。
+    /// たくさんの絵を回すとき、方向を持っておけば、毎 frame cos と sin を求めなくてよい。
+    public void SpriteFacing(
+        Atlas atlas, Rect src, float cx, float cy, float w, float h, Vec2 right, Color? tint = null)
     {
-        Put(atlas, src, new Vec2(cx, cy), new Vec2(w, h), new Vec2(cos, sin), new Color(r, g, b, a));
+        Put(atlas, src, new Vec2(cx, cy), new Vec2(w, h), right, tint ?? Color.White);
     }
 
     /// 1 色の長方形を、(x, y) が左上になるように置く。

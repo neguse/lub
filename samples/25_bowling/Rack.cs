@@ -96,14 +96,14 @@ class Rack
     public static SdfShape PinShape()
     {
         var foot = Sdf.Capsule(new Vec3(0, 0.030f, 0), new Vec3(0, 0.090f, 0), 0.051f);
-        var belly = Sdf.Sphere(0.0605f).Move(0, 0.155f, 0);
-        var shoulder = Sdf.Sphere(0.046f).Move(0, 0.20f, 0);
+        var belly = Sdf.Sphere(0.0605f).Move(new Vec3(0, 0.155f, 0));
+        var shoulder = Sdf.Sphere(0.046f).Move(new Vec3(0, 0.20f, 0));
         var neck = Sdf.Capsule(new Vec3(0, 0.22f, 0), new Vec3(0, 0.30f, 0), 0.034f);
-        var head = Sdf.Sphere(0.040f).Move(0, 0.335f, 0);
+        var head = Sdf.Sphere(0.040f).Move(new Vec3(0, 0.335f, 0));
         var body = foot.Smin(belly, 0.03f).Smin(shoulder, 0.035f).Smin(neck, 0.045f).Smin(head, 0.025f);
         return Stripe(body, 0.265f).Union(Stripe(body, 0.298f)).Union(body.Paint(Color.Hex(0xFFF8E9), 0, 0.18f));
     }
 
     static SdfShape Stripe(SdfShape body, float y) =>
-        body.Intersect(Sdf.Box(0.1f, 0.008f, 0.1f).Move(0, y, 0)).Paint(Color.Hex(0xD53242), 0, 0.18f);
+        body.Intersect(Sdf.Box(new Vec3(0.1f, 0.008f, 0.1f)).Move(new Vec3(0, y, 0))).Paint(Color.Hex(0xD53242), 0, 0.18f);
 }

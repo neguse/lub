@@ -44,6 +44,8 @@ class UseSprites
         text.Ensure();
         board.Ensure();
         Check.That(!board.Changed(), "the board is on the GPU");
+        var area = new Rect(10, 20, 4, 2);
+        Check.That(area.Contains(new Vec2(10, 21.5f)) && !area.Contains(new Vec2(14, 21)) && !area.Contains(new Vec2(12, 19)), "what is in a Rect");
         board.SetPixels(Side, Side, Board((byte)(int)(155 + 100 * Math.Sin(time * 4))));
         Check.That(board.Changed(), "the new board is not yet");
         return text.Ready() && title.Ready() && picture.Ready() && picture.W > 0 && picture.Texture != null;
@@ -74,7 +76,7 @@ class UseSprites
         into.Quad(picture, whole, x + 10, 110, 50, 50);
         into.Sprite(picture, whole, x + 100, 135, 50, 50, 0.4f, new Color(1, 1, 1, 0.6f));
         into.Quad(board, new Rect(0, 0, Side, Side), x + 10, 180, 48, 48);
-        into.SpriteColor(board, new Rect(0, 0, 2, 2), x + 100, 205, 40, 40, 0.8f, 0.6f, 0.6f, 1, 1, 1);
+        into.SpriteFacing(board, new Rect(0, 0, 2, 2), x + 100, 205, 40, 40, new Vec2(0.8f, 0.6f), new Color(0.6f, 1, 1));
         text.Draw(into, "AVいろ", x + 10, 270);
         into.Rect(x + 10, 276, text.Width("AVいろ"), 2);
         text.Draw(into, "AVいろ", x + 10, 270 + text.LineHeight(), new Color(1, 0.8f, 0.3f), 0.5f);

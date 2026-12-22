@@ -1,4 +1,4 @@
-// Runs Lubx.FixedStep headless with no input, and checks that 1 tick runs per frame and that no key / mouse edges are raised.
+// Runs Lubx.FixedStep headless with no input, and checks that 1 tick runs per frame and that no edges of keys, mouse buttons and pads are raised.
 using Lub;
 using Lubx;
 
@@ -24,6 +24,7 @@ class TestLubxFixedstepEdges : IGame
         Check.That(!step.KeyPressed(Key.Space), $"tick {ticks}: key_pressed(space) must stay false");
         Check.That(!step.MousePressed(), $"tick {ticks}: mouse_pressed(1) must stay false");
         Check.That(!step.KeyReleased(Key.R), $"tick {ticks}: key_released(r) must stay false");
+        Check.That(!step.GamepadPressed(0, InputPadButton.South), $"tick {ticks}: gamepad_pressed(0, south) must stay false");
         foreach (var key in Enum.GetValues<Key>())
         {
             Check.That(!step.KeyPressed(key), $"tick {ticks}: key_pressed({key}) must stay false");

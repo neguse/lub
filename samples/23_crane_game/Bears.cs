@@ -96,14 +96,14 @@ class Bears
             BearKind.Pink => (Color.Hex(0xE8A0B4), Color.Hex(0xF7D9E2)),
             BearKind.Cream => (Color.Hex(0xF0E5CE), Color.Hex(0xE0CFA8)),
         };
-        var torso = Sdf.Sphere(0.100f).Move(0, 0.100f, 0);
-        var head = Sdf.Sphere(0.072f).Move(0, 0.220f, 0);
-        var ears = Sdf.Sphere(0.026f).Move(0.050f, 0.284f, 0).MirrorX();
+        var torso = Sdf.Sphere(0.100f).Move(new Vec3(0, 0.100f, 0));
+        var head = Sdf.Sphere(0.072f).Move(new Vec3(0, 0.220f, 0));
+        var ears = Sdf.Sphere(0.026f).Move(new Vec3(0.050f, 0.284f, 0)).MirrorX();
         var arms = Sdf.Capsule(new Vec3(0.080f, 0.150f, 0.010f), new Vec3(0.130f, 0.075f, 0.030f), 0.027f).MirrorX();
         var legs = Sdf.Capsule(new Vec3(0.050f, 0.045f, 0.020f), new Vec3(0.100f, 0.035f, 0.105f), 0.033f).MirrorX();
-        var muzzle = Sdf.Sphere(0.030f).Move(0, 0.198f, 0.058f).Paint(belly, 0, 0.9f);
-        var tummy = Sdf.Sphere(0.052f).Move(0, 0.090f, 0.062f).Paint(belly, 0, 0.9f);
-        var eyes = Sdf.Sphere(0.010f).Move(0.028f, 0.238f, 0.062f).MirrorX().Paint(Color.Hex(0x1E2130), 0, 0.2f);
+        var muzzle = Sdf.Sphere(0.030f).Move(new Vec3(0, 0.198f, 0.058f)).Paint(belly, 0, 0.9f);
+        var tummy = Sdf.Sphere(0.052f).Move(new Vec3(0, 0.090f, 0.062f)).Paint(belly, 0, 0.9f);
+        var eyes = Sdf.Sphere(0.010f).Move(new Vec3(0.028f, 0.238f, 0.062f)).MirrorX().Paint(Color.Hex(0x1E2130), 0, 0.2f);
         return torso.Smin(head, 0.02f)
             .Smin(ears, 0.012f)
             .Smin(arms, 0.015f)
