@@ -116,10 +116,26 @@ LUB_API LubHostStep lub_host_frame_begin(LubContext *ctx, float *dt);
 
 LUB_API void lub_host_frame_end(LubContext *ctx);
 
-// Init or Frame stopped before its end. why, with the place, goes to the log
-// and to App.TakeError. The frame still ends with lub_host_frame_end, and no
-// resource is dropped for not being declared in it.
-LUB_API void lub_host_stopped(LubContext *ctx, LubStr why);
+// Init or Frame, as `in` says, stopped before its end. why, with the place,
+// goes to the log and to App.TakeError. The frame still ends with
+// lub_host_frame_end, and no resource is dropped for not being declared in it.
+LUB_API void lub_host_stopped(LubContext *ctx, const char *in, LubStr why);
+
+// --control (docs/manual/11-export-and-run.md): another program gives the input
+// and says when a frame runs. Call this after lub_host_create, before the
+// game's Init. frame runs one frame as the loop above does, and returns false
+// when none ran. false: the reason is in the log.
+// From here on stdout belongs to the answers, so what the game writes goes to
+// lub_host_wrote.
+LUB_API bool lub_host_control(LubContext *ctx, bool (*frame)(void *user),
+                              void *user);
+
+// Goes one step on with the command that waits. true: call it again. false: the
+// run ends, and the loop above is there for the last frame.
+LUB_API bool lub_host_command(LubContext *ctx);
+
+// Text that the game wrote. A \n ends a line.
+LUB_API void lub_host_wrote(LubContext *ctx, LubStr text);
 
 // The exit code passed to Quit (0 if there was no Quit).
 LUB_API int32_t lub_host_exit_code(LubContext *ctx);

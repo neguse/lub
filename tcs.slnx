@@ -1,6 +1,0 @@
-<Solution>
-  <Project Path="src/tcs/tcs.csproj" />
-  <Project Path="tests/tcs/runner/tcs-tests.csproj" />
-  <Project Path="tests/tcs/library/library.csproj" />
-  <Project Path="tests/tcs/run/dotnet/run.csproj" />
-</Solution>

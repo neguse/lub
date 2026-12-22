@@ -36,25 +36,29 @@ class TestPhys3dVecValue : IGame
         });
         free = f;
         // The shape offset (Center) moves the center of mass
-        _ = Phys3d.Shape(f, "ball", new SphereShape3d { Radius = 0.25f, Center = new Vec3(0.5f, 0, 0) }, new ShapeOptions { });
+        Phys3d.Shape(f, "ball", new SphereShape3d { Radius = 0.25f, Center = new Vec3(0.5f, 0, 0) }, new ShapeOptions { });
 
         var anchor = Phys3d.Body(worldNow, "anchor", new BodyOptions3d { Type = Phys3dBodyType.Static, Position = new Vec3(10, 0, 0) });
         var hung = Phys3d.Body(worldNow, "hung", new BodyOptions3d { Type = Phys3dBodyType.Dynamic, Position = new Vec3(10, -1, 0) });
-        _ = Phys3d.Shape(hung, "ball", new SphereShape3d { Radius = 0.25f }, new ShapeOptions { });
+        Phys3d.Shape(hung, "ball", new SphereShape3d { Radius = 0.25f }, new ShapeOptions { });
         var fixedBody = Phys3d.Body(worldNow, "fixed", new BodyOptions3d { Type = Phys3dBodyType.Dynamic, Position = new Vec3(10, 1, 0) });
-        _ = Phys3d.Shape(fixedBody, "ball", new SphereShape3d { Radius = 0.25f }, new ShapeOptions { });
-        spherical = Phys3d.Joint(worldNow, "spherical", new JointOptions3d {
+        Phys3d.Shape(fixedBody, "ball", new SphereShape3d { Radius = 0.25f }, new ShapeOptions { });
+        Phys3d.Joint(worldNow, "spherical", new JointOptions3d
+        {
             BodyA = anchor,
             BodyB = hung,
             AnchorB = new Vec3(0, 1, 0),
             Kind = new SphericalJoint3d { },
         });
-        weld = Phys3d.Joint(worldNow, "weld", new JointOptions3d {
+        spherical = Phys3d.FindJoint(worldNow, "spherical");
+        Phys3d.Joint(worldNow, "weld", new JointOptions3d
+        {
             BodyA = anchor,
             BodyB = fixedBody,
             AnchorA = new Vec3(0, 1, 0),
             Kind = new WeldJoint3d { },
         });
+        weld = Phys3d.FindJoint(worldNow, "weld");
     }
 
     public void Frame(float dt)
@@ -66,7 +70,7 @@ class TestPhys3dVecValue : IGame
             // A struct argument of a command
             Phys3d.AddImpulse(free ?? throw new Exception("no free"), new Vec3(2, 0, 0));
         }
-        _ = Phys3d.Step(world ?? throw new Exception("no world"), 1.0f / 60.0f);
+        Phys3d.Step(world ?? throw new Exception("no world"), 1.0f / 60.0f);
         if (frame == 0)
         {
             // A struct result

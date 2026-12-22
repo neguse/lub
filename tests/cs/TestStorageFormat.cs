@@ -125,7 +125,7 @@ class TestStorageFormat : IGame
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();
 
-        if (frames == 1) _ = Gfx.RequestRead("storage_format", rt, 1);
+        if (frames == 1) Gfx.RequestRead("storage_format", rt, 1);
         if (Gfx.TakeRead("storage_format") is not { } read)
             return;
         Check.That(read.Id == 1 && read.Width == cases.Count && read.Height == 1, "test_storage_format: unexpected readback result");

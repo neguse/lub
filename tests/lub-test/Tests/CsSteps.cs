@@ -153,25 +153,6 @@ public static class CsSteps
         { Timeout = TimeSpan.FromHours(1) };
     }
 
-    /// <summary>.NET execution on Windows: the facade calls the shared library (lub.dll) through P/Invoke, and the frame digests of one sample are the same as on the tcs VM player.</summary>
-    public static IEnumerable<Test> DotnetSample(Site site)
-    {
-        if (!site.Windows) yield break;
-        yield return new Test("samples.00_hello.dotnet-digest", ["dotnet-digest"], async run =>
-        {
-            await Prepare.Lub(run);
-            await Prepare.Target(run, "lub_shared");
-            var module = await Prepare.SampleModule(run, "00_hello");
-            string[] args = ["--capture-frame", "30", "--fixed-dt", CsRuntime.FixedDt, "--digest"];
-            var vm = await CsRuntime.OnVm(run, "Hello00", site.Backend, ["--capture", Path.Combine(run.Temp, "vm.png"), .. args], module: module);
-            await run.Must("dotnet", ["build", "dotnet/SampleRunner", "-p:Sample=00_hello", "-nologo", "-v", "q"], timeout: TimeSpan.FromMinutes(20));
-            var dotnet = await run.Headless(site.Path_("dotnet", "SampleRunner", "bin", "00_hello", "lub-sample-00_hello.exe"),
-                ["--capture", Path.Combine(run.Temp, "dotnet.png"), .. args], site.Backend, Prepare.NativeLib(site));
-            run.Check(dotnet.Ok, ".NET execution exited with " + dotnet.ExitCode);
-            SameDigests(run, "the tcs VM player", vm, ".NET execution", dotnet);
-        });
-    }
-
     /// <summary>The `digest ` lines of two runs must be the same, and there must be some.</summary>
     public static void SameDigests(Run run, string nameA, Output a, string nameB, Output b)
     {

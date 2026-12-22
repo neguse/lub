@@ -22,7 +22,7 @@ class TestPhysicsBox3dLocks : IGame
             Sleep = false,
             Position = new Vec3(x, y, z),
         });
-        _ = Phys3d.Shape(body, "solid", new BoxShape3d { HalfSize = new Vec3(0.2f, 0.3f, 0.4f) }, new ShapeOptions { });
+        Phys3d.Shape(body, "solid", new BoxShape3d { HalfSize = new Vec3(0.2f, 0.3f, 0.4f) }, new ShapeOptions { });
         return body;
     }
 
@@ -42,7 +42,7 @@ class TestPhysicsBox3dLocks : IGame
             var torque = new Vec3(0.3f, 0.2f, 0.1f);
             Phys3d.AddTorque(held, torque);
             Phys3d.AddTorque(free, torque);
-            _ = Phys3d.Step(w, Dt);
+            Phys3d.Step(w, Dt);
             var hp = Phys3d.BodyState(held);
             var fp = Phys3d.BodyState(free);
             if (frame == 29)
@@ -68,7 +68,8 @@ class TestPhysicsBox3dLocks : IGame
             var ground = Box(w, "ground", 0, -50, 0, false, true);
             var held = Box(w, "held", 1, 2, 3);
             var free = Box(w, "free", 5, 2, 3);
-            var joint = Phys3d.Joint(w, "lock", new JointOptions3d {
+            Phys3d.Joint(w, "lock", new JointOptions3d
+            {
                 BodyA = ground,
                 BodyB = held,
                 AnchorA = new Vec3(1, 52, 3),
@@ -77,7 +78,7 @@ class TestPhysicsBox3dLocks : IGame
             var push = new Vec3(1, 0, 0);
             Phys3d.AddForce(held, push);
             Phys3d.AddForce(free, push);
-            _ = Phys3d.Step(w, Dt);
+            Phys3d.Step(w, Dt);
             var hp = Phys3d.BodyState(held);
             var fp = Phys3d.BodyState(free);
             if (frame == 59)
@@ -86,7 +87,7 @@ class TestPhysicsBox3dLocks : IGame
                 Check.That(Math.Abs(hp.Position.Y - 2.0f) < 0.01f, $"LinearY: height {hp.Position.Y}");
                 Check.That(hp.Position.X > 1.3f, $"LinearY leaves x free: {hp.Position.X}");
                 Check.That(fp.Position.Y < -1.0f, $"a free body falls: {fp.Position.Y}");
-                var info = Phys3d.JointInfo(joint);
+                var info = Phys3d.JointInfo(Phys3d.FindJoint(w, "lock") ?? throw new Exception("no joint"));
                 Check.That(info.View.Type == Phys3dJointType.MotionLock, "JointInfo.Type is MotionLock");
                 Check.That(info.View.A == "ground" && info.View.B == "held", "JointInfo names the bodies");
             }
@@ -104,7 +105,8 @@ class TestPhysicsBox3dLocks : IGame
             Phys3d.Begin(w);
             var ground = Box(w, "ground", 0, -50, 0, false, true);
             var held = Box(w, "held", 1, 2, 3);
-            _ = Phys3d.Joint(w, "lock", new JointOptions3d {
+            Phys3d.Joint(w, "lock", new JointOptions3d
+            {
                 BodyA = ground,
                 BodyB = held,
                 AnchorA = new Vec3(1, 52, 3),
@@ -112,7 +114,7 @@ class TestPhysicsBox3dLocks : IGame
             });
             Phys3d.AddForce(held, new Vec3(2, 0, -3));
             Phys3d.AddTorque(held, new Vec3(0.3f, 0.2f, 0.1f));
-            _ = Phys3d.Step(w, Dt);
+            Phys3d.Step(w, Dt);
             if (frame == 59)
             {
                 var p = Phys3d.BodyState(held);
@@ -133,7 +135,8 @@ class TestPhysicsBox3dLocks : IGame
             var ground = Box(w, "ground", 0, -50, 0, false, true);
             var held = Box(w, "held", 1, 2, 3);
             var free = Box(w, "free", 5, 2, 3);
-            _ = Phys3d.Joint(w, "lock", new JointOptions3d {
+            Phys3d.Joint(w, "lock", new JointOptions3d
+            {
                 BodyA = ground,
                 BodyB = held,
                 AnchorA = new Vec3(1, 52, 3),
@@ -143,7 +146,7 @@ class TestPhysicsBox3dLocks : IGame
             var torque = new Vec3(0.3f, 0.2f, 0.1f);
             Phys3d.AddTorque(held, torque);
             Phys3d.AddTorque(free, torque);
-            _ = Phys3d.Step(w, Dt);
+            Phys3d.Step(w, Dt);
             if (frame == 59)
             {
                 var hp = Phys3d.BodyState(held);

@@ -27,8 +27,9 @@ class TestAudioVoiceKey : IGame
         }
         // Two keys whose first 100 characters are the same and that differ only in the last character.
         var prefix = $"game_a/{Lists.Repeat("x", 93).Join("")}";
-        Check.That(Audio.Voice($"{prefix}1", snd, volume: 0, loop: true), "the first voice must start");
-        Check.That(Audio.Voice($"{prefix}2", snd, volume: 0, loop: true), "the second voice must start");
+        Audio.Voice($"{prefix}1", snd, volume: 0, loop: true);
+        Audio.Voice($"{prefix}2", snd, volume: 0, loop: true);
+        Check.That(Audio.VoicePlaying($"{prefix}1") && Audio.VoicePlaying($"{prefix}2"), "the two voices must play");
         if (frame < 5)
             return;
         Check.That(Audio.Info().Voices == baseline + 2, $"long keys that differ at the end must be two voices, got {Audio.Info().Voices - baseline}");
@@ -38,6 +39,6 @@ class TestAudioVoiceKey : IGame
             return;
         }
         Check.Error("a key longer than the limit", "key must be 1 to 255 bytes");
-        _ = Audio.Voice(Lists.Repeat("k", 300).Join(""), snd, volume: 0, loop: true);
+        Audio.Voice(Lists.Repeat("k", 300).Join(""), snd, volume: 0, loop: true);
     }
 }

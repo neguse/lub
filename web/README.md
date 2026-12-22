@@ -5,7 +5,7 @@
 - `index.html` (`lider/main.ts`): サイトの入口。ブラウザの中でエディタ (lider、`../lider/`) を動かす。
   lider は lub のエディタの wasm (`build/wasm/edit/lub.js`。lub の wasm の build の `lub_edit`) に入っていて、page はそれを `edit` の引数で起動する。
   ゲームの C# も、page の中の lub が読む。
-  project は MEMFS に置き、保存のたびに IndexedDB に写す。保存された `.cs` は page が整形して書き戻す (`lib/format.ts`)。
+  project は MEMFS に置き、保存のたびに IndexedDB に写す。保存された `.cs` は、lub がそれを読む前に page が整形する (下の「保存と整形」)。
   右下のメニューから、Doc の page、サンプル (`#sample=<名前>`)、zip の保存と読み込みを開く。`?gist=<id か URL>` で公開の gist を開く。
 - `player.html` (`player/main.ts`): エディタを通らない tcs VM の player (`build/wasm/vm/lub.js`)。`tests/cs` の検査が使う。
   page を開いて postMessage で `.tcsb` と、ゲームが読む file を渡すと起動する (下の「player の page を動かす」)。
@@ -25,13 +25,17 @@ cmake --build build/wasm -j
 cmake --build build/wasm --target lub_edit  # 要 rustup の wasm32-unknown-emscripten と dotnet
 # 3. slang-wasm (web/public/slang/…) … シェーダコンパイラ
 npm run fetch-slang                     # postinstall でも走る
-# 4. 整形の .NET wasm 一式 (web/tcs-wasm-assets/) … 要 dotnet SDK + wasm-tools workload
-npm run gen-tcs -- --publish
+# 4. C# の整形 (web/format-assets/) … 要 dotnet SDK + wasm-tools workload
+npm run gen-format
 ```
 
-`gen-tcs -- --publish` は AOT を有効にする。
-25MiB を超える native Wasm は 8MiB 以下のファイルに分け、`native-wasm.json` に URL と内容の hash を記録する。
-worker は各ファイルを検証してから結合した stream を .NET に渡すため、Cloudflare Assets のファイルサイズ上限内で静的配信できる。
+## 保存と整形
+
+整形は CSharpier が、.NET の wasm として worker の中でする (`src/tcs-format`、`lib/format-worker.ts`)。
+lub は、変わったファイルを見に行く前に `Module.filesReady` を呼ぶ (`src/watch.c`)。page はそこで保存されたファイルに気づき、整形して書き戻すまで `false` を返す。だから、1 回の保存でゲームが作り直されるのは 1 回だけで、使われるのは整形した後のソースである。
+整形の用意ができる前に保存したファイルは、そのまま使われる。
+
+25 MiB を超えるファイルは Cloudflare Assets に置けない。`gen-format` はそういうファイルを 8 MiB ずつに切り、名前と hash を `parts.json` に書く。worker がそれを確かめてつなぐ。
 
 ## shader と MEMFS
 
@@ -41,9 +45,9 @@ shader compile は C 側 (`src/shader.cpp`) の `EM_JS` shim から `window.slan
 
 runtime の `Io` は MEMFS にあるファイルだけを読み、自分では取りに行かない。
 ゲームはネイティブと同じく、`.tcsb` のある directory からの相対 path と mount で file を名指し、MEMFS の絶対 path は何も指さない (`docs/manual/09-io.md`)。
-`.tcsb` の隣に同じ名前の `.csproj` を置けば、player はそこから mount の宣言を読む。入口の page は lider を `/lider` で起動する (lider の `work/` が `/lider` になる)。サンプルの page は `.csproj` を置かず、サンプルは mount を持たない。
+`.tcsb` の隣に同じ名前の `.csproj` を置けば、player はそこから mount の宣言を読む。入口の page は project の `.csproj` を `lub edit` に渡し、`/lider` を lider の `work/` にする。`.csproj` の無い project には、雛形 (`templates/game`) のものを足す。
 page は main() の前に、ゲームが読み得るファイルを fetch して `FS.writeFile` で置く (page が lub.wasm を lub の runtime に渡すのを、取り終わるまで待つ)。
-サンプルの file の一覧 (`sample-assets.json`。`samples/<name>/**` の data と `.cs`、entry class) は、dev では vite のミドルウェアが要求ごとに作り、build では `dist/` に書き出す (`vite.config.ts`)。
+サンプルの file の一覧 (`sample-assets.json`。`samples/<name>/` の `.csproj` と `.cs` と、ゲームが読む file) は、dev では vite のミドルウェアが要求ごとに作り、build では `dist/` に書き出す (`vite.config.ts`)。
 動いている間に MEMFS の file を書き換えると、ゲームが次に `Io` で読むときに新しい中身が返る (native と同じ)。入口の page では、lider が保存した `.cs` も MEMFS に書かれ、hot reload する。
 
 ## player の page を動かす
@@ -75,7 +79,7 @@ const png = window.FS.readFile("/ten.png");
 npm run dev               # Vite dev server (http://localhost:5173/)
 npm run build             # 本番ビルド -> dist/
 npm run gen-api           # docs サイト用 API reference JSON を再生成 (dev/build にも組み込み済)
-npm run gen-tcs -- --publish  # 整形の .NET wasm を再生成 (tcs 変更時)
+npm run gen-format        # C# の整形を作り直す (src/tcs-format を変えたとき)
 npm run format            # prettier (format:check は CI 用)
 npm run deploy            # build + wrangler deploy
 ```
@@ -92,7 +96,7 @@ dotnet run -p:Web=true --project tests/lub-test -- --label web-site --web-url ht
 
 | label | file | 中身 |
 | --- | --- | --- |
-| `web-site` | `Tests/WebSite.cs` | 入口の page。起動、保存した編集の反映、通らない build の診断、通らない project での起動、並べる表示、サンプル、メニューと Doc の page、保存した .cs の整形 (.NET の wasm)、同じ origin の 404 |
+| `web-site` | `Tests/WebSite.cs` | 入口の page。起動、保存した編集の反映、通らない build の診断、通らない project での起動、並べる表示、サンプル、メニューと Doc の page、保存した .cs の整形、同じ origin の 404 |
 | `web` | `Tests/Web.cs` | `tests/cs` の test を全部 player の page で走らせ、終了コードを確かめる。走らせない test とその理由は `tests/cs/tests.json` の `webSkip` |
 | `web-export` | `Tests/WebExport.cs` | `lub export web` が書いた page を 1 枚だけで開き、テストが PASS を出すことと、shader の cache と写した file を確かめる。web の player (`build/wasm/vm/`) が要る |
 

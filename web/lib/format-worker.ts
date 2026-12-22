@@ -1,102 +1,64 @@
-// Worker for C# formatting (format.ts).
-// The .NET wasm (tcs-format) stays resident in this worker and runs formatting requests in order.
+// Worker that formats C# (format.ts). The .NET of the formatter (src/tcs-format) stays in this worker and takes the requests in order.
 import type { FormatRequest } from "./format";
 
-const ASSET_BASE = import.meta.env.BASE_URL + "tcs-wasm/";
+const ASSETS = import.meta.env.BASE_URL + "format/";
 
-let readyPromise: Promise<any> | null = null;
+type Part = { name: string; integrity: string };
 
-type WasmChunk = { name: string; integrity: string };
-async function loadNativeWasm(chunks: WasmChunk[]): Promise<Response> {
-  const abort = new AbortController();
-  const responses = Promise.all(
-    chunks.map(async ({ name, integrity }) => {
-      const response = await fetch(ASSET_BASE + "_framework/" + name, {
-        integrity,
-        signal: abort.signal,
-      });
+// A file that web/scripts/gen-format.mjs has cut, put together again as it arrives
+async function fetchParts(parts: Part[]): Promise<Response> {
+  const responses = await Promise.all(
+    parts.map(async ({ name, integrity }) => {
+      const response = await fetch(ASSETS + name, { integrity });
       if (!response.ok) throw new Error(`fetch ${name} -> ${response.status}`);
       return response;
     }),
   );
-  return new Response(
-    new ReadableStream({
-      async start(controller) {
-        try {
-          for (const response of await responses) {
-            const reader = response.body!.getReader();
-            try {
-              while (true) {
-                const { done, value } = await reader.read();
-                if (done) break;
-                controller.enqueue(value);
-              }
-            } finally {
-              reader.releaseLock();
-            }
-          }
-          controller.close();
-        } catch (error) {
-          abort.abort();
-          controller.error(error);
-        }
-      },
-      cancel() {
-        abort.abort();
-      },
-    }),
-    { headers: { "Content-Type": "application/wasm" } },
+  const whole = new Blob(
+    await Promise.all(responses.map((response) => response.blob())),
+    { type: "application/wasm" },
   );
+  return new Response(whole);
 }
 
-function ensureRuntime(): Promise<any> {
-  if (readyPromise) return readyPromise;
-  readyPromise = Promise.all([
-    import(/* @vite-ignore */ ASSET_BASE + "_framework/dotnet.js"),
-    fetch(ASSET_BASE + "_framework/native-wasm.json").then(async (r) => {
-      if (!r.ok)
+let formatter: Promise<any> | null = null;
+
+async function start(): Promise<any> {
+  const [{ dotnet }, parts] = await Promise.all([
+    import(/* @vite-ignore */ ASSETS + "dotnet.js"),
+    fetch(ASSETS + "parts.json").then((response) => {
+      if (!response.ok)
         throw new Error(
-          `fetch native-wasm.json -> ${r.status}; run npm run gen-tcs`,
+          `fetch parts.json -> ${response.status}; run npm run gen-format`,
         );
-      return (await r.json()) as Record<string, WasmChunk[]>;
+      return response.json() as Promise<Record<string, Part[]>>;
     }),
-  ]).then(async ([mod, native]) => {
-    const { getAssemblyExports, getConfig } = await mod.dotnet
-      .withResourceLoader((_type: string, name: string) =>
-        native[name] ? loadNativeWasm(native[name]) : undefined,
-      )
-      .create();
-    return await getAssemblyExports(getConfig().mainAssemblyName);
-  });
-  return readyPromise;
+  ]);
+  const { getAssemblyExports, getConfig } = await dotnet
+    .withResourceLoader((_type: string, name: string) =>
+      parts[name] ? fetchParts(parts[name]) : undefined,
+    )
+    .create();
+  return (await getAssemblyExports(getConfig().mainAssemblyName)).Formatter;
 }
 
 let queue = Promise.resolve();
-// dotnet.js identifies a sidecar worker by globalThis.onmessage at import time.
-// Assigning onmessage makes it mistake this for a runtime worker, and create() never completes.
+// Not onmessage: dotnet.js takes a worker that has set it at import time for one of its own, and create() never ends.
 self.addEventListener("message", ({ data }: MessageEvent<FormatRequest>) => {
   queue = queue.then(async () => {
-    const { id, content, width } = data;
-    let exports;
+    const { id, text, width } = data;
+    let running;
     try {
-      exports = await ensureRuntime();
+      running = await (formatter ??= start());
     } catch (error) {
-      // The module of a failed dotnet.create() cannot be reused.
-      // The host discards the worker.
+      // .NET starts once in a worker, so format.ts makes a new one
       self.postMessage({ id, error: String(error), fatal: true });
       return;
     }
     try {
-      self.postMessage({
-        id,
-        result: exports.SessionExports.Format(content, width),
-      });
+      self.postMessage({ id, result: running.Format(text, width) });
     } catch (error) {
-      // Without a stack, the location of a wasm trap is unknown
-      self.postMessage({
-        id,
-        error: (error as Error)?.stack ?? String(error),
-      });
+      self.postMessage({ id, error: (error as Error)?.stack ?? String(error) });
     }
   });
 });

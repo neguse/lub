@@ -34,7 +34,7 @@ class TestAllocProbe : IGame
         _ = search.Find("NoSuchDeclaration");
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
         batch.Begin();
-        _ = text.Glyphs.DrawGlyph(batch, 'x', 0, 0);
+        text.Glyphs.DrawGlyph(batch, 'x', 0, 0);
         text.Draw(batch, "abcdef", 0, 20, new Color(1, 1, 1));
         text.Draw(batch, "fedcba", 0, 40, new Color(1, 1, 1));
         batch.Flush();

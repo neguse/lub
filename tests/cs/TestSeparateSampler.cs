@@ -86,7 +86,7 @@ class TestSeparateSampler : IGame
                 // Queue a readback the first time, then poll until the result arrives
                 int? reqOrNull = requested[i] ? null : 1;
                 requested[i] = true;
-                if (reqOrNull is { } req) _ = Gfx.RequestRead(rbs[i], rt, req);
+                if (reqOrNull is { } req) Gfx.RequestRead(rbs[i], rt, req);
                 if (Gfx.TakeRead(rbs[i]) is { } read)
                 {
                     Check.That(read.Width == 2 && read.Height == 1 && read.Format == GfxPixelFormat.Rgba8 && read.Stride == 8,

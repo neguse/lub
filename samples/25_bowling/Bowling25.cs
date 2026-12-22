@@ -76,7 +76,7 @@ class Bowling25 : IGame
         Lane.Declare(world);
         rack.Declare(world);
         if (stage == Stage.Roll || stage == Stage.Settle) Ball.Declare(world, aim);
-        _ = Phys3d.Step(world, step.TickDt());
+        Phys3d.Step(world, step.TickDt());
 
         Vec3? ball = world.StateOf(Ball.Key) is { } state ? state.Position : null;
         var pace = stage >= Stage.Roll ? 9 : 5;

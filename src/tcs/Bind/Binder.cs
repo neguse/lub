@@ -121,8 +121,8 @@ class Steps
     void AddDeclarations(List<Error> errors)
     {
         foreach (var error in Names.Errors) errors.Add(error);
-        if (Declared.Backlog.WrongDeclarations > 0)
-            foreach (var reading in DeclaredReadings()) reading.AddErrors(errors);
+        if (Declared.Backlog.WrongDeclarations == 0) return;
+        foreach (var reading in DeclaredReadings()) reading.AddErrors(errors);
         foreach (var type in Names.InOrder)
             foreach (var error in type.Errors) errors.Add(error);
     }

@@ -45,16 +45,16 @@ class TestBlendValue : IGame
         {
             var rt = Gfx.UseTextureEmpty($"rt_{c.Name}", 4, 4, GfxPixelFormat.Rgba8, rtOpts);
             Gfx.BeginPass(new PassOptions { Target = rt, ClearColor = clear });
-                Gfx.Draw(sh, 6,
-                [
-                    new Binding("col", Gfx.FrameData(color)),
+            Gfx.Draw(sh, 6,
+            [
+                new Binding("col", Gfx.FrameData(color)),
                     new Binding("side", new Vec4(0, 0, 0, 0)),
                 ],
-                new DrawOptions { Depth = false, Cull = GfxCull.None, Blend = c.Blend });
+            new DrawOptions { Depth = false, Cull = GfxCull.None, Blend = c.Blend });
             Gfx.EndPass();
             if (c.Done)
                 continue;
-            if (!requested) _ = Gfx.RequestRead(c.Rb, rt, 1);
+            if (!requested) Gfx.RequestRead(c.Rb, rt, 1);
             if (Gfx.TakeRead(c.Rb) is not { } read)
             {
                 allDone = false;

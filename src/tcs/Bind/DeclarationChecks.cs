@@ -12,6 +12,7 @@ class DeclarationChecks
     public required DeclarationReader Declared;
     // Those that would hold themselves.
     List<DeclaredType> endless = [];
+    List<DeclaredType> games = [];
 
     // `touched`: what stands in a file that was read again. The errors are at names that may have moved.
     public void Update(List<DeclaredType> touched)
@@ -92,20 +93,16 @@ class DeclarationChecks
     public DeclaredMethod? FindMain(List<Error> errors)
     {
         DeclaredMethod? found = null;
-        foreach (var type in Declared.Names.InOrder)
+        foreach (var one in Declared.Mains.Where(one => one.IsThere).OrderBy(one => one.Syntax.Signature.Name.At.Start).OrderBy(one => one.Syntax.Signature.Name.At.File))
         {
-            if (type.Head is not { } head || head.IsLibrary || type.MethodsByName.GetOrNull("Main") is not { } methods) continue;
-            foreach (var one in methods)
-            {
-                if (!one.IsThere || one.Method is not { } method) continue;
-                var at = one.Syntax.Signature.Name.At;
-                if (method.Kind != MethodKind.Static || head.Kind != TypeKind.Class)
-                    errors.Add(new Error(at, "Main is where a program begins: `static void Main()` in a class; give this method another name"));
-                else if (method.Variables.Count > 0 || method.Parameters.Count > 0 || method.Result != Types.None)
-                    errors.Add(new Error(at, "a program begins with `static void Main()`: it takes nothing, gives nothing and has no type parameters"));
-                else if (found != null) errors.Add(new Error(at, "there is already a Main, and a program begins in one place"));
-                else found = one;
-            }
+            if (Declared.Names.Types[one.In.Number] is not { } type || type.Head is not { } head || head.IsLibrary || one.Method is not { } method) continue;
+            var at = one.Syntax.Signature.Name.At;
+            if (method.Kind != MethodKind.Static || head.Kind != TypeKind.Class)
+                errors.Add(new Error(at, "Main is where a program begins: `static void Main()` in a class; give this method another name"));
+            else if (method.Variables.Count > 0 || method.Parameters.Count > 0 || method.Result != Types.None)
+                errors.Add(new Error(at, "a program begins with `static void Main()`: it takes nothing, gives nothing and has no type parameters"));
+            else if (found != null) errors.Add(new Error(at, "there is already a Main, and a program begins in one place"));
+            else found = one;
         }
         return found;
     }
@@ -113,20 +110,24 @@ class DeclarationChecks
     // Every class that is a game.
     public List<DeclaredType> FindGames(List<Error> errors)
     {
-        List<DeclaredType> games = [];
-        var asked = Declared.Names.InOrder.Where(type => type.Head is { } head && head.IsLibrary && head.Kind == TypeKind.Interface && Declared.Table.NameOf(type.Number) == "IGame");
-        if (asked.Count == 0) return games;
-        var game = asked[asked.Count - 1].Number;
-        foreach (var type in Declared.Names.InOrder)
+        if (Declared.HasOtherInterfaces) games = Games();
+        Declared.HasOtherInterfaces = false;
+        foreach (var type in games)
         {
-            if (!type.Interfaces.Any(one => Declared.Table.Of(one) is Declared x && x.Type == game)) continue;
             if (type.Head is { } head && head.Variables.Count > 0) errors.Add(new Error(NameOf(type).At, "the class of a game has no type parameters"));
             foreach (var field in type.Fields)
                 if (field.Syntax.Kind == FieldKind.Instance && field.Syntax.Initial == null)
                     errors.Add(new Error(field.Syntax.Name.At, "the engine makes the game with new and nothing in it, so no field is required"));
-            games.Add(type);
         }
         return games;
+    }
+
+    List<DeclaredType> Games()
+    {
+        var asked = Declared.Names.InOrder.Where(type => type.Head is { } head && head.IsLibrary && head.Kind == TypeKind.Interface && Declared.Table.NameOf(type.Number) == "IGame");
+        if (asked.Count == 0) return [];
+        var game = asked[asked.Count - 1].Number;
+        return Declared.Names.InOrder.Where(type => type.Interfaces.Any(one => Declared.Table.Of(one) is Declared x && x.Type == game));
     }
 }
 

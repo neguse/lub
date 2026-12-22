@@ -236,11 +236,9 @@ namespace Lub {
             call.Done(LubNative.lub_gfx_size(call.Context, &r_width, &r_height));
             return (r_width, r_height);
         }
-        public static partial bool RequestRead(string key, TextureRef texture, int id) {
+        public static partial void RequestRead(string key, TextureRef texture, int id) {
             using var call = LubCall.Begin();
-            bool r_out = default;
-            call.Done(LubNative.lub_gfx_request_read(call.Context, call.Text(key), texture, id, &r_out));
-            return r_out;
+            call.Done(LubNative.lub_gfx_request_read(call.Context, call.Text(key), texture, id));
         }
         public static partial TextureRead? TakeRead(string key) {
             using var call = LubCall.Begin();
@@ -321,10 +319,14 @@ namespace Lub {
             call.Done(LubNative.lub_input_focused(call.Context, &r_out));
             return r_out;
         }
-        public static partial bool CaptureMouse(bool captured) {
+        public static partial void CaptureMouse(bool captured) {
+            using var call = LubCall.Begin();
+            call.Done(LubNative.lub_input_capture_mouse(call.Context, captured ? (byte)1 : (byte)0));
+        }
+        public static partial bool MouseCaptured() {
             using var call = LubCall.Begin();
             bool r_out = default;
-            call.Done(LubNative.lub_input_capture_mouse(call.Context, captured ? (byte)1 : (byte)0, &r_out));
+            call.Done(LubNative.lub_input_mouse_captured(call.Context, &r_out));
             return r_out;
         }
         public static partial bool GamepadConnected(int slot) {
@@ -626,16 +628,18 @@ namespace Lub {
             if (!call.Done(LubNative.lub_audio_decode(call.Context, &a_file, &r_out))) return null;
             return r_out;
         }
-        public static partial bool Play(SoundRef sound, float volume, float pitch, float pan) {
+        public static partial void Play(SoundRef sound, float volume, float pitch, float pan) {
             using var call = LubCall.Begin();
-            bool r_out = default;
-            call.Done(LubNative.lub_audio_play(call.Context, sound, volume, pitch, pan, &r_out));
-            return r_out;
+            call.Done(LubNative.lub_audio_play(call.Context, sound, volume, pitch, pan));
         }
-        public static partial bool Voice(string key, SoundRef sound, float volume, float pitch, float pan, bool loop) {
+        public static partial void Voice(string key, SoundRef sound, float volume, float pitch, float pan, bool loop) {
+            using var call = LubCall.Begin();
+            call.Done(LubNative.lub_audio_voice(call.Context, call.Text(key), sound, volume, pitch, pan, loop ? (byte)1 : (byte)0));
+        }
+        public static partial bool VoicePlaying(string key) {
             using var call = LubCall.Begin();
             bool r_out = default;
-            call.Done(LubNative.lub_audio_voice(call.Context, call.Text(key), sound, volume, pitch, pan, loop ? (byte)1 : (byte)0, &r_out));
+            call.Done(LubNative.lub_audio_voice_playing(call.Context, call.Text(key), &r_out));
             return r_out;
         }
         public static partial void MasterVolume(float volume) {
@@ -783,37 +787,29 @@ namespace Lub {
             call.Done(LubNative.lub_phys2d_body(call.Context, world, call.Text(key), &a_options, &r_out));
             return r_out;
         }
-        public static partial ShapeRef2d Shape(BodyRef2d body, string key, Shape2d form, ShapeOptions options) {
+        public static partial void Shape(BodyRef2d body, string key, Shape2d form, ShapeOptions options) {
             using var call = LubCall.Begin();
             LubNative.LubShape2d a_form;
             LubConvert.In_Shape2d(call, form, out a_form);
             LubNative.LubShapeOptions a_options;
             LubConvert.In_ShapeOptions(call, options, out a_options);
-            ShapeRef2d r_out = default;
-            call.Done(LubNative.lub_phys2d_shape(call.Context, body, call.Text(key), &a_form, &a_options, &r_out));
-            return r_out;
+            call.Done(LubNative.lub_phys2d_shape(call.Context, body, call.Text(key), &a_form, &a_options));
         }
-        public static partial ChainRef2d Chain(BodyRef2d body, string key, List<Vec2> points, ChainOptions2d options) {
+        public static partial void Chain(BodyRef2d body, string key, List<Vec2> points, ChainOptions2d options) {
             using var call = LubCall.Begin();
             LubNative.LubChainOptions2d a_options;
             LubConvert.In_ChainOptions2d(call, options, out a_options);
-            ChainRef2d r_out = default;
-            call.Done(LubNative.lub_phys2d_chain(call.Context, body, call.Text(key), call.Pin(points), points.Count, &a_options, &r_out));
-            return r_out;
+            call.Done(LubNative.lub_phys2d_chain(call.Context, body, call.Text(key), call.Pin(points), points.Count, &a_options));
         }
-        public static partial JointRef2d Joint(WorldRef2d world, string key, JointOptions2d options) {
+        public static partial void Joint(WorldRef2d world, string key, JointOptions2d options) {
             using var call = LubCall.Begin();
             LubNative.LubJointOptions2d a_options;
             LubConvert.In_JointOptions2d(call, options, out a_options);
-            JointRef2d r_out = default;
-            call.Done(LubNative.lub_phys2d_joint(call.Context, world, call.Text(key), &a_options, &r_out));
-            return r_out;
+            call.Done(LubNative.lub_phys2d_joint(call.Context, world, call.Text(key), &a_options));
         }
-        public static partial StepInfo Step(WorldRef2d world, float dt, Func<ShapeView2d, ShapeView2d, bool>? filter, Func<Contact2d, bool>? preSolve, Func<MaterialValue, MaterialValue, float>? friction, Func<MaterialValue, MaterialValue, float>? restitution) {
+        public static partial void Step(WorldRef2d world, float dt, Func<ShapeView2d, ShapeView2d, bool>? filter, Func<Contact2d, bool>? preSolve, Func<MaterialValue, MaterialValue, float>? friction, Func<MaterialValue, MaterialValue, float>? restitution) {
             using var call = LubCall.Begin();
-            StepInfo r_out = default;
-            call.Done(LubNative.lub_phys2d_step(call.Context, world, dt, filter is null ? null : &LubConvert.Call_Phys2d_Step_filter, call.Callback(filter), preSolve is null ? null : &LubConvert.Call_Phys2d_Step_preSolve, call.Callback(preSolve), friction is null ? null : &LubConvert.Call_Phys2d_Step_friction, call.Callback(friction), restitution is null ? null : &LubConvert.Call_Phys2d_Step_restitution, call.Callback(restitution), &r_out));
-            return r_out;
+            call.Done(LubNative.lub_phys2d_step(call.Context, world, dt, filter is null ? null : &LubConvert.Call_Phys2d_Step_filter, call.Callback(filter), preSolve is null ? null : &LubConvert.Call_Phys2d_Step_preSolve, call.Callback(preSolve), friction is null ? null : &LubConvert.Call_Phys2d_Step_friction, call.Callback(friction), restitution is null ? null : &LubConvert.Call_Phys2d_Step_restitution, call.Callback(restitution)));
         }
         public static partial BodyRef2d? FindBody(WorldRef2d world, string key) {
             using var call = LubCall.Begin();
@@ -825,6 +821,12 @@ namespace Lub {
             using var call = LubCall.Begin();
             ShapeRef2d r_out = default;
             if (!call.Done(LubNative.lub_phys2d_find_shape(call.Context, body, call.Text(key), &r_out))) return null;
+            return r_out;
+        }
+        public static partial ChainRef2d? FindChain(BodyRef2d body, string key) {
+            using var call = LubCall.Begin();
+            ChainRef2d r_out = default;
+            if (!call.Done(LubNative.lub_phys2d_find_chain(call.Context, body, call.Text(key), &r_out))) return null;
             return r_out;
         }
         public static partial JointRef2d? FindJoint(WorldRef2d world, string key) {
@@ -925,6 +927,12 @@ namespace Lub {
             using var call = LubCall.Begin();
             WorldInfo2d r_out = default;
             call.Done(LubNative.lub_phys2d_world_info(call.Context, world, &r_out));
+            return r_out;
+        }
+        public static partial StepInfo StepInfo(WorldRef2d world) {
+            using var call = LubCall.Begin();
+            StepInfo r_out = default;
+            call.Done(LubNative.lub_phys2d_step_info(call.Context, world, &r_out));
             return r_out;
         }
         public static partial List<ContactEvent2d> Contacts(WorldRef2d world, Phys2dEventKind kind) {
@@ -1084,29 +1092,23 @@ namespace Lub {
             call.Done(LubNative.lub_phys3d_body(call.Context, world, call.Text(key), &a_options, &r_out));
             return r_out;
         }
-        public static partial ShapeRef3d Shape(BodyRef3d body, string key, Shape3d form, ShapeOptions options) {
+        public static partial void Shape(BodyRef3d body, string key, Shape3d form, ShapeOptions options) {
             using var call = LubCall.Begin();
             LubNative.LubShape3d a_form;
             LubConvert.In_Shape3d(call, form, out a_form);
             LubNative.LubShapeOptions a_options;
             LubConvert.In_ShapeOptions(call, options, out a_options);
-            ShapeRef3d r_out = default;
-            call.Done(LubNative.lub_phys3d_shape(call.Context, body, call.Text(key), &a_form, &a_options, &r_out));
-            return r_out;
+            call.Done(LubNative.lub_phys3d_shape(call.Context, body, call.Text(key), &a_form, &a_options));
         }
-        public static partial JointRef3d Joint(WorldRef3d world, string key, JointOptions3d options) {
+        public static partial void Joint(WorldRef3d world, string key, JointOptions3d options) {
             using var call = LubCall.Begin();
             LubNative.LubJointOptions3d a_options;
             LubConvert.In_JointOptions3d(call, options, out a_options);
-            JointRef3d r_out = default;
-            call.Done(LubNative.lub_phys3d_joint(call.Context, world, call.Text(key), &a_options, &r_out));
-            return r_out;
+            call.Done(LubNative.lub_phys3d_joint(call.Context, world, call.Text(key), &a_options));
         }
-        public static partial StepInfo Step(WorldRef3d world, float dt, Func<ShapeView3d, ShapeView3d, bool>? filter, Func<Contact3d, bool>? preSolve, Func<MaterialValue, MaterialValue, float>? friction, Func<MaterialValue, MaterialValue, float>? restitution) {
+        public static partial void Step(WorldRef3d world, float dt, Func<ShapeView3d, ShapeView3d, bool>? filter, Func<Contact3d, bool>? preSolve, Func<MaterialValue, MaterialValue, float>? friction, Func<MaterialValue, MaterialValue, float>? restitution) {
             using var call = LubCall.Begin();
-            StepInfo r_out = default;
-            call.Done(LubNative.lub_phys3d_step(call.Context, world, dt, filter is null ? null : &LubConvert.Call_Phys3d_Step_filter, call.Callback(filter), preSolve is null ? null : &LubConvert.Call_Phys3d_Step_preSolve, call.Callback(preSolve), friction is null ? null : &LubConvert.Call_Phys3d_Step_friction, call.Callback(friction), restitution is null ? null : &LubConvert.Call_Phys3d_Step_restitution, call.Callback(restitution), &r_out));
-            return r_out;
+            call.Done(LubNative.lub_phys3d_step(call.Context, world, dt, filter is null ? null : &LubConvert.Call_Phys3d_Step_filter, call.Callback(filter), preSolve is null ? null : &LubConvert.Call_Phys3d_Step_preSolve, call.Callback(preSolve), friction is null ? null : &LubConvert.Call_Phys3d_Step_friction, call.Callback(friction), restitution is null ? null : &LubConvert.Call_Phys3d_Step_restitution, call.Callback(restitution)));
         }
         public static partial BodyRef3d? FindBody(WorldRef3d world, string key) {
             using var call = LubCall.Begin();
@@ -1205,6 +1207,12 @@ namespace Lub {
             using var call = LubCall.Begin();
             WorldInfo3d r_out = default;
             call.Done(LubNative.lub_phys3d_world_info(call.Context, world, &r_out));
+            return r_out;
+        }
+        public static partial StepInfo StepInfo(WorldRef3d world) {
+            using var call = LubCall.Begin();
+            StepInfo r_out = default;
+            call.Done(LubNative.lub_phys3d_step_info(call.Context, world, &r_out));
             return r_out;
         }
         public static partial List<ContactEvent3d> Contacts(WorldRef3d world, Phys3dEventKind kind) {
@@ -2279,7 +2287,7 @@ internal struct LubMoverPlane3d {
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_gfx_draw(void* ctx, ShaderRef a_shader, int a_count, LubNative.LubBinding* a_bindings, int a_bindings_count, LubNative.LubDrawOptions* a_options, int a_instances);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_gfx_dispatch(void* ctx, ShaderRef a_shader, int a_x, int a_y, int a_z, LubNative.LubBinding* a_bindings, int a_bindings_count);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_gfx_size(void* ctx, int* r_width, int* r_height);
-[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_gfx_request_read(void* ctx, LubNative.LubStr a_key, TextureRef a_texture, int a_id, bool* r_out);
+[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_gfx_request_read(void* ctx, LubNative.LubStr a_key, TextureRef a_texture, int a_id);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_gfx_take_read(void* ctx, LubNative.LubStr a_key, TextureRead* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_gfx_pick(void* ctx, AppRef a_app, TextureRef a_target, int a_x, int a_y);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_gfx_pick_result(void* ctx, AppRef a_app, LubNative.LubPickHit* r_out);
@@ -2293,7 +2301,8 @@ internal struct LubMoverPlane3d {
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_input_mouse_delta(void* ctx, Vec2* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_input_events(void* ctx, LubNative.LubInputEvent** r_out, int* r_out_count);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_input_focused(void* ctx, bool* r_out);
-[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_input_capture_mouse(void* ctx, byte a_captured, bool* r_out);
+[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_input_capture_mouse(void* ctx, byte a_captured);
+[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_input_mouse_captured(void* ctx, bool* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_input_gamepad_connected(void* ctx, int a_slot, bool* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_input_gamepad_axis(void* ctx, int a_slot, InputPadAxis a_axis, float* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_input_gamepad_down(void* ctx, int a_slot, InputPadButton a_button, bool* r_out);
@@ -2340,8 +2349,9 @@ internal struct LubMoverPlane3d {
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_audio_use_sound(void* ctx, LubNative.LubStr a_key, LubNative.LubSampleSource* a_samples, int a_channels, int a_rate, int a_version, SoundRef* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_audio_keep_sound(void* ctx, LubNative.LubStr a_key, int a_version, SoundRef* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_audio_decode(void* ctx, LubNative.LubByteSource* a_file, DecodedAudio* r_out);
-[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_audio_play(void* ctx, SoundRef a_sound, float a_volume, float a_pitch, float a_pan, bool* r_out);
-[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_audio_voice(void* ctx, LubNative.LubStr a_key, SoundRef a_sound, float a_volume, float a_pitch, float a_pan, byte a_loop, bool* r_out);
+[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_audio_play(void* ctx, SoundRef a_sound, float a_volume, float a_pitch, float a_pan);
+[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_audio_voice(void* ctx, LubNative.LubStr a_key, SoundRef a_sound, float a_volume, float a_pitch, float a_pan, byte a_loop);
+[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_audio_voice_playing(void* ctx, LubNative.LubStr a_key, bool* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_audio_master_volume(void* ctx, float a_volume);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_audio_info(void* ctx, AudioInfo* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_sys_is_web(void* ctx, bool* r_out);
@@ -2365,12 +2375,13 @@ internal struct LubMoverPlane3d {
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys2d_world(void* ctx, LubNative.LubStr a_key, LubNative.LubWorldOptions2d* a_options, WorldRef2d* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys2d_begin(void* ctx, WorldRef2d a_world, byte a_prune);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys2d_body(void* ctx, WorldRef2d a_world, LubNative.LubStr a_key, LubNative.LubBodyOptions2d* a_options, BodyRef2d* r_out);
-[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys2d_shape(void* ctx, BodyRef2d a_body, LubNative.LubStr a_key, LubNative.LubShape2d* a_form, LubNative.LubShapeOptions* a_options, ShapeRef2d* r_out);
-[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys2d_chain(void* ctx, BodyRef2d a_body, LubNative.LubStr a_key, Vec2* a_points, int a_points_count, LubNative.LubChainOptions2d* a_options, ChainRef2d* r_out);
-[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys2d_joint(void* ctx, WorldRef2d a_world, LubNative.LubStr a_key, LubNative.LubJointOptions2d* a_options, JointRef2d* r_out);
-[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys2d_step(void* ctx, WorldRef2d a_world, float a_dt, delegate* unmanaged[Cdecl]<void*, LubNative.LubShapeView2d*, LubNative.LubShapeView2d*, byte> a_filter, void* a_filter_user, delegate* unmanaged[Cdecl]<void*, LubNative.LubContact2d*, byte> a_pre_solve, void* a_pre_solve_user, delegate* unmanaged[Cdecl]<void*, MaterialValue, MaterialValue, float> a_friction, void* a_friction_user, delegate* unmanaged[Cdecl]<void*, MaterialValue, MaterialValue, float> a_restitution, void* a_restitution_user, StepInfo* r_out);
+[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys2d_shape(void* ctx, BodyRef2d a_body, LubNative.LubStr a_key, LubNative.LubShape2d* a_form, LubNative.LubShapeOptions* a_options);
+[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys2d_chain(void* ctx, BodyRef2d a_body, LubNative.LubStr a_key, Vec2* a_points, int a_points_count, LubNative.LubChainOptions2d* a_options);
+[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys2d_joint(void* ctx, WorldRef2d a_world, LubNative.LubStr a_key, LubNative.LubJointOptions2d* a_options);
+[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys2d_step(void* ctx, WorldRef2d a_world, float a_dt, delegate* unmanaged[Cdecl]<void*, LubNative.LubShapeView2d*, LubNative.LubShapeView2d*, byte> a_filter, void* a_filter_user, delegate* unmanaged[Cdecl]<void*, LubNative.LubContact2d*, byte> a_pre_solve, void* a_pre_solve_user, delegate* unmanaged[Cdecl]<void*, MaterialValue, MaterialValue, float> a_friction, void* a_friction_user, delegate* unmanaged[Cdecl]<void*, MaterialValue, MaterialValue, float> a_restitution, void* a_restitution_user);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys2d_find_body(void* ctx, WorldRef2d a_world, LubNative.LubStr a_key, BodyRef2d* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys2d_find_shape(void* ctx, BodyRef2d a_body, LubNative.LubStr a_key, ShapeRef2d* r_out);
+[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys2d_find_chain(void* ctx, BodyRef2d a_body, LubNative.LubStr a_key, ChainRef2d* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys2d_find_joint(void* ctx, WorldRef2d a_world, LubNative.LubStr a_key, JointRef2d* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys2d_body_state(void* ctx, BodyRef2d a_body, BodyState2d* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys2d_mass(void* ctx, BodyRef2d a_body, MassData2d* r_out);
@@ -2387,6 +2398,7 @@ internal struct LubMoverPlane3d {
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys2d_shape_closest_point(void* ctx, ShapeRef2d a_shape, Vec2 a_point, Vec2* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys2d_shape_raycast(void* ctx, ShapeRef2d a_shape, Vec2 a_from, Vec2 a_translation, LubNative.LubRayHit2d* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys2d_world_info(void* ctx, WorldRef2d a_world, WorldInfo2d* r_out);
+[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys2d_step_info(void* ctx, WorldRef2d a_world, StepInfo* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys2d_contacts(void* ctx, WorldRef2d a_world, Phys2dEventKind a_kind, LubNative.LubContactEvent2d** r_out, int* r_out_count);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys2d_sensors(void* ctx, WorldRef2d a_world, Phys2dEventKind a_kind, LubNative.LubSensorEvent2d** r_out, int* r_out_count);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys2d_body_events(void* ctx, WorldRef2d a_world, LubNative.LubBodyEvent2d** r_out, int* r_out_count);
@@ -2414,9 +2426,9 @@ internal struct LubMoverPlane3d {
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys3d_world(void* ctx, LubNative.LubStr a_key, LubNative.LubWorldOptions3d* a_options, WorldRef3d* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys3d_begin(void* ctx, WorldRef3d a_world, byte a_prune);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys3d_body(void* ctx, WorldRef3d a_world, LubNative.LubStr a_key, LubNative.LubBodyOptions3d* a_options, BodyRef3d* r_out);
-[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys3d_shape(void* ctx, BodyRef3d a_body, LubNative.LubStr a_key, LubNative.LubShape3d* a_form, LubNative.LubShapeOptions* a_options, ShapeRef3d* r_out);
-[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys3d_joint(void* ctx, WorldRef3d a_world, LubNative.LubStr a_key, LubNative.LubJointOptions3d* a_options, JointRef3d* r_out);
-[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys3d_step(void* ctx, WorldRef3d a_world, float a_dt, delegate* unmanaged[Cdecl]<void*, LubNative.LubShapeView3d*, LubNative.LubShapeView3d*, byte> a_filter, void* a_filter_user, delegate* unmanaged[Cdecl]<void*, LubNative.LubContact3d*, byte> a_pre_solve, void* a_pre_solve_user, delegate* unmanaged[Cdecl]<void*, MaterialValue, MaterialValue, float> a_friction, void* a_friction_user, delegate* unmanaged[Cdecl]<void*, MaterialValue, MaterialValue, float> a_restitution, void* a_restitution_user, StepInfo* r_out);
+[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys3d_shape(void* ctx, BodyRef3d a_body, LubNative.LubStr a_key, LubNative.LubShape3d* a_form, LubNative.LubShapeOptions* a_options);
+[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys3d_joint(void* ctx, WorldRef3d a_world, LubNative.LubStr a_key, LubNative.LubJointOptions3d* a_options);
+[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys3d_step(void* ctx, WorldRef3d a_world, float a_dt, delegate* unmanaged[Cdecl]<void*, LubNative.LubShapeView3d*, LubNative.LubShapeView3d*, byte> a_filter, void* a_filter_user, delegate* unmanaged[Cdecl]<void*, LubNative.LubContact3d*, byte> a_pre_solve, void* a_pre_solve_user, delegate* unmanaged[Cdecl]<void*, MaterialValue, MaterialValue, float> a_friction, void* a_friction_user, delegate* unmanaged[Cdecl]<void*, MaterialValue, MaterialValue, float> a_restitution, void* a_restitution_user);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys3d_find_body(void* ctx, WorldRef3d a_world, LubNative.LubStr a_key, BodyRef3d* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys3d_find_shape(void* ctx, BodyRef3d a_body, LubNative.LubStr a_key, ShapeRef3d* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys3d_find_joint(void* ctx, WorldRef3d a_world, LubNative.LubStr a_key, JointRef3d* r_out);
@@ -2433,6 +2445,7 @@ internal struct LubMoverPlane3d {
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys3d_shape_closest_point(void* ctx, ShapeRef3d a_shape, Vec3 a_point, Vec3* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys3d_shape_raycast(void* ctx, ShapeRef3d a_shape, Vec3 a_from, Vec3 a_translation, LubNative.LubRayHit3d* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys3d_world_info(void* ctx, WorldRef3d a_world, WorldInfo3d* r_out);
+[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys3d_step_info(void* ctx, WorldRef3d a_world, StepInfo* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys3d_contacts(void* ctx, WorldRef3d a_world, Phys3dEventKind a_kind, LubNative.LubContactEvent3d** r_out, int* r_out_count);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys3d_sensors(void* ctx, WorldRef3d a_world, Phys3dEventKind a_kind, LubNative.LubSensorEvent3d** r_out, int* r_out_count);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys3d_body_events(void* ctx, WorldRef3d a_world, LubNative.LubBodyEvent3d** r_out, int* r_out_count);

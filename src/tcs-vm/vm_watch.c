@@ -130,6 +130,10 @@ static void set_cares(Vm *vm, int32_t bits, bool on) {
     atomic_clear_bits(&vm->cares, bits);
 }
 
+void vm_count_made(Vm *vm, bool on) {
+  set_cares(vm, COUNTS, on && vm->watches & (TCS_COSTS | TCS_KEPT));
+}
+
 bool tcs_vm_watch(TcsHeap *heap, const char *const *paths, int32_t count,
                   int32_t watches) {
   Vm *vm = vm_of(heap);
@@ -139,7 +143,7 @@ bool tcs_vm_watch(TcsHeap *heap, const char *const *paths, int32_t count,
   for (int32_t i = 0; is_same && i < count; i++)
     is_same = strcmp(paths[i], vm->folders[i]) == 0;
   vm->watches = count ? watches : 0;
-  set_cares(vm, COUNTS, (vm->watches & (TCS_COSTS | TCS_KEPT)) != 0);
+  vm_count_made(vm, true);
   if (is_same)
     return true;
   free_folders(vm);
@@ -261,14 +265,16 @@ bool vm_meet(Vm *vm, Mark *mark, uint32_t self) {
     mark->flags |= RAN;
   if (!vm->heap->started)
     return false;
+  bool is_wanted = mark->flags & BREAK_HERE || vm->frame <= vm->step_to;
   if (vm->depth > 1) {
-    if (mark->flags & BREAK_HERE)
-      vm_step(vm, vm->stack_end);
+    if (is_wanted)
+      set_cares(vm, ASKED, true);
     return false;
   }
-  if (!(mark->flags & BREAK_HERE) && vm->frame > vm->step_to)
+  if (!is_wanted && !(atomic_read(&vm->cares) & ASKED))
     return false;
   vm_step(vm, NULL);
+  set_cares(vm, ASKED, false);
   return true;
 }
 
@@ -394,6 +400,7 @@ static void find_kept(Vm *vm) {
 enum { RAW = 1, TEXT = 2 }; // of Site.has_value
 
 void vm_begins(Vm *vm) {
+  vm->has_begun = true;
   atomic_take(&vm->waited);
   vm->mark = NULL;
   vm->skips = false;
@@ -418,8 +425,10 @@ static void write_texts(const Vm *vm) {
 
 void vm_ended(TcsHeap *heap) {
   Vm *vm = vm_of(heap);
-  if (!vm || !vm->is_watching)
+  // C can make something without a call into the program.
+  if (!vm || !vm->has_begun)
     return;
+  vm->has_begun = false;
   account(vm);
   if (vm->watches & TCS_KEPT)
     find_kept(vm);

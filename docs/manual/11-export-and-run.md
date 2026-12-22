@@ -186,7 +186,7 @@ $ lub Game.csproj --virtual
 dotnet run -- --headless --capture title.png
 ```
 
-- `--` より後ろに `lub` のオプションを書ける。使えるのは `--entry`、`--backend`、`--mount`、`--state-dir`、`--headless`、`--fixed-dt`、`--capture`、`--capture-frame`、`--digest`、`--readback-fixed-latency` である。ゲームへの引数は、もう 1 つ `--` を書いた後ろに置く。
+- `--` より後ろに `lub` のオプションを書ける。使えるのは `--entry`、`--backend`、`--mount`、`--state-dir`、`--headless`、`--fixed-dt`、`--capture`、`--capture-frame`、`--digest`、`--readback-fixed-latency`、`--control` である。ゲームへの引数は、もう 1 つ `--` を書いた後ろに置く。
 - ホットリロードは無い。`App.Restart`、`App.Use`、`Sys.Inspect` も使えない。
 - .NET の例外は、名前や文が `tcs VM` と違うことがある。
 

@@ -94,9 +94,9 @@ class TestPhysicsBox2dCallbacks : IGame
         var world = Phys2d.World($"callback_error_{kind}", Options());
         Phys2d.Begin(world, prune: false);
         var wall = Phys2d.Body(world, "wall", new BodyOptions2d { Type = Phys2dBodyType.Static, Position = new Vec2(0, 0) });
-        _ = Phys2d.Shape(wall, "solid", new BoxShape2d { HalfSize = new Vec2(0.25f, 0.25f) }, new ShapeOptions { ContactEvents = true, PreSolve = true });
+        Phys2d.Shape(wall, "solid", new BoxShape2d { HalfSize = new Vec2(0.25f, 0.25f) }, new ShapeOptions { ContactEvents = true, PreSolve = true });
         var box = Phys2d.Body(world, "box", new BodyOptions2d { Type = Phys2dBodyType.Dynamic, Position = new Vec2(0, 0) });
-        _ = Phys2d.Shape(box, "solid", new BoxShape2d { HalfSize = new Vec2(0.2f, 0.2f) }, new ShapeOptions { Density = 1, ContactEvents = true, PreSolve = true });
+        Phys2d.Shape(box, "solid", new BoxShape2d { HalfSize = new Vec2(0.2f, 0.2f) }, new ShapeOptions { Density = 1, ContactEvents = true, PreSolve = true });
         return world;
     }
 
@@ -106,19 +106,19 @@ class TestPhysicsBox2dCallbacks : IGame
         var world = DeclareErrorPair(kind);
         var dt = 1.0f / 60.0f;
         Check.Error($"Phys2d.World from {kind}", "cannot be called from a function of Step");
-        _ = kind switch
+        switch (kind)
         {
-            "filter" => Phys2d.Step(world, dt, filter: (a, b) => Illegal()),
-            "preSolve" => Phys2d.Step(world, dt, preSolve: contact => Illegal()),
-            "friction" => Phys2d.Step(world, dt, friction: (a, b) => Illegal() ? 1 : 0),
-            _ => Phys2d.Step(world, dt, restitution: (a, b) => Illegal() ? 1 : 0),
-        };
+            case "filter": Phys2d.Step(world, dt, filter: (a, b) => Illegal()); break;
+            case "preSolve": Phys2d.Step(world, dt, preSolve: contact => Illegal()); break;
+            case "friction": Phys2d.Step(world, dt, friction: (a, b) => Illegal() ? 1 : 0); break;
+            default: Phys2d.Step(world, dt, restitution: (a, b) => Illegal() ? 1 : 0); break;
+        }
     }
 
     void StepWithoutFunctions()
     {
         var before = errorCalls;
-        foreach (var kind in kinds) _ = Phys2d.Step(DeclareErrorPair(kind), 1.0f / 60.0f);
+        foreach (var kind in kinds) Phys2d.Step(DeclareErrorPair(kind), 1.0f / 60.0f);
         Check.That(before >= 4 && !errorPassed, "an error in a function of Step did not stop the function");
         Check.That(errorCalls == before, "a Step without functions called those of the Step before");
     }
@@ -144,7 +144,7 @@ class TestPhysicsBox2dCallbacks : IGame
         Phys2d.Begin(world);
 
         var wall = Phys2d.Body(world, "wall", new BodyOptions2d { Type = Phys2dBodyType.Static, Position = new Vec2(0, 0) });
-        _ = Phys2d.Shape(wall, "solid", new BoxShape2d { HalfSize = new Vec2(0.08f, 2.0f) }, new ShapeOptions
+        Phys2d.Shape(wall, "solid", new BoxShape2d { HalfSize = new Vec2(0.08f, 2.0f) }, new ShapeOptions
         {
             Tag = "wall_shape",
             Friction = 0.8f,
@@ -162,7 +162,7 @@ class TestPhysicsBox2dCallbacks : IGame
             Position = new Vec2(-1.0f, 1.2f),
             Velocity = new Vec2(3.0f, 0),
         });
-        _ = Phys2d.Shape(ghost, "solid", new BoxShape2d { HalfSize = new Vec2(0.08f, 0.08f) }, new ShapeOptions
+        Phys2d.Shape(ghost, "solid", new BoxShape2d { HalfSize = new Vec2(0.08f, 0.08f) }, new ShapeOptions
         {
             Tag = "ghost_shape",
             Density = 1,
@@ -179,7 +179,7 @@ class TestPhysicsBox2dCallbacks : IGame
             Position = new Vec2(-1.0f, 0.0f),
             Velocity = new Vec2(3.0f, 0),
         });
-        _ = Phys2d.Shape(pass, "solid", new BoxShape2d { HalfSize = new Vec2(0.08f, 0.08f) }, new ShapeOptions
+        Phys2d.Shape(pass, "solid", new BoxShape2d { HalfSize = new Vec2(0.08f, 0.08f) }, new ShapeOptions
         {
             Tag = "pass_shape",
             Density = 1,
@@ -195,7 +195,7 @@ class TestPhysicsBox2dCallbacks : IGame
             Position = new Vec2(-1.0f, -1.2f),
             Velocity = new Vec2(3.0f, 0),
         });
-        _ = Phys2d.Shape(mix, "solid", new BoxShape2d { HalfSize = new Vec2(0.08f, 0.08f) }, new ShapeOptions
+        Phys2d.Shape(mix, "solid", new BoxShape2d { HalfSize = new Vec2(0.08f, 0.08f) }, new ShapeOptions
         {
             Tag = "mix_shape",
             Density = 1,
@@ -207,7 +207,7 @@ class TestPhysicsBox2dCallbacks : IGame
             PreSolve = true,
         });
 
-        _ = Phys2d.Step(world, 1.0f / 60.0f,
+        Phys2d.Step(world, 1.0f / 60.0f,
             filter: (a, b) => OnFilter(a, b),
             preSolve: contact => OnPreSolve(contact),
             friction: (a, b) => MixFriction(a, b),

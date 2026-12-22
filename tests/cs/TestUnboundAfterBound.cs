@@ -41,7 +41,8 @@ class TestUnboundAfterBound : IGame
         List<byte> pixels2 = [0, b, 0, 255];
         var texB = Gfx.UseTexture("tex_b", 1, 1, GfxPixelFormat.Rgba8, pixels2, 1, texOpts);
         var item = Gfx.UseBuffer("item", [0, 0, itemValue / 255.0f, 0], 1);
-        var rt = Gfx.UseTextureEmpty("rt", 1, 1, GfxPixelFormat.Rgba8, new TextureOptions {
+        var rt = Gfx.UseTextureEmpty("rt", 1, 1, GfxPixelFormat.Rgba8, new TextureOptions
+        {
             Target = true,
             Filter = GfxFilter.Nearest,
             Wrap = GfxWrap.Clamp,
@@ -62,7 +63,7 @@ class TestUnboundAfterBound : IGame
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();
 
-        if (!requested) _ = Gfx.RequestRead("unbound_after_bound", rt, 1);
+        if (!requested) Gfx.RequestRead("unbound_after_bound", rt, 1);
         requested = true;
         if (Gfx.TakeRead("unbound_after_bound") is not { } read)
             return;

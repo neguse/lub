@@ -49,7 +49,7 @@ class TestBindingsDispatch : IGame
         Gfx.EndPass();
         BindingsTestUtil.EmptyMainPass();
 
-        if (!requested) _ = Gfx.RequestRead("bindings_dispatch", rt, 1);
+        if (!requested) Gfx.RequestRead("bindings_dispatch", rt, 1);
         requested = true;
         if (Gfx.TakeRead("bindings_dispatch") is not { } read) return;
         var bytes = read.Pixels;

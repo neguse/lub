@@ -11,7 +11,8 @@ class UseCameras
 
     public void Frame()
     {
-        Check.That(meter.Tick() > 0 && meter.Fps > 0, "there is a number of frames");
+        meter.Tick();
+        Check.That(meter.Fps > 0, "there is a number of frames");
         Flat();
         Solid();
         Turned();

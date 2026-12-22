@@ -69,7 +69,7 @@ class Backlog
     public List<Piece> MovedPieces = [];
     public List<KnownValue> MovedValues = [];
     public List<Reading> Read = []; // what TypeChecks has not seen yet
-    // How many of the readings that hold have found something wrong: in the declarations, and in the bodies.
+    // How many have something wrong: of the declarations, and of the bodies.
     public int WrongDeclarations = 0;
     public int WrongPieces = 0;
 
