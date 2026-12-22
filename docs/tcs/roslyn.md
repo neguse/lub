@@ -957,7 +957,7 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 | `IntPtr` | 対象外 | 名前だけが残っている。いまは数どうしの変換になる |
 | `StackAllocToPointerType` | 対象外 | `stackalloc` は変換ではなく、値の種類として記される |
 | `StackAllocToSpanType` | 対象外 | `stackalloc` は変換ではなく、値の種類として記される |
-| `PinnedObjectToPointer` | 対象外 | `fixed` を書き直す段階だけにある |
+| `PinnedObjectToPointer` | 対象外 | `fixed` を書き直した後だけにある |
 
 ## 意味
 
@@ -1162,8 +1162,8 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 | `OutVariablePendingInference` | 対象外 | `out var x` や `var (a, b)` の型を決めるまでの間だけ |
 | `DeconstructionVariablePendingInference` | 対象外 | `out var x` や `var (a, b)` の型を決めるまでの間だけ |
 | `OutDeconstructVarPendingInference` | 対象外 | `out var x` や `var (a, b)` の型を決めるまでの間だけ |
-| `ExpressionWithNullability` | 対象外 | `null` を調べる段階だけ |
-| `ValueForNullableAnalysis` | 対象外 | `null` を調べる段階だけ |
+| `ExpressionWithNullability` | 対象外 | `null` を調べる間だけ |
+| `ValueForNullableAnalysis` | 対象外 | `null` を調べる間だけ |
 | `GlobalStatementInitializer` | 対象外 | C# のスクリプトだけ |
 | `PreviousSubmissionReference` | 対象外 | C# のスクリプトだけ |
 | `HostObjectMemberReference` | 対象外 | C# のスクリプトだけ |
