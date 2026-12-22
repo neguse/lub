@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="tcs-tests" />
+    <InternalsVisibleTo Include="lub-gen" />
   </ItemGroup>
   <Import Project="../tcs-system/tcs-system.props" />
 </Project>

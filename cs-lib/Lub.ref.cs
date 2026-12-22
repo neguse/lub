@@ -1540,7 +1540,7 @@ record struct JointView2d(string Joint, Phys2dJointType Type, string A, string B
 record struct JointInfo2d(JointView2d View, Vec2 Force, float Torque, float LinearSeparation, float AngularSeparation,
     float? Angle, float? Translation, float? Speed, float? Length, float? MotorForce, float? MotorTorque);
 
-/// body が今触れている接触。
+/// 2 つの shape の接触。
 /// Normal は A から B への向き。
 /// Point と Separation は 1 つ目の点の値で、PointCount が 0 なら 0。
 record struct Contact2d(ShapeView2d A, ShapeView2d B, Vec2 Normal, int PointCount, Vec2 Point, float Separation);
@@ -1567,14 +1567,6 @@ record struct RayHit2d(ShapeView2d Shape, Vec2 Point, Vec2 Normal, float Fractio
 /// Hit は、面があるか。
 /// Offset は面の式 `Normal・p = Offset` の右側。
 record struct MoverPlane2d(ShapeView2d Shape, bool Hit, Vec2 Point, Vec2 Normal, float Offset);
-
-/// 接触の 1 点。
-/// AnchorA と AnchorB は、それぞれの重心から点まで。
-record struct ManifoldPoint2d(Vec2 Point, Vec2 AnchorA, Vec2 AnchorB, float Separation, float NormalImpulse,
-    float TangentImpulse, float TotalNormalImpulse, float NormalVelocity, int Id, bool Persisted);
-
-/// `Phys2d.Step` の preSolve が受ける接触。
-record struct PreSolveContact2d(ShapeView2d A, ShapeView2d B, Vec2 Normal, List<ManifoldPoint2d> Points);
 
 /// `Phys2d.Debug` に出すもの。
 class DebugOptions2d
@@ -1645,7 +1637,7 @@ static partial class Phys2d
     /// どの関数も `Step` の間だけ呼ばれ、中で `Phys2d` は呼べない。
     public static partial StepInfo Step(WorldRef2d world, float dt,
         Func<ShapeView2d, ShapeView2d, bool>? filter = null,
-        Func<PreSolveContact2d, bool>? preSolve = null,
+        Func<Contact2d, bool>? preSolve = null,
         Func<MaterialValue, MaterialValue, float>? friction = null,
         Func<MaterialValue, MaterialValue, float>? restitution = null);
 
@@ -2179,7 +2171,7 @@ record struct JointInfo3d(JointView3d View, Vec3 Force, Vec3 Torque, float Linea
     float? Angle, float? Translation, float? Speed, float? Length, float? MotorForce, float? MotorTorque,
     Vec3? MotorTorqueVector);
 
-/// body が今触れている接触。
+/// 2 つの shape の接触。
 /// Normal は A から B への向き。
 /// Point と Separation は 1 つ目の点の値で、PointCount が 0 なら 0。
 record struct Contact3d(ShapeView3d A, ShapeView3d B, Vec3 Normal, int PointCount, Vec3 Point, float Separation);
@@ -2208,9 +2200,6 @@ record struct RayHit3d(ShapeView3d Shape, Vec3 Point, Vec3 Normal, float Fractio
 /// `Phys3d.CollideMover` が触れた面。
 /// Offset は面の式 `Normal・p = Offset` の右側。
 record struct MoverPlane3d(ShapeView3d Shape, Vec3 Point, Vec3 Normal, float Offset);
-
-/// `Phys3d.Step` の preSolve が受ける接触。
-record struct PreSolveContact3d(ShapeView3d A, ShapeView3d B, Vec3 Point, Vec3 Normal);
 
 /// 3D の物理 (Box3D)。
 /// 長さはメートル、角度はラジアン。
@@ -2246,7 +2235,7 @@ static partial class Phys3d
     /// どの関数も `Step` の間だけ呼ばれ、中で `Phys3d` は呼べない。
     public static partial StepInfo Step(WorldRef3d world, float dt,
         Func<ShapeView3d, ShapeView3d, bool>? filter = null,
-        Func<PreSolveContact3d, bool>? preSolve = null,
+        Func<Contact3d, bool>? preSolve = null,
         Func<MaterialValue, MaterialValue, float>? friction = null,
         Func<MaterialValue, MaterialValue, float>? restitution = null);
 

@@ -14,8 +14,10 @@ sealed partial class List<T> : System.Collections.Generic.IEnumerable<T>
 
     public int Count => count;
 
-    // For the glue of the engine: the items as they lie in memory, to be pinned and handed to C without a copy.
     internal System.Span<T> Storage() => new System.Span<T>(items, 0, count);
+
+    // For the glue of the engine: the items as they lie in memory, to be pinned and handed to C without a copy. What lies behind Count is unused.
+    internal T[] Items => items;
 
     // Keeps the array.
     internal static List<T> Of(T[] items) => new List<T> { items = items, count = items.Length };
