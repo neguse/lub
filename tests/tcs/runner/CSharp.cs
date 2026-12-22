@@ -1,3 +1,4 @@
+using System.Text;
 using System.Xml.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -24,7 +25,8 @@ sealed class CSharp
     public CSharp(string system)
     {
         var props = XDocument.Load(Path.Combine(system, "tcs-system.props"));
-        var silent = props.Descendants("NoWarn").Single().Value.Split(';').Where(name => name.StartsWith("CS"));
+        // What stays a warning, C# gives also to what TinyC# allows.
+        var silent = new[] { "NoWarn", "WarningsNotAsErrors" }.SelectMany(kind => props.Descendants(kind).Single().Value.Split(';')).Where(name => name.StartsWith("CS"));
         var options = new CSharpCompilationOptions(
             OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable, warningLevel: 9999,
             generalDiagnosticOption: ReportDiagnostic.Error, specificDiagnosticOptions: silent.ToDictionary(name => name, _ => ReportDiagnostic.Suppress));
@@ -35,7 +37,7 @@ sealed class CSharp
             assemblies.Select(path => MetadataReference.CreateFromFile(path)), options);
     }
 
-    public static SyntaxTree Read(string text, string path = "") => CSharpSyntaxTree.ParseText(text, ParseOptions, path);
+    public static SyntaxTree Read(string text, string path = "") => CSharpSyntaxTree.ParseText(text, ParseOptions, path, Encoding.UTF8);
 
     public static string? FirstSyntaxError(SyntaxTree tree) =>
         tree.GetDiagnostics().FirstOrDefault(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error) is { } error ? Show(error) : null;

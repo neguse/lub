@@ -9,15 +9,17 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <!-- What C# warns about and TinyC# allows: names that nothing uses (CS0168, CS0169, CS0219, CS0414, CS0649, CS0164 for a loop), statements
          that are never reached (CS0162), x = x and x != x (CS1717, CS1718), comparing a byte with a number that is none (CS0652), an `or` with
-         a number below 0 (CS0675), and enum values without a name, which TinyC# does not have (CS8524).
-         CS8655, a switch that leaves null out, comes also for a case that is a type parameter, where there is no null. So only `tcs check` finds
-         the null that is really left out -->
-    <NoWarn>$(NoWarn);CS0168;CS0169;CS0219;CS0414;CS0649;CS0164;CS0162;CS1717;CS1718;CS0652;CS0675;CS8524;CS8655</NoWarn>
-    <!-- What C# warns about and TinyC# refuses: a T? used as a T, and a required field that is not there (nullable), a switch that leaves a case
-         out (CS8509), null compared with what is never null (CS0472, CS8073, CS0464, CS0458), a question about the type of what is no
-         union (CS0183, CS0184), an assignment as a condition (CS0665), an empty statement or switch (CS0642, CS1522), 10l (CS0078), a
-         Main that is not `static void Main()` (CS0028), and type names in small letters (CS8981) -->
-    <WarningsAsErrors>$(WarningsAsErrors);nullable;CS8509;CS0472;CS8073;CS0464;CS0458;CS0183;CS0184;CS0665;CS0642;CS1522;CS0078;CS0028;CS8981</WarningsAsErrors>
+         a number below 0 (CS0675), and enum values without a name, which TinyC# does not have (CS8524) -->
+    <NoWarn>$(NoWarn);CS0168;CS0169;CS0219;CS0414;CS0649;CS0164;CS0162;CS1717;CS1718;CS0652;CS0675;CS8524</NoWarn>
+    <!-- What C# warns about and TinyC# refuses: a T? used as a T, and a required field that is not there (nullable), null compared with what is
+         never null (CS0472, CS8073, CS0464, CS0458), a question about the type of what is no union (CS0183, CS0184), an assignment as a condition
+         (CS0665), an empty statement or switch (CS0642, CS1522), 10l (CS0078), a Main that is not `static void Main()` (CS0028), and type names
+         in small letters (CS8981) -->
+    <WarningsAsErrors>$(WarningsAsErrors);nullable;CS0472;CS8073;CS0464;CS0458;CS0183;CS0184;CS0665;CS0642;CS1522;CS0078;CS0028;CS8981</WarningsAsErrors>
+    <!-- A switch that leaves a case (CS8509) or null (CS8655) out is an error in TinyC#, which `tcs check` finds. In an editor the warning is the
+         first sign of it, but it stays one: C# gives it also to a switch over all names of an enum with a ?, and to a case that is a type
+         parameter -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);CS8509;CS8655</WarningsNotAsErrors>
     <!-- For tcs-system.globalconfig -->
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
   </PropertyGroup>

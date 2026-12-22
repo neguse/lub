@@ -6,8 +6,8 @@
     <RootNamespace></RootNamespace>
     <StartupObject>Host</StartupObject>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
-    <!-- NaN is not equal to itself, and that is asked here -->
-    <NoWarn>$(NoWarn);CS1718</NoWarn>
+    <!-- NaN is not equal to itself, and that is asked here. What C# only warns about in a switch, tcs has checked -->
+    <NoWarn>$(NoWarn);CS1718;CS8509;CS8655</NoWarn>
     <!-- The place of a bug is read from the calls that are open, so none of them may be left out -->
     <Optimize>false</Optimize>
   </PropertyGroup>

@@ -160,5 +160,14 @@ class A
     static bool Y(int c) => c is int?; //! expected
     static bool Z(int c) => c is; //! expected a type
 }
+//---- a name in ( ) is a type to C# when with comes
+record struct Cell(int X, int Y);
+class Held
+{
+    public Cell Cell = new Cell(1, 2);
+    Cell A(Cell c) => (c) with { X = 3 }; //! take the ( ) away
+    Cell B() => (this.Cell) with { X = 3 }; //! take the ( ) away
+    Cell C(Held held) => (held.Cell) with { X = 3 }; //! take the ( ) away
+}
 //---- from is the beginning of a query
-class A { static Range B(Range from) => from with { C = 1 }; } //! write (from) with
+class A { static Range B(Range from) => from with { C = 1 }; } //! another name

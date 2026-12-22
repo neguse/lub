@@ -94,3 +94,17 @@ static class Watching
         return "dry";
     }
 }
+
+static class Doors
+{
+    static int NumberOf(Door? door, bool? isWet) => (door, isWet) switch
+    {
+        (null, null) => 0,
+        (null, true or false) => 1,
+        (Door.Open or Door.Shut, _) => 2,
+    };
+
+    static string NameOf(Door? door) => door switch { null => "none", Door.Open => "open", Door.Shut => "shut" };
+}
+
+enum Door { Open, Shut }
