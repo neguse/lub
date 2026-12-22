@@ -442,7 +442,6 @@ static void print_caller(void *context, const TcsCaller *caller,
 
 // Prints more than a signal handler may: the process ends anyway.
 static void crashed(int number) {
-  signal(number, SIG_DFL);
   fprintf(stderr, "lub: crashed (signal %d) %s%s\n", number,
           running ? "in " : "outside of the game", running ? running_what : "");
   if (running && running->program->ops)
@@ -451,8 +450,23 @@ static void crashed(int number) {
   raise(number);
 }
 
+// The handler is gone while it runs, and the signal is not held back: what it
+// looks at can be broken too, and a second crash has to end the process. macOS
+// runs an instruction that crashes again and again while its signal is held
+// back.
+static void catch_crash(int number) {
+#ifdef _WIN32
+  signal(number, crashed);
+#else
+  sigaction(number,
+            &(struct sigaction){.sa_handler = crashed,
+                                .sa_flags = (int)SA_RESETHAND | SA_NODEFER},
+            NULL);
+#endif
+}
+
 void player_catch_crashes(void) {
-  signal(SIGSEGV, crashed);
-  signal(SIGFPE, crashed);
-  signal(SIGILL, crashed);
+  catch_crash(SIGSEGV);
+  catch_crash(SIGFPE);
+  catch_crash(SIGILL);
 }
