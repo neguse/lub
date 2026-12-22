@@ -9,7 +9,7 @@
 #include <stdlib.h>
 
 enum {
-  VERSION = 1,
+  VERSION = 3,
   MOST_DEPTH = 100, // values in values; walks over a value call themselves
   MOST_SIZE = 16 * 1024 *
       1024 // bytes of one value, of an object or of all statics
@@ -68,7 +68,7 @@ void *take(Reader *reader, size_t count, size_t size) {
     return NULL;
   void *at = count > (size_t)PTRDIFF_MAX / size
                  ? NULL
-                 : arena_take(&reader->module->arena, count * size);
+                 : arena_take(reader->arena, count * size);
   if (!at)
     bad(reader, "out of memory");
   return at;
@@ -80,10 +80,10 @@ static uint64_t read_number(Reader *reader, int bits) {
   uint64_t number = 0;
   for (int shift = 0;; shift += 7) {
     if (reader->at == reader->end)
-      bad(reader, "the module ends too early");
+      bad(reader, "the bytes end too early");
     uint8_t byte = *reader->at++;
     if (shift + 7 > bits && byte >> (bits - shift))
-      bad(reader, "a number of the module is too large");
+      bad(reader, "a number is too large");
     number |= (uint64_t)(byte & 127) << shift;
     if (byte < 128)
       return number;
@@ -102,7 +102,7 @@ int64_t read_long(Reader *reader) {
 
 void read_bytes(Reader *reader, void *into, size_t count) {
   if ((size_t)(reader->end - reader->at) < count)
-    bad(reader, "the module ends too early");
+    bad(reader, "the bytes end too early");
   memcpy(into, reader->at, count);
   reader->at += count;
 }
@@ -111,7 +111,7 @@ bool read_bool(Reader *reader) {
   uint8_t byte;
   read_bytes(reader, &byte, 1);
   if (byte > 1)
-    bad(reader, "a bool of the module is neither true nor false");
+    bad(reader, "a bool is neither true nor false");
   return byte;
 }
 
@@ -125,7 +125,7 @@ int32_t read_below(Reader *reader, int32_t below, const char *what) {
 int32_t read_count(Reader *reader) {
   int32_t count = read_int(reader);
   if (count < 0 || count > reader->end - reader->at)
-    bad(reader, "the module ends too early");
+    bad(reader, "the bytes end too early");
   return count;
 }
 
@@ -166,6 +166,19 @@ static Signature read_signature(Reader *reader) {
   return signature;
 }
 
+// How long a table is. All of its entries follow, each behind its number.
+static int32_t read_table(Reader *reader) {
+  int32_t count = read_count(reader);
+  if (read_int(reader) != count)
+    bad(reader, "a part of the program is missing");
+  return count;
+}
+
+static void read_place(Reader *reader, int32_t number) {
+  if (read_int(reader) != number)
+    bad(reader, "a part of the program is missing");
+}
+
 // ---- Instructions
 
 // i a number, b a bool, L F D a constant, s a string, * numbers, t the targets
@@ -188,7 +201,7 @@ void *grown(Reader *reader, void *array, int32_t *space, int64_t need,
   int64_t more = need + need / 2 + 16;
   if (more > INT32_MAX)
     bad(reader, "out of memory");
-  void *to = arena_take(&reader->module->scratch, (size_t)more * item);
+  void *to = arena_take(reader->scratch, (size_t)more * item);
   if (!to)
     bad(reader, "out of memory");
   if (*space > 0)
@@ -517,17 +530,38 @@ static void set_fields(Reader *reader, TcsType *type) {
   type->object_size = aligned(size ? size : 1, align);
 }
 
+static void find_data(Reader *reader) {
+  Module *module = reader->module;
+  int32_t count = module->program.type_count;
+  module->is_data = take(reader, (size_t)count, sizeof(bool));
+  for (int32_t i = 0; i < count; i++)
+    module->is_data[i] = module->types[i].kind < TCS_CLASS;
+  for (bool is_done = false; !is_done;) {
+    is_done = true;
+    for (int32_t i = 0; i < count; i++) {
+      const TcsType *type = &module->types[i];
+      if (type->kind == TCS_ENUM)
+        continue;
+      for (int32_t k = 0; module->is_data[i] && k < type->member_count; k++)
+        if (!module->is_data[type->members[k].type - module->types])
+          module->is_data[i] = is_done = false;
+    }
+  }
+}
+
 static void read_types(Reader *reader) {
   Module *module = reader->module;
-  int32_t count = read_count(reader);
+  int32_t count = read_table(reader);
   if (count <= TCS_STRING)
     bad(reader, "the plain types are missing");
   module->types = take(reader, (size_t)count, sizeof(TcsType));
   module->shapes = take(reader, (size_t)count, sizeof(Shape));
   module->program.types = module->types;
   module->program.type_count = count;
-  for (int32_t i = 0; i < count; i++)
+  for (int32_t i = 0; i < count; i++) {
+    read_place(reader, i);
     read_type_info(reader, i);
+  }
   for (int32_t i = 0; i < count; i++)
     set_layout(reader, &module->types[i], 0);
   for (int32_t i = 0; i < count; i++) {
@@ -536,16 +570,18 @@ static void read_types(Reader *reader) {
     if (module->types[i].kind == TCS_LIST)
       kept(reader, &module->types[i], module->types[i].of);
   }
+  find_data(reader);
 }
 
 // ---- The rest of the tables
 
 static void read_files(Reader *reader) {
   Module *module = reader->module;
-  module->file_count = read_count(reader);
+  module->file_count = read_table(reader);
   module->files = take(reader, (size_t)module->file_count, sizeof(File));
   for (int32_t i = 0; i < module->file_count; i++) {
     File *file = &module->files[i];
+    read_place(reader, i);
     file->path = read_string(reader, NULL);
     file->lines =
         read_numbers(reader, &file->line_count, INT32_MAX, "first byte");
@@ -554,12 +590,13 @@ static void read_files(Reader *reader) {
 
 static void read_statics(Reader *reader) {
   Module *module = reader->module;
-  int32_t count = read_count(reader);
+  int32_t count = read_table(reader);
   TcsStatic *statics = take(reader, (size_t)count, sizeof(TcsStatic));
   module->initials = take(reader, (size_t)count, sizeof(Initial));
   uint32_t size = 0;
   for (int32_t i = 0; i < count; i++) {
     Initial *initial = &module->initials[i];
+    read_place(reader, i);
     statics[i].name = read_string(reader, NULL);
     statics[i].type = &module->types[read_type(reader)];
     if (statics[i].type->kind == TCS_FUNC ||
@@ -579,6 +616,12 @@ static void read_statics(Reader *reader) {
   module->program.statics = statics;
   module->program.static_count = count;
   module->program.statics_size = size;
+}
+
+static void read_order(Reader *reader) {
+  Module *module = reader->module;
+  int32_t count = module->program.static_count;
+  const TcsStatic *statics = module->program.statics;
   int32_t in_order;
   module->static_order = read_numbers(reader, &in_order, count, "static");
   bool *is_there = take(reader, (size_t)count, sizeof(bool));
@@ -680,22 +723,42 @@ static void read_routine(Reader *reader, Routine *routine,
     bad(reader, "%s does not have a place for each instruction", routine->name);
   routine->places = reader->at;
   for (int32_t i = 0; i < routine->instruction_count; i++) {
-    read_below(reader, module->file_count, "file");
     read_int(reader);
     read_int(reader);
   }
 }
 
+static void read_homes(Reader *reader) {
+  Module *module = reader->module;
+  if (read_table(reader) != module->routine_count)
+    bad(reader, "not every function has a home");
+  for (int32_t i = 0; i < module->routine_count; i++) {
+    Routine *routine = &module->routines[i];
+    read_place(reader, i);
+    routine->file = -1;
+    if (!read_bool(reader))
+      continue;
+    routine->file = read_below(reader, module->file_count, "file");
+    routine->start = read_int(reader);
+  }
+}
+
 static void read_routines(Reader *reader) {
   Module *module = reader->module;
-  module->routine_count = read_count(reader);
+  module->routine_count = read_table(reader);
   module->routines =
       take(reader, (size_t)module->routine_count, sizeof(Routine));
   for (int32_t i = 0; i < module->routine_count; i++)
     module->routines[i].keeps = -1;
   Instruction instruction = {0};
-  for (int32_t i = 0; i < module->routine_count; i++)
+  for (int32_t i = 0; i < module->routine_count; i++) {
+    read_place(reader, i);
     read_routine(reader, &module->routines[i], &instruction);
+  }
+  int32_t *links = take(reader, (size_t)module->link_count, sizeof(int32_t));
+  if (module->link_count)
+    memcpy(links, module->links, (size_t)module->link_count * sizeof(int32_t));
+  module->links = links;
 }
 
 static const char *is_like(const TcsType *type, const char *letters) {
@@ -758,11 +821,12 @@ static void read_externals(Reader *reader, const TcsExternal *given,
       at = (at + 1) & (size - 1);
     by_hash[at] = &given[i];
   }
-  module->external_count = read_count(reader);
+  module->external_count = read_table(reader);
   module->externals =
       take(reader, (size_t)module->external_count, sizeof(External));
   for (int32_t i = 0; i < module->external_count; i++) {
     External *external = &module->externals[i];
+    read_place(reader, i);
     external->name = read_string(reader, NULL);
     bool is_runtime = read_bool(reader);
     external->signature = read_signature(reader);
@@ -793,26 +857,23 @@ static void read_externals(Reader *reader, const TcsExternal *given,
 
 // ---- What functions have to be like where a table names one
 
-static const Routine *function_like(Reader *reader, int32_t number,
-                                    const char *what, int32_t parameter,
-                                    int32_t result) {
-  Module *module = reader->module;
+void function_like(Reader *reader, const Module *module, int32_t number,
+                   const char *what, int32_t parameter, int32_t result) {
   if (number >= module->routine_count)
     bad(reader, "there is no function %d for %s", number, what);
-  Routine *routine = &module->routines[number];
+  const Routine *routine = &module->routines[number];
   bool is_right = routine->result == result && routine->keeps <= 0 &&
                   routine->parameter_count == (parameter < 0 ? 0 : 1) &&
                   (parameter < 0 || routine->registers[0].type == parameter);
   if (!is_right)
     bad(reader, "%s is not a function for %s", routine->name, what);
-  return routine;
 }
 
 static void check_functions(Reader *reader) {
   Module *module = reader->module;
   const TcsProgram *program = &module->program;
   for (int32_t i = 0; i < program->static_count; i++)
-    function_like(reader, module->initials[i].function,
+    function_like(reader, module, module->initials[i].function,
                   program->statics[i].name, -1,
                   (int32_t)(program->statics[i].type - module->types));
   for (int32_t i = 0; i < program->type_count; i++) {
@@ -821,11 +882,12 @@ static void check_functions(Reader *reader) {
     if (type->kind == TCS_VALUE)
       for (int32_t k = 0; k < type->member_count; k++)
         if (shape->defaults[k] >= 0)
-          function_like(reader, shape->defaults[k], type->members[k].name, -1,
+          function_like(reader, module, shape->defaults[k],
+                        type->members[k].name, -1,
                         (int32_t)(type->members[k].type - module->types));
     if (type->kind != TCS_CLASS)
       continue;
-    function_like(reader, shape->maker, type->name, i, TCS_NONE);
+    function_like(reader, module, shape->maker, type->name, i, TCS_NONE);
     module->routines[shape->maker].is_maker = true;
     for (int32_t k = 0; k < shape->implementation_count; k++) {
       Implementation *one = &shape->implementations[k];
@@ -887,33 +949,40 @@ static void read_games(Reader *reader) {
     games[i].name = read_string(reader, NULL);
     games[i].start = read_function(reader);
     games[i].frame = read_function(reader);
-    function_like(reader, games[i].start, games[i].name, -1, TCS_NONE);
-    function_like(reader, games[i].frame, games[i].name, TCS_FLOAT, TCS_NONE);
+    function_like(reader, module, games[i].start, games[i].name, -1, TCS_NONE);
+    function_like(reader, module, games[i].frame, games[i].name, TCS_FLOAT,
+                  TCS_NONE);
   }
   module->program.games = games;
   module->program.game_count = count;
   module->program.main = -1;
   if (read_bool(reader)) {
     module->program.main = read_function(reader);
-    function_like(reader, module->program.main, "Main", -1, TCS_NONE);
+    function_like(reader, module, module->program.main, "Main", -1, TCS_NONE);
   }
+}
+
+void read_mark(Reader *reader, const char *what) {
+  char mark[4];
+  read_bytes(reader, mark, sizeof mark);
+  if (memcmp(mark, "tcsb", 4) != 0)
+    bad(reader, "this is not %s of tcs", what);
+  int32_t version = read_int(reader);
+  if (version != VERSION)
+    bad(reader, "%s has form %d, and this VM reads form %d", what, version,
+        VERSION);
 }
 
 static void read_module(Reader *reader, const TcsExternal *externals,
                         int32_t external_count) {
-  char mark[4];
-  read_bytes(reader, mark, sizeof mark);
-  if (memcmp(mark, "tcsb", 4) != 0)
-    bad(reader, "this is not a module of tcs");
-  int32_t version = read_int(reader);
-  if (version != VERSION)
-    bad(reader, "the module has form %d, and this VM reads form %d", version,
-        VERSION);
+  read_mark(reader, "a module");
   read_files(reader);
   read_types(reader);
   read_statics(reader);
   read_routines(reader);
+  read_homes(reader);
   read_externals(reader, externals, external_count);
+  read_order(reader);
   read_games(reader);
   if (reader->at != reader->end)
     bad(reader, "the module goes on behind its end");
@@ -929,17 +998,24 @@ TcsProgram *tcs_vm_load(const uint8_t *bytes, size_t size,
   jmp_buf back;
   if (module) {
     if (setjmp(back) == 0) {
-      Reader reader = {.module = module, .back = &back, .why = text};
+      Reader reader = {.arena = &module->arena,
+                       .scratch = &module->scratch,
+                       .module = module,
+                       .back = &back,
+                       .why = text};
       module->size = size;
       module->bytes = take(&reader, size + 1, 1);
       memcpy(module->bytes, bytes, size);
       reader.at = module->bytes;
       reader.end = module->bytes + size;
       read_module(&reader, externals, external_count);
-      write_code(&reader, &module->plain, true);
+      prepare_code(&reader);
+      write_code(&reader, &module->plain, true, NULL);
       module->program.start = vm_start;
       module->program.call = vm_call;
       module->program.callers = vm_callers;
+      module->program.local = vm_local;
+      module->program.ended = vm_ended;
       module->program.attach = vm_attach;
       module->program.detach = vm_detach;
       arena_free(&module->scratch);
