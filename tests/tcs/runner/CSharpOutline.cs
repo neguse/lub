@@ -48,21 +48,23 @@ sealed class CSharpOutline
     void File(CompilationUnitSyntax file)
     {
         Each(file.AttributeLists, Unknown);
-        Each(file.Usings, x =>
-        {
-            if (x is { Alias: null, Name: IdentifierNameSyntax name } && x.StaticKeyword == default && x.GlobalKeyword == default) Name("using", name.Identifier);
-            else Unknown(x);
-        });
+        Each(file.Usings, Using);
         Each(file.Members, x =>
         {
             if (x is FileScopedNamespaceDeclarationSyntax { Name: IdentifierNameSyntax name } space)
             {
                 Name("namespace", name.Identifier);
-                Each(space.Usings, Unknown);
+                Each(space.Usings, Using);
                 Each(space.Members, Declaration);
             }
             else Declaration(x);
         });
+    }
+
+    void Using(UsingDirectiveSyntax x)
+    {
+        if (x is { Alias: null, Name: IdentifierNameSyntax name } && x.StaticKeyword == default && x.GlobalKeyword == default) Name("using", name.Identifier);
+        else Unknown(x);
     }
 
     // ---- Types

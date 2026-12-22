@@ -1,6 +1,6 @@
-using Lub;
-
 namespace Lubx;
+
+using Lub;
 
 /// Ogg Vorbis。
 static partial class Vorbis

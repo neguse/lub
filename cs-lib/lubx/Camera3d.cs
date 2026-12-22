@@ -1,6 +1,6 @@
-using Lub;
-
 namespace Lubx;
+
+using Lub;
 
 /// `Camera3d.Vp` に渡す camera。
 class Camera3dOptions

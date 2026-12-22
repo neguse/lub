@@ -323,22 +323,38 @@ TcsString *TinySystem_Show_LongHex(TcsHeap *heap, int64_t value,
 
 // ---- Keys
 
+static uint64_t mixed(uint64_t hash, uint64_t part, uint64_t odd) {
+  hash = (hash ^ part) * odd;
+  return hash ^ hash >> 32;
+}
+
+// Fewer than eight bytes, with zeros behind them. A memcpy of so many as there
+// are would make the processor wait for each of its pieces.
+static uint64_t last_bytes(const char *at, size_t left) {
+  if (left >= 4) {
+    uint32_t first, last;
+    memcpy(&first, at, 4);
+    memcpy(&last, at + left - 4, 4);
+    return first | (uint64_t)last << (left - 4) * 8;
+  }
+  const unsigned char *byte = (const unsigned char *)at;
+  return byte[0] | (uint64_t)byte[left / 2] << left / 2 * 8 |
+         (uint64_t)byte[left - 1] << (left - 1) * 8;
+}
+
 int32_t TinySystem_Primitives_HashString(TcsHeap *heap, TcsString *value) {
   (void)heap;
   const uint64_t odd = 0x9E3779B97F4A7C15u;
   const char *at = value->bytes;
   size_t left = (size_t)value->count;
   uint64_t hash = left * odd;
-  while (left > 0) {
-    // Eight bytes at a time, the last ones with zeros behind them.
-    uint64_t part = 0;
-    size_t size = left < 8 ? left : 8;
-    memcpy(&part, at, size);
-    hash = (hash ^ part) * odd;
-    hash ^= hash >> 32;
-    at += size;
-    left -= size;
+  for (; left >= 8; at += 8, left -= 8) {
+    uint64_t part;
+    memcpy(&part, at, 8);
+    hash = mixed(hash, part, odd);
   }
+  if (left > 0)
+    hash = mixed(hash, last_bytes(at, left), odd);
   // A product mixes upwards only, and a dictionary looks at the lowest bits.
   return (int32_t)(hash * odd >> 32);
 }

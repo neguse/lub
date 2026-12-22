@@ -1,6 +1,7 @@
 using System.Xml.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace TcsTests;
 
@@ -42,6 +43,26 @@ sealed class CSharp
         program.GetSemanticModel(tree).GetDiagnostics()
             .Where(diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning && !diagnostic.IsSuppressed && !(isLibrary && diagnostic.Id == NoOtherPart))
             .Select(Show);
+
+    // The errors anywhere in the program of these files and the library.
+    public IEnumerable<string> Broken(IEnumerable<SyntaxTree> trees) =>
+        With(trees).WithOptions(library.Options.WithAllowUnsafe(true)).GetDiagnostics()
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error && !diagnostic.IsWarningAsError)
+            .Select(diagnostic => $"{Path.GetFileName(diagnostic.Location.SourceTree?.FilePath)} {Show(diagnostic)}");
+
+    // Every name in the texts that can be the one of a type, with the type parameters that it stands with: "" or "<A, B>".
+    public static Dictionary<string, string> TypeNames(IEnumerable<string> texts)
+    {
+        var names = new Dictionary<string, string>();
+        foreach (var token in texts.SelectMany(text => Read(text).GetRoot().DescendantTokens()))
+        {
+            if (!token.IsKind(SyntaxKind.IdentifierToken) || !char.IsUpper(token.ValueText[0])) continue;
+            var count = token.Parent is GenericNameSyntax generic ? generic.TypeArgumentList.Arguments.Count : 0;
+            if (count > 0) names[token.ValueText] = $"<{string.Join(", ", Enumerable.Range(0, count).Select(i => $"A{i}"))}>";
+            else names.TryAdd(token.ValueText, "");
+        }
+        return names;
+    }
 
     static string Show(Diagnostic diagnostic) => $"line {diagnostic.Location.GetLineSpan().StartLinePosition.Line + 1}: {diagnostic.Id} {diagnostic.GetMessage()}";
 }
