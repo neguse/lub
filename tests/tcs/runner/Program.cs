@@ -218,11 +218,21 @@ static class Program
     {
         var used = CSharp.TypeNames(system.Concat(engine).Concat(inNet).Select(file => file.Text));
         // What the language keeps for itself: a game can not have a type with such a name.
-        foreach (var kept in new[] { "Exception", "Enum", "Func", "System", "Microsoft", "TinySystem", "Lub", "Lubx" }) used.Remove(kept);
-        var game = new SourceText("Game.cs", string.Join("\n", used.Select(one => $"class {one.Key}{one.Value} {{ }}")), false);
-        if (tcs.Check(tcs.With([.. engine, game])) is { Count: > 0 } mistakes) Fail(name, Show(mistakes));
-        var beside = inNet.Where(file => !file.IsIn("tcs-system")).Concat(engine).Append(game).Select(file => CSharp.Read(file.Text, file.Path)).ToArray();
-        if (csharp.Broken(beside).Take(MostShown).ToArray() is { Length: > 0 } broken) Fail(name, $"the C# compiler refuses it\n  {string.Join("\n  ", broken)}");
+        foreach (var kept in new[] { "Exception", "Enum", "Func", "System", "Microsoft", "TinySystem", "TinyInside", "Lub", "Lubx" }) used.Remove(kept);
+        Try(new SourceText("Game.cs", string.Join("\n", used.Select(one => $"class {one.Key}{one.Value} {{ }}")), false));
+        // What only the library uses is not in the way of a game that has the name in another namespace.
+        var inside = CSharp.DeclaredIn("TinyInside", system.Concat(inNet).Select(file => file.Text));
+        if (inside.Length == 0) Fail(name, "the library has no TinyInside");
+        Try(
+            new SourceText("Cave.cs", $"namespace Cave;\n{string.Join("\n", inside.Select(one => $"class {one} {{ }}"))}", false),
+            new SourceText("Game.cs", $"using Cave;\nclass Game\n{{\n{string.Join("\n", inside.Select(one => $"    int Of{one}({one} one) => 3;"))}\n}}", false));
+
+        void Try(params SourceText[] game)
+        {
+            if (tcs.Check(tcs.With([.. engine, .. game])) is { Count: > 0 } mistakes) Fail(name, Show(mistakes));
+            var beside = inNet.Where(file => !file.IsIn("tcs-system")).Concat(engine).Concat(game).Select(file => CSharp.Read(file.Text, file.Path)).ToArray();
+            if (csharp.Broken(beside).Take(MostShown).ToArray() is { Length: > 0 } broken) Fail(name, $"the C# compiler refuses it\n  {string.Join("\n  ", broken)}");
+        }
     }
 
     // The first column of the table in chapter 20.1 has every name for which an error says what to write instead, and no other.

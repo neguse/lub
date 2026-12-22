@@ -317,7 +317,7 @@ static class Calls
     // The questions of Keys are answered for each type by a function that Bind writes.
     static Target TargetOf(TypeTable table, Method method)
     {
-        if (method.HasBody || table.WholeNameOf(method.In) != $"{Known.Library}.Keys") return method;
+        if (method.HasBody || table.WholeNameOf(method.In) != $"{Known.Inside}.Keys") return method;
         return method.Name switch
         {
             "Same" => Ability.Same,

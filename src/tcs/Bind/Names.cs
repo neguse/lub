@@ -369,9 +369,11 @@ class FileScope
 static class Known
 {
     public const string Library = "TinySystem";
+    public const string Inside = "TinyInside"; // what only the library uses
     public const string Exception = "Exception";
     public const string Enum = "Enum";
     public const string Func = "Func";
 
     public static bool IsKnown(string name) => name == Exception || name == Enum || name == Func;
+    public static bool IsOfLibrary(string space) => space == Library || space == Inside;
 }

@@ -7,10 +7,10 @@ namespace LibraryTest;
 static class Cases
 {
     // An object has no number on .NET, and what is written goes to the screen. tests/tcs/run covers both.
-    public static readonly string[] WithoutCounterpart = ["TinySystem_Primitives_HashObject", "TinySystem_Console_WriteLine"];
+    public static readonly string[] WithoutCounterpart = ["TinyInside_Primitives_HashObject", "TinySystem_Console_WriteLine"];
 
     // How a string comes in from outside. It is no method, but the pieces that become U+FFFD have to be those of .NET.
-    public static readonly Declared Scrub = new("Outside", "Scrub", ["List<byte>"], "string", false);
+    public static readonly Declared Scrub = new("TinySystem", "Outside", "Scrub", ["List<byte>"], "string", false);
 
     public static void OfOneFloat(CaseWriter to, System.Func<System.Collections.Generic.IEnumerable<float>> floats)
     {
@@ -25,7 +25,7 @@ static class Cases
         to.Each("TinySystem_Math_Exp", floats(), Math.Exp);
         to.Each("TinySystem_Math_Log", floats(), Math.Log);
         to.Each("TinySystem_Bits_OfFloat", floats(), Bits.OfFloat);
-        to.Each("TinySystem_Show_Float", floats(), x => $"{x}");
+        to.Each("TinyInside_Show_Float", floats(), x => $"{x}");
     }
 
     public static void Write(CaseWriter to, Inputs inputs)
@@ -64,18 +64,18 @@ static class Cases
         to.Each("TinySystem_Bits_ToDouble", inputs.Longs(many), Bits.ToDouble);
 
         // ---- Numbers to text
-        to.Each("TinySystem_Show_Double", inputs.Doubles(many * 5), x => $"{x}");
-        to.Each("TinySystem_Show_Int", inputs.Ints(many), x => $"{x}");
-        to.Each("TinySystem_Show_Long", inputs.Longs(many), x => $"{x}");
+        to.Each("TinyInside_Show_Double", inputs.Doubles(many * 5), x => $"{x}");
+        to.Each("TinyInside_Show_Int", inputs.Ints(many), x => $"{x}");
+        to.Each("TinyInside_Show_Long", inputs.Longs(many), x => $"{x}");
         int[] digits = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 17, 20, 60, 400, 1100];
         foreach (var n in digits)
         {
             var share = n < 10 ? many / 2 : many / 50;
-            to.Each("TinySystem_Show_DoubleFixed", inputs.Doubles(share).Select(x => (x, n)), (x, n) => x.ToString($"F{n}"));
-            to.Each("TinySystem_Show_FloatFixed", new Inputs(share).Floats().Select(x => (x, n)), (x, n) => x.ToString($"F{n}"));
-            to.Each("TinySystem_Show_LongDecimal", inputs.Longs(share / 10).Select(x => (x, n)), (x, n) => x.ToString($"D{n}"));
-            to.Each("TinySystem_Show_IntHex", inputs.Ints(share / 10).Select(x => (x, n)), (x, n) => x.ToString($"X{n}"));
-            to.Each("TinySystem_Show_LongHex", inputs.Longs(share / 10).Select(x => (x, n)), (x, n) => x.ToString($"X{n}"));
+            to.Each("TinyInside_Show_DoubleFixed", inputs.Doubles(share).Select(x => (x, n)), (x, n) => x.ToString($"F{n}"));
+            to.Each("TinyInside_Show_FloatFixed", new Inputs(share).Floats().Select(x => (x, n)), (x, n) => x.ToString($"F{n}"));
+            to.Each("TinyInside_Show_LongDecimal", inputs.Longs(share / 10).Select(x => (x, n)), (x, n) => x.ToString($"D{n}"));
+            to.Each("TinyInside_Show_IntHex", inputs.Ints(share / 10).Select(x => (x, n)), (x, n) => x.ToString($"X{n}"));
+            to.Each("TinyInside_Show_LongHex", inputs.Longs(share / 10).Select(x => (x, n)), (x, n) => x.ToString($"X{n}"));
         }
 
         // ---- Text to numbers
@@ -96,7 +96,7 @@ static class Cases
         to.Each("TinySystem_Texts_OfCode", Enumerable.Range(0, 0x110000).Where(Rune.IsValid), Texts.OfCode);
         to.Each("TinySystem_Texts_ToTextOrNull", inputs.Bytes(many).Select(List<byte>.Of), bytes => new MaybeText(bytes.ToTextOrNull()));
         to.Each("TinySystem_Outside_Scrub", inputs.Bytes(many).Select(List<byte>.Of), bytes => Encoding.UTF8.GetString(bytes.Storage()));
-        to.Each("TinySystem_Primitives_HashString", texts, Hash);
+        to.Each("TinyInside_Primitives_HashString", texts, Hash);
 
         // The two long ones make a list of every answer, so they take their turn with few others.
         var parts = inputs.Parts(texts).Where(one => one.Text.Length < 1000 || one.Part.Length is 1 or 2 || one.Part == one.Text).ToArray();
@@ -110,7 +110,7 @@ static class Cases
         to.Each("TinySystem_Texts_Replaced", parts.Where(one => one.Part != "").Zip(texts.Where(text => text.Length < 1000).Concat(texts).Concat(texts).Concat(texts)
             .Concat(texts).Concat(texts).Concat(texts).Concat(texts).Concat(texts), (one, other) => (one.Text, one.Part, other.Length < 1000 ? other : "")),
             (text, part, other) => text.Replace(part, other));
-        to.Each("TinySystem_Primitives_OrderString", parts.Concat(Inputs.AllChars().Zip(Inputs.AllChars().Skip(1))).Concat(Inputs.OddChars.SelectMany(a =>
+        to.Each("TinyInside_Primitives_OrderString", parts.Concat(Inputs.AllChars().Zip(Inputs.AllChars().Skip(1))).Concat(Inputs.OddChars.SelectMany(a =>
             Inputs.OddChars.Select(b => ("x" + a, "x" + b)))), (a, b) => System.Math.Sign(Encoding.UTF8.GetBytes(a).AsSpanCompare(Encoding.UTF8.GetBytes(b))));
 
         var places = texts.SelectMany(text => Edges(text).Select(at => (text, at))).ToArray();

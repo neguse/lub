@@ -265,31 +265,31 @@ void TinySystem_Texts_ToDoubleOrNull(TcsHeap *heap, void *into,
                                           &number.value));
 }
 
-TcsString *TinySystem_Show_Int(TcsHeap *heap, int32_t value) {
-  return TinySystem_Show_Long(heap, value);
+TcsString *TinyInside_Show_Int(TcsHeap *heap, int32_t value) {
+  return TinyInside_Show_Long(heap, value);
 }
 
-TcsString *TinySystem_Show_Long(TcsHeap *heap, int64_t value) {
+TcsString *TinyInside_Show_Long(TcsHeap *heap, int64_t value) {
   char text[TCS_NUMBER_MAX];
   return string_of(heap, text, tcs_format_long(value, text));
 }
 
-TcsString *TinySystem_Show_Float(TcsHeap *heap, float value) {
+TcsString *TinyInside_Show_Float(TcsHeap *heap, float value) {
   char text[TCS_NUMBER_MAX];
   return string_of(heap, text, tcs_format_float(value, text));
 }
 
-TcsString *TinySystem_Show_Double(TcsHeap *heap, double value) {
+TcsString *TinyInside_Show_Double(TcsHeap *heap, double value) {
   char text[TCS_NUMBER_MAX];
   return string_of(heap, text, tcs_format_double(value, text));
 }
 
-TcsString *TinySystem_Show_FloatFixed(TcsHeap *heap, float value,
+TcsString *TinyInside_Show_FloatFixed(TcsHeap *heap, float value,
                                       int32_t digits) {
-  return TinySystem_Show_DoubleFixed(heap, value, digits);
+  return TinyInside_Show_DoubleFixed(heap, value, digits);
 }
 
-TcsString *TinySystem_Show_DoubleFixed(TcsHeap *heap, double value,
+TcsString *TinyInside_Show_DoubleFixed(TcsHeap *heap, double value,
                                        int32_t digits) {
   TcsFixed fixed;
   tcs_fix(&fixed, value, digits);
@@ -298,7 +298,7 @@ TcsString *TinySystem_Show_DoubleFixed(TcsHeap *heap, double value,
   return text;
 }
 
-TcsString *TinySystem_Show_LongDecimal(TcsHeap *heap, int64_t value,
+TcsString *TinyInside_Show_LongDecimal(TcsHeap *heap, int64_t value,
                                        int32_t digits) {
   TcsString *text = tcs_string_space(heap, tcs_decimal_length(value, digits));
   tcs_decimal_write(value, digits, text->bytes);
@@ -311,12 +311,12 @@ static TcsString *hex(TcsHeap *heap, uint64_t bits, int32_t digits) {
   return text;
 }
 
-TcsString *TinySystem_Show_IntHex(TcsHeap *heap, int32_t value,
+TcsString *TinyInside_Show_IntHex(TcsHeap *heap, int32_t value,
                                   int32_t digits) {
   return hex(heap, (uint32_t)value, digits);
 }
 
-TcsString *TinySystem_Show_LongHex(TcsHeap *heap, int64_t value,
+TcsString *TinyInside_Show_LongHex(TcsHeap *heap, int64_t value,
                                    int32_t digits) {
   return hex(heap, (uint64_t)value, digits);
 }
@@ -342,7 +342,7 @@ static uint64_t last_bytes(const char *at, size_t left) {
          (uint64_t)byte[left - 1] << (left - 1) * 8;
 }
 
-int32_t TinySystem_Primitives_HashString(TcsHeap *heap, TcsString *value) {
+int32_t TinyInside_Primitives_HashString(TcsHeap *heap, TcsString *value) {
   (void)heap;
   const uint64_t odd = 0x9E3779B97F4A7C15u;
   const char *at = value->bytes;
@@ -359,12 +359,12 @@ int32_t TinySystem_Primitives_HashString(TcsHeap *heap, TcsString *value) {
   return (int32_t)(hash * odd >> 32);
 }
 
-int32_t TinySystem_Primitives_HashObject(TcsHeap *heap, void *value) {
+int32_t TinyInside_Primitives_HashObject(TcsHeap *heap, void *value) {
   // The numbers go up by one, so the low bits differ as they are.
   return (int32_t)tcs_id(heap, value);
 }
 
-int32_t TinySystem_Primitives_OrderString(TcsHeap *heap, TcsString *a,
+int32_t TinyInside_Primitives_OrderString(TcsHeap *heap, TcsString *a,
                                           TcsString *b) {
   (void)heap;
   int order = memcmp(a->bytes, b->bytes,

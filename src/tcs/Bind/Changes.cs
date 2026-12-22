@@ -72,7 +72,7 @@ class Changes
         var made = new External
         {
             Name = name,
-            IsRuntime = type.Space == Known.Library,
+            IsRuntime = Known.IsOfLibrary(type.Space),
             Parameters = parameters.Select(one => to.Type(one, Nowhere)),
             Result = to.Type(Table.Fill(method.Result, entry.Arguments), Nowhere),
         };

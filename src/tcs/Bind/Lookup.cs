@@ -184,7 +184,10 @@ static class Lookup
 
     public static string WhyMaybe(BodyReader body, TypeId inside) => $"this may be null; take the {body.Show(inside)} out with `is {{ }} x` or ??";
 
-    public static string WhyHidden(BodyReader body, string name, TypeNumber type) => $"only {Words.Name(type)} itself sees {name}; write public in front of it there";
+    public static string WhyHidden(BodyReader body, string name, TypeNumber type) =>
+        body.Contents.HeadOf(type) is { } head && head.IsLibrary
+            ? $"the {name} of {Words.Name(type)} is only for the library itself{Habits.Instead(name)}"
+            : $"only {Words.Name(type)} itself sees {name}; write public in front of it there";
 
     static Operand ReadCount(BodyReader body, Place at, Typed owner, Name name)
     {

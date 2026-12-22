@@ -36,7 +36,7 @@ class Contents
         MemberOf(type, name) is { } member && member is MethodMember methods ? methods.Methods[0] : throw new Exception($"there is no {Table.WholeNameOf(type)}.{name}");
 
     // A function of the library that Bind writes calls to where the source has none.
-    public Method Helper(string type, string name) => MethodIn(Table.Named(Known.Library, type), name);
+    public Method Helper(string type, string name) => MethodIn(Table.Named(Known.Inside, type), name);
 
     // ---- The same for a type with its arguments
 

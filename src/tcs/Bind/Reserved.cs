@@ -27,7 +27,7 @@ static class Reserved
         };
 
     // The parts Item1, Item2, ... are the names that C# gives itself.
-    public static bool IsTuplePart(string name) => OfTuple.Contains(name) || name.StartsWith("Item") && name.Replace("Item", "").ToIntOrNull() != null;
+    public static bool IsTuplePart(string name) => OfTuple.Contains(name) || name.StartsWith("Item") && name.Slice(4).ToIntOrNull() != null;
 
     // Whether .NET has an instance method of this name on what an extension method extends. It is the same with the ? of an object.
     public static bool IsExtension(string name, Contents contents, TypeId extended)

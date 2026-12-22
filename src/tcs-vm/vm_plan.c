@@ -13,8 +13,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-static const char library[] = "TinySystem.";
-static const char asks_rehash[] = "TinySystem.IRehash";
+static const char library[] = "TinySystem.", inside[] = "TinyInside.";
+static const char asks_rehash[] = "TinyInside.IRehash";
 
 typedef struct Planner {
   Reader reader; // for its arena, and for the way back
@@ -252,7 +252,8 @@ static int32_t rehash_of(const Program *program, const Shape *shape) {
 // What a type of the library is made of is its own business. The parts have to
 // fit each other, and nobody but the library knows how.
 static void plan_library(Planner *p, TypePlan *to, const Shape *now) {
-  to->is_library = strncmp(now->name, library, sizeof library - 1) == 0;
+  to->is_library = strncmp(now->name, library, sizeof library - 1) == 0 ||
+                   strncmp(now->name, inside, sizeof inside - 1) == 0;
   if (!to->is_library || to->is_same)
     return;
   to->gone =

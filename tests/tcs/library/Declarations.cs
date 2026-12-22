@@ -4,13 +4,13 @@ using System.Text.RegularExpressions;
 namespace LibraryTest;
 
 // A `partial` method as a library file declares it, and the C function that it means.
-sealed record Declared(string Class, string Name, string[] Parameters, string Result, bool IsOverloaded)
+sealed record Declared(string Space, string Class, string Name, string[] Parameters, string Result, bool IsOverloaded)
 {
     static readonly Regex Class_ = new(@"^\s*(?:internal )?static partial class (\w+)$");
     static readonly Regex Method = new(@"^\s*(?:public|internal) static partial (.+?) (\w+)(?:<T>)?\((.*)\);$");
 
     // docs/tcs/design.md, chapter 6: with several of one name, the kind of the first argument tells them apart.
-    public string CName => $"TinySystem_{Class}_{Name}{(IsOverloaded ? "_" + Parameters[0] : "")}";
+    public string CName => $"{Space}_{Class}_{Name}{(IsOverloaded ? "_" + Parameters[0] : "")}";
 
     public static Declared[] Read(string library)
     {
@@ -18,15 +18,16 @@ sealed record Declared(string Class, string Name, string[] Parameters, string Re
         foreach (var file in System.IO.Directory.GetFiles(library, "*.cs", System.IO.SearchOption.AllDirectories).Order(System.StringComparer.Ordinal))
         {
             if (file.Contains("/dotnet/") || file.EndsWith("/List.ref.cs")) continue;
-            var type = "";
+            var (space, type) = ("", "");
             foreach (var line in System.IO.File.ReadLines(file))
             {
+                if (line.StartsWith("namespace ")) space = line["namespace ".Length..^1];
                 if (Class_.Match(line) is { Success: true } c) type = c.Groups[1].Value;
                 if (type is "Keys" or "Lists" || !line.Contains(" partial ") || !line.Contains('(')) continue;
                 var m = Method.Match(line);
                 if (!m.Success) throw new System.Exception($"{file}: not understood: {line}");
                 var parameters = m.Groups[3].Value.Split(", ", System.StringSplitOptions.RemoveEmptyEntries);
-                all.Add(new(type, m.Groups[2].Value, [.. parameters.Select(p => p.Replace("this ", "")).Select(p => p[..p.LastIndexOf(' ')])],
+                all.Add(new(space, type, m.Groups[2].Value, [.. parameters.Select(p => p.Replace("this ", "")).Select(p => p[..p.LastIndexOf(' ')])],
                     m.Groups[1].Value, false));
             }
         }

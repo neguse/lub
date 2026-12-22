@@ -1,15 +1,6 @@
 namespace TinySystem;
 
-// Where an entry stands in the search: the hash of its key, and the number + 1 of the next entry under the same head.
-// 0 ends the chain, and -1 marks an entry that was removed and is in no chain.
-internal record struct Link(int Hash, int Next);
-
-// A class that keeps its keys by their hash. A hot reload calls it once everything has been moved into the new types, when the hash of a key can
-// be another one now. The result says how many keys had to go, because another one has become the same.
-internal interface IRehash
-{
-    int Rehash();
-}
+using TinyInside;
 
 /// キーから値を引く。
 /// 並びは、キーを最初に足した順である。

@@ -488,7 +488,7 @@ keyword と記号は次のものだけを使う。
   - リテラル、`null`、`const`、`enum` の名前、文字列の `const` だけを `{ }` に入れた `$"…"`。
   - 値だけでできた `static readonly` と、その部品 (`Up.X`)。値だけでできた型とは、数、`bool`、`string`、`enum` と、それだけでできた `record struct`、`union`、`T?` である。
   - `new`、`[ ]`、`with`。
-  - 数と `bool` の計算と変換、文字列の `==`、`? :`。
+  - 数と `bool` の計算と変換、`==` と `!=` (文字列、`enum`、`record struct`、`T?` どうしも)、`? :`。
   - ライブラリが `[Initial]` ([18 章](#18-ライブラリのファイルだけに書けるもの)) を付けたメソッドと演算子。計算だけをするもので、`Math`、`Lists.Repeat`、`Grid<T>.Make`、エンジンの `Vec2` `Vec3` `Vec4` `Quat` `Mat4` `Color` `MathUtil` がそうである (`new Vec3(1, 2, 3).Normalize()`、`Color.Hex(0xEDC782)`)。
 - だから、プログラムのメソッドの呼び出し、プログラムに書いた演算子、`static readonly` でない `static` フィールドを読むこと、同じオブジェクトのフィールドを読むこと、`static readonly` が持つオブジェクトの中を読むことは error である。定数どうしが互いを読むことも error である。
 - 同じ型の `static readonly` を読むなら、読まれるほうを上に書く。下にあるものを読めば error である。型 A の `static` が型 B の `static readonly` を読み、B の `static` も A の `static readonly` を読むなら、どちらも error である。間にほかの型があっても同じである。C# はこのとき、まだ入っていない値を 0 や `null` として読む。
@@ -789,7 +789,7 @@ enum_member    : name ('=' expression)? ;
 
 文字列の中の位置は、UTF-8 で数えたバイト数である。先頭の文字の前が 0、最後の文字の後ろが `ByteCount()` になる。文字の途中を指す位置は bug である。
 
-宣言は `src/tcs-system` にある。
+宣言は `src/tcs-system` にある。`FirstOrNull` `MinByOrNull` `MaxByOrNull` `GetOrNull` は、値のための `FindValue` と、オブジェクトのための `FindThing` に 1 つずつある。`Dictionary` の `Rehash` は、reload でキーの部品が変わったときに VM が呼ぶもので、ゲームが呼ぶ必要はない。ライブラリの中だけで使う型は、名前空間 `TinyInside` にあるので、ゲームの型と同じ名前でもぶつからない。
 
 | 型 | メソッド |
 | --- | --- |

@@ -1,4 +1,4 @@
-namespace TinySystem;
+namespace TinyInside;
 
 using System;
 

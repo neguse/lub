@@ -1,6 +1,8 @@
 // Not TinyC#: on .NET this file stands for the numbers that the tcs runtime has in C.
 namespace TinySystem;
 
+using TinyInside;
+
 static partial class Math
 {
     public static partial float Abs(float x) => System.MathF.Abs(x);

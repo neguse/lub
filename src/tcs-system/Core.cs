@@ -1,4 +1,7 @@
-namespace TinySystem;
+// What the library uses and a game does not see. A game may have a Keys or a Link of its own without being in the way.
+namespace TinyInside;
+
+using TinySystem;
 
 // The three questions about values of a type that the library does not know.
 // tcs writes them out for each type that asks.
@@ -93,4 +96,15 @@ internal static class Merge
         }
         return best;
     }
+}
+
+// Where an entry of a Dictionary stands in the search: the hash of its key, and the number + 1 of the next entry under the same head.
+// 0 ends the chain, and -1 marks an entry that was removed and is in no chain.
+internal record struct Link(int Hash, int Next);
+
+// A class that keeps its keys by their hash. A hot reload calls it once everything has been moved into the new types, when the hash of a key can
+// be another one now. The result says how many keys had to go, because another one has become the same.
+internal interface IRehash
+{
+    int Rehash();
 }

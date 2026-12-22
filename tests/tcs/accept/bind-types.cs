@@ -84,6 +84,7 @@ static class Strings
 static class Tuples
 {
     static (int Low, int High) Range(List<int> all) => (all[0], all[all.Count - 1]);
+    static (int ItemItem1, int Items) Counted(List<int> all) => (all.Count, all[0]);
     static (int Low, Bat? Bat, List<int> All) Many(bool isOpen)
     {
         if (isOpen) return (1, null, []);

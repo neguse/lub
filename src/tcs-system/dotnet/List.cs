@@ -5,6 +5,7 @@ namespace TinySystem;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using TinyInside;
 
 [CollectionBuilder(typeof(ListBuilder), nameof(ListBuilder.Create))]
 sealed partial class List<T> : System.Collections.Generic.IEnumerable<T>
@@ -112,17 +113,4 @@ sealed partial class List<T> : System.Collections.Generic.IEnumerable<T>
             return ++at < count;
         }
     }
-}
-
-static class ListBuilder
-{
-    public static List<T> Create<T>(System.ReadOnlySpan<T> items) => List<T>.Of(items.ToArray());
-}
-
-static class Fault
-{
-    [DoesNotReturn]
-    public static void Index(int index, int count) => throw new Exception($"index {index} is outside a list of {count}");
-    [DoesNotReturn]
-    public static void Because(string why) => throw new Exception(why);
 }

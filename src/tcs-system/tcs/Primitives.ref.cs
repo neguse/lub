@@ -1,4 +1,6 @@
-namespace TinySystem;
+namespace TinyInside;
+
+using TinySystem;
 
 // What tcs writes calls to where the source has none: $"{x}", and the questions of Keys about values that have no parts. The C# compiler has
 // all of this built in, so .NET does not read this folder.

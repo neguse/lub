@@ -75,5 +75,12 @@ sealed class CSharp
         return names;
     }
 
+    // The types that the texts declare in the namespace.
+    public static string[] DeclaredIn(string space, IEnumerable<string> texts) => texts
+        .SelectMany(text => Read(text).GetRoot().DescendantNodes().OfType<BaseNamespaceDeclarationSyntax>())
+        .Where(one => one.Name.ToString() == space)
+        .SelectMany(one => one.Members.OfType<BaseTypeDeclarationSyntax>().Select(type => type.Identifier.ValueText))
+        .Distinct().ToArray();
+
     static string Show(Diagnostic diagnostic) => $"line {diagnostic.Location.GetLineSpan().StartLinePosition.Line + 1}: {diagnostic.Id} {diagnostic.GetMessage()}";
 }

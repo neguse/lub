@@ -1,5 +1,7 @@
 namespace TinySystem;
 
+using TinyInside;
+
 // C# cannot write "T or nothing" once for every T, so a function that may find nothing is written twice: for values and for things.
 // The two have one name and one meaning; which one a call means follows from the type alone.
 static class FindValue

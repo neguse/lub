@@ -1,5 +1,7 @@
 namespace TinySystem;
 
+using TinyInside;
+
 // Work on a whole list. Each function runs at once. One that gives a result leaves its list alone; one that changes its list gives nothing.
 static partial class Lists
 {

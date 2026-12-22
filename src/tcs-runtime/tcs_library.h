@@ -238,24 +238,24 @@ void TinySystem_Texts_ToDoubleOrNull(TcsHeap *heap, void *into,
 
 // ---- What $"..." and Keys need
 
-TcsString *TinySystem_Show_Int(TcsHeap *heap, int32_t value);
-TcsString *TinySystem_Show_Long(TcsHeap *heap, int64_t value);
-TcsString *TinySystem_Show_Float(TcsHeap *heap, float value);
-TcsString *TinySystem_Show_Double(TcsHeap *heap, double value);
-TcsString *TinySystem_Show_FloatFixed(TcsHeap *heap, float value,
+TcsString *TinyInside_Show_Int(TcsHeap *heap, int32_t value);
+TcsString *TinyInside_Show_Long(TcsHeap *heap, int64_t value);
+TcsString *TinyInside_Show_Float(TcsHeap *heap, float value);
+TcsString *TinyInside_Show_Double(TcsHeap *heap, double value);
+TcsString *TinyInside_Show_FloatFixed(TcsHeap *heap, float value,
                                       int32_t digits);
-TcsString *TinySystem_Show_DoubleFixed(TcsHeap *heap, double value,
+TcsString *TinyInside_Show_DoubleFixed(TcsHeap *heap, double value,
                                        int32_t digits);
-TcsString *TinySystem_Show_LongDecimal(TcsHeap *heap, int64_t value,
+TcsString *TinyInside_Show_LongDecimal(TcsHeap *heap, int64_t value,
                                        int32_t digits);
-TcsString *TinySystem_Show_IntHex(TcsHeap *heap, int32_t value, int32_t digits);
-TcsString *TinySystem_Show_LongHex(TcsHeap *heap, int64_t value,
+TcsString *TinyInside_Show_IntHex(TcsHeap *heap, int32_t value, int32_t digits);
+TcsString *TinyInside_Show_LongHex(TcsHeap *heap, int64_t value,
                                    int32_t digits);
 
 // The same on every machine and in every run: a saved state holds them.
-int32_t TinySystem_Primitives_HashString(TcsHeap *heap, TcsString *value);
-int32_t TinySystem_Primitives_HashObject(TcsHeap *heap, void *value);
-int32_t TinySystem_Primitives_OrderString(TcsHeap *heap, TcsString *a,
+int32_t TinyInside_Primitives_HashString(TcsHeap *heap, TcsString *value);
+int32_t TinyInside_Primitives_HashObject(TcsHeap *heap, void *value);
+int32_t TinyInside_Primitives_OrderString(TcsHeap *heap, TcsString *a,
                                           TcsString *b);
 
 // ---- Console
