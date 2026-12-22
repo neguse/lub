@@ -2,6 +2,10 @@
 #include <SDL3/SDL.h>
 #include <string.h>
 
+bool path_is_absolute(const char *p) {
+  return p[0] == '/' || p[0] == '\\' || (p[0] && p[1] == ':');
+}
+
 const char *path_basename_noext(const char *path, char *out, size_t outsz) {
   if (!path || !out || outsz == 0)
     return out;

@@ -681,7 +681,7 @@ LubStatus lub_io_list_directory(LubContext *ctx, LubStr path,
       app, (size_t)list.count * sizeof(*entries));
   for (int i = 0; i < list.count; i++)
     entries[i] = (LubIoEntry){lub_api_frame_str(app, list.entries[i].name),
-                              list.entries[i].kind == FILE_DIRECTORY
+                              list.entries[i].stat.kind == FILE_DIRECTORY
                                   ? LUB_IO_KIND_DIRECTORY
                                   : LUB_IO_KIND_FILE};
   *out = entries;
