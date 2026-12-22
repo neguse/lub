@@ -74,7 +74,7 @@ class TestInspectSet : IGame
         if (Check.Over()) return;
         var rt = Gfx.UseTextureEmpty("child", 4, 4, GfxPixelFormat.Rgba8,
             new TextureOptions { Target = true, Filter = GfxFilter.Nearest });
-        var child = App.Use("child", ".lub/all.tcsb", Class);
+        var child = App.Use("child", "all.tcsb", Class);
         if (frame == 0)
         {
             // Cannot write to an app that has not loaded a module yet

@@ -1,10 +1,10 @@
 // The backend starts after Init.
 // Calling APIs that use the backend (UseBuffer / BeginPass / UseTexture) inside Init is an error rather than a crash, which the first Frame can take.
 // The same calls pass in Frame.
-// Init ends at the first error, so each API has its own entry (TestGfxInOnInitBuffer and others).
+// Init ends at the first error, so each API has its own entry (TestGfxInInitBuffer and others).
 using Lub;
 
-static class TestGfxInOnInit
+static class TestGfxInInit
 {
     static readonly List<float> data = [0, 0, 0, 1, 0, 0, 0, 1, 0];
 
@@ -30,20 +30,20 @@ static class TestGfxInOnInit
     }
 }
 
-class TestGfxInOnInitBuffer : IGame
+class TestGfxInInitBuffer : IGame
 {
-    public void Init() { TestGfxInOnInit.Init("UseBuffer"); }
-    public void Frame(float dt) { TestGfxInOnInit.Frame(); }
+    public void Init() { TestGfxInInit.Init("UseBuffer"); }
+    public void Frame(float dt) { TestGfxInInit.Frame(); }
 }
 
-class TestGfxInOnInitPass : IGame
+class TestGfxInInitPass : IGame
 {
-    public void Init() { TestGfxInOnInit.Init("BeginPass"); }
-    public void Frame(float dt) { TestGfxInOnInit.Frame(); }
+    public void Init() { TestGfxInInit.Init("BeginPass"); }
+    public void Frame(float dt) { TestGfxInInit.Frame(); }
 }
 
-class TestGfxInOnInitTexture : IGame
+class TestGfxInInitTexture : IGame
 {
-    public void Init() { TestGfxInOnInit.Init("UseTexture"); }
-    public void Frame(float dt) { TestGfxInOnInit.Frame(); }
+    public void Init() { TestGfxInInit.Init("UseTexture"); }
+    public void Frame(float dt) { TestGfxInInit.Frame(); }
 }

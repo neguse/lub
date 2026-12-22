@@ -44,7 +44,7 @@ class TestAppObserve : IGame
         if (Check.Over()) return;
         var rt = Gfx.UseTextureEmpty("child", 4, 4, GfxPixelFormat.Rgba8,
             new TextureOptions { Target = true, Filter = GfxFilter.Nearest });
-        var child = App.Use("child", ".lub/all.tcsb", "TestAppObserveChild");
+        var child = App.Use("child", "all.tcsb", "TestAppObserveChild");
         if (frame == 0)
         {
             // An app that has not loaded a module yet is empty

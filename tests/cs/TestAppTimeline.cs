@@ -36,7 +36,8 @@ class TestAppTimeline : IGame
 
     public void Init()
     {
-        App.Config(new ConfigOptions {
+        App.Config(new ConfigOptions
+        {
             ReadbackFixedLatency = true,
         });
         for (var i = 0; i < frames; i++) red[i] = -1;
@@ -55,7 +56,7 @@ class TestAppTimeline : IGame
         if (Check.Over()) return;
         var rt = Gfx.UseTextureEmpty("child", 4, 4, GfxPixelFormat.Rgba8,
             new TextureOptions { Target = true, Filter = GfxFilter.Nearest });
-        var child = App.Use("child", ".lub/all.tcsb", "TestAppTimelineChild");
+        var child = App.Use("child", "all.tcsb", "TestAppTimelineChild");
         if (frame == 8)
         {
             Check.That(timeline.Count == 8, $"Count is {timeline.Count}, want 8");

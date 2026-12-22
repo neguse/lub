@@ -28,7 +28,8 @@ class TestAppInput : IGame
 
     public void Init()
     {
-        App.Config(new ConfigOptions {
+        App.Config(new ConfigOptions
+        {
             ReadbackFixedLatency = true,
         });
     }
@@ -38,7 +39,7 @@ class TestAppInput : IGame
         if (Check.Over()) return;
         var rt = Gfx.UseTextureEmpty("child", 8, 8, GfxPixelFormat.Rgba8,
             new TextureOptions { Target = true, Filter = GfxFilter.Nearest });
-        var child = App.Use("child", ".lub/all.tcsb", "TestAppInputChild");
+        var child = App.Use("child", "all.tcsb", "TestAppInputChild");
         List<InputEvent> events = [];
         if (frame == sendAt) events.Add(new KeyDownEvent(Key.B, 0, 0, 0));
         // Shows a different position each frame
