@@ -14,7 +14,7 @@ class Scene
     {
         pinMesh.SetSdf(Rack.PinShape(), 64);
         ballMesh.SetSdf(Ball.Model(), 64);
-        hallMesh.SetParts(Hall.Model());
+        hallMesh.SetData(Hall.Model());
         cube.SetParts([Shapes.Box(Vec3.Zero, Vec3.One, Color.White)]);
     }
 
