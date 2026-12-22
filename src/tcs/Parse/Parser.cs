@@ -9,7 +9,7 @@ static class Parser
     public static Parsed Parse(int file, SourceFile source)
     {
         var lexed = Braces.Mend(Lexer.Read(source.Text));
-        var tokens = new Tokens { File = file, IsLibrary = source.IsLibrary, Source = lexed };
+        var tokens = Tokens.Begin(file, source.IsLibrary, lexed);
         var syntax = DeclarationParser.ReadFile(tokens);
         var info = new FileInfo { Path = source.Path, LineStarts = lexed.LineStarts };
         return new Parsed(info, source.IsLibrary, source.Text, syntax, tokens.Errors());

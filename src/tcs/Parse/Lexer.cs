@@ -20,7 +20,9 @@ class Lexer
 {
     const int DeepestNesting = 100;
 
-    public required List<byte> Source;
+    public required string Text;
+    public required List<byte> Source; // the bytes of Text
+    public required WordTable Seen;
     int at = 0;
     bool startsLine = true;
     int holes = 0; // how many holes of $"..." the lexer stands in
@@ -30,33 +32,45 @@ class Lexer
 
     public static Lexed Read(string text)
     {
-        var lexer = new Lexer { Source = text.Utf8() };
-        lexer.AskCharacters();
+        var source = text.Utf8();
+        var lexer = new Lexer { Text = text, Source = source, Seen = new WordTable { Text = text, Source = source } };
+        var lineStarts = lexer.ReadLines();
         // The mark that some editors put in front of UTF-8.
         if (lexer.Byte(0) == 0xEF && lexer.Byte(1) == 0xBB && lexer.Byte(2) == 0xBF) lexer.at = 3;
         while (lexer.at < lexer.Source.Count) lexer.Next();
         lexer.Add(TokenKind.End, lexer.at);
-        return new Lexed(lexer.tokens, lexer.docs, Lines.StartsOf(lexer.Source), lexer.mistakes);
+        return new Lexed(lexer.tokens, lexer.docs, lineStarts, lexer.mistakes);
     }
 
-    // 0 behind the last byte. A 0 in the text has been refused by AskCharacters.
+    // 0 behind the last byte. A 0 in the text has been refused by AskCharacter.
     int Byte(int place)
     {
         if (place < Source.Count) return Source[place];
         return 0;
     }
 
-    // C# also ends a line, and with it a comment or a string, at a CR alone and at three characters that nobody sees. So these stand nowhere.
-    void AskCharacters()
+    // The first byte of each line. All characters are asked on the way.
+    List<int> ReadLines()
     {
-        for (var i = 0; i < Source.Count; i++)
+        var source = Source;
+        List<int> starts = [0];
+        for (var i = 0; i < source.Count; i++)
         {
-            int b = Source[i];
-            if (b < ' ' && b != '\n' && b != '\t' && !(b == '\r' && Byte(i + 1) == '\n'))
-                Refuse(i, i + 1, "a control character can not stand in a file; in a string write \\u and its number");
-            else if (b == 0xC2 && Byte(i + 1) == 0x85 || b == 0xE2 && Byte(i + 1) == 0x80 && (Byte(i + 2) == 0xA8 || Byte(i + 2) == 0xA9))
-                Refuse(i, i + (b == 0xC2 ? 2 : 3), "C# ends a line at this character; in a string write \\u0085, \\u2028 or \\u2029");
+            int b = source[i];
+            if (b >= ' ' && b < 0x80) continue;
+            if (b == '\n') starts.Add(i + 1);
+            else AskCharacter(i, b);
         }
+        return starts;
+    }
+
+    // C# also ends a line, and with it a comment or a string, at a CR alone and at three characters that nobody sees. So these stand nowhere.
+    void AskCharacter(int place, int b)
+    {
+        if (b < ' ' && b != '\t' && !(b == '\r' && Byte(place + 1) == '\n'))
+            Refuse(place, place + 1, "a control character can not stand in a file; in a string write \\u and its number");
+        else if (b == 0xC2 && Byte(place + 1) == 0x85 || b == 0xE2 && Byte(place + 1) == 0x80 && (Byte(place + 2) == 0xA8 || Byte(place + 2) == 0xA9))
+            Refuse(place, place + (b == 0xC2 ? 2 : 3), "C# ends a line at this character; in a string write \\u0085, \\u2028 or \\u2029");
     }
 
     void Refuse(int start, int end, string text)
@@ -71,35 +85,52 @@ class Lexer
 
     void AddText(TokenKind kind, int start, string text)
     {
-        tokens.Add(new Token(kind, start, at, startsLine, text, 0));
+        tokens.Add(new Token(kind, start, at, startsLine, text));
         startsLine = false;
     }
 
-    string Slice(int start, int end)
+    string Slice(int start, int end) => Text.Slice(start, end - start);
+
+    // `pieces`, and behind them what stands from `from` up to here.
+    string Joined(List<string> pieces, int from)
     {
-        List<byte> bytes = [];
-        for (var i = start; i < end; i++) bytes.Add(Source[i]);
-        return bytes.ToTextOrNull() ?? "";
+        var last = Slice(from, at);
+        if (pieces.Count == 0) return last;
+        pieces.Add(last);
+        return pieces.Join("");
     }
 
     static bool IsDigit(int b) => b >= '0' && b <= '9';
     static bool IsLetter(int b) => b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b == '_';
     bool AtLineEnd() => at >= Source.Count || Byte(at) == '\n' || Byte(at) == '\r';
+
+    void GoToLineEnd()
+    {
+        var source = Source;
+        var end = at;
+        while (end < source.Count && source[end] != '\n' && source[end] != '\r') end++;
+        at = end;
+    }
+
     bool StandsHere(int first, int second, int third) => Byte(at) == first && Byte(at + 1) == second && Byte(at + 2) == third;
 
     // One token, or one piece of what stands between two.
     void Next()
     {
         var b = Byte(at);
-        if (b == '\n')
+        if (IsLetter(b) || b >= 0x80) Word();
+        else if (b == ' ')
+        {
+            while (Byte(at) == ' ') at++;
+        }
+        else if (b == '\n')
         {
             at++;
             startsLine = true;
         }
-        else if (b <= ' ') at++;
+        else if (b < ' ') at++;
         else if (b == '/' && Byte(at + 1) == '/') LineComment();
         else if (b == '/' && Byte(at + 1) == '*') BlockComment();
-        else if (IsLetter(b) || b >= 0x80) Word();
         else if (IsDigit(b)) Number();
         else if (StandsHere('"', '"', '"')) RawString();
         else if (b == '"') String();
@@ -114,7 +145,7 @@ class Lexer
     void LineComment()
     {
         var start = at;
-        while (!AtLineEnd()) at++;
+        GoToLineEnd();
         if (!startsLine || Byte(start + 2) != '/' || Byte(start + 3) == '/') return;
         var line = Slice(Byte(start + 3) == ' ' ? start + 4 : start + 3, at);
         docs[tokens.Count] = docs.GetOrNull(tokens.Count) is { } before ? $"{before}\n{line}" : line;
@@ -136,26 +167,29 @@ class Lexer
     void Directive()
     {
         var start = at;
-        while (!AtLineEnd()) at++;
+        GoToLineEnd();
         Refuse(start, at, "there are no lines with #; write a const bool and if");
     }
 
     void Word()
     {
+        var source = Source;
         var start = at;
+        var end = start;
+        var hash = 0;
         var isEnglish = true;
-        while (IsLetter(Byte(at)) || IsDigit(Byte(at)) || Byte(at) >= 0x80)
+        while (end < source.Count)
         {
-            if (Byte(at) >= 0x80) isEnglish = false;
-            at++;
+            int b = source[end];
+            if (b >= 0x80) isEnglish = false;
+            else if (!IsLetter(b) && !IsDigit(b)) break;
+            hash = WordTable.NextHash(hash, b);
+            end++;
         }
-        var text = Slice(start, at);
-        if (isEnglish) AddText(Words.KindOf(text), start, text);
-        else
-        {
-            Refuse(start, at, "outside of strings and comments there are only the letters a to z, digits and signs");
-            AddText(TokenKind.Name, start, text);
-        }
+        at = end;
+        var word = Seen.Read(start, end, hash);
+        if (!isEnglish) Refuse(start, end, "outside of strings and comments there are only the letters a to z, digits and signs");
+        AddText(word.Kind, start, word.Text);
     }
 
     // ---- Numbers
@@ -185,7 +219,7 @@ class Lexer
         }
         var suffixStart = at;
         while (IsLetter(Byte(at)) || IsDigit(Byte(at))) at++;
-        var suffix = Slice(suffixStart, at);
+        var suffix = at == suffixStart ? "" : Slice(suffixStart, at);
         var kind = isReal || suffix == "f" ? TokenKind.RealLiteral : TokenKind.IntegerLiteral;
         var isFloat = suffix == "f";
         var mistake = !areDigits ? "a _ in a number stands between two digits"
@@ -252,8 +286,7 @@ class Lexer
             Refuse(start, at, "between two ' stands one character; a string is written with \"");
         }
         if (code > 0xFFFF) Refuse(start, at, "a character above \\uFFFF can not stand between two '; write its number");
-        tokens.Add(new Token(TokenKind.CharacterLiteral, start, at, startsLine, "", code));
-        startsLine = false;
+        AddText(TokenKind.CharacterLiteral, start, Texts.CharOf(code));
     }
 
     // The number of the character that begins here, and a step over all its bytes.
@@ -315,56 +348,36 @@ class Lexer
     public static int HexDigit(int b) =>
         IsDigit(b) ? b - '0' : b >= 'a' && b <= 'f' ? b - 'a' + 10 : b >= 'A' && b <= 'F' ? b - 'A' + 10 : -1;
 
-    static void AddCharacter(List<byte> bytes, int code)
-    {
-        if (code < 0x80) bytes.Add((byte)code);
-        else if (code < 0x800)
-        {
-            bytes.Add((byte)(0xC0 | code >>> 6));
-            bytes.Add((byte)(0x80 | code & 0x3F));
-        }
-        else if (code < 0x10000)
-        {
-            bytes.Add((byte)(0xE0 | code >>> 12));
-            bytes.Add((byte)(0x80 | code >>> 6 & 0x3F));
-            bytes.Add((byte)(0x80 | code & 0x3F));
-        }
-        else
-        {
-            bytes.Add((byte)(0xF0 | code >>> 18));
-            bytes.Add((byte)(0x80 | code >>> 12 & 0x3F));
-            bytes.Add((byte)(0x80 | code >>> 6 & 0x3F));
-            bytes.Add((byte)(0x80 | code & 0x3F));
-        }
-    }
-
     void String()
     {
         var start = at;
-        List<byte> bytes = [];
+        List<string> pieces = [];
         at++;
+        var from = at;
         while (!AtLineEnd() && Byte(at) != '"')
         {
-            if (Byte(at) == '\\') AddCharacter(bytes, Escape());
-            else
+            if (Byte(at) == '\\')
             {
-                bytes.Add(Source[at]);
-                at++;
+                pieces.Add(Slice(from, at));
+                pieces.Add(Texts.CharOf(Escape()));
+                from = at;
             }
+            else at++;
         }
+        var text = Joined(pieces, from);
         if (!AtLineEnd()) at++;
         else if (holes == 0) Refuse(start, at, "a string ends with \" on the line where it begins");
-        AddString(start, bytes);
+        AddString(start, text);
     }
 
-    void AddString(int start, List<byte> bytes)
+    void AddString(int start, string text)
     {
         if (Byte(at) == 'u' && Byte(at + 1) == '8')
         {
             at += 2;
             Refuse(start, at, "there is no u8; write \"text\".Utf8()");
         }
-        AddText(TokenKind.StringLiteral, start, bytes.ToTextOrNull() ?? "");
+        AddText(TokenKind.StringLiteral, start, text);
     }
 
     // """text""" on one line, or lines between a """ that ends its line and one that begins its own. The spaces in front of that one are taken
@@ -375,28 +388,25 @@ class Lexer
         var quotes = Quotes();
         // With more than three of them C# reads up to as many. Where they do not come again, three were meant.
         var ending = 3;
-        for (var i = at; i < Source.Count && ending == 3; i++)
-            if (quotes > 3 && QuotesFrom(i) >= quotes) ending = quotes;
-        List<byte> bytes = [];
+        for (var i = at; quotes > 3 && i < Source.Count && ending == 3; i++)
+            if (QuotesFrom(i) >= quotes) ending = quotes;
+        var text = "";
         var firstLine = at;
         while (Byte(at) == ' ' || Byte(at) == '\t') at++;
-        if (AtLineEnd()) RawLines(start, quotes, ending, bytes);
+        if (AtLineEnd()) text = RawLines(start, quotes, ending);
         else
         {
             at = firstLine;
-            while (!AtLineEnd() && QuotesFrom(at) < ending)
-            {
-                bytes.Add(Source[at]);
-                at++;
-            }
+            while (!AtLineEnd() && QuotesFrom(at) < ending) at++;
+            text = Slice(firstLine, at);
             if (AtLineEnd())
             {
                 Refuse(firstLine, at, "behind the first \"\"\" of a string of several lines stands nothing; without them, write \"\"\" at the end of this line");
-                RawLines(start, quotes, ending, bytes);
+                text = $"{text}{RawLines(start, quotes, ending)}";
             }
             else if (Quotes() != 3 || quotes != 3) Refuse(start, at, "a raw string stands between three \" and three \"");
         }
-        AddString(start, bytes);
+        AddString(start, text);
     }
 
     // Steps over the " that stand here and counts them.
@@ -414,8 +424,8 @@ class Lexer
         return end - start;
     }
 
-    // `ending`: how many " end the string.
-    void RawLines(int start, int quotes, int ending, List<byte> bytes)
+    // The text of the lines. `ending`: how many " end the string.
+    string RawLines(int start, int quotes, int ending)
     {
         List<int> lines = [];
         while (at < Source.Count)
@@ -429,8 +439,8 @@ class Lexer
                 var close = at;
                 if (Quotes() != 3 || quotes != 3) Refuse(start, start + quotes, "a raw string stands between three \" and three \"");
                 else if (lines.Count == 0) Refuse(start, start + quotes, "between the two \"\"\" stands at least one line");
-                else foreach (var first in lines) RawLine(first, end, line, close - line, bytes);
-                return;
+                else return lines.Select(first => RawLine(first, end, line, close - line)).Join("");
+                return "";
             }
             lines.Add(line);
             while (!AtLineEnd() && QuotesFrom(at) < ending) at++;
@@ -438,25 +448,24 @@ class Lexer
             {
                 Refuse(at, at + 3, "the \"\"\" that ends this string stands on a line of its own");
                 _ = Quotes();
-                return;
+                return "";
             }
         }
         Refuse(start, at, "this string has no end; write \"\"\" on a line of its own");
+        return "";
     }
 
     // The line that begins at `line`, with the end of the line as it stands in the file, but not beyond `end`. The `width` bytes at `spaces` are
     // those that stand in front of the closing quotes.
-    void RawLine(int line, int end, int spaces, int width, List<byte> bytes)
+    string RawLine(int line, int end, int spaces, int width)
     {
         var from = line;
         while (from < line + width && Byte(from) == Byte(spaces + from - line)) from++;
         if (from < line + width && Byte(from) != '\r' && Byte(from) != '\n')
             Refuse(line, from + 1, "a line of this string begins with the same spaces and tabs as the \"\"\" that ends it");
-        for (var i = from; i < end; i++)
-        {
-            bytes.Add(Source[i]);
-            if (Source[i] == '\n') return;
-        }
+        var next = from;
+        while (next < end && Byte(next) != '\n') next++;
+        return Slice(from, Math.Min(next + 1, end));
     }
 
     // $"...", @"..." and @name of C#.
@@ -516,26 +525,33 @@ class Lexer
     void InterpolationText()
     {
         var start = at;
-        List<byte> bytes = [];
+        List<string> pieces = [];
+        var copied = at; // what stands in front of it is in `pieces`
         while (!AtLineEnd() && Byte(at) != '"' && (Byte(at) != '{' || Byte(at + 1) == '{'))
         {
             var from = at;
             var b = Byte(at);
             if (b == '\\')
             {
+                pieces.Add(Slice(copied, at));
                 var code = Escape();
                 if (code == '{' || code == '}') Refuse(from, at, "in $\"...\" a brace is written {{ or }}");
-                AddCharacter(bytes, code);
+                pieces.Add(Texts.CharOf(code));
+                copied = at;
             }
             else
             {
-                bytes.Add(Source[at]);
                 at++;
                 if (b == '}' && Byte(at) != '}') Refuse(from, at, "in $\"...\" a brace is written {{ or }}");
-                else if (b == '{' || b == '}') at++;
+                else if (b == '{' || b == '}')
+                {
+                    pieces.Add(Slice(copied, at));
+                    at++;
+                    copied = at;
+                }
             }
         }
-        if (at > start) AddText(TokenKind.InterpolationText, start, bytes.ToTextOrNull() ?? "");
+        if (at > start) AddText(TokenKind.InterpolationText, start, Joined(pieces, copied));
     }
 
     // {value} or {value:format}. false when the line ends before the }.

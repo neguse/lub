@@ -17,17 +17,32 @@ class Tokens
     List<Error> errors = [];
     int at = 0; // how many tokens have been read
     bool failed = false;
+    TokenKind kind = TokenKind.End; // always KindAt(at), which is asked many times for each token
     int depth = 0;
 
+    public static Tokens Begin(int file, bool isLibrary, Lexed source)
+    {
+        var tokens = new Tokens { File = file, IsLibrary = isLibrary, Source = source };
+        tokens.GoTo(0);
+        return tokens;
+    }
+
     // ---- Reading
+
+    void GoTo(int number)
+    {
+        at = number;
+        kind = KindAt(number);
+    }
 
     // The number of the token that is read next.
     public int Position() => at;
     public Token Now() => Source.Tokens[at];
     public TokenKind KindAt(int number) => failed || number >= Source.Tokens.Count ? TokenKind.End : Source.Tokens[number].Kind;
+    public TokenKind Kind() => kind;
     public TokenKind Ahead(int count) => KindAt(at + count);
     public string TextAhead(int count) => Ahead(count) == TokenKind.End ? "" : Source.Tokens[at + count].Text;
-    public bool Is(TokenKind kind) => KindAt(at) == kind;
+    public bool Is(TokenKind wanted) => kind == wanted;
     public bool Failed() => failed;
     // Whether nothing stands between the token `count` steps ahead and the one before it.
     public bool IsJoined(int count) => Source.Tokens[at + count - 1].End == Source.Tokens[at + count].Start;
@@ -37,20 +52,20 @@ class Tokens
     public Token Next()
     {
         var token = Now();
-        if (!Is(TokenKind.End)) at++;
+        if (!Is(TokenKind.End)) GoTo(at + 1);
         return token;
     }
 
-    public bool Take(TokenKind kind)
+    public bool Take(TokenKind wanted)
     {
-        if (!Is(kind)) return false;
-        at++;
+        if (!Is(wanted)) return false;
+        GoTo(at + 1);
         return true;
     }
 
-    public void Expect(TokenKind kind)
+    public void Expect(TokenKind wanted)
     {
-        if (!Take(kind)) Lack(Spelling(kind));
+        if (!Take(wanted)) Lack(Spelling(wanted));
     }
 
     public Name ExpectName(string what)
@@ -91,7 +106,7 @@ class Tokens
         Lack(Spelling(closing));
         if (Match(open) is not { } end || end < at) return;
         at = end + 1;
-        failed = false;
+        Resume();
     }
 
     // ---- Places
@@ -146,13 +161,20 @@ class Tokens
     {
         if (failed) return;
         if (Now().Kind != TokenKind.Wrong) errors.Add(new Error(place, text));
-        failed = true;
+        GiveUp();
     }
 
     // What follows belongs to a mistake that has been told. It is stepped over like after a Fail.
     public void GiveUp()
     {
         failed = true;
+        kind = TokenKind.End;
+    }
+
+    void Resume()
+    {
+        failed = false;
+        GoTo(at);
     }
 
     // What is said about a token that C# has in many places and TinyC# in few or none.
@@ -186,16 +208,16 @@ class Tokens
     {
         if (failed)
         {
-            failed = false;
+            Resume();
             Skip(start);
         }
-        if (at == start && !Is(TokenKind.End)) at++;
+        if (at == start && !Is(TokenKind.End)) GoTo(at + 1);
     }
 
     void Skip(int start)
     {
         var column = Column(start);
-        if (OpenParen(start) is { } paren && Match(paren) is { } end && end >= at) at = end + 1;
+        if (OpenParen(start) is { } paren && Match(paren) is { } end && end >= at) GoTo(end + 1);
         var open = 0; // braces that opened since `start`
         for (var i = start; i < at; i++)
         {
@@ -204,10 +226,10 @@ class Tokens
         }
         while (!Is(TokenKind.End) && (open > 0 || !Is(TokenKind.CloseBrace) && !BeginsAnew(start, column)))
         {
-            var kind = Next().Kind;
-            if (kind == TokenKind.OpenBrace) open++;
-            if (kind == TokenKind.CloseBrace) open--;
-            var isEnd = kind == TokenKind.Semicolon || kind == TokenKind.CloseBrace && Now().StartsLine && CanBegin(Ahead(0));
+            var last = Next().Kind;
+            if (last == TokenKind.OpenBrace) open++;
+            if (last == TokenKind.CloseBrace) open--;
+            var isEnd = last == TokenKind.Semicolon || last == TokenKind.CloseBrace && Now().StartsLine && CanBegin(kind);
             if (open == 0 && isEnd) return;
         }
     }
@@ -219,13 +241,13 @@ class Tokens
         int? first = null;
         for (var i = start; i < at; i++)
         {
-            var kind = KindAt(i);
-            if (kind == TokenKind.OpenParen || kind == TokenKind.OpenBracket)
+            var other = KindAt(i);
+            if (other == TokenKind.OpenParen || other == TokenKind.OpenBracket)
             {
                 if (parens == 0) first = i;
                 parens++;
             }
-            if ((kind == TokenKind.CloseParen || kind == TokenKind.CloseBracket) && parens > 0)
+            if ((other == TokenKind.CloseParen || other == TokenKind.CloseBracket) && parens > 0)
             {
                 parens--;
                 if (parens == 0) first = null;
@@ -235,7 +257,7 @@ class Tokens
     }
 
     // Whether the next token begins something new: it is the first of its line, and stands no further to the right than the last beginning.
-    bool BeginsAnew(int start, int column) => at > start && Now().StartsLine && CanBegin(Ahead(0)) && Column(at) <= column;
+    bool BeginsAnew(int start, int column) => at > start && Now().StartsLine && CanBegin(kind) && Column(at) <= column;
 
     // Whether a statement or a member can begin with it. The others go on with what stands before them.
     static bool CanBegin(TokenKind kind) => kind switch
@@ -269,11 +291,11 @@ class Tokens
         var braces = 0;
         for (var i = open; i < Source.Tokens.Count; i++)
         {
-            var kind = Source.Tokens[i].Kind;
-            if (kind == TokenKind.OpenBrace) braces++;
-            if (kind == TokenKind.CloseBrace) braces--;
-            if (braces == 0 && (kind == TokenKind.OpenParen || kind == TokenKind.OpenBracket)) parens++;
-            if (braces == 0 && (kind == TokenKind.CloseParen || kind == TokenKind.CloseBracket)) parens--;
+            var other = Source.Tokens[i].Kind;
+            if (other == TokenKind.OpenBrace) braces++;
+            if (other == TokenKind.CloseBrace) braces--;
+            if (braces == 0 && (other == TokenKind.OpenParen || other == TokenKind.OpenBracket)) parens++;
+            if (braces == 0 && (other == TokenKind.CloseParen || other == TokenKind.CloseBracket)) parens--;
             if (braces == 0 && parens == 0) return i;
             if (braces < 0) return null;
         }
@@ -284,8 +306,8 @@ class Tokens
     public void SkipBrackets()
     {
         if (failed) return;
-        if (Match(at) is { } end) at = end + 1;
-        else Fail($"there is no {Spelling(Closing(Ahead(0)))} to this");
+        if (Match(at) is { } end) GoTo(end + 1);
+        else Fail($"there is no {Spelling(Closing(kind))} to this");
     }
 
     // ---- Depth
