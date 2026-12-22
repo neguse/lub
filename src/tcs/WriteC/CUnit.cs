@@ -1,0 +1,107 @@
+using Code;
+using Common;
+using Shapes;
+
+namespace WriteC;
+
+// What the functions of one C file share: what they are called, and the tables that they add to.
+class CUnit
+{
+    public required Module Module;
+    public required CTypes Types;
+    public required Calls Calls;
+    // For each constant string its number.
+    Dictionary<string, int> strings = [];
+    public List<string> StringLines = [];
+    // For each statement that can stop its number in the table of places, by the function that it stands in.
+    Dictionary<StopKey, int> stops = [];
+    List<string> stopLines = [];
+    // For each function that is made into a Func, how many values it keeps.
+    Dictionary<int, int> kept = [];
+    HashSet<int> makers = [];
+    // The function types of which C is handed one.
+    HashSet<TypeId> askedByC = [];
+    // The interface methods that are called.
+    public HashSet<MethodKey> Methods = [];
+    public HashSet<int> Externals = [];
+
+    public static CUnit Of(Module module)
+    {
+        var unit = new CUnit { Module = module, Types = new CTypes { Types = module.Types }, Calls = Calls.Of(module) };
+        foreach (var function in module.Functions)
+            foreach (var instruction in function.Instructions)
+                if (instruction is NewFuncOp made) unit.kept[made.Function] = made.Keeps.Count;
+        foreach (var type in module.Types)
+            if (type.Shape is ClassShape form) unit.makers.Add(form.Maker);
+        foreach (var external in module.Externals)
+            foreach (var type in external.Parameters)
+                if (unit.IsFunc(type)) unit.askedByC.Add(unit.Types.ShapeOf(type) is MaybeShape maybe ? maybe.Of : type);
+        return unit;
+    }
+
+    public Routine FunctionOf(int number) => Module.Functions[number];
+    public External ExternalOf(int number) => Module.Externals[number];
+    public Static StaticOf(int number) => Module.Statics[number];
+
+    public bool IsMaker(int function) => makers.Contains(function);
+    public bool IsLambda(int function) => kept.ContainsKey(function);
+    public int KeptBy(int function) => kept.GetOrNull(function) ?? 0;
+    public bool IsAskedByC(TypeId type) => askedByC.Contains(type);
+
+    // Func<...> or Func<...>?
+    public bool IsFunc(TypeId type) => Types.ShapeOf(type) switch
+    {
+        FuncShape => true,
+        MaybeShape x => IsFunc(x.Of),
+        _ => false,
+    };
+
+    // The number and, for whoever reads the C, the name.
+    public string NameOf(int function)
+    {
+        var name = FunctionOf(function).Name.Chars().Select(one => "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".Contains(one) ? one : "_").Join("");
+        return $"f{function}_{name}";
+    }
+
+    public string HeadOf(int number)
+    {
+        var function = FunctionOf(number);
+        List<string> parameters = ["TcsHeap *h"];
+        if (IsLambda(number)) parameters.Add("TcsFunc *func");
+        for (var i = KeptBy(number); i < function.ParameterCount; i++) parameters.Add($"{Types.Name(function.Registers[i].Type)} r{i}");
+        return $"static {Types.Name(function.Result)} {NameOf(number)}({parameters.Join(", ")})";
+    }
+
+    public string StringOf(string text)
+    {
+        if (strings.GetOrNull(text) is { } known) return $"TCS_CONSTANT_STRING(t{known})";
+        var number = strings.Count;
+        strings[text] = number;
+        var count = text.Utf8().Count;
+        StringLines.Add($"static const struct {{ TcsBlock block; int32_t count; char bytes[{count + 1}]; }} t{number} = {{TCS_CONSTANT_BLOCK, {count}, {CText.Quoted(text)}}};");
+        return $"TCS_CONSTANT_STRING(t{number})";
+    }
+
+    public int StopAt(int function, Place at)
+    {
+        var key = new StopKey(function, at);
+        if (stops.GetOrNull(key) is { } known) return known;
+        var number = stops.Count;
+        stops[key] = number;
+        var file = Module.Files[at.File];
+        var line = 0;
+        while (line < file.LineStarts.Count && file.LineStarts[line] <= at.Start) line++;
+        var column = line == 0 ? 0 : at.Start - file.LineStarts[line - 1] + 1;
+        stopLines.Add($"  {{{CText.Quoted(FunctionOf(function).Name)}, {{{CText.Quoted(file.Path)}, {at.Start}, {at.End}, {line}, {column}}}}}");
+        return number;
+    }
+
+    public List<string> Stops()
+    {
+        if (stopLines.Count == 0) return [];
+        return [$"static const TcsCaller places[] = {{\n{stopLines.Join(",\n")}}};"];
+    }
+}
+
+record struct StopKey(int Function, Place At);
+record struct MethodKey(TypeId Interface, int Method);

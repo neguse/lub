@@ -15,7 +15,7 @@ class RegisterPlanner
     public required List<int?> Into;
     public required List<List<int>> Reads;
     // For an instruction that is jumped to, the ones that do.
-    Dictionary<int, List<int>> jumpsTo = [];
+    public required Dictionary<int, List<int>> JumpsTo;
     // For each register the first and the last position of its life, and the first instruction that names it.
     List<int> from = [];
     List<int> to = [];
@@ -34,6 +34,7 @@ class RegisterPlanner
             Function = function,
             Into = instructions.Select(instruction => Registers.IntoOf(instruction)),
             Reads = instructions.Select(instruction => Registers.ReadsOf(instruction)),
+            JumpsTo = Registers.JumpsTo(instructions),
         };
         planner.FindLives();
         planner.JoinCopies();
@@ -54,13 +55,6 @@ class RegisterPlanner
         {
             seen.Add(-1);
             isGone.Add(instructions[i] is JumpOp jump && jump.To == i + 1);
-            if (instructions[i] is JumpOp or JumpIfOp or SwitchOp)
-                foreach (var next in Registers.NextOf(instructions[i], i))
-                    if (next != i + 1 || instructions[i] is not JumpIfOp)
-                    {
-                        if (jumpsTo.GetOrNull(next) is { } others) others.Add(i);
-                        else jumpsTo[next] = [i];
-                    }
             if (Into[i] is { } into)
             {
                 Widen(into, i * 2 + 1);
@@ -95,9 +89,9 @@ class RegisterPlanner
             {
                 seen[at] = register;
                 Widen(register, at * 2);
-                if (jumpsTo.GetOrNull(at) is { } jumps)
+                if (JumpsTo.GetOrNull(at) is { } jumps)
                     foreach (var jump in jumps) open.Add(jump);
-                if (at == 0 || Function.Instructions[at - 1] is JumpOp or SwitchOp or ReturnOp or StopOp) break;
+                if (at == 0 || !Registers.GoesOn(Function.Instructions[at - 1])) break;
                 at--;
                 if (Into[at] == register) break;
             }
