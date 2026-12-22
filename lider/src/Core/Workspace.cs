@@ -305,7 +305,7 @@ class Workspace
     }
 
     // The game took in saved source. started tells whether it started over with it, notes what it could not keep
-    public void Reloaded(bool started, List<string> notes)
+    public void Reloaded(bool started, List<ReloadNote> notes)
     {
         ReloadNotes = notes;
         InitChanged = [];
@@ -319,8 +319,8 @@ class Workspace
 
     // Fields whose initial value changed with the last reload ("Type.Field"): the running objects keep the value they had
     public List<string> InitChanged = [];
-    // Values that did not go through the last reload, in the words of lub: "WHERE: WHY, so it has its initial value again"
-    public List<string> ReloadNotes = [];
+    // What the last reload could not keep
+    public List<ReloadNote> ReloadNotes = [];
 
     // Errors of the build of the last saved version. The paths are those of the list.
     // ErrorsVersion goes up every time Errors, InitChanged or ReloadNotes changes

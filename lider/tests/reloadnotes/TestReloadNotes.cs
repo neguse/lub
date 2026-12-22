@@ -84,9 +84,16 @@ class TestReloadNotes : IGame
         else if (stage == 4)
         {
             Test.Check(shown.Count == 1 && shown[0].StartsWith("6: ") && shown[0].Contains("ReloadNotesTarget.Size has another type"), $"a field with another type: the window shows {shown.Join(", ")}");
+            // The field that holds it has the name of the enum
+            Ed.Retype(Doc(), "enum Mood", ", Glad", "");
+            Save("Mood = Mood.Glad", "Glad", "Calm");
+        }
+        else if (stage == 5)
+        {
+            Test.Check(shown.Count == 1 && shown[0].StartsWith("20: ") && shown[0].Contains("Mood.Glad is gone"), $"a case that is gone: the window shows {shown.Join(", ")}");
             w.FocusOn(Options.TestFile.Replace("Target.cs", "Game.cs"));
             var elsewhere = lider.NoticesOf(lider.FocusWindow());
-            Test.Check(elsewhere.Count == 1 && elsewhere[0].Contains("Target.cs:6: "), $"a field of a file that no window shows: the window shows {elsewhere.Join(", ")}");
+            Test.Check(elsewhere.Count == 1 && elsewhere[0].Contains("Target.cs:20: "), $"a type of a file that no window shows: the window shows {elsewhere.Join(", ")}");
             stage++;
             Test.Pass();
         }
@@ -104,8 +111,9 @@ class TestReloadNotes : IGame
     // Types to in the place of from in line, and saves
     void Replace(string line, string from, string to)
     {
-        var d = doc ?? throw new Exception("no doc");
-        Ed.Retype(d, line, from, to);
-        Ed.SaveFile(d);
+        Ed.Retype(Doc(), line, from, to);
+        Ed.SaveFile(Doc());
     }
+
+    Document Doc() => doc ?? throw new Exception("no doc");
 }

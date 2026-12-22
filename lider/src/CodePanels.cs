@@ -114,10 +114,10 @@ class CodePanels
     {
         List<string> notices = [];
         foreach (var name in w.InitChanged)
-            if (Told(w, window, search.Find(name), $"{name} の初期値は動いている物に入りません (Shift+F5 で作り直すと入る)") is { } line)
+            if (Told(w, window, search.Declared(name), $"{name} の初期値は動いている物に入りません (Shift+F5 で作り直すと入る)") is { } line)
                 notices.Add(line);
         foreach (var note in w.ReloadNotes)
-            if (Told(w, window, search.FindNoted(note), note) is { } line)
+            if (Told(w, window, search.Declared(note.Declared), note.Text) is { } line)
                 notices.Add(line);
         if (window == w.FocusWindow)
             foreach (var line in more)
