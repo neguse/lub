@@ -89,6 +89,7 @@ C の関数は、ライブラリのファイルに `partial` のメソッドと�
 - runtime の関数は `src/tcs-runtime/tcs_library.h` にある。戻り値が `List` のものは、`TcsHeap *` の次に、その `List` の型 `const TcsType *` を取る。戻り値が struct の形のもの (`int?` など) は、値を返す代わりに、`TcsHeap *` の次に、結果を置く場所 `void *` を取る。型引数 `T` の値は、オブジェクトを指すポインターである。
 - 使い方を間違えると bug で止まるメソッドは、調べる所を TinyC# で書き、その先だけを `internal` の `partial` のメソッドにする。だから、止まった場所はいつも TinyC# の中にある。
 - engine の関数は、`tools/lub-gen` が宣言を読んで、`TcsNative` から `include/lub/lub_api.h` の関数を呼ぶ C を書く。VM も C も同じものを使う。
+- `Console.WriteLine` の行は、host が `tcs_on_write` で受け取る。受け取り手を決めなければ標準出力に出る。
 - 途中で値を聞くために渡したラムダ式は、`tcs_call_func` で呼ぶ。関数が返った後は使えない。
 
 ## 6. Module の byte の並び

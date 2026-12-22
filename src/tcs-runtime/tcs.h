@@ -183,6 +183,11 @@ bool tcs_has_main(const TcsProgram *program);
 TcsHeap *tcs_heap_new(const TcsProgram *program, void *host);
 void tcs_heap_free(TcsHeap *heap);
 
+// Where the lines go that the program writes, each without its end. `host` is
+// what tcs_heap_new got. NULL, as in the beginning: to the standard output.
+typedef void (*TcsWriter)(void *host, const char *line, int32_t count);
+void tcs_on_write(TcsHeap *heap, TcsWriter write);
+
 // Each of these runs the program and comes back when it is done. False when a
 // bug stopped it; tcs_stopped says which. The state stays as it was at that
 // moment, and the host may go on calling.

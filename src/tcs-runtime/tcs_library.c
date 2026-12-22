@@ -357,7 +357,10 @@ int32_t TinySystem_Primitives_OrderString(TcsHeap *heap, TcsString *a,
 // ---- Console
 
 void TinySystem_Console_WriteLine(TcsHeap *heap, TcsString *text) {
-  (void)heap;
+  if (heap->write) {
+    heap->write(heap->host, text->bytes, text->count);
+    return;
+  }
   fwrite(text->bytes, 1, (size_t)text->count, stdout);
   putchar('\n');
   fflush(stdout);

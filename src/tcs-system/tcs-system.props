@@ -7,12 +7,20 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <!-- Text is compared by the numbers of its characters, and numbers are shown the same way everywhere, as tcs does -->
     <InvariantGlobalization>true</InvariantGlobalization>
-    <!-- What C# only warns about and TinyC# allows: a required field that nothing sets yet (CS0649), a private one that nothing reads
-         (CS0169, CS0414), a local that nothing reads (CS0168, CS0219), statements that are never reached (CS0162). CS8524 asks for the enum
-         values that have no name, which TinyC# has none of; CS8509, a name that a switch leaves out, stays an error -->
-    <NoWarn>$(NoWarn);CS0649;CS0169;CS0414;CS0168;CS0219;CS0162;CS8524</NoWarn>
+    <!-- What C# warns about and TinyC# allows: names that nothing uses (CS0168, CS0169, CS0219, CS0414, CS0649, CS0164 for a loop), statements
+         that are never reached (CS0162), x = x and x != x (CS1717, CS1718), comparing a byte with a number that is none (CS0652), an `or` with
+         a number below 0 (CS0675), type names in small letters (CS8981), and enum values without a name, which TinyC# does not have (CS8524) -->
+    <NoWarn>$(NoWarn);CS0168;CS0169;CS0219;CS0414;CS0649;CS0164;CS0162;CS1717;CS1718;CS0652;CS0675;CS8981;CS8524</NoWarn>
+    <!-- What C# warns about and TinyC# refuses: a T? used as a T, and a required field that is not there (nullable), a switch that leaves a case
+         out (CS8509, CS8655), null compared with what is never null (CS0472, CS8073, CS0464, CS0458), a question about the type of what is no
+         union (CS0183, CS0184), an assignment as a condition (CS0665), an empty statement or switch (CS0642, CS1522), 10l (CS0078), and a
+         Main that is not `static void Main()` (CS0028) -->
+    <WarningsAsErrors>$(WarningsAsErrors);nullable;CS8509;CS8655;CS0472;CS8073;CS0464;CS0458;CS0183;CS0184;CS0665;CS0642;CS1522;CS0078;CS0028</WarningsAsErrors>
+    <!-- For tcs-system.globalconfig -->
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
   </PropertyGroup>
   <ItemGroup>
+    <GlobalAnalyzerConfigFiles Include="$(MSBuildThisFileDirectory)tcs-system.globalconfig" />
     <Compile Include="$(MSBuildThisFileDirectory)*.cs" Link="TinySystem/%(Filename)%(Extension)" Visible="false" />
     <Compile Include="$(MSBuildThisFileDirectory)dotnet/*.cs" Link="TinySystem/dotnet/%(Filename)%(Extension)" Visible="false" />
   </ItemGroup>

@@ -32,9 +32,13 @@ static partial class Texts
     }
 
     /// 位置 `from` から `count` バイトの文字列。
+    /// `count` を書かなければ、終わりまで。
     /// どちらの端も文字の境目でなければ bug である。
-    public static string Slice(this string text, int from, int count) =>
-        count >= 0 ? Part(text, Edge(text, from), Edge(text, from + count) - from) : throw new Exception($"a text of {count} bytes");
+    public static string Slice(this string text, int from, int? count = null)
+    {
+        var size = count ?? text.ByteCount() - from;
+        return size >= 0 ? Part(text, Edge(text, from), Edge(text, from + size) - from) : throw new Exception($"a text of {size} bytes");
+    }
 
     /// 位置 `from` から後ろで、最初の `part` の位置。
     /// なければ `null`。
