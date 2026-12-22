@@ -8,7 +8,7 @@ namespace Bind;
 // that place; what is inside of them has been read already, so nothing is ever read twice.
 record struct Operand(Place At, OperandForm Form);
 union OperandForm(Typed, NullOperand, CharacterOperand, ListOperand, TupleOperand, ChoiceOperand, SwitchOperand, NoResult, Failed);
-record struct Typed(TypeId Type, Expression Code, Constant? Constant);
+record struct Typed(TypeId Type, Expression Code, Constant? Constant, bool IsSmall = false); // IsSmall: an int out of a switch that gives only what becomes a byte
 record struct NullOperand();
 record struct CharacterOperand(int Number); // 'a'
 record struct ListOperand(List<ListPart> Parts); // [a, .. b]

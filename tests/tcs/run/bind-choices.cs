@@ -9,6 +9,9 @@ union Outer(Pet, string);
 record struct Cell(int X, float Y = 2.5f, int? Z = null, string Name = "cell", Side Side = Side.Right);
 enum Side { Left, Right }
 
+static class OfInt { public static string Kind(this int n) => "int"; }
+static class OfByte { public static string Kind(this byte n) => "byte"; }
+
 static class Program
 {
     static int calls = 0;
@@ -67,6 +70,13 @@ static class Program
         }
         Console.WriteLine(Size(1 switch { 1 => 3, _ => 4 }));
         Console.WriteLine(Show(2 switch { 1 => 3, _ => 4 }));
+        // An int by itself, and a byte where one is wanted.
+        var small = (byte)7;
+        byte? none = null;
+        byte one = calls switch { 0 => 200, _ => 2 switch { 1 => small, _ => 3 } };
+        List<byte> bytes = [calls switch { 0 => 1, _ => small }, one];
+        Console.WriteLine($"{one} {bytes.Select(x => $"{x}").Join(" ")} {(none ?? (calls switch { 0 => 1, _ => small })).Kind()} {(none ?? (calls switch { 0 => 1, _ => 256 })).Kind()}");
+        Console.WriteLine($"{(calls switch { 0 => 1, _ => small }).Kind()} {(none ?? calls).Kind()} {(none ?? 5).Kind()} {(none ?? 256).Kind()}");
     }
 
     static void Missing()

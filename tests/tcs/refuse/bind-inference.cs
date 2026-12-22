@@ -78,6 +78,8 @@ static class Tools
         int b5 = isOpen ? n : l; //! long
         byte b6 = isOpen ? 1 : 2; //! byte
         byte b7 = isOpen ? b : 2; //! byte
+        byte b7a = n switch { 1 => b, _ => 256 }; //! byte
+        byte b7b = n switch { 1 => b, _ => n }; //! byte
         string b8 = isOpen ? text : n; //! int
         List<int> b9 = isOpen ? [1] : ["a"]; //! string
         int c1 = isOpen ? throw new Exception("a") : text; //! string

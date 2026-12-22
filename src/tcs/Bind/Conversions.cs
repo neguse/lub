@@ -77,9 +77,9 @@ static class Conversions
 
     // A constant of the kind int that fits becomes a byte.
     static bool IsSmall(Typed typed, TypeId to) =>
-        to == Types.Byte && typed.Type == Types.Int && typed.Constant is { } value && Numbers.Fits(value, NumberKind.Byte);
+        to == Types.Byte && typed.Type == Types.Int && (typed.IsSmall || typed.Constant is { } value && Numbers.Fits(value, NumberKind.Byte));
 
-    static bool CanBranch(BodyReader body, Branch branch, TypeId to) => branch switch
+    public static bool CanBranch(BodyReader body, Branch branch, TypeId to) => branch switch
     {
         Operand operand => Can(body, operand, to),
         StopBranch => true,
@@ -141,7 +141,7 @@ static class Conversions
             var literal = Numbers.Literal(Numbers.Change(value, kind), inside);
             return inside == to ? literal : new NewCase(1, literal, to);
         }
-        if (CanChange(body.Contents, typed.Type, to)) return Change(body, at, typed.Code, typed.Type, to);
+        if (IsSmall(typed, inside) || CanChange(body.Contents, typed.Type, to)) return Change(body, at, typed.Code, typed.Type, to);
         if (typed.Constant != null && inside == Types.Byte && typed.Type == Types.Int) return Wrong(body, at, "this number does not fit into a byte");
         if (typed.Constant != null && inside == Types.Float && typed.Type == Types.Double) return Wrong(body, at, "a double does not become a float by itself; write f behind the number");
         return Wrong(body, at, WhyNot(body, typed.Type, to));

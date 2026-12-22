@@ -29,9 +29,9 @@ static class Choices
     {
         if (HasFailed(choice.Branches)) return Operands.Fail(at);
         if (AreCharacters(choice.Branches)) return FailCharacters(body, ValuesOf(choice.Branches)[0].At);
-        return Conversions.Common(body, ValuesOf(choice.Branches)) is { } type
-            ? Operands.Of(at, type, FinishSwitch(body, at, choice, type))
-            : new Operand(at, choice);
+        if (Conversions.Common(body, ValuesOf(choice.Branches)) is not { } type) return new Operand(at, choice);
+        if (type == TypeTable.Unknown) return Operands.Fail(at);
+        return new Operand(at, new Typed(type, FinishSwitch(body, at, choice, type), null, choice.Branches.All(branch => Conversions.CanBranch(body, branch, Types.Byte))));
     }
 
     static bool HasFailed(List<Branch> branches) => ValuesOf(branches).Any(value => value.Form is Failed);
