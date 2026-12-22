@@ -9,13 +9,14 @@ using Pack;
 namespace VmTests;
 
 // tcs-vm-tests rules <root of the repository> <folder>
+// tcs-vm-tests debug <root> <folder>
 // tcs-vm-tests rows <root> <folder> [--edits n] [--rows n] [--seed n] [part of a name]
 // tcs-vm-tests measure <root> <folder>
 //
-// Writes files for reload.c and measure.c: a program, and what each edit makes of it. For each step there is a line `step <bytes> <bytes>` and behind it a
+// Writes files for reload.c, debug.c and measure.c: a program, and what each edit makes of it. For each step there is a line `step <bytes> <bytes>` and behind it a
 // Patch that fits the program of the step before (Kept.cs), and one that holds everything.
 //
-// `rules` takes tests/tcs/vm/rules/*.txt. `rows` takes the programs in worlds and in tests/tcs/run through random edits
+// `rules` takes tests/tcs/vm/rules/*.txt, and `debug` tests/tcs/vm/debug/*.txt. `rows` takes the programs in worlds and in tests/tcs/run through random edits
 // (tests/tcs/live/Edits.cs). `measure` makes one edit of each kind in a program of the size of tcs, and takes it back.
 static class Steps
 {
@@ -26,6 +27,7 @@ static class Steps
         return arguments[0] switch
         {
             "rules" => Rules(root, folder),
+            "debug" => Debug(root, folder),
             "rows" => Rows(root, folder, arguments[3..]),
             "measure" => Measure(root, folder),
             _ => throw new ArgumentException(arguments[0]),
@@ -39,9 +41,22 @@ static class Steps
     // `again: <why>`.
     static int Rules(string root, string folder)
     {
-        var system = Library(root);
+        return Cases(Library(root), Path.Combine(root, "tests", "tcs", "vm", "rules"), folder, parts =>
+            parts.Length == 4 ? ([.. parts[..2].Select(text => $"namespace Cave;\n{text}")], parts[2] + parts[3]) : null);
+    }
+
+    // The same with debug/*.txt, but `----` stands between the programs, each an edit of the one before, and in front of what debug.c is to do and
+    // writes then.
+    static int Debug(string root, string folder)
+    {
+        var debug = Path.Combine(root, "tests", "tcs", "vm", "debug");
+        return Cases(Library(root, Files(debug, "*.ref.cs")), debug, folder, parts => parts.Length > 1 ? (parts[..^1], parts[^1]) : null);
+    }
+
+    static int Cases(Doc[] system, string from, string folder, Func<string[], (string[] Programs, string Expected)?> read)
+    {
         var refused = 0;
-        foreach (var path in Files(Path.Combine(root, "tests", "tcs", "vm", "rules"), "*.txt"))
+        foreach (var path in Files(from, "*.txt"))
         {
             var number = 0;
             foreach (var one in File.ReadAllText(path).Split("==== ").Skip(1))
@@ -49,17 +64,17 @@ static class Steps
                 var name = $"{Path.GetFileNameWithoutExtension(path)}-{++number:D2}";
                 var title = one[..one.IndexOf('\n')];
                 var parts = one[(title.Length + 1)..].Split("----\n");
-                if (parts.Length != 4) throw new FormatException($"{name} has {parts.Length} parts");
+                if (read(parts) is not var (programs, expected)) throw new FormatException($"{name} has {parts.Length} parts");
                 var writer = new Writer(Path.Combine(folder, name + ".steps"));
-                foreach (var text in parts[..2])
+                foreach (var text in programs)
                 {
-                    var file = new Doc(system.Length, "Cave.cs", false, $"namespace Cave;\n{text}");
+                    var file = new Doc(system.Length, "Cave.cs", false, text);
                     if (writer.Add([.. system, file])) continue;
                     Console.Error.WriteLine($"{name} ({title}): {writer.Why}");
                     refused++;
                 }
                 writer.Close();
-                File.WriteAllText(Path.Combine(folder, name + ".expected"), parts[2] + parts[3]);
+                File.WriteAllText(Path.Combine(folder, name + ".expected"), expected);
                 File.WriteAllText(Path.Combine(folder, name + ".title"), title);
             }
         }
