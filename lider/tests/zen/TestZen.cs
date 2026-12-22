@@ -8,35 +8,27 @@ using LiderEditor;
 
 class TestZen : IGame
 {
-    Lider lider = new Lider { };
+    LiderTest lider = new LiderTest { };
     int frames = 0;
-    bool failed = false;
 
     public void Init()
     {
-        TestInit();
-        lider.Init();
-        // Check in the overlay layout (code windows lined up in a horizontal row on the cylindrical screen in space)
-        _ = Lider.Arrange(Lider.Overlay);
+        lider.Init(1280, 720, overlay: true);
     }
 
     public void Frame(float dt)
     {
+        Test.CheckError();
         TestFrame(dt);
         lider.Frame(dt);
     }
 
-    static void TestInit()
-    {
-        App.Config(new ConfigOptions { Width = 1280, Height = 720 });
-    }
-
     void TestFrame(float dt)
     {
-        if (failed)
+        if (Test.Failed)
             return;
         frames++;
-        var w = Lider.Work ?? throw new Exception("no work");
+        var w = lider.Work();
         var path = Options.TestFile;
         if (frames == 2)
             w.FocusOn(path);
@@ -48,8 +40,7 @@ class TestZen : IGame
         }
         // After lider places the 2 windows, advance 1 second until the windows finish expanding (do not rely on the progress made by the heavy frame that opened them)
         if (frames == 6)
-            for (var i = 0; i < 60; i++)
-                Lider.Animate(w, 1.0f / 60);
+            lider.Animate(60);
         if (frames < 8)
             return;
         var other = w.Windows()[1];
@@ -57,81 +48,56 @@ class TestZen : IGame
         if (frames == 8)
         {
             w.FocusWindow = window;
-            Check(window.PxW == PanelView.BasePxW, $"the width at first: {window.PxW}");
-            Alt(Keys.PageUp);
-            Check(window.WidthPx == PanelView.BasePxW + 64, $"Alt+Shift+PageUp: {window.WidthPx}");
-            Check(other.WidthPx == PanelView.BasePxW, $"the neighbor changed: {other.WidthPx}");
+            Test.Check(window.PxW == PanelView.BasePxW, $"the width at first: {window.PxW}");
+            lider.Press(Key.PageUp, KeyMods.Alt | KeyMods.Shift);
+            Test.Check(window.WidthPx == PanelView.BasePxW + 64, $"Alt+Shift+PageUp: {window.WidthPx}");
+            Test.Check(other.WidthPx == PanelView.BasePxW, $"the neighbor changed: {other.WidthPx}");
         }
         if (frames == 10)
         {
-            Check(window.PxW == PanelView.BasePxW + 64 && Lider.Panel(window).PxW == window.PxW, $"the panel width: {Lider.Panel(window).PxW}");
-            Check(Longest(window.Code().ViewId(), window.PxW) > PanelView.BasePxW, "the long line is cut at the old width");
+            Test.Check(window.PxW == PanelView.BasePxW + 64 && lider.Panel(window).PxW == window.PxW, $"the panel width: {lider.Panel(window).PxW}");
+            Test.Check(Longest(window.Code().ViewId(), window.PxW) > PanelView.BasePxW, "the long line is cut at the old width");
             // Drag the right edge
             var scale = window.Scale;
-            var angle = Lider.WindowAngle(w, window);
+            var angle = lider.WindowAngle(window);
             var right = angle + (window.UnscaledSize().X * scale * 0.5f + 0.005f) / Space.R;
-            var ray = new Ray(new Vec3(0, 0, 0), Space.At(right, Lider.WindowY(w, window), Space.R));
-            var edge = Lider.EdgeAt(w, window, ray);
-            Check((edge & 1) != 0, $"the right edge is not found: {edge}");
+            var ray = Space.At(right, lider.WindowY(window), Space.R);
+            var edge = lider.EdgeAt(window, ray);
+            Test.Check((edge & 1) != 0, $"the right edge is not found: {edge}");
             var before = window.WidthPx;
-            Lider.StartEdge(window, 1);
-            Lider.DragEdge(w, new Ray(new Vec3(0, 0, 0), Space.At(right + 0.1f / Space.R, Lider.WindowY(w, window), Space.R)));
-            Lider.EndEdge();
-            Check(window.WidthPx > before, $"dragging did not widen: {before} -> {window.WidthPx}");
+            lider.StartEdge(window, 1);
+            lider.DragEdge(Space.At(right + 0.1f / Space.R, lider.WindowY(window), Space.R));
+            lider.EndEdge();
+            Test.Check(window.WidthPx > before, $"dragging did not widen: {before} -> {window.WidthPx}");
             window.Resize(1, 1);
-            Check(window.WidthPx == Window.MinPxW && window.HeightPx == Window.MinPxH, $"no lower limit: {window.WidthPx}");
+            Test.Check(window.WidthPx == Window.MinPxW && window.HeightPx == Window.MinPxH, $"no lower limit: {window.WidthPx}");
             window.Resize(900, PanelView.BasePxH);
         }
         if (frames == 12)
-            Press();
+            lider.Press(Key.Enter, KeyMods.Alt);
         if (frames == 16)
         {
-            Check(window.PxW > 900, $"F11 did not widen the window: {window.PxW}");
-            Check(window.WidthPx == 900, $"F11 changed the chosen width: {window.WidthPx}");
-            Check(other.PxW == PanelView.BasePxW, $"F11 widened the neighbor: {other.PxW}");
-            Press();
+            Test.Check(window.PxW > 900, $"F11 did not widen the window: {window.PxW}");
+            Test.Check(window.WidthPx == 900, $"F11 changed the chosen width: {window.WidthPx}");
+            Test.Check(other.PxW == PanelView.BasePxW, $"F11 widened the neighbor: {other.PxW}");
+            lider.Press(Key.Enter, KeyMods.Alt);
         }
         if (frames == 20)
         {
-            Check(window.PxW == 900, $"F11 did not restore: {window.PxW}");
-            if (!failed)
-            {
-                Console.WriteLine("PASS");
-                App.Quit(0);
-            }
+            Test.Check(window.PxW == 900, $"F11 did not restore: {window.PxW}");
+            Test.Pass();
         }
-    }
-
-    void Alt(int key)
-    {
-        lider.OnEvent(new KeyDownEvent(key, Keys.ModAlt | Keys.ModShift, 0, 0));
-        lider.OnEvent(new KeyUpEvent(key, 0, 0, 0));
     }
 
     // Make it visible down to the last line, and measure the right edge of the draw commands
     static float Longest(int id, int pxW)
     {
-        EditorHost.ScrollToLine(id, 90);
-        var n = EditorHost.Draw(id, pxW, PanelView.BasePxH);
+        Ed.ScrollToLine(id, 90);
+        var n = Ed.Draw(id, pxW, PanelView.BasePxH);
         var right = 0f;
         for (var i = 0; i < n; i++)
-            if (EditorHost.CmdKind(i) == 2)
-                right = Math.Max(right, EditorHost.CmdX(i) + EditorHost.CmdW(i));
+            if (Ed.CmdKind(i) == Ed.Glyphs)
+                right = Math.Max(right, Ed.CmdX(i) + Ed.CmdW(i));
         return right;
-    }
-
-    void Press()
-    {
-        lider.OnEvent(new KeyDownEvent(Keys.Return, Keys.ModAlt, 0, 0));
-        lider.OnEvent(new KeyUpEvent(Keys.Return, 0, 0, 0));
-    }
-
-    void Check(bool ok, string message)
-    {
-        if (ok || failed)
-            return;
-        failed = true;
-        Console.WriteLine($"FAIL {message}");
-        App.Quit(1);
     }
 }

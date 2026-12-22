@@ -9,39 +9,30 @@ using LiderEditor;
 
 class TestLiveLine : IGame
 {
-    Lider lider = new Lider { };
+    LiderTest lider = new LiderTest { };
     int frames = 0;
-    bool failed = false;
 
     public void Init()
     {
-        TestInit();
-        lider.Init();
+        lider.Init(320, 180);
     }
 
     public void Frame(float dt)
     {
+        Test.CheckError();
         TestFrame(dt);
         lider.Frame(dt);
-    }
-
-    static void TestInit()
-    {
-        App.Config(new ConfigOptions { Width = 320, Height = 180 });
     }
 
     void TestFrame(float dt)
     {
         frames++;
-        if (failed || frames != 3)
+        if (Test.Failed || frames != 3)
             return;
-        Lider.FocusGame();
+        lider.FocusGame();
         CheckMatch();
         CheckDocument();
-        if (failed)
-            return;
-        Console.WriteLine("PASS");
-        App.Quit(0);
+        Test.Pass();
     }
 
     void CheckMatch()
@@ -55,7 +46,7 @@ class TestLiveLine : IGame
 
         // Between versions made of lines of only a few kinds, whether the mapping is correct and the largest
         var seed = 1;
-        for (var round = 0; round < 200 && !failed; round++)
+        for (var round = 0; round < 200 && !Test.Failed; round++)
         {
             List<string> before = [];
             List<string> after = [];
@@ -80,51 +71,50 @@ class TestLiveLine : IGame
             {
                 if (map[i] < 0)
                     continue;
-                Check(map[i] > last && after[i] == before[map[i]], $"round {round}: line {i} is matched to {map[i]}");
+                Test.Check(map[i] > last && after[i] == before[map[i]], $"round {round}: line {i} is matched to {map[i]}");
                 last = map[i];
                 count++;
             }
-            Check(count == Lcs(before, after), $"round {round}: matched {count} lines, want {Lcs(before, after)}");
+            Test.Check(count == Lcs(before, after), $"round {round}: matched {count} lines, want {Lcs(before, after)}");
         }
     }
 
     void CheckDocument()
     {
         var text = MonoText.Make("test_liveline_mono", "data/UDEVGothic-Regular.ttf", 15);
-        Document.Boot(text.CellW, text.LineH);
-        var doc = Document.Open(Options.TestFile) ?? throw new Exception("no open");
+        var doc = Ed.OpenFile(Options.TestFile, text);
         // Lines 8 and 9 (1-based) of the live version are Hp = 1 and Hp = 2
         var log = new TraceLog { };
         log.Take();
         log.Hit("Target.cs:8");
         log.Value("Target.cs:8:9:Hp", "1");
         log.Value("Target.cs:9:9:Hp", "2");
-        Check(Shown(doc, log, 8) == "1" && Shown(doc, log, 9) == "2", $"values before editing are {Shown(doc, log, 8)} and {Shown(doc, log, 9)}");
+        Test.Check(Shown(doc, log, 8) == "1" && Shown(doc, log, 9) == "2", $"values before editing are {Shown(doc, log, 8)} and {Shown(doc, log, 9)}");
 
         // Add one line below the '{' of Step: Hp = 1 becomes line 9 and Hp = 2 becomes line 10
         doc.MoveTo(6, doc.Text(6).ByteCount());
         doc.Type("\n        var x = 0;");
-        EditorHost.Step();
-        Check(doc.Text(8) == "        Hp = 1;", $"line 9 is {doc.Text(8)}");
-        Check(doc.LineChanged(7), "the added line 8 is not changed");
-        Check(!doc.LineChanged(8) && !doc.LineChanged(9) && !doc.LineChanged(10), "lines below the added line are changed");
-        Check(doc.LiveLine(8) == 7 && doc.LiveLine(10) == 9, $"line 9 is live line {doc.LiveLine(8)}, want 7");
-        Check(Shown(doc, log, 8) == "", $"the added line 8 shows {Shown(doc, log, 8)}");
-        Check(Shown(doc, log, 9) == "1" && Shown(doc, log, 10) == "2", $"values after adding are {Shown(doc, log, 9)} and {Shown(doc, log, 10)}");
-        Check(PanelView.AgeAt(doc, log, 9) == 0 && PanelView.AgeAt(doc, log, 8) == -1, "the hit line 8 did not follow to line 9");
+        Ed.Step();
+        Test.Check(doc.Text(8) == "        Hp = 1;", $"line 9 is {doc.Text(8)}");
+        Test.Check(doc.LineChanged(7), "the added line 8 is not changed");
+        Test.Check(!doc.LineChanged(8) && !doc.LineChanged(9) && !doc.LineChanged(10), "lines below the added line are changed");
+        Test.Check(doc.LiveLine(8) == 7 && doc.LiveLine(10) == 9, $"line 9 is live line {doc.LiveLine(8)}, want 7");
+        Test.Check(Shown(doc, log, 8) == "", $"the added line 8 shows {Shown(doc, log, 8)}");
+        Test.Check(Shown(doc, log, 9) == "1" && Shown(doc, log, 10) == "2", $"values after adding are {Shown(doc, log, 9)} and {Shown(doc, log, 10)}");
+        Test.Check(PanelView.AgeAt(doc, log, 9) == 0 && PanelView.AgeAt(doc, log, 8) == -1, "the hit line 8 did not follow to line 9");
 
         // Rewrite Hp = 2: no value is shown on that line
         doc.MoveTo(9, doc.Text(9).ByteCount() - 1);
         doc.Type("0");
-        EditorHost.Step();
-        Check(doc.Text(9) == "        Hp = 20;", $"line 10 is {doc.Text(9)}");
-        Check(doc.LineChanged(9) && Shown(doc, log, 10) == "", $"the changed line 10 shows {Shown(doc, log, 10)}");
-        Check(Shown(doc, log, 9) == "1", $"the untouched line 9 shows {Shown(doc, log, 9)}");
+        Ed.Step();
+        Test.Check(doc.Text(9) == "        Hp = 20;", $"line 10 is {doc.Text(9)}");
+        Test.Check(doc.LineChanged(9) && Shown(doc, log, 10) == "", $"the changed line 10 shows {Shown(doc, log, 10)}");
+        Test.Check(Shown(doc, log, 9) == "1", $"the untouched line 9 shows {Shown(doc, log, 9)}");
 
         // When a reload is applied, the text becomes the live version as it is
         doc.Save();
-        doc.Reloaded();
-        Check(doc.LiveLine(9) == 9 && !doc.LineChanged(7) && !doc.LineChanged(9), "lines are still changed after the reload");
+        _ = doc.Reloaded();
+        Test.Check(doc.LiveLine(9) == 9 && !doc.LineChanged(7) && !doc.LineChanged(9), "lines are still changed after the reload");
     }
 
     // Value shown on line line (1-based) of the window ("" if none)
@@ -158,15 +148,6 @@ class TestLiveLine : IGame
         var ok = got.Count == want.Count;
         for (var i = 0; ok && i < got.Count; i++)
             ok = got[i] == want[i];
-        Check(ok, $"{what}: got [{got.Select(item => $"{item}").Join(",")}], want [{want.Select(item => $"{item}").Join(",")}]");
-    }
-
-    void Check(bool ok, string message)
-    {
-        if (ok || failed)
-            return;
-        failed = true;
-        Console.WriteLine($"FAIL {message}");
-        App.Quit(1);
+        Test.Check(ok, $"{what}: got [{got.Select(item => $"{item}").Join(",")}], want [{want.Select(item => $"{item}").Join(",")}]");
     }
 }

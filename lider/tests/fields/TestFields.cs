@@ -17,7 +17,7 @@ using LiderEditor;
 
 class TestFields : IGame
 {
-    Lider lider = new Lider { };
+    LiderTest lider = new LiderTest { };
     FieldValues fields = new FieldValues { };
     List<Declaration> decls = [
         new Declaration { Name = "Depot.Limit", Line = 0, Const = true },
@@ -30,48 +30,40 @@ class TestFields : IGame
         new Declaration { Name = "Mote", Line = 6, IsType = true },
     ];
     int frames = 0;
-    bool failed = false;
     // The stage being checked, and the frame where counting started for that stage (the frame where the game's change was seen, or where the stage was entered; 0 if not yet)
     int stage = 0;
     int seenAt = 0;
-    // Depot.Ticks and GameApp.Frames of the first frame
+    // Depot.Ticks and lider.GameFrames() of the first frame
     float firstTicks = 0;
     int firstGame = 0;
 
     public void Init()
     {
-        TestInit();
-        lider.Init();
-        // Check in the overlay layout (code windows lined up in a horizontal row on the cylindrical screen in space)
-        _ = Lider.Arrange(Lider.Overlay);
+        lider.Init(320, 180, overlay: true);
     }
 
     public void Frame(float dt)
     {
+        Test.CheckError();
         TestFrame(dt);
         lider.Frame(dt);
-    }
-
-    static void TestInit()
-    {
-        App.Config(new ConfigOptions { Width = 320, Height = 180 });
     }
 
     void TestFrame(float dt)
     {
         // Wait for the game build and for the game to place the first instance
-        if (failed || GameApp.Frames == 0 || (frames == 0 && Count() != 3))
+        if (Test.Failed || lider.GameFrames() == 0 || (frames == 0 && Count() != 3))
             return;
         frames++;
         if (frames > 900)
         {
-            Check(false, $"stage {stage} did not finish: {Count()} motes");
+            Test.Check(false, $"stage {stage} did not finish: {Count()} motes");
             return;
         }
         // The frame where the order shift was seen is checked before the next search (Refresh)
         if (stage == 0 && frames > 1 && Count() == 2)
         {
-            Check(Mote5() == "5:12", $"the selection read another instance before rediscovering: {Mote5()}");
+            Test.Check(Mote5() == "5:12", $"the selection read another instance before rediscovering: {Mote5()}");
             Next();
             seenAt = frames;
         }
@@ -79,52 +71,52 @@ class TestFields : IGame
         var shown = fields.For(decls, 1, 100);
         if (frames == 1)
         {
-            firstTicks = float.Parse(shown[1].Text);
-            firstGame = GameApp.Frames;
-            Check(Texts(shown) == $"2:0 3:{shown[1].Text} 4:7 7:{Tag(0)} {Tag(1)} {Tag(2)}", $"got {Texts(shown)}");
-            Check(Texts(fields.For(decls, 4, 4)) == "4:7", $"lines out of the range are shown: {Texts(fields.For(decls, 4, 4))}");
+            firstTicks = (float)(shown[1].Text.ToIntOrNull() ?? -1);
+            firstGame = lider.GameFrames();
+            Test.Check(Texts(shown) == $"2:0 3:{shown[1].Text} 4:7 7:{Tag(0)} {Tag(1)} {Tag(2)}", $"got {Texts(shown)}");
+            Test.Check(Texts(fields.For(decls, 4, 4)) == "4:7", $"lines out of the range are shown: {Texts(fields.For(decls, 4, 4))}");
             fields.Toggle("Mote", Id(1));
-            Check(Mote5() == "5:11", $"Toggle: {Mote5()}");
-            Check(Marks() == $"7:{Tag(0)} [{Tag(1)}] {Tag(2)}", $"the selected mark: {Marks()}");
+            Test.Check(Mote5() == "5:11", $"Toggle: {Mote5()}");
+            Test.Check(Marks() == $"7:{Tag(0)} [{Tag(1)}] {Tag(2)}", $"the selected mark: {Marks()}");
             fields.Toggle("Mote", Id(1));
-            Check(Mote5() == "", $"Toggle did not clear: {Mote5()}");
+            Test.Check(Mote5() == "", $"Toggle did not clear: {Mote5()}");
             fields.Select("Depot.Motes[2].Hp");
-            Check(Mote5() == "5:12", $"Select: {Mote5()}");
-            Check(fields.For(decls, 8, 8)[0].History == null, "a string has a history");
+            Test.Check(Mote5() == "5:12", $"Select: {Mote5()}");
+            Test.Check(fields.For(decls, 8, 8)[0].History == null, "a string has a history");
             fields.Select("Depot.Ticks");
-            Check(Mote5() == "5:12", "Select of a static changed the instance");
+            Test.Check(Mote5() == "5:12", "Select of a static changed the instance");
             return;
         }
         // After the next search (searched again every 15 frames): it keeps pointing at the same instance
         if (stage == 1 && frames == seenAt + 16)
         {
-            Check(Mote5() == "5:12", $"the selection did not follow the instance: {Mote5()}");
-            Check(Marks() == $"7:{Tag(0)} [{Tag(1)}]", $"the marks after the shift: {Marks()}");
+            Test.Check(Mote5() == "5:12", $"the selection did not follow the instance: {Mote5()}");
+            Test.Check(Marks() == $"7:{Tag(0)} [{Tag(1)}]", $"the marks after the shift: {Marks()}");
             // The frames before the order shift also hold the values of the same instance (Hp 12), not of the former [1] (Hp 11)
             // The list has one entry per frame the game advanced since showing started
-            var sampled = GameApp.Frames - firstGame + 1;
+            var sampled = lider.GameFrames() - firstGame + 1;
             var movedOrNull = fields.For(decls, 5, 5)[0].History;
-            Check(movedOrNull is { } m && m.Count == sampled, $"the history of the instance has {(movedOrNull is { } movedNow ? movedNow.Count : -1)} values, want {sampled}");
+            Test.Check(movedOrNull is { } m && m.Count == sampled, $"the history of the instance has {(movedOrNull is { } movedNow ? movedNow.Count : -1)} values, want {sampled}");
             if (movedOrNull is { } moved)
                 foreach (var hp in moved)
-                    Check(hp == 12, $"the history read another instance: {hp}");
+                    Test.Check(hp == 12, $"the history read another instance: {hp}");
             // Ticks increases by 1 every frame, so the list runs continuously from the first seen value to the current value
             var ticksOrNull = shown[1].History;
-            Check(ticksOrNull is { } ticks && ticks.Count == sampled && ticks[0] == firstTicks, $"the history of Ticks has {(ticksOrNull is { } t ? t.Count : -1)} values, want {sampled} from {firstTicks}");
+            Test.Check(ticksOrNull is { } ticks && ticks.Count == sampled && ticks[0] == firstTicks, $"the history of Ticks has {(ticksOrNull is { } t ? t.Count : -1)} values, want {sampled} from {firstTicks}");
             CheckTicks(shown[1]);
             Next();
         }
         // When the game removes the selected instance (Hp 12), one remains
         else if (stage == 2 && Waited(1))
         {
-            Check(Mote5() == "5:11" && Marks() == "", $"the only instance left is not shown plainly: {Mote5()} {Marks()}");
+            Test.Check(Mote5() == "5:11" && Marks() == "", $"the only instance left is not shown plainly: {Mote5()} {Marks()}");
             Next();
         }
         // Even if the game adds an instance, the selection does not move to another instance
         else if (stage == 3 && Waited(2))
         {
-            Check(Mote5() == "" && Marks() == $"7:{Tag(0)} {Tag(1)}", $"the selection moved to another instance: {Mote5()} {Marks()}");
-            var work = Lider.Work ?? throw new Exception("no work");
+            Test.Check(Mote5() == "" && Marks() == $"7:{Tag(0)} {Tag(1)}", $"the selection moved to another instance: {Mote5()} {Marks()}");
+            var work = lider.Work();
             work.FocusOn($"{Options.Root}/game/Game.cs");
             Next();
             seenAt = frames;
@@ -133,7 +125,7 @@ class TestFields : IGame
         else if (stage == 4 && frames == seenAt + 2)
         {
             for (var i = 0; i < 60; i++)
-                Lider.Animate(Lider.Work ?? throw new Exception("no work"), 1.0f / 60);
+                lider.Animate();
         }
         else if (stage == 4 && frames == seenAt + 17)
         {
@@ -143,27 +135,23 @@ class TestFields : IGame
         // Frame where the game was seen changing Calm
         else if (stage == 5 && shown[0].Text == "1")
         {
-            Check(shown[0].Glow > 0.8f, $"a value that changed after a while does not glow: {shown[0].Glow}");
-            Check(shown[1].Glow == 0, "a value that changes every frame glows");
-            Check(shown[2].Glow == 0, "a value that did not change glows");
+            Test.Check(shown[0].Glow > 0.8f, $"a value that changed after a while does not glow: {shown[0].Glow}");
+            Test.Check(shown[1].Glow == 0, "a value that changes every frame glows");
+            Test.Check(shown[2].Glow == 0, "a value that did not change glows");
             // Up to TraceLog.Fade values are kept
-            Check(shown[1].History is { } history && history.Count == TraceLog.Fade, $"the history of Ticks is not capped at {TraceLog.Fade}");
+            Test.Check(shown[1].History is { } history && history.Count == TraceLog.Fade, $"the history of Ticks is not capped at {TraceLog.Fade}");
             CheckTicks(shown[1]);
             Next();
         }
         else if (stage == 6 && Waited(6))
         {
-            Check(Marks() == $"7:{Tag(0)} {Tag(1)} {Tag(2)} {Tag(3)} … 全 6 個", $"over 4: {Marks()}");
+            Test.Check(Marks() == $"7:{Tag(0)} {Tag(1)} {Tag(2)} {Tag(3)} … 全 6 個", $"over 4: {Marks()}");
             fields.Toggle("Mote", Id(3));
             fields.NextPage("Mote");
-            Check(Marks() == $"7:{Tag(4)} [{Tag(3)}] … 全 6 個", $"the next page: {Marks()}");
+            Test.Check(Marks() == $"7:{Tag(4)} [{Tag(3)}] … 全 6 個", $"the next page: {Marks()}");
             fields.NextPage("Mote");
-            Check(Marks() == $"7:{Tag(0)} {Tag(1)} {Tag(2)} [{Tag(3)}] … 全 6 個", $"the page did not wrap: {Marks()}");
-            if (!failed)
-            {
-                Console.WriteLine("PASS");
-                App.Quit(0);
-            }
+            Test.Check(Marks() == $"7:{Tag(0)} {Tag(1)} {Tag(2)} [{Tag(3)}] … 全 6 個", $"the page did not wrap: {Marks()}");
+            Test.Pass();
         }
     }
 
@@ -189,26 +177,26 @@ class TestFields : IGame
     {
         if (ticks.History is not { } h || h.Count == 0)
         {
-            Check(false, "Ticks has no history");
+            Test.Check(false, "Ticks has no history");
             return;
         }
-        Check(h[h.Count - 1] == float.Parse(ticks.Text), $"the history of Ticks ends at {h[h.Count - 1]}, shown {ticks.Text}");
+        Test.Check(h[h.Count - 1] == (ticks.Text.ToIntOrNull() ?? -1), $"the history of Ticks ends at {h[h.Count - 1]}, shown {ticks.Text}");
         for (var i = 1; i < h.Count; i++)
-            Check(h[i] == h[i - 1] + 1, $"the history of Ticks is not consecutive at {i}: {h[i - 1]} {h[i]}");
+            Test.Check(h[i] == h[i - 1] + 1, $"the history of Ticks is not consecutive at {i}: {h[i - 1]} {h[i]}");
     }
 
     // Number of instances in the game's Depot.Motes
-    static int Count()
+    int Count()
     {
-        return GameApp.Inspect("Depot.Motes", 0, 100).Count;
+        return lider.Values("Depot.Motes").Count;
     }
 
     // Press the first marker on the class Mote line of lider's window
     void PressMark()
     {
-        var w = Lider.Work ?? throw new Exception("no work");
-        var window = w.FocusWindow ?? throw new Exception("no focus window");
-        var panel = Lider.Panel(window);
+        var w = lider.Work();
+        var window = lider.FocusWindow();
+        var panel = lider.Panel(window);
         FieldMark? markOrNull = null;
         var row = 0;
         foreach (var f in panel.Fields)
@@ -217,20 +205,20 @@ class TestFields : IGame
                 markOrNull = f.Marks[0];
                 row = f.Line;
             }
-        Check(markOrNull is { } m && m.Text == Tag(0), "the window does not show the mark");
+        Test.Check(markOrNull is { } m && m.Text == Tag(0), "the window does not show the mark");
         if (markOrNull is not { } mark)
             return;
-        Check(mark.X1 > mark.X0, "the mark has no place");
+        Test.Check(mark.X1 > mark.X0, "the mark has no place");
         var px = (mark.X0 + mark.X1) * 0.5f;
-        var py = EditorHost.LineY(window.Code().ViewId(), row) + EditorHost.LineHeight(window.Code().ViewId()) * 0.5f;
-        Check(panel.MarkAt(px, py) == mark, "MarkAt does not find the mark");
-        var a = Lider.WindowAngle(w, window) + (px / PanelView.BasePxW - 0.5f) * PanelView.BaseW * window.Scale / Space.R;
+        var py = Ed.LineY(window.Code().ViewId(), row) + Ed.LineHeight(window.Code().ViewId()) * 0.5f;
+        Test.Check(panel.MarkAt(px, py) == mark, "MarkAt does not find the mark");
+        var a = lider.WindowAngle(window) + (px / PanelView.BasePxW - 0.5f) * PanelView.BaseW * window.Scale / Space.R;
         var y = (0.5f - py / PanelView.BasePxH) * PanelView.BaseH * window.Scale;
         var line = window.Code().Doc().Line();
-        Lider.Click(w, new Ray(new Vec3(0, 0, 0), Space.At(a, y, Space.R)), false);
-        Check(window.Code().Doc().Line() == line, "pressing the mark moved the cursor");
-        Check(Lider.Fields.IsSelected("Mote", Id(0)), "pressing the mark did not select the instance");
-        Lider.Fields.Toggle("Mote", Id(0));
+        lider.ClickAlong(Space.At(a, y, Space.R));
+        Test.Check(window.Code().Doc().Line() == line, "pressing the mark moved the cursor");
+        Test.Check(lider.Fields().IsSelected("Mote", Id(0)), "pressing the mark did not select the instance");
+        lider.Fields().Toggle("Mote", Id(0));
     }
 
     string Mote5()
@@ -238,12 +226,12 @@ class TestFields : IGame
         return Texts(fields.For(decls, 5, 5));
     }
 
-    static string Id(int at)
+    string Id(int at)
     {
-        return GameApp.Inspect("Depot.Motes", at, 1)[0].Id;
+        return lider.Values("Depot.Motes")[at].Id;
     }
 
-    static string Tag(int at)
+    string Tag(int at)
     {
         return FieldValues.Tag(Id(at));
     }
@@ -264,14 +252,5 @@ class TestFields : IGame
             s = $"{s}{(s == "" ? "" : " ")}{f.Line}:{f.Text}{marks}";
         }
         return s;
-    }
-
-    void Check(bool ok, string message)
-    {
-        if (ok || failed)
-            return;
-        failed = true;
-        Console.WriteLine($"FAIL {message}");
-        App.Quit(1);
     }
 }

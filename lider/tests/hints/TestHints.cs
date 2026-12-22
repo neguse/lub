@@ -9,24 +9,18 @@ using LiderCore;
 
 class TestHints : IGame
 {
-    Lider lider = new Lider { };
-    bool failed = false;
+    LiderTest lider = new LiderTest { };
 
     public void Init()
     {
-        TestInit();
-        lider.Init();
+        lider.Init(640, 360);
     }
 
     public void Frame(float dt)
     {
+        Test.CheckError();
         TestFrame(dt);
         lider.Frame(dt);
-    }
-
-    static void TestInit()
-    {
-        App.Config(new ConfigOptions { Width = 640, Height = 360 });
     }
 
     void TestFrame(float dt)
@@ -68,16 +62,13 @@ class TestHints : IGame
         screen.Arrange();
         var margin = new Stack { }.Margin;
         var position = a.Position ?? throw new Exception("no position");
-        Near(position.X + 0.5f, 2 - margin, "the first window is not at the right edge");
-        Near(position.Y - 0.25f, -1 + margin, "the first window is not at the bottom edge");
+        Test.Near(position.X + 0.5f, 2 - margin, "the first window is not at the right edge");
+        Test.Near(position.Y - 0.25f, -1 + margin, "the first window is not at the bottom edge");
         var p = b.Position ?? throw new Exception("no position");
-        Near(p.X + 0.3f, 2 - margin, "the second window is not at the right edge");
-        Near(p.Y - 0.1f, position.Y + 0.25f + margin, "the second window is not above the first");
-        Check(a.Size.X == 1 && b.Size.Y == 0.2f, "the layout changed the sizes");
-        if (failed)
-            return;
-        Console.WriteLine("PASS");
-        App.Quit(0);
+        Test.Near(p.X + 0.3f, 2 - margin, "the second window is not at the right edge");
+        Test.Near(p.Y - 0.1f, position.Y + 0.25f + margin, "the second window is not above the first");
+        Test.Check(a.Size.X == 1 && b.Size.Y == 0.2f, "the layout changed the sizes");
+        Test.Pass();
     }
 
     void Expect(HintContext c, string want)
@@ -85,7 +76,7 @@ class TestHints : IGame
         var got = "";
         foreach (var h in HintRules.For(c))
             got = $"{got}{(got == "" ? "" : "|")}{Name(h.Icon)}{(h.Key == "" ? "" : $" {h.Key}")}:{h.Label}";
-        Check(got == want, $"got {got}, want {want}");
+        Test.Check(got == want, $"got {got}, want {want}");
     }
 
     static string Name(HintIcon icon)
@@ -101,20 +92,5 @@ class TestHints : IGame
             case HintIcon.None: return "None";
             default: return "MouseWheel";
         }
-    }
-
-    // Report only the first failure and exit
-    void Near(float got, float want, string message)
-    {
-        Check(Math.Abs(got - want) < 0.001f, $"{message}: {got}, want {want}");
-    }
-
-    void Check(bool cond, string message)
-    {
-        if (cond || failed)
-            return;
-        failed = true;
-        Console.WriteLine($"FAIL {message}");
-        App.Quit(1);
     }
 }
