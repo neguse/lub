@@ -1,5 +1,5 @@
 // The file TestNextError attaches errors to.
-public static class Target
+static class Target
 {
     // 0
     // 1

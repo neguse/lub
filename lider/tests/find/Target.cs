@@ -1,5 +1,5 @@
 // The file TestFind opens and searches in lider.
-public static class Target
+static class Target
 {
     public static int Value()
     {

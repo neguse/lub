@@ -1,66 +1,31 @@
-// Checks that Renderer3d does not keep holding the draw commands of the frame after drawing them in End() (if it kept them until the next frame, the saved copy of the state would keep them alive).
-// Opens ../child/Child.cs with App.Use.
-// It is checked after App.Step, so the Child.Ren seen here is after End().
-using System;
+// Renderer3d lets go of what it was told to draw when the frame is drawn, so that it does not live on in a saved state. ../child/Child.cs draws, and
+// its list is looked at behind App.Step.
 using Lub;
 
-public static class Game
+class Game : IGame
 {
-    static int frame;
-    static bool done;
-
-    static string ChildCsproj()
+    public void Init()
     {
-        // GAME_CS is test/game/Game.cs (the mount test is the directory of the test)
-        var game = Environment.GetEnvironmentVariable("GAME_CS") ?? "";
-        return game.Replace("game/Game.cs", "child/Child.csproj");
+        App.Config(new ConfigOptions { Width = 64, Height = 64 });
     }
 
-    static void Finish(string message, int code)
+    public void Frame(float dt)
     {
-        done = true;
-        Console.WriteLine(message);
-        App.Quit(code);
-    }
-
-    public static void OnInit()
-    {
-        App.Config(new ConfigOpts { Width = 64, Height = 64 });
-    }
-
-    public static void OnFrame(float dt)
-    {
-        if (done)
-            return;
-        var rt = Gfx.UseTexture("child", 64, 64, Gfx.PixelFormat.Rgba8, null, 1, new TextureOpts { Target = true });
-        if (rt == null) return;
-        var child = App.Use("child", ChildCsproj());
-        var ok = App.Step(child, rt, dt);
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { 0, 0, 0, 1 } });
+        var target = Gfx.UseTextureEmpty("child", 64, 64, GfxPixelFormat.Rgba8, new TextureOptions { Target = true });
+        var child = App.Use("child", "test/child/Child.csproj", "");
+        var ran = App.Step(child, target, dt, new StepInput { });
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
         Gfx.EndPass();
-        if (Sys.Seconds() > 120)
-        {
-            Finish("FAIL the opened app never drew", 1);
-            return;
-        }
-        // Step is false while waiting for the build
-        if (!ok) return;
-        frame++;
-        bool drawn = false;
-        foreach (var n in Sys.Inspect("Child", 0, 10, child))
-            if (n.Name == "Drawn" && n.Text != "0")
-                drawn = true;
-        if (!drawn)
-            return;
-        foreach (var n in Sys.Inspect("Child.Ren", 0, 100, child))
-            if (n.Name == "draws")
-            {
-                if (n.Count != 0)
-                    Finish("FAIL Renderer3d kept " + n.Count + " draws after End()", 1);
-                else
-                    Finish("PASS", 0);
-                return;
-            }
-        Finish("FAIL Child.Ren has no draws", 1);
+        if (ran && Text(child, "game(Child)", "drawn") == "0") return;
+        var draws = Text(child, "game(Child).renderer", "draws");
+        Console.WriteLine($"{(ran && draws == "[0]" ? "PASS" : "FAIL")} the draws: {draws}");
+        App.Quit(ran && draws == "[0]" ? 0 : 1);
+    }
+
+    static string Text(AppRef app, string path, string name)
+    {
+        foreach (var node in Sys.Inspect(app, path, 0, 100))
+            if (node.Name == name) return node.Text;
+        return $"no {name}";
     }
 }

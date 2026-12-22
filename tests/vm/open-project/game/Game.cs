@@ -16,6 +16,7 @@ class Game : IGame
     const string Yellow = "new Color(1, 1, ";
 
     int frame = 0;
+    bool failed = false;
     string text = "";
 
     public void Init()
@@ -49,8 +50,8 @@ class Game : IGame
         if (Gfx.TakeRead("edited") is { } ofEdited) Look(ofEdited, false);
         Follow(App.Status(saved), App.Status(edited));
         if (frame != 45) return;
-        Console.WriteLine("PASS");
-        App.Quit();
+        if (!failed) Console.WriteLine("PASS");
+        App.Quit(failed ? 1 : 0);
     }
 
     void Step(AppRef app, string key, float dt)
@@ -88,6 +89,6 @@ class Game : IGame
     void Fail(string message)
     {
         Console.WriteLine($"FAIL {message}");
-        App.Quit(1);
+        failed = true;
     }
 }

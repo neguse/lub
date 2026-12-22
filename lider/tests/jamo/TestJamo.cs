@@ -1,42 +1,33 @@
 // Converts kana to kanji and confirms it with lub's Lubx.Jamo (kana-kanji conversion).
 // The dictionary is dict/mozc.dict (the mount lub edit gives).
 // With a lub without jamo, or without a dictionary, the test passes without checking.
-using System;
 using Lub;
 using Lubx;
 
-public static class TestJamo
+class TestJamo : IGame
 {
-    static bool ran;
+    Lider lider = new Lider { };
+    bool ran = false;
 
-    public static void OnInit()
+    public void Init()
     {
         TestInit();
-        Lider.OnInit();
+        lider.Init();
     }
 
-    public static void OnEvent(EventData e)
+    public void Frame(float dt)
     {
-        Lider.OnEvent(e);
-    }
-
-    public static void OnQuit()
-    {
-        Lider.OnQuit();
-    }
-
-    public static void OnFrame(float dt)
-    {
+        if (App.TakeError() is { } error) _ = OnError(error);
         TestFrame(dt);
-        Lider.OnFrame(dt);
+        lider.Frame(dt);
     }
 
     static void TestInit()
     {
-        App.Config(new ConfigOpts { Width = 320, Height = 180 });
+        App.Config(new ConfigOptions { Width = 320, Height = 180 });
     }
 
-    static void TestFrame(float dt)
+    void TestFrame(float dt)
     {
         if (ran)
             return;
@@ -44,17 +35,17 @@ public static class TestJamo
         var dict = "dict/mozc.dict";
         if (!Jamo.Available() || Disk.Stat(dict) == null)
         {
-            Console.WriteLine("SKIP no jamo or no dictionary at " + dict);
+            Console.WriteLine($"SKIP no jamo or no dictionary at {dict}");
             Console.WriteLine("PASS");
             App.Quit(0);
             return;
         }
         var got = "";
-        if (Jamo.Open(dict) && Jamo.Input("kyouhaiitenkidesune") && Jamo.Convert(9) && Jamo.Commit(out var text))
+        if (Jamo.Open(dict) && Jamo.Input("kyouhaiitenkidesune") && Jamo.Convert(9) && Jamo.Commit() is { } text)
             got = text ?? "";
         if (got != "今日はいい天気ですね")
         {
-            Console.WriteLine("FAIL converted to '" + got + "' with " + dict);
+            Console.WriteLine($"FAIL converted to '{got}' with {dict}");
             App.Quit(1);
             return;
         }
@@ -62,9 +53,10 @@ public static class TestJamo
         App.Quit(0);
     }
 
-    public static ErrorAction OnError(string message)
+    // TODO(tcs): the engine only tells the text of an error: App.Quit(1) ends the game, nothing goes on
+    ErrorAction OnError(string message)
     {
-        Console.WriteLine("FAIL " + message);
+        Console.WriteLine($"FAIL {message}");
         return ErrorAction.Abort;
     }
 }

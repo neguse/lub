@@ -2,40 +2,47 @@
 // Search.Refresh, which reads declarations, allocates every time it reads a file, so it is not called after reading finishes.
 // SpriteBatch allocates on the first quad after Begin, so one character is drawn before MonoText.Draw.
 // TestAlloc.cs looks at the line numbers, so update it when adding lines.
-using System;
 using Lub;
 using Lubx;
 using LiderCore;
 
-public static class TestAllocProbe
+class TestAllocProbe : IGame
 {
-    static Workspace? work;
-    static Search search = new Search();
-    static SpriteBatch? sb;
-    static MonoText? mono;
-    static int[]? keep;
+    Workspace? work = null;
+    Search search = new Search { };
+    SpriteBatch? sb = null;
+    MonoText? mono = null;
+    List<int>? keep = null;
     // Whether search has finished reading declarations (read by TestAlloc.cs)
-    static bool Scanned;
+    bool Scanned = false;
 
-    public static void OnFrame(float dt)
+    public void Init()
+    {
+    }
+
+    public void Frame(float dt)
     {
         if (work == null)
         {
-            work = new Workspace(".");
-            search.Open(work);
+            var workNow = Workspace.Make(".");
+            work = workNow;
+            search.Open(workNow);
         }
+        var w = work ?? throw new Exception("no work");
         if (!Scanned)
-            search.Refresh(work);
-        sb ??= new SpriteBatch("test_alloc_sb", 320, 180);
-        mono ??= new MonoText("test_alloc_mono", "data/UDEVGothic-Regular.ttf", 15, 2);
-        keep = new int[8];
-        search.Find("NoSuchDeclaration");
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex });
-        sb.Begin();
-        mono.Glyphs.DrawGlyph(sb, 'x', 0, 0);
-        mono.Draw(sb, "abcdef", 0, 20, Color.Rgb(1, 1, 1));
-        mono.Draw(sb, "fedcba", 0, 40, Color.Rgb(1, 1, 1));
-        sb.Flush();
+            search.Refresh(w);
+        var s = sb ?? new SpriteBatch { Key = "test_alloc_sb", LogicalW = 320, LogicalH = 180 };
+        sb = s;
+        var m = mono ?? MonoText.Make("test_alloc_mono", "data/UDEVGothic-Regular.ttf", 15, 2);
+        mono = m;
+        keep = Lists.Repeat(0, 8);
+        _ = search.Find("NoSuchDeclaration");
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
+        s.Begin();
+        _ = m.Glyphs.DrawGlyph(s, 'x', 0, 0);
+        m.Draw(s, "abcdef", 0, 20, new Color(1, 1, 1));
+        m.Draw(s, "fedcba", 0, 40, new Color(1, 1, 1));
+        s.Flush();
         Gfx.EndPass();
         Scanned = search.Find("TestAllocProbe") != null;
     }

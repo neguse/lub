@@ -63,6 +63,7 @@ class Deferred06 : IGame
     {
         // The shader scales a corner with x and y and moves it by z and w
         var transform = new Vec4(0.5f, 1, middle, 0);
-        Gfx.Draw(view, 6, [new Binding("verts", screen), new Binding("gbuf", texture), new Binding("transform", transform)], Flat);
+        Gfx.Draw(view, 6,
+            [new Binding("verts", screen), new Binding("gbuf", texture), new Binding("transform", transform)], Flat);
     }
 }

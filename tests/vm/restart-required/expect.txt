@@ -1,1 +1,4 @@
-lub: restarted
+lub: Game.cs: the game starts again, because its state can not go on:
+the last frame is a later one
+lub: restarted (
+PASS 0

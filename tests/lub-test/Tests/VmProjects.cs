@@ -1,14 +1,14 @@
 namespace LubTest.Tests;
 
-/// <summary>The path where the tcs VM player runs from a .csproj (tests/vm/&lt;name&gt;/): the build on the compiler thread, hot reload, OnBuildFailed, the inspection entries of apps opened with App.Use, native extensions.
-/// A test rewrites its files, so it is copied to a temporary directory and run there.
-/// If the test has an `env` file, its lines (NAME=VALUE) are added to the environment, and with a `backend` file it draws with that backend (Run.DirBackend).
-/// With expect.txt the run must exit with 0 and each of its lines must appear in the output; with expect-crash.txt the run must fail and each of its lines must appear.</summary>
+/// <summary>Games that lub builds from their .csproj and plays (tests/vm/&lt;name&gt;/): hot reload, apps opened with App.Use, what Sys tells about a running app, C of a game.
+/// A game writes its own files, so each runs in a copy of its directory, which it sees as the mount `test`.
+/// The lines (NAME=VALUE) of a file `env` go to the environment, and a file `backend` names the one to draw with (Run.DirBackend).
+/// The run has to end with 0, or with expect-crash.txt it has to fail; and the output has to hold each line of expect.txt or expect-crash.txt.</summary>
 public static class VmProjects
 {
     public static IEnumerable<Test> All(Site site)
     {
-        // The native extensions of the tests are built with the C compiler of the OS as shared libraries (.so)
+        // The C of a game is built with the C compiler of the OS into a .so
         if (!site.Linux) yield break;
         foreach (var dir in Directory.GetDirectories(site.Path_("tests", "vm")).Order(StringComparer.Ordinal))
         {
@@ -24,18 +24,15 @@ public static class VmProjects
         var dir = Path.Combine(run.Temp, "project");
         CopyTree(source, dir);
         var game = Path.Combine(dir, "game");
-        // The C of a native extension is the lowercase .c next to <Name>.ref.cs, built into a shared library with the name of the reference
-        foreach (var reference in Directory.Exists(game) ? Directory.GetFiles(game, "*.ref.cs") : [])
+        // The C behind <Name>.ref.cs is <name>.c, and lub looks for it in <Name>.so
+        foreach (var reference in Directory.GetFiles(game, "*.ref.cs"))
         {
             var stem = reference[..^".ref.cs".Length];
             var c = Path.Combine(game, Path.GetFileName(stem).ToLowerInvariant() + ".c");
-            if (!File.Exists(c)) continue;
             await run.Must(Environment.GetEnvironmentVariable("CC") ?? "cc",
-                ["-shared", "-fPIC", "-O2", "-I" + site.Path_("include"), "-I" + site.Path_("src", "tcs-vm"), c, "-o", stem + ".so"]);
+                ["-shared", "-fPIC", "-O2", "-I" + site.Path_("include"), "-I" + site.Path_("src", "tcs-runtime"), c, "-o", stem + ".so"]);
         }
-        // The game names its source, and the app it opens beside it, through the mount test (the directory of the test)
         var env = new Dictionary<string, string?>();
-        env["GAME_CS"] = "test/game/Game.cs";
         var envFile = Path.Combine(dir, "env");
         foreach (var line in File.Exists(envFile) ? File.ReadAllLines(envFile) : [])
         {

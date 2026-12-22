@@ -1,12 +1,11 @@
 // Helpers shared by the tests of the editor core (src/Editor). The test runner (tests/lub-test) compiles this together with each test.
 // Keys are passed in the same order as lider's Workspace: modifier key press/release, key press (with the EventData.Plain character), the typed character if Ctrl is not held, key release.
 // Only the first failure is reported, and the test exits with App.Quit(1).
-using System;
 using Lub;
 using LiderCore;
 using LiderEditor;
 
-public static class Ed
+static class Ed
 {
     public const int Return = 40;
     public const int Escape = 41;
@@ -28,9 +27,9 @@ public static class Ed
     public const int CellW = 10;
     public const int LineH = 20;
 
-    public static bool Failed;
-    static bool ctrl;
-    static bool shift;
+    public static bool Failed = false;
+    static bool ctrl = false;
+    static bool shift = false;
 
     // Report only the first failure and exit
     public static void Check(bool cond, string message)
@@ -38,7 +37,7 @@ public static class Ed
         if (cond || Failed)
             return;
         Failed = true;
-        Console.WriteLine("FAIL " + message);
+        Console.WriteLine($"FAIL {message}");
         App.Quit(1);
     }
 
@@ -53,17 +52,17 @@ public static class Ed
     public static void Boot()
     {
         var err = EditorHost.Init(CellW, LineH);
-        Check(err == "", "Init failed: " + err);
+        Check(err == "", $"Init failed: {err}");
     }
 
     // id of the view that was opened and given focus
     public static int Open(string path)
     {
         var id = EditorHost.Open(path);
-        Check(id > 0, "cannot open " + path);
+        Check(id > 0, $"cannot open {path}");
         EditorHost.Focus(id);
         EditorHost.Step();
-        EditorHost.Draw(id, 640, 360);
+        _ = EditorHost.Draw(id, 640, 360);
         return id;
     }
 
@@ -83,7 +82,7 @@ public static class Ed
         var plain = Keys.UsChar(key, false);
         EditorHost.KeyNamed(key, true, plain);
         if (!ctrl && typed != 0)
-            EditorHost.Text(Utf8.Encode(typed));
+            EditorHost.Text(Texts.CharOf(typed));
         EditorHost.KeyNamed(key, false, plain);
     }
 
@@ -111,9 +110,9 @@ public static class Ed
     // Type lowercase letters, digits, and . / by pressing keys
     public static void Type(string s)
     {
-        foreach (var r in s.EnumerateRunes())
+        foreach (var r in s.Chars())
         {
-            var c = r.Value;
+            var c = r.CodeAt(0);
             var key = 0;
             if (c >= 'a' && c <= 'z')
                 key = 4 + (c - 'a');
@@ -127,7 +126,7 @@ public static class Ed
                 key = 56;
             else if (c == ' ')
                 key = Space;
-            Check(key != 0, "cannot type '" + Utf8.Encode(c) + "'");
+            Check(key != 0, $"cannot type '{Texts.CharOf(c)}'");
             Press(key);
         }
     }
@@ -145,25 +144,25 @@ public static class Ed
     public static void CheckCursor(int id, int line, int col)
     {
         Check(EditorHost.CursorLine(id) == line && EditorHost.CursorCol(id) == col,
-            "cursor at " + EditorHost.CursorLine(id) + ":" + EditorHost.CursorCol(id) + ", want " + line + ":" + col);
+            $"cursor at {EditorHost.CursorLine(id)}:{EditorHost.CursorCol(id)}, want {line}:{col}");
     }
 
     // Write the test file in the test's project (next to its module) and return its path
     public static string Write(string name, string text)
     {
-        Io.SaveText(name, text);
+        _ = Io.SaveText(name, text);
         return name;
     }
 
     public static string Read(string path)
     {
-        Io.LoadText(path, out var text, out _, out _, out _);
+        var text = Io.LoadText(path).Text;
         return text ?? "";
     }
 
     public static ErrorAction OnError(string message)
     {
-        Console.WriteLine("FAIL " + message);
+        Console.WriteLine($"FAIL {message}");
         return ErrorAction.Abort;
     }
 }

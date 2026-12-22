@@ -1,3 +1,3 @@
-public static class Gone
+static class Gone
 {
 }

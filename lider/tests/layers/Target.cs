@@ -1,5 +1,5 @@
 // The file tests/layers opens and edits.
-public static class LayersTarget
+static class LayersTarget
 {
     public static int One()
     {

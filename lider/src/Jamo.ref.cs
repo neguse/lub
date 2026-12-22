@@ -5,7 +5,7 @@
 /// The paths of the dictionary and the learning data are paths of the game (relative to its project, or under a mount such as liderdata/).
 /// Clause and candidate numbers count from 0, and positions within the preedit count characters.
 /// </summary>
-public static class Jamo
+static class Jamo
 {
     /// <summary>Whether jamo is available (true for a player that has the implementation).
     /// </summary>
@@ -71,18 +71,16 @@ public static class Jamo
     /// <summary>Uncommitted text.
     /// Returns false if there is none.
     /// </summary>
-    public static bool Preedit(out string? text)
+    public static string? Preedit()
     {
-        text = null;
-        return false;
+        return null;
     }
 
     /// <summary>Range of the focused clause (while converting) or of the cursor position (while typing kana) within the preedit.
     /// </summary>
-    public static void FocusedRange(out int from, out int length)
+    public static (int From, int Length) FocusedRange()
     {
-        from = 0;
-        length = 0;
+        return (0, 0);
     }
 
     /// <summary>Converts the preedit.
@@ -94,18 +92,16 @@ public static class Jamo
 
     /// <summary>Reading of the clause.
     /// </summary>
-    public static bool ClauseYomi(int clause, out string? text)
+    public static string? ClauseYomi(int clause)
     {
-        text = null;
-        return false;
+        return null;
     }
 
     public static int CandidateCount(int clause) { return 0; }
 
-    public static bool Candidate(int clause, int index, out string? text)
+    public static string? Candidate(int clause, int index)
     {
-        text = null;
-        return false;
+        return null;
     }
 
     /// <summary>Number of the candidate selected in the clause.
@@ -132,19 +128,17 @@ public static class Jamo
 
     /// <summary>Commits everything and returns the text.
     /// </summary>
-    public static bool Commit(out string? text)
+    public static string? Commit()
     {
-        text = null;
-        return false;
+        return null;
     }
 
     /// <summary>Commits up to the focused clause and returns it.
     /// The rest stays in conversion (Converting tells).
     /// </summary>
-    public static bool CommitPrefix(out string? text)
+    public static string? CommitPrefix()
     {
-        text = null;
-        return false;
+        return null;
     }
 
     /// <summary>Discards the preedit.

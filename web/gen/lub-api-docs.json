@@ -745,7 +745,7 @@
               "path": "Color",
               "name": "Color",
               "module": "Lub",
-              "file": "cs-lib/lub/Color.cs#L5",
+              "file": "cs-lib/lub/Color.cs#L7",
               "doc": "色。どの部品も 0 から 1 で、A が 1 なら不透明。",
               "members": [
                 {
@@ -986,7 +986,7 @@
               "name": "BuildError",
               "module": "Lub.App",
               "file": "cs-lib/Lub.ref.cs#L61",
-              "doc": "開いた app を build したときの error。\nPath は、その .csproj の directory からの path (cs-lib のソースは \"cs-lib/…\")。\nLine と Column は 1 から数え、Column の 1 つは 1 文字。\nソースの場所を持たない error では Line と Column は 0 で、.tcsb を読めない error では Path は module の path。",
+              "doc": "開いた app を build したときの error。\nPath は、その .csproj の directory からの path (cs-lib のソースは \"cs-lib/…\")。\nLine と Column は 1 から数え、Column の 1 つは 1 文字。\nソースの場所を持たない error では Line と Column は 0 で、.tcsb を読めない error では Path は `App.Use` に渡した module。",
               "members": [
                 {
                   "name": "Path",
@@ -5152,7 +5152,7 @@
                   "name": "Inspect",
                   "kind": "method",
                   "signature": "static List<InspectNode> Inspect(AppRef app, string path, int offset, int count)",
-                  "doc": "今の値の木の、path の節の子を返す。\npath は節の C# の書き方 (Game.Field.Items[2]、Dictionary の項目は [\"key\"])。空なら根で、子は static のある class。\n子のうち offset 番目から count 個を返す (子の数は親の節の Count)。path が辿れなければ空。"
+                  "doc": "今の値の木の、path の節の子を返す。\npath は節の C# の書き方 (`game(Game).items[2]`、`Score.Best`、Dictionary の項目は [\"key\"])。空なら根で、子はゲームの object と static のある class。\n子のうち offset 番目から count 個を返す (子の数は親の節の Count)。path が辿れなければ空。"
                 },
                 {
                   "name": "InspectInstances",
@@ -5216,7 +5216,7 @@
               "name": "TraceValue",
               "module": "Lub.Sys",
               "file": "cs-lib/Lub.ref.cs#L1069",
-              "doc": "`Sys.TakeValues` の 1 件。\nSite は \"file:line:col:代入先\"。col は文の始まり、代入先は変数の名前か、field の C# の書き方。\nText は値を短い文字にしたもので、`InspectNode` と同じ。",
+              "doc": "`Sys.TakeValues` の 1 件。\nSite は \"file:line:col:代入先\"。col は文の始まり、代入先は変数か field の名前。\nText は値を短い文字にしたもので、`InspectNode` と同じ。",
               "members": [
                 {
                   "name": "Site",
@@ -5238,7 +5238,7 @@
               "name": "InspectNode",
               "module": "Lub.Sys",
               "file": "cs-lib/Lub.ref.cs#L1076",
-              "doc": "`Sys.Inspect` の 1 件。\nPath は C# の書き方で、そのまま `Sys.Inspect` に渡せる。Name は親から見た名前 (At、[2]、[\"key\"])。\nText は値を短い文字にしたもの (12、\"abc\"、Color.Red、Enemy、要素が 3 つの List は [3])、Type は型の名前。\nCount は子の数。Cycle は、path の途中にもある object。\nId は object に振った番号の文字列で、object が生きている間は変わらず、別の object とは違う (object でなければ空)。hot reload と、`App.Save` と `App.Load` を通っても同じ。",
+              "doc": "`Sys.Inspect` の 1 件。\nPath は C# の書き方で、そのまま `Sys.Inspect` に渡せる。ゲームの object は `game(<class>)` で、その中は `game(Game).score` のように書く。Name は親から見た名前 (At、[2]、[\"key\"])。\nText は値を短い文字にしたもの (12、\"abc\"、Color.Red、Enemy、要素が 3 つの List は [3])、Type は型の名前。\nCount は子の数。Cycle は、path の途中にもある object。\nId は object に振った番号の文字列で、object が生きている間は変わらず、別の object とは違う (object でなければ空)。hot reload と、`App.Save` と `App.Load` を通っても同じ。",
               "members": [
                 {
                   "name": "Path",

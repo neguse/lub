@@ -1,7 +1,7 @@
 // App.Use / App.Step: opens another app in the same process and receives its image as a texture.
 // TestOpenApp opens TestOpenAppChild from the same bytecode, advances it every frame, and reads back the texture it drew.
 // The opened app has its own VM, so its statics are separate from those of the opener.
-// Build diagnostics (.errors) placed next to the module go into the Status of the opened app.
+// A module that cannot be read is an error in the Status of the opened app, and the opener goes on.
 using Lub;
 
 static class TestOpenAppShared
@@ -55,9 +55,6 @@ class TestOpenApp : IGame
         var rt = Gfx.UseTextureEmpty("child", 8, 4, GfxPixelFormat.Rgba8,
             new TextureOptions { Target = true, Filter = GfxFilter.Nearest });
         var child = App.Use("child", ".lub/all.tcsb", "TestOpenAppChild");
-        // Build diagnostics placed next to the module go into the Status of the opened app at the next Step, and the file is removed
-        if (frame == 3)
-            _ = Io.SaveText(".lub/all.errors", "Child.cs(1,1): error: boom");
         Check.That(App.Step(child, rt, dt, new StepInput { }), $"frame {frame}: Step failed");
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();
@@ -65,7 +62,7 @@ class TestOpenApp : IGame
         var readOrNull = Gfx.TakeRead("open_app");
         if (frame >= 2)
         {
-            Check.That(readOrNull != null, $"frame {frame}: got {(readOrNull != null ? "Ready" : "Processing")}, want Ready");
+            Check.That(readOrNull != null, $"frame {frame}: the picture is not there");
             if (readOrNull is not { } read) return;
             List<int> want = [TestOpenAppChild.Red(read.Id), 255, 0, 255];
             for (var i = 0; i < 4; i++)
@@ -76,10 +73,12 @@ class TestOpenApp : IGame
         }
         if (frame == 3)
         {
-            var status = App.Status(child);
-            Check.That(status.Running && status.BuildError.Contains("boom"), $"the build error did not arrive: {status.BuildError}");
-            var left = Io.LoadText(".lub/all.errors").Text;
-            Check.That(left == null, "the build error file was not removed");
+            var running = App.Status(child);
+            Check.That(running.Running && running.BuildErrors.Count == 0, "the opened app must run without a build error");
+            var missing = App.Use("missing", ".lub/missing.tcsb", "TestOpenAppChild");
+            Check.That(!App.Step(missing, rt, dt, new StepInput { }), "Step of a missing module must be false");
+            var status = App.Status(missing);
+            Check.That(!status.Running && status.BuildErrors.Any(e => e.Path.EndsWith(".lub/missing.tcsb")), "a missing module must be an error of the opened app");
         }
         frame++;
         if (frame == frames)

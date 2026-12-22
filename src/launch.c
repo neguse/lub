@@ -174,7 +174,7 @@ static Origin *open_program(const RunOptions *options, const char **name) {
   path_basename_noext(options->words[0], given, sizeof given);
   *name = given;
   files_from_cwd(options->words[0], path, sizeof path);
-  return origin_of(path);
+  return origin_of(path, options->words[0]);
 }
 
 static SDL_AppResult launch_run(RunOptions *options) {

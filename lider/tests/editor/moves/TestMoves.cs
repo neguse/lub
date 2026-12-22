@@ -7,22 +7,22 @@
 //   - Tab and Shift+Tab add and remove indentation, and Ctrl+/ toggles line comments
 //   - Ctrl+D selects a word, and pressing it again adds a cursor at the next occurrence of the same word (typing goes into both)
 //   - Ctrl+X cuts the line and Ctrl+V pastes it
-using System;
 using Lub;
 using LiderEditor;
 
-public static class TestMoves
+class TestMoves : IGame
 {
     const string Text = "class A\n{\n    // 日本語のコメント\n    {\n        return 1;\n    }\n\n    int x = 1; int y = x;\n}\n";
-    static bool ran;
+    bool ran = false;
 
-    public static void OnInit()
+    public void Init()
     {
-        App.Config(new ConfigOpts { Width = 320, Height = 180 });
+        App.Config(new ConfigOptions { Width = 320, Height = 180 });
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
+        if (App.TakeError() is { } error) _ = Ed.OnError(error);
         if (ran)
             return;
         ran = true;
@@ -64,41 +64,36 @@ public static class TestMoves
         // Newline that carries over the indentation, and Backspace over 4 spaces
         EditorHost.SetCursor(id, 5, 18);
         Ed.Press(Ed.Return);
-        Ed.Check(EditorHost.Line(id, 6) == "        ", "newline indent: '" + EditorHost.Line(id, 6) + "'");
+        Ed.Check(EditorHost.Line(id, 6) == "        ", $"newline indent: '{EditorHost.Line(id, 6)}'");
         Ed.Press(Ed.Backspace);
-        Ed.Check(EditorHost.Line(id, 6) == "    ", "backspace in the indent: '" + EditorHost.Line(id, 6) + "'");
+        Ed.Check(EditorHost.Line(id, 6) == "    ", $"backspace in the indent: '{EditorHost.Line(id, 6)}'");
         Ed.Type("z");
-        Ed.Check(EditorHost.Line(id, 6) == "    z", "typed: '" + EditorHost.Line(id, 6) + "'");
+        Ed.Check(EditorHost.Line(id, 6) == "    z", $"typed: '{EditorHost.Line(id, 6)}'");
         Ed.Press(Ed.Tab);
-        Ed.Check(EditorHost.Line(id, 6) == "    z    ", "tab after text: '" + EditorHost.Line(id, 6) + "'");
+        Ed.Check(EditorHost.Line(id, 6) == "    z    ", $"tab after text: '{EditorHost.Line(id, 6)}'");
         Ed.Shift(Ed.Tab);
-        Ed.Check(EditorHost.Line(id, 6) == "z    ", "shift+tab: '" + EditorHost.Line(id, 6) + "'");
+        Ed.Check(EditorHost.Line(id, 6) == "z    ", $"shift+tab: '{EditorHost.Line(id, 6)}'");
         Ed.Ctrl(56);
-        Ed.Check(EditorHost.Line(id, 6) == "// z    ", "ctrl+/: '" + EditorHost.Line(id, 6) + "'");
+        Ed.Check(EditorHost.Line(id, 6) == "// z    ", $"ctrl+/: '{EditorHost.Line(id, 6)}'");
         Ed.Ctrl(56);
-        Ed.Check(EditorHost.Line(id, 6) == "z    ", "ctrl+/ again: '" + EditorHost.Line(id, 6) + "'");
+        Ed.Check(EditorHost.Line(id, 6) == "z    ", $"ctrl+/ again: '{EditorHost.Line(id, 6)}'");
         // Ctrl+D: select x and add the next x
         EditorHost.SetCursor(id, 9, 9);
         Ed.Ctrl(7);
-        Ed.Check(EditorHost.Selection(id) == "x", "ctrl+d selected '" + EditorHost.Selection(id) + "'");
+        Ed.Check(EditorHost.Selection(id) == "x", $"ctrl+d selected '{EditorHost.Selection(id)}'");
         Ed.Ctrl(7);
         Ed.Type("q");
-        Ed.Check(EditorHost.Line(id, 9) == "    int q = 1; int y = q;", "ctrl+d twice and typing: " + EditorHost.Line(id, 9));
+        Ed.Check(EditorHost.Line(id, 9) == "    int q = 1; int y = q;", $"ctrl+d twice and typing: {EditorHost.Line(id, 9)}");
         Ed.Press(Ed.Escape);
-        EditorHost.Draw(id, 640, 360);
-        Ed.Check(EditorHost.CaretCount(id) == 1, "escape kept " + EditorHost.CaretCount(id) + " cursors");
+        _ = EditorHost.Draw(id, 640, 360);
+        Ed.Check(EditorHost.CaretCount(id) == 1, $"escape kept {EditorHost.CaretCount(id)} cursors");
         // Cut and paste a line
         var lines = EditorHost.LineCount(id);
         EditorHost.SetCursor(id, 1, 3);
         Ed.Ctrl(27);
-        Ed.Check(EditorHost.LineCount(id) == lines - 1 && EditorHost.Line(id, 1) == "{", "ctrl+x cut the line: " + EditorHost.Line(id, 1));
+        Ed.Check(EditorHost.LineCount(id) == lines - 1 && EditorHost.Line(id, 1) == "{", $"ctrl+x cut the line: {EditorHost.Line(id, 1)}");
         Ed.Ctrl(25);
-        Ed.Check(EditorHost.Line(id, 1) == "class A" && EditorHost.Line(id, 2) == "{", "ctrl+v pasted the line above: " + EditorHost.Line(id, 1));
+        Ed.Check(EditorHost.Line(id, 1) == "class A" && EditorHost.Line(id, 2) == "{", $"ctrl+v pasted the line above: {EditorHost.Line(id, 1)}");
         Ed.Pass();
-    }
-
-    public static ErrorAction OnError(string message)
-    {
-        return Ed.OnError(message);
     }
 }

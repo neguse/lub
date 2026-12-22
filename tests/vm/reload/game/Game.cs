@@ -1,110 +1,76 @@
-// Checks hot reload in the tcs VM player (lub Game.csproj) (tests/lub-test copies it to a temporary directory and runs it).
-// Rewriting the body of Advance, which OnFrame calls, applies the diff while keeping the state, and OnReload is called.
-// On a save that changes the initializer of an instance field, a notice reaches OnReloadNotes after OnReload, and live instances keep their current values.
-// On a save with a compile error, the diagnostics reach OnBuildFailed, and the previous code keeps running.
-// The player logs `lub: reloaded` each time it applies a diff, and `lub: reload failed: ...` on a save with a compile error (../expect.txt).
-// The search strings are written split up so that each statement to rewrite appears in only one place in this file.
-using System;
+// Saves its own source while it runs. The code changes and the state stays, also when the saved text does not build.
+// lub writes a line for each save (../expect.txt). The texts that are searched for are taken apart, so that each of them is in this file once.
 using Lub;
 
-public class Tree
+class Tree
 {
     public int Hp = 40;
 }
 
-public static class Game
+class Game : IGame
 {
-    static int Frames;
-    static int Step = 1;
-    static int Reloads;
-    static string Failed = "";
-    static string Notes = "";
-    static int ReloadsAtNotes;
-    static Tree Planted = new Tree();
-    static int phase;
-    static int framesAtSave;
+    int frame = 0;
+    bool failed = false;
+    int counted = 0;
+    int reloads = 0;
+    int saved = 0; // the reloads when the last text was saved
+    float savedAt = 0;
+    Tree planted = new Tree { };
 
-    static void Fail(string message)
+    public void Init()
     {
-        Console.WriteLine("FAIL " + message);
-        App.Quit(1);
+        App.Config(new ConfigOptions { Width = 64, Height = 64 });
     }
 
-    static void Edit(string from, string to)
+    int Step() => 1;
+
+    public void Frame(float dt)
     {
-        string path = Environment.GetEnvironmentVariable("GAME_CS") ?? "";
-        Io.LoadText(path, out var text, out _, out _, out _);
-        if (text == null || !text.Contains(from))
+        // An error is told once nothing else has changed for a while
+        if (frame != 20 || Sys.Seconds() > savedAt + 0.5f) frame += 1;
+        counted += Step();
+        if (App.Reloaded()) reloads += 1;
+        switch (frame)
         {
-            Fail("cannot edit " + path);
-            return;
+            case 5: Save("Step() => ", "1;", "1000;"); break;
+            case 10:
+                Expect("the new code", counted > 5000 && counted < 7000);
+                Save("Hp = ", "40;", "100;");
+                break;
+            case 15:
+                Expect("the planted tree", planted.Hp == 40);
+                Expect("a new tree", new Tree { }.Hp == 100);
+                Save("Step() => ", "1000;", "oops;");
+                break;
+            case 21:
+                Expect("the old code", counted > 15_000);
+                Save("Step() => ", "oops;", "0;");
+                break;
+            case 25:
+                Expect("the last text", Step() == 0);
+                if (!failed) Console.WriteLine("PASS");
+                App.Quit(failed ? 1 : 0);
+                break;
+            default: break;
         }
-        Io.SaveText(path, text.Replace(from, to));
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
+        Gfx.EndPass();
     }
 
-    public static void OnInit()
+    void Save(string before, string old, string new_)
     {
-        App.Config(new ConfigOpts { Width = 64, Height = 64 });
+        Expect($"the reloads: {reloads}", reloads == saved);
+        saved += new_ == "oops;" ? 0 : 1;
+        savedAt = Sys.Seconds();
+        var text = Io.LoadText("Game.cs").Text ?? "";
+        Expect($"the text {before}{old}", text.Contains($"{before}{old}"));
+        Expect("the save", Io.SaveText("Game.cs", text.Replace($"{before}{old}", $"{before}{new_}")) == null);
     }
 
-    static void Advance()
+    void Expect(string what, bool isSo)
     {
-        Frames += Step;
-    }
-
-    public static void OnReload() { Reloads++; }
-
-    public static void OnBuildFailed(string errors) { Failed = errors; }
-
-    public static void OnReloadNotes(string notes)
-    {
-        Notes = notes;
-        ReloadsAtNotes = Reloads;
-    }
-
-    public static void OnFrame(float dt)
-    {
-        Advance();
-        if (phase == 0 && Frames >= 5)
-        {
-            framesAtSave = Frames;
-            Edit("Frames += " + "Step;", "Frames += " + "Step * 100;");
-            phase = 1;
-        }
-        else if (phase == 1 && Reloads > 0)
-        {
-            if (Reloads != 1)
-                Fail("OnReload ran " + Reloads + " times");
-            else if (Frames < framesAtSave + 100)
-                Fail("the state was lost or the new code did not run: " + Frames + " after " + framesAtSave);
-            Edit("public int Hp = " + "40;", "public int Hp = " + "100;");
-            phase = 2;
-        }
-        else if (phase == 2 && Notes != "")
-        {
-            if (!Notes.Contains("Tree.Hp"))
-                Fail("OnReloadNotes did not get the note: '" + Notes + "'");
-            else if (ReloadsAtNotes != 2)
-                Fail("OnReloadNotes ran with " + ReloadsAtNotes + " reloads, not after the second OnReload");
-            else if (Planted.Hp != 40 || new Tree().Hp != 100)
-                Fail("the initializer change: planted " + Planted.Hp + ", new " + new Tree().Hp);
-            else
-            {
-                Edit("Frames += " + "Step * 100;", "Frames += " + "oops;");
-                phase = 3;
-            }
-        }
-        else if (phase == 3 && Failed != "")
-        {
-            if (!Failed.Contains("oops"))
-                Fail("OnBuildFailed did not get the error: '" + Failed + "'");
-            else
-            {
-                Console.WriteLine("PASS");
-                App.Quit(0);
-            }
-        }
-        else if (Sys.Seconds() > 60)
-            Fail("timeout in phase " + phase);
+        if (isSo) return;
+        Console.WriteLine($"FAIL {what} in frame {frame}, counted {counted}");
+        failed = true;
     }
 }

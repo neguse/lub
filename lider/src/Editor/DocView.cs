@@ -1,71 +1,64 @@
 // View that draws a doc (a port of Lite XL's core/docview.lua and core/view.lua).
 // One per window, and one for the CommandView input field (Bar).
 // Positions are px within the view. Scrolling is not animated and moves to the destination at once (lider redraws only when something changes).
-using System;
-using System.Collections.Generic;
+using LiderCore;
 
 namespace LiderEditor;
 
-public class DocView
+class DocView
 {
-    public int Id;
-    public Doc Doc;
+    public int Id = 0;
+    public required Doc Doc;
     // Whether this is the CommandView input field (1 line, label in the gutter, no scrolling)
-    public readonly bool Bar;
+    public required bool Bar;
     public string Label = "";
-    public float BarGutter;
+    public float BarGutter = 0;
 
-    public float PosX;
-    public float PosY;
+    public float PosX = 0;
+    public float PosY = 0;
     public float SizeX = 800;
     public float SizeY = 600;
-    public float ScrollX;
-    public float ScrollY;
-    public float ToX;
-    public float ToY;
+    public float ScrollX = 0;
+    public float ScrollY = 0;
+    public float ToX = 0;
+    public float ToY = 0;
     // Fractional part of Host.Scroll (px)
-    public float ScrollRest;
+    public float ScrollRest = 0;
 
     // Selection at the previous update (if it changes, scrolls so the cursor is visible)
     int lastLine1 = -1;
-    int lastCol1;
-    int lastLine2;
-    int lastCol2;
+    int lastCol1 = 0;
+    int lastLine2 = 0;
+    int lastCol2 = 0;
     // x before moving up or down (returns to the earlier column even after passing short lines)
     int xoLine = -1;
-    int xoCol;
-    float xoOffset;
+    int xoCol = 0;
+    float xoOffset = 0;
 
-    public bool HoveringGutter;
+    public bool HoveringGutter = false;
     // While selecting with the button held: the pressed position and the selection mode (0 = none, 1 = character, 2 = word, 3 = line)
-    public bool MouseSelecting;
-    int msLine;
-    int msCol;
-    int msSnap;
+    public bool MouseSelecting = false;
+    int msLine = 0;
+    int msCol = 0;
+    int msSnap = 0;
 
     // Selected part within the composing text (byte)
-    public bool ImeStatus;
-    public int ImeFrom;
-    public int ImeSize;
+    public bool ImeStatus = false;
+    public int ImeFrom = 0;
+    public int ImeSize = 0;
 
     // Number of lines left empty above a line (where lider inserts lines that are not text). gaps[line] is above line line (from 1), gaps[line count + 1] is below the last line (0 where there is none).
     // gapsThrough[line] is the sum of gaps from line 1 to line line
-    int[] gaps = new int[0];
-    int[] gapsThrough = new int[0];
+    List<int> gaps = Lists.Repeat(0, 0);
+    List<int> gapsThrough = Lists.Repeat(0, 0);
     // Goes up every time gaps changes (line heights change, so everything drawn is redrawn)
-    public int GapsVersion;
+    public int GapsVersion = 0;
 
     // Top-left of the cursors drawn by the last Draw (a sequence of x, y)
-    public readonly List<float> Carets = new List<float>();
+    public List<float> Carets = [];
     // A number that goes up every time the appearance changes, and the string that determines it
-    public int Version;
+    public int Version = 0;
     public string Signature = "";
-
-    public DocView(Doc doc, bool bar)
-    {
-        Doc = doc;
-        Bar = bar;
-    }
 
     public int Font()
     {
@@ -74,18 +67,18 @@ public class DocView
 
     public float LineHeight()
     {
-        return (float)Math.Floor(DrawList.FontHeight() * (Bar ? 1.2f : 1.0f));
+        return Math.Floor(DrawList.FontHeight() * (Bar ? 1.2f : 1.0f));
     }
 
     // Whether to draw line numbers (turned off while lider shows load, since it draws the load numbers where the line numbers are), and the minimum width of the line number column
     public static bool LineNumbers = true;
-    public static float MinNumberWidth;
+    public static float MinNumberWidth = 0;
 
     public float GutterWidth()
     {
         if (Bar)
             return BarGutter;
-        return Math.Max(DrawList.Width(Doc.Lines.Count.ToString()), MinNumberWidth) + Style.PaddingX * 2;
+        return Math.Max(DrawList.Width($"{Doc.Lines.Count}"), MinNumberWidth) + Style.PaddingX * 2;
     }
 
     public float GutterPadding()
@@ -116,17 +109,17 @@ public class DocView
         return ContentOffsetY() + Row(line) * LineHeight() + Style.PaddingY;
     }
 
-    public void SetGaps(int[] g)
+    public void SetGaps(List<int> g)
     {
-        var same = g.Length == gaps.Length;
-        for (var i = 0; same && i < g.Length; i++)
+        var same = g.Count == gaps.Count;
+        for (var i = 0; same && i < g.Count; i++)
             same = g[i] == gaps[i];
         if (same)
             return;
-        gaps = new int[g.Length];
-        gapsThrough = new int[g.Length];
+        gaps = Lists.Repeat(0, g.Count);
+        gapsThrough = Lists.Repeat(0, g.Count);
         var sum = 0;
-        for (var i = 0; i < g.Length; i++)
+        for (var i = 0; i < g.Count; i++)
         {
             gaps[i] = g[i];
             if (i > 0)
@@ -139,15 +132,15 @@ public class DocView
     // Number of lines left empty above line line
     public int Gap(int line)
     {
-        return line >= 1 && line < gaps.Length ? gaps[line] : 0;
+        return line >= 1 && line < gaps.Count ? gaps[line] : 0;
     }
 
     // Which line from the top of the content the top edge of line line is at (including empty lines, from 0)
     public int Row(int line)
     {
-        if (gapsThrough.Length == 0 || line < 1)
+        if (gapsThrough.Count == 0 || line < 1)
             return line - 1;
-        return line - 1 + gapsThrough[Math.Min(line, gapsThrough.Length - 1)];
+        return line - 1 + gapsThrough[Math.Min(line, gapsThrough.Count - 1)];
     }
 
     public float ColX(int line, int col)
@@ -213,19 +206,11 @@ public class DocView
         if (line < 1 || line > Doc.Lines.Count)
             return 0;
         var s = Doc.Lines[line - 1];
-        var n = Str.Len(s);
         if (col <= 1)
             return 0;
-        var cells = Str.Cells(Str.Slice(s, 0, Math.Min(col - 1, n)), Style.TabSize);
-        // A column in the middle of a character counts that character
-        var at = Math.Min(col - 1, n);
-        while (at > 0 && at < n && Str.IsCont(Str.Byte(s, at)))
-        {
-            at++;
-            cells = Str.Cells(Str.Slice(s, 0, at), Style.TabSize);
-        }
-        if (col - 1 > n)
-            cells += 1;
+        var cells = Str.Columns(s.Slice(0, Str.CharStart(s, Math.Min(col - 1, s.ByteCount()))), Style.TabSize);
+        if (col > Doc.LineSize(line))
+            cells++;
         return cells * DrawList.CellW;
     }
 
@@ -233,45 +218,34 @@ public class DocView
     public int XOffsetCol(int line, float x)
     {
         var s = Doc.Lines[line - 1];
-        var u = new TinySystem.Text.Utf8Bytes(s);
         var xoffset = 0.0f;
-        var i = 1;
-        var at = 0;
-        while (at < u.Length)
+        for (var at = 0; at < s.ByteCount(); at = s.NextAt(at))
         {
-            int b = u[at];
-            var len = Math.Max(1, Math.Min(Str.RuneBytes(b), u.Length - at));
-            var w = (b == 9 ? Style.TabSize : b < 0x80 ? 1 : LiderCore.Utf8.CellWidth(Str.Decode(u, at))) * DrawList.CellW;
+            var w = (s.ByteAt(at) == '\t' ? Style.TabSize : Cells.OfCode(s.CodeAt(at))) * DrawList.CellW;
             if (xoffset + w >= x)
-                return x <= xoffset + w / 2 ? i : i + len;
+                return (x <= xoffset + w / 2 ? at : s.NextAt(at)) + 1;
             xoffset += w;
-            i += len;
-            at += len;
         }
         // 1 column for the newline
-        var nw = DrawList.CellW;
-        if (xoffset + nw >= x)
-            return x <= xoffset + nw / 2 ? i : i + 1;
-        return i;
+        var end = s.ByteCount() + 1;
+        return xoffset + DrawList.CellW / 2 < x && x <= xoffset + DrawList.CellW ? end + 1 : end;
     }
 
-    public void ResolvePixelPosition(float x, float y, out int line, out int col)
+    public (int Line, int Col) ResolvePixelPosition(float x, float y)
     {
         // The last line whose top edge is at most y (within empty lines, the line above)
         var l = LastLineAbove(y - ContentOffsetY() - Style.PaddingY, LineHeight());
         l = Math.Max(1, Math.Min(l, Doc.Lines.Count));
-        line = l;
-        col = XOffsetCol(l, x - LineX());
+        return (l, XOffsetCol(l, x - LineX()));
     }
 
-    public void MoveToLineOffset(int line, int col, int offset, out int l, out int c)
+    public (int L, int C) MoveToLineOffset(int line, int col, int offset)
     {
         if (xoLine != line || xoCol != col)
             xoOffset = ColXOffset(line, col);
         xoLine = line + offset;
         xoCol = XOffsetCol(line + offset, xoOffset);
-        l = xoLine;
-        c = xoCol;
+        return (xoLine, xoCol);
     }
 
     public void ScrollToLine(int line, bool ignoreIfVisible, bool instant)
@@ -329,7 +303,7 @@ public class DocView
     // When the selection changes, scrolls so the cursor is visible, and moves the scroll to the destination
     public void Update()
     {
-        Doc.GetSelection(false, out var l1, out var c1, out var l2, out var c2);
+        var (l1, c1, l2, c2) = Doc.GetSelection(false);
         if ((l1 != lastLine1 || c1 != lastCol1 || l2 != lastLine2 || c2 != lastCol2) && SizeX > 0)
         {
             if (EditorCore.IsActive(this) && !EditorCore.ImeEditing)
@@ -350,7 +324,7 @@ public class DocView
     // Does not scroll to follow the cursor when everything is selected
     public void ForgetSelection()
     {
-        Doc.GetSelection(false, out var l1, out var c1, out var l2, out var c2);
+        var (l1, c1, l2, c2) = Doc.GetSelection(false);
         lastLine1 = l1;
         lastCol1 = c1;
         lastLine2 = l2;
@@ -362,12 +336,12 @@ public class DocView
     {
         if (!ImeStatus)
             return;
-        Doc.GetSelection(true, out var line1, out var col1, out var line2, out var col2);
+        var (line1, col1, line2, col2) = Doc.GetSelection(true);
         var x = LineX();
         var y = LineY(line1);
         var col = Math.Min(col1, col2);
-        float x1;
-        float x2;
+        float x1 = 0;
+        float x2 = 0;
         if (ImeSize > 0)
         {
             var from = col + ImeFrom;
@@ -390,7 +364,7 @@ public class DocView
         ImeStatus = text != "";
         ImeFrom = start;
         ImeSize = length;
-        Doc.GetSelection(true, out var line1, out var col1, out _, out var col2);
+        var (line1, col1, _, col2) = Doc.GetSelection(true);
         var col = Math.Min(col1, col2);
         UpdateImeLocation();
         ScrollToMakeVisible(line1, col + start);
@@ -402,7 +376,7 @@ public class DocView
         HoveringGutter = gw > 0 && x >= PosX && x <= PosX + gw;
         if (!MouseSelecting)
             return;
-        ResolvePixelPosition(x, y, out var l1, out var c1);
+        var (l1, c1) = ResolvePixelPosition(x, y);
         var l2 = msLine;
         var c2 = msCol;
         if (EditorCore.Ctrl)
@@ -413,21 +387,21 @@ public class DocView
                 l1 = l2;
                 l2 = t;
             }
-            Doc.Selections = new List<int>();
+            Doc.Selections = [];
             for (var i = l1; i <= l2; i++)
                 Doc.SetSelections(i - l1 + 1, i, Math.Min(c1, Doc.LineSize(i)), i, Math.Min(c2, Doc.LineSize(i)));
             return;
         }
         if (msSnap != 0)
         {
-            MouseSelection(msSnap, l1, c1, l2, c2, out var s1, out var sc1, out var s2, out var sc2);
+            var (s1, sc1, s2, sc2) = MouseSelection(msSnap, l1, c1, l2, c2);
             Doc.SetSelection(s1, sc1, s2, sc2);
             return;
         }
         Doc.SetSelection(l1, c1, l2, c2);
     }
 
-    void MouseSelection(int snap, int line1, int col1, int line2, int col2, out int r1, out int rc1, out int r2, out int rc2)
+    (int R1, int Rc1, int R2, int Rc2) MouseSelection(int snap, int line1, int col1, int line2, int col2)
     {
         var swap = line2 < line1 || (line2 == line1 && col2 <= col1);
         if (swap)
@@ -441,8 +415,8 @@ public class DocView
         }
         if (snap == 2)
         {
-            Doc.Translate(Move.StartOfWord, this, line1, col1, out var a, out var b);
-            Doc.Translate(Move.EndOfWord, this, line2, col2, out var e, out var f);
+            var (a, b) = Doc.Moved(Move.StartOfWord, this, line1, col1);
+            var (e, f) = Doc.Moved(Move.EndOfWord, this, line2, col2);
             line1 = a;
             col1 = b;
             line2 = e;
@@ -455,16 +429,9 @@ public class DocView
         }
         if (swap)
         {
-            r1 = line2;
-            rc1 = col2;
-            r2 = line1;
-            rc2 = col1;
-            return;
+            return (line2, col2, line1, col1);
         }
-        r1 = line1;
-        rc1 = col1;
-        r2 = line2;
-        rc2 = col2;
+        return (line1, col1, line2, col2);
     }
 
     public void StartMouseSelection(int line, int col, int snap)
@@ -480,10 +447,10 @@ public class DocView
     {
         if (!HoveringGutter)
             return false;
-        ResolvePixelPosition(x, y, out var line, out _);
+        var line = ResolvePixelPosition(x, y).Line;
         if (EditorCore.Shift)
         {
-            Doc.GetSelection(true, out var sline, out _, out var sline2, out _);
+            var (sline, _, sline2, _) = Doc.GetSelection(true);
             if (line > sline)
                 Doc.SetSelection(sline, 1, line, Doc.LineSize(line));
             else
@@ -520,7 +487,7 @@ public class DocView
             DrawLineBody(i, x, LineY(i));
             DrawList.Tag = 0;
         }
-        Doc.GetSelection(false, out var tagLine, out _, out _, out _);
+        var tagLine = Doc.GetSelection(false).Line1;
         DrawList.Tag = tagLine;
         DrawOverlay(minline, maxline);
         DrawList.Tag = 0;
@@ -535,7 +502,7 @@ public class DocView
         {
             var yoffset = (lh - DrawList.FontHeight()) / 2;
             DrawList.PushClip(PosX, PosY, BarGutter, SizeY);
-            DrawList.DrawText(Font(), Label, x + Style.PaddingX, y + yoffset, Style.Text);
+            _ = DrawList.DrawText(Font(), Label, x + Style.PaddingX, y + yoffset, Style.Text);
             DrawList.PopClip();
             return;
         }
@@ -544,14 +511,14 @@ public class DocView
         var color = Style.LineNumber;
         for (var idx = 1; idx <= Doc.SelectionCount(); idx++)
         {
-            Doc.GetSelectionIdx(idx, true, out var l1, out _, out var l2, out _, out _);
+            var (l1, _, l2, _, _) = Doc.GetSelectionIdx(idx, true);
             if (line >= l1 && line <= l2)
             {
                 color = Style.LineNumber2;
                 break;
             }
         }
-        DrawList.DrawAligned(Font(), color, line.ToString(), 2, x + Style.PaddingX, y, width, lh);
+        _ = DrawList.DrawAligned(Font(), color, $"{line}", 2, x + Style.PaddingX, y, width, lh);
     }
 
     void DrawLineBody(int line, float x, float y)
@@ -561,7 +528,7 @@ public class DocView
         {
             for (var idx = 1; idx <= Doc.SelectionCount(); idx++)
             {
-                Doc.GetSelectionIdx(idx, false, out var l1, out _, out _, out _, out _);
+                var l1 = Doc.GetSelectionIdx(idx, false).Line1;
                 if (l1 == line)
                 {
                     DrawList.Rect(x + ScrollX, y, SizeX, lh, Style.LineHighlight);
@@ -571,7 +538,7 @@ public class DocView
         }
         for (var idx = 1; idx <= Doc.SelectionCount(); idx++)
         {
-            Doc.GetSelectionIdx(idx, true, out var l1, out var c1, out var l2, out var c2, out _);
+            var (l1, c1, l2, c2, _) = Doc.GetSelectionIdx(idx, true);
             if (line < l1 || line > l2)
                 continue;
             if (l1 != line)
@@ -590,10 +557,9 @@ public class DocView
     {
         var tx = x;
         var ty = y + (LineHeight() - DrawList.FontHeight()) / 2;
-        var tokens = Doc.Highlighter.GetLine(line);
-        for (var i = 0; i < tokens.Types.Count; i++)
+        foreach (var part in Doc.Highlighter.PartsOf(Doc.Lines, line))
         {
-            tx = DrawList.DrawText(Font(), tokens.Texts[i], tx, ty, Style.Syntax(tokens.Types[i]));
+            tx = DrawList.DrawText(Font(), part.Text, tx, ty, Style.Syntax(part.Color));
             if (tx > PosX + SizeX)
                 break;
         }
@@ -617,7 +583,7 @@ public class DocView
             return;
         for (var idx = 1; idx <= Doc.SelectionCount(); idx++)
         {
-            Doc.GetSelectionIdx(idx, false, out var l1, out var c1, out var l2, out var c2, out _);
+            var (l1, c1, l2, c2, _) = Doc.GetSelectionIdx(idx, false);
             if (l1 < minline || l1 > maxline)
                 continue;
             if (EditorCore.ImeEditing)
