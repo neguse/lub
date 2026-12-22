@@ -11,6 +11,7 @@
 #define TCS_HEAP_H
 
 #include "tcs.h"
+#include "tcs_state.h"
 
 #include <setjmp.h>
 #include <string.h>
@@ -84,6 +85,10 @@ struct TcsProgram {
   const TcsCaller *places;
   // Fills in TcsStop.callers when the program stops. NULL for the C of `tcs c`.
   void (*callers)(TcsHeap *heap, TcsStop *stop);
+  // While the program is paused: register number `local` of the function that
+  // was called `frame` calls before the last one. NULL behind the last.
+  char *(*local)(TcsHeap *heap, int32_t frame, int32_t local, const char **name,
+                 const TcsType **type);
   // What the VM keeps for one heap: made and given back together with it.
   bool (*attach)(TcsHeap *heap);
   void (*detach)(TcsHeap *heap);
@@ -279,6 +284,37 @@ void tcs_because(TcsHeap *heap, const char *format, ...);
 void tcs_watch(TcsHeap *heap, uint32_t id, void *object);
 void tcs_unwatch(TcsHeap *heap, uint32_t id);
 void *tcs_watched(TcsHeap *heap, uint32_t id);
+
+// ---- Walking over all that is alive
+
+// A thing, and the place that led to it first: in the thing number `holder`, or
+// in the static number -1 - `holder`. In a list the offset counts from the
+// first item.
+typedef struct TcsFound {
+  TcsBlock *block;
+  size_t offset;
+  int32_t holder;
+  int32_t depth; // 1 in a static
+} TcsFound;
+
+typedef struct TcsWalk {
+  TcsHeap *heap;
+  TcsFound *found;
+  int32_t count, space;
+} TcsWalk;
+
+// Finds every thing once, the ones nearest to a static first, no further away
+// than `depth` and among the first `items` of a list. Until tcs_walk_end, the
+// number of a thing plus 1 stands in its block (TCS_NUMBER). False without
+// memory; then nothing is to be ended.
+bool tcs_walk(TcsHeap *heap, TcsWalk *walk, int32_t depth, int32_t items);
+void tcs_walk_end(TcsWalk *walk);
+// The path of a place in `holder`, behind what `into` holds. It ends with a NUL
+// that `size` does not count.
+void tcs_write_path(const TcsWalk *walk, int32_t holder, size_t offset,
+                    TcsBytes *into);
+// The value as TcsNode.text has it, in the same way.
+void tcs_write_value(const TcsType *type, const char *at, TcsBytes *into);
 
 #ifdef __cplusplus
 }
