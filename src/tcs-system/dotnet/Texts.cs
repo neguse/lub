@@ -1,5 +1,6 @@
 // Not TinyC#: on .NET this file stands for the strings that the tcs runtime has in C.
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace TinySystem;
@@ -63,18 +64,30 @@ static partial class Texts
     static bool EndsInDigit(string text) => text.Length > 0 && char.IsAsciiDigit(text[^1]);
 
     // Places are bytes in UTF-8, and a string of .NET is UTF-16. A program asks about one text many times in a row, or about two in turn, so the
-    // bytes of the last two are kept.
-    [System.ThreadStatic] static string? lastText, olderText;
-    [System.ThreadStatic] static byte[]? lastBytes, olderBytes;
+    // bytes of the last two are kept. Of these the older one stays when it was asked about again: a line does not go because of the parts cut out of
+    // it. Threads can share this, as text and bytes never change; the flag may be wrong, and then the bytes are only made once more.
+    sealed record Recent(string? Text, byte[] Bytes, string? Older, byte[] OlderBytes)
+    {
+        public bool OlderIsInUse;
+    }
+    static Recent recent = new(null, [], null, []);
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     static byte[] Bytes(string text)
     {
-        if (ReferenceEquals(text, lastText)) return lastBytes!;
-        var bytes = ReferenceEquals(text, olderText) ? olderBytes! : Encoding.UTF8.GetBytes(text);
-        olderText = lastText;
-        olderBytes = lastBytes;
-        lastText = text;
-        lastBytes = bytes;
+        var last = recent;
+        return ReferenceEquals(text, last.Text) ? last.Bytes : BytesOf(text, last);
+    }
+
+    static byte[] BytesOf(string text, Recent last)
+    {
+        if (ReferenceEquals(text, last.Older))
+        {
+            last.OlderIsInUse = true;
+            return last.OlderBytes;
+        }
+        var bytes = Encoding.UTF8.GetBytes(text);
+        recent = last.OlderIsInUse ? new(text, bytes, last.Older, last.OlderBytes) : new(text, bytes, last.Text, last.Bytes);
         return bytes;
     }
 

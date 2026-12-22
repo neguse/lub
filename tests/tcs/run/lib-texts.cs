@@ -53,8 +53,8 @@ static class Program
         Console.WriteLine($"{Shown(text.IndexOrNull("a"))} {Shown(text.IndexOrNull("a", 1))} {Shown(text.IndexOrNull("a", 11))} {Shown(text.IndexOrNull("\u3042"))} {Shown(text.IndexOrNull("b"))}");
         Console.WriteLine($"{Shown(text.LastIndexOrNull("a"))} {Shown(text.LastIndexOrNull("\u00E9\u3042"))} {Shown(text.LastIndexOrNull("b"))}");
         Console.WriteLine($"{Shown(text.IndexOrNull(""))} {Shown(text.IndexOrNull("", 11))} {Shown(text.LastIndexOrNull(""))}");
-        Console.WriteLine($"{Row([text.Slice(0, 3), text.Slice(3, 7), text.Slice(11, 0), text.Slice(0, 11)])}");
-        Console.WriteLine($"{text.ByteAt(0)} {text.ByteAt(2):X} {text.CodeAt(1):X} {text.CodeAt(3):X} {text.CodeAt(6):X}");
+        Console.WriteLine($"{Row([text.Slice(0, 3), text.Slice(3, 7), text.Slice(11, 0), text.Slice(0, 11), text.Slice(6), text.Slice(11)])}");
+        Console.WriteLine($"{text.ByteAt(0)} {text.ByteAt(2):X2} {text.CodeAt(1):X2} {text.CodeAt(3):X4} {text.CodeAt(6):X4}");
     }
 
     // The same characters from the front, from the back and as a list.
@@ -73,7 +73,7 @@ static class Program
     {
         var line = "var \u540D\u524D = count_2 + 1;";
         var at = line.IndexOrNull("nt_") ?? 0;
-        var typed = $"{line.Slice(0, at)}X{line.Slice(at, line.ByteCount() - at)}";
+        var typed = $"{line.Slice(0, at)}X{line.Slice(at)}";
         Console.WriteLine(typed);
         var from = at;
         while (from > 0 && IsWord(typed.ByteAt(from - 1))) from--;
@@ -81,7 +81,7 @@ static class Program
         while (end < typed.ByteCount() && IsWord(typed.ByteAt(end))) end++;
         Console.WriteLine($"{from} {end} {typed.Slice(from, end - from)}");
         var previous = typed.PreviousAt(at + 1);
-        Console.WriteLine($"{typed.Slice(0, previous)}{typed.Slice(at + 1, typed.ByteCount() - at - 1)}" == line ? "deleted" : "wrong");
+        Console.WriteLine($"{typed.Slice(0, previous)}{typed.Slice(at + 1)}" == line ? "deleted" : "wrong");
     }
 
     static bool IsWord(byte b) => b >= 0x80 || b == '_' || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z';

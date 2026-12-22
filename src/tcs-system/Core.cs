@@ -42,19 +42,26 @@ internal static class Merge
         // What is in order already, as it often is from one frame to the next, needs one comparison.
         if (right < rightEnd && Keys.Order(keys[places[right - 1]], keys[places[right]]) * sign > 0)
         {
-            while (left < leftEnd && right < rightEnd)
+            var leftKey = keys[places[left]];
+            var rightKey = keys[places[right]];
+            while (true)
             {
-                if (Keys.Order(keys[places[left]], keys[places[right]]) * sign <= 0)
+                if (Keys.Order(leftKey, rightKey) * sign <= 0)
                 {
                     into[to] = places[left];
+                    to++;
                     left++;
+                    if (left == leftEnd) break;
+                    leftKey = keys[places[left]];
                 }
                 else
                 {
                     into[to] = places[right];
+                    to++;
                     right++;
+                    if (right == rightEnd) break;
+                    rightKey = keys[places[right]];
                 }
-                to++;
             }
         }
         while (left < leftEnd)

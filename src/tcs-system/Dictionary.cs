@@ -119,7 +119,14 @@ partial class Dictionary<K, V>
     // Closes the gaps of the removed entries, and puts every entry under one of `size` heads.
     void Arrange(int size)
     {
-        heads = Lists.Repeat(0, size);
+        if (size == heads.Count)
+        {
+            for (var i = 0; i < size; i++) heads[i] = 0;
+        }
+        else
+        {
+            heads = Lists.Repeat(0, size);
+        }
         var count = 0;
         for (var i = 0; i < links.Count; i++)
         {
