@@ -12,9 +12,10 @@ namespace Bind;
 //   Declarations   what each type holds, what each method takes and gives, and the consts
 //   Pieces         every body, read once and alone, with its T's in their places
 //   Gatherer       what the program needs of the pieces, with a number for everything
-static class Binder
+class Binder
 {
-    public static Bound Bind(List<Parsed> files)
+    // The place of a file in the list is its number.
+    public Bound Bind(List<Parsed> files)
     {
         List<Error> errors = [];
         foreach (var file in files)

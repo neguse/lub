@@ -1,5 +1,6 @@
-using Emit;
-using Pack;
+using Layers;
+using Live;
+using Machine;
 
 namespace Cli;
 
@@ -14,10 +15,17 @@ static class ToVm
             return 2;
         }
         if (Sources.ReadOrNull(arguments.Skip(1)) is not { } files) return 2;
-        if (Check.BindOrNull(files) is not { } program) return 1;
         var path = arguments[0];
-        if (Host.Write(path, Packer.Pack(Emitter.Emit(program)))) return 0;
-        Host.Error($"{path}: error: this file can not be written");
-        return 2;
+        switch (new Session { }.Update(files))
+        {
+            case Refused refused:
+                Check.Report(files, refused.Errors);
+                return 1;
+            case List<byte> bytes:
+                if (Host.Write(path, bytes)) return 0;
+                Host.Error($"{path}: error: this file can not be written");
+                return 2;
+        }
+        throw new Exception("neither bytes nor refused");
     }
 }

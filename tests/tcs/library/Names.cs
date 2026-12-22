@@ -9,9 +9,12 @@ static class Names
     // What the language knows by itself and .NET has already.
     static readonly string[] OfTheLanguage = ["Enum", "int"];
 
+    // What an internal interface asks for has to be public in C#. A game has no use for it.
+    static readonly string[] OfTheReload = ["Dictionary.Rehash"];
+
     public static int Compare(string library, string specification)
     {
-        var declared = Declared(library).ToHashSet();
+        var declared = Declared(library).Except(OfTheReload).ToHashSet();
         var written = Written(specification).ToHashSet();
         foreach (var name in declared.Except(written).Order()) System.Console.Error.WriteLine($"chapter 19 leaves out {name}");
         foreach (var name in written.Except(declared).Order()) System.Console.Error.WriteLine($"chapter 19 has {name}, and the library does not");

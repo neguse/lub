@@ -25,6 +25,15 @@ class FileInfo
 
 static class Lines
 {
+    // The first byte of each line.
+    public static List<int> StartsOf(List<byte> text)
+    {
+        List<int> starts = [0];
+        for (var i = 0; i < text.Count; i++)
+            if (text[i] == '\n') starts.Add(i + 1);
+        return starts;
+    }
+
     // The number of the line, from 0, in which a byte stands.
     public static int At(List<int> lineStarts, int start)
     {

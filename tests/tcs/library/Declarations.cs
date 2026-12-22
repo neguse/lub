@@ -9,7 +9,7 @@ sealed record Declared(string Class, string Name, string[] Parameters, string Re
     static readonly Regex Class_ = new(@"^\s*(?:internal )?static partial class (\w+)$");
     static readonly Regex Method = new(@"^\s*(?:public|internal) static partial (.+?) (\w+)(?:<T>)?\((.*)\);$");
 
-    // docs/tcs/design.md, chapter 5: with several of one name, the kind of the first argument tells them apart.
+    // docs/tcs/design.md, chapter 6: with several of one name, the kind of the first argument tells them apart.
     public string CName => $"TinySystem_{Class}_{Name}{(IsOverloaded ? "_" + Parameters[0] : "")}";
 
     public static Declared[] Read(string library)
