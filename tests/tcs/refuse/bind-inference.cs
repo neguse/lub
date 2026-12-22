@@ -12,8 +12,10 @@ static class Tools
     static R Turn<T, R>(T one, Func<T, R> turn) => turn(one);
     static T Open<T>(IBox<T> box) => box.Get();
     static int Size<T>(T one, int by) => by;
+    static T Later<T>(T one, Func<T> other) => other();
+    static R Fold<T, R>(T one, R start, Func<T, R> step) => step(one);
 
-    static void Show(int n, long l, float f, string text, Bat bat, Slime slime, IActor actor, List<int> all, List<Bat> bats, Box box, int? maybe)
+    static void Show(int n, long l, float f, string text, Bat bat, Slime slime, IActor actor, List<int> all, List<Bat> bats, Box box, int? maybe, byte? small)
     {
         _ = Pick(n, text); //! T
         _ = Pick(bat, slime); //! T
@@ -43,6 +45,12 @@ static class Tools
         _ = Size([], 3); //! [ ]
         _ = Size('a', 3); //! character
         _ = n.Turned<int>(); //! Turned
+        _ = Later(maybe, () => 3);
+        _ = Later(small, () => 3); //! T
+        _ = Later(text, () => 3); //! T
+        _ = Later(bat, () => slime); //! T
+        _ = Fold(bat, slime, one => one); //! R
+        _ = Fold(bat, actor, one => one);
     }
 }
 //---- two sides

@@ -69,6 +69,9 @@ static class Program
         foreach (var one in all) value = step(value, one);
         return value;
     }
+    static T Later<T>(T one, Func<T> other) => other();
+    static T After<T>(T one, Func<int, T> other) => other(1);
+    static R Through<A, R>(A one, Func<A, R> first, Func<R, R> second) => second(first(one));
     static int Even(int n) => n == 0 ? 1 : Odd(n - 1);
     static int Odd(int n) => n == 0 ? 0 : Even(n - 1);
 
@@ -93,6 +96,9 @@ static class Program
         Console.WriteLine($"{Same<int?>([null, 1, null], null)} {Same<Kind?>([null, Kind.Bat], Kind.Bat)}");
         IShown shown = Pick<IShown>(true, new Named { Name = "n" }, new Named { Name = "m" });
         Console.WriteLine($"{shown.Show()} {Pick(false, 1, 2.5)} {Repeat("a", 3).Join("")} {Fold([1, 2, 3], "", (text, n) => $"{text}{n}")} {Fold([1, 2, 3], 0L, (sum, n) => sum + n)}");
+        // What a lambda gives counts before its T is fixed, so these are of the type int.
+        var small = (byte)1;
+        Console.WriteLine($"{Later(small, () => 300)} {After(small, n => n + 300)} {Later(0.5f, () => 0.1)} {Through(small, n => n, n => n)}");
         Console.WriteLine($"{Even(10)} {Odd(10)} {Math.Max(1, 2L)} {Math.Max(1f, 2)} {Math.Min((byte)3, (byte)4)}");
     }
 }

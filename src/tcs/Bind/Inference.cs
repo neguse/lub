@@ -25,8 +25,8 @@ class Inference
         }
         while (inference.Fixed.Any(type => type == null))
         {
-            if (!inference.FixSome(arguments) && !inference.ReadSome(arguments)) return inference.Fail(at, method);
-            _ = inference.ReadSome(arguments);
+            inference.ReadSome(arguments);
+            if (!inference.FixSome(arguments)) return inference.Fail(at, method);
         }
         List<TypeId> types = [];
         foreach (var one in inference.Fixed)
@@ -209,22 +209,21 @@ class Inference
 
     // ---- Phase 2: from what a lambda gives
 
-    // The T's that are not known and that nothing else has to be known for. When there are none, those that others wait for.
+    // The T's that something is known about and that wait for no other. When there are none, those that others wait for. False when one of them
+    // does not fit all that is known about it, or when there are none.
     bool FixSome(List<CallArgument> arguments)
     {
         List<int> open = [];
         for (var i = 0; i < Fixed.Count; i++)
-            if (Fixed[i] == null) open.Add(i);
+            if (Fixed[i] == null && Bounds[i].HasAny()) open.Add(i);
         var free = open.Where(number => !IsWaiting(number, arguments));
-        if (free.Count == 0) free = open.Where(number => Bounds[number].HasAny() && IsAwaited(number, arguments));
-        var hasFixed = false;
+        if (free.Count == 0) free = open.Where(number => IsAwaited(number, arguments));
         foreach (var number in free)
-            if (Best(Bounds[number]) is { } best)
-            {
-                Fixed[number] = best;
-                hasFixed = true;
-            }
-        return hasFixed;
+        {
+            if (Best(Bounds[number]) is not { } best) return false;
+            Fixed[number] = best;
+        }
+        return free.Count > 0;
     }
 
     // A T in the result of a lambda waits for the T's in its parameters.
@@ -248,9 +247,8 @@ class Inference
     Callable? FuncOf(TypeId type) => FuncIn(Table(), type);
 
     // Reads the lambdas whose parameters are known now, and takes in what they give.
-    bool ReadSome(List<CallArgument> arguments)
+    void ReadSome(List<CallArgument> arguments)
     {
-        var hasRead = false;
         for (var i = 0; i < arguments.Count; i++)
         {
             var argument = arguments[i];
@@ -258,10 +256,8 @@ class Inference
             if (func.Parameters.Any(parameter => In(parameter).Any(number => Fixed[number] == null))) continue;
             var read = Lambdas.Read(Body, lambda, func.Parameters.Select(parameter => FillKnown(parameter)));
             argument.Read = read;
-            hasRead = true;
             FromOperand(read.Value, func.Result);
         }
-        return hasRead;
     }
 
     TypeId FillKnown(TypeId type) => Table().Fill(type, Fixed.Select(one => one ?? TypeTable.Unknown));
