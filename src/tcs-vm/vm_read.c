@@ -413,6 +413,8 @@ static const Shape *read_shape(Maker *m, int32_t number) {
         take_room(reader, (size_t)shape->part_count, sizeof(Part));
     for (int32_t i = 0; i < shape->part_count; i++) {
       parts[i].name = shape->kind == TCS_UNION ? "" : read_string(reader, NULL);
+      bool is_there = shape->kind != TCS_CLASS || parts[i].name[0];
+      parts[i].member = is_there ? shape->member_count++ : -1;
       if (shape->kind == TCS_ENUM) {
         parts[i].number = read_int(reader);
         continue;
@@ -583,28 +585,38 @@ static const TcsType *kept(const Layout *l, const char *in,
   return type;
 }
 
+// What a type is called stays with the types: a program that has no use for the
+// type any more may still have them.
+static const char *name_of(const Layout *l, const char *name) {
+  size_t size = strlen(name) + 1;
+  return memcpy(take_room(l->reader, size, 1), name, size);
+}
+
 static void begin_type(const Layout *l, int32_t number) {
   const Shape *shape = l->program->shapes[number];
   TcsType *all = l->types->all, *type = &all[number];
-  *type = (TcsType){.name = shape->name, .kind = shape->kind};
+  *type = (TcsType){.name = name_of(l, shape->name), .kind = shape->kind};
   l->types->depth[number] = 0;
   l->types->is_data[number] = shape->kind < TCS_CLASS;
   l->types->first_method[number] = 0;
-  int32_t count = shape->kind == TCS_MAYBE ? 1 : shape->part_count;
+  int32_t count = shape->kind == TCS_MAYBE ? 1 : shape->member_count;
   TcsMember *members = take_room(l->reader, (size_t)count, sizeof(TcsMember));
   type->members = members;
   type->member_count = count;
   for (int32_t i = 0; i < shape->part_count; i++) {
     const Part *part = &shape->parts[i];
-    members[i].name = part->name;
+    if (part->member < 0)
+      continue;
+    TcsMember *member = &members[part->member];
+    const Shape *of =
+        shape->kind == TCS_UNION ? l->program->shapes[part->type] : NULL;
+    member->name = name_of(l, of ? of->name : part->name);
     if (shape->kind == TCS_ENUM) {
-      members[i].number = part->number;
+      member->number = part->number;
       continue;
     }
-    members[i].type = &all[part->type];
-    members[i].is_boxed = part->is_boxed;
-    if (shape->kind == TCS_UNION)
-      members[i].name = l->program->shapes[part->type]->name;
+    member->type = &all[part->type];
+    member->is_boxed = part->is_boxed;
   }
   switch (shape->kind) {
   case TCS_ENUM:
@@ -724,14 +736,11 @@ static void set_layout(const Layout *l, const TcsType *of, int32_t outside) {
   *own = depth + 1;
 }
 
-// A field that is gone takes no room.
 static void set_fields(const Layout *l, TcsType *type) {
   uint32_t size = 0, align = 1;
   TcsMember *fields = (TcsMember *)type->members;
   for (int32_t i = 0; i < type->member_count; i++) {
     const TcsType *field = kept(l, type->name, fields[i].type);
-    if (!fields[i].name[0])
-      continue;
     if (align < field->align)
       align = field->align;
     size = aligned(size, field->align);
