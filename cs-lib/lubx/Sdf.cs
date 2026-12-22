@@ -7,8 +7,8 @@ using TinySystem;
 /// `Sdf` で元になる形を作り、`SdfShape` のメソッドをつないで動かしたり合わせたりして、`Mesh3d.SetSdf` で描く mesh にする。
 ///
 /// ```
-/// var body = Sdf.Sphere(0.72f).Move(0, -0.42f, 0);
-/// var head = Sdf.Sphere(0.46f).Move(0, 0.48f, 0);
+/// var body = Sdf.Sphere(0.72f).Move(new Vec3(0, -0.42f, 0));
+/// var head = Sdf.Sphere(0.46f).Move(new Vec3(0, 0.48f, 0));
 /// mesh3d.SetSdf(body.Smin(head, 0.22f).Paint(Color.Hex(0xC05030)), 64);
 /// ```
 ///
@@ -20,19 +20,19 @@ static class Sdf
     public static SdfShape Sphere(float r) => Leaf(MeshSdfOp.Sphere, [r]);
 
     /// 箱。
-    public static SdfShape Box(float hx, float hy, float hz) => Leaf(MeshSdfOp.Box, [hx, hy, hz]);
+    public static SdfShape Box(Vec3 halfSize) => Leaf(MeshSdfOp.Box, [halfSize.X, halfSize.Y, halfSize.Z]);
 
     /// 縁と角を半径 r で丸めた箱。外の大きさは `Box` と同じ。
-    public static SdfShape RoundBox(float hx, float hy, float hz, float r) =>
-        Leaf(MeshSdfOp.RoundBox, [hx, hy, hz, r]);
+    public static SdfShape RoundBox(Vec3 halfSize, float r) =>
+        Leaf(MeshSdfOp.RoundBox, [halfSize.X, halfSize.Y, halfSize.Z, r]);
 
     /// 箱の 12 本の辺だけを残した枠。e は棒の太さの半分。
-    public static SdfShape BoxFrame(float hx, float hy, float hz, float e) =>
-        Leaf(MeshSdfOp.BoxFrame, [hx, hy, hz, e]);
+    public static SdfShape BoxFrame(Vec3 halfSize, float e) =>
+        Leaf(MeshSdfOp.BoxFrame, [halfSize.X, halfSize.Y, halfSize.Z, e]);
 
     /// 軸ごとに半径の違う球。
     /// 面の位置は正しいが、離れた所の距離は近い値なので、`Round` や `Onion` の厚さは一様にならない。
-    public static SdfShape Ellipsoid(float rx, float ry, float rz) => Leaf(MeshSdfOp.Ellipsoid, [rx, ry, rz]);
+    public static SdfShape Ellipsoid(Vec3 radii) => Leaf(MeshSdfOp.Ellipsoid, [radii.X, radii.Y, radii.Z]);
 
     /// a から b までの、端の丸い棒。
     public static SdfShape Capsule(Vec3 a, Vec3 b, float r) =>
@@ -198,8 +198,8 @@ class SdfShape
     SdfShape With(SdfShape b, MeshSdfOp op, List<float> numbers) =>
         new SdfShape { Op = op, Params = numbers, A = this, B = b };
 
-    /// 動かす。
-    public SdfShape Move(float x, float y, float z) => Then(MeshSdfOp.Move, [x, y, z]);
+    /// by だけ動かす。
+    public SdfShape Move(Vec3 by) => Then(MeshSdfOp.Move, [by.X, by.Y, by.Z]);
 
     /// axis のまわりに rad ラジアン回す。
     public SdfShape Rotate(Vec3 axis, float rad)
@@ -220,9 +220,9 @@ class SdfShape
     /// z が正の側を、負の側にも映す。
     public SdfShape MirrorZ() => Then(MeshSdfOp.MirrorZ, []);
 
-    /// 原点で切り開いて、軸ごとに両側へ hx、hy、hz ずつ離し、間を切り口の形で埋める。
+    /// 原点で切り開いて、軸ごとに両側へ by ずつ離し、間を切り口の形で埋める。
     /// 球から角の丸い箱、輪からトラックの形ができる。
-    public SdfShape Elongate(float hx, float hy, float hz) => Then(MeshSdfOp.Elongate, [hx, hy, hz]);
+    public SdfShape Elongate(Vec3 by) => Then(MeshSdfOp.Elongate, [by.X, by.Y, by.Z]);
 
     /// Y 軸のまわりに、高さ 1 ごとに k ラジアンねじる。
     /// 強くねじると、面が荒れる。
@@ -232,11 +232,11 @@ class SdfShape
     /// 強く曲げると、面が荒れる。
     public SdfShape Bend(float k) => Then(MeshSdfOp.Bend, [k]);
 
-    /// 間隔 sx、sy、sz で、軸ごとに両側へ nx、ny、nz 個ずつ並べる (原点のものを入れて 2n + 1 個)。
+    /// 間隔 spacing で、軸ごとに両側へ nx、ny、nz 個ずつ並べる (原点のものを入れて 2n + 1 個)。
     /// 間隔が 0 の軸には並べない。
     /// 間隔の半分からはみ出す形は、隣との境に切れ目が出る。
-    public SdfShape Repeat(float sx, float sy, float sz, int nx, int ny, int nz) =>
-        Then(MeshSdfOp.Repeat, [sx, sy, sz, nx, ny, nz]);
+    public SdfShape Repeat(Vec3 spacing, int nx, int ny, int nz) =>
+        Then(MeshSdfOp.Repeat, [spacing.X, spacing.Y, spacing.Z, nx, ny, nz]);
 
     /// Y 軸のまわりに n 個並べる。花びら、歯車の歯、光の筋に使う。
     /// 1 つ目が自分なので、+X の側に置いておく。隣の 360 / n 度にはみ出すと、境に切れ目が出る。

@@ -50,7 +50,7 @@ class TestRenderer3dOrientation : IGame
         if (frame == 3) Gfx.RequestRead("r3d_orient_rb", ldr, 1);
         if (Gfx.TakeRead("r3d_orient_rb") is { } read)
         {
-            var p = Camera3d.Project(ren.ViewProj ?? throw new Exception("no view proj"), at.X, at.Y, at.Z, read.Width, read.Height);
+            var p = Camera3d.Project(ren.ViewProj ?? throw new Exception("no view proj"), at, read.Width, read.Height);
             Check.That(p != null, "the cube is behind the camera");
             if (p is not { } pNow) return;
             int x = (int)pNow.X;

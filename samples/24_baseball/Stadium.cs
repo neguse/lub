@@ -104,7 +104,7 @@ static class Stadium
             var z = -14 - row * 1.5f;
             var y = 1.6f + row * 0.8f;
             parts.Add(Shapes.Box(new Vec3(side * 11, y - 0.5f, z), new Vec3(9.5f, 0.3f, 0.75f), Concrete));
-            for (var i = 0; i < 22; i++) AddPerson(parts, side * 11 - 8.8f + i * 0.84f, y, z, (i * 7 + row * 3) % 5);
+            for (var i = 0; i < 22; i++) AddPerson(parts, new Vec3(side * 11 - 8.8f + i * 0.84f, y, z), (i * 7 + row * 3) % 5);
         }
         parts.Add(Shapes.Box(new Vec3(side * 11, 9.5f, -23), new Vec3(10, 0.11f, 4), Wall));
         for (var i = 0; i < 3; i++) parts.Add(Shapes.Box(new Vec3(side * 11 - 9 + i * 9, 4.75f, -25), new Vec3(0.11f, 4.75f, 0.11f), Seat));
@@ -115,11 +115,11 @@ static class Stadium
 
     static readonly List<Color> Shirts = [new Color(0.84f, 0.40f, 0.28f), White, Yellow, Seat, Seat];
 
-    static void AddPerson(List<MeshPart> parts, float x, float y, float z, int shirt)
+    static void AddPerson(List<MeshPart> parts, Vec3 at, int shirt)
     {
-        parts.Add(Shapes.Box(new Vec3(x, y, z), new Vec3(0.32f, 0.35f, 0.125f), Seat));
-        parts.Add(Shapes.Box(new Vec3(x, y + 0.16f, z + 0.36f), new Vec3(0.215f, 0.29f, 0.15f), Shirts[shirt]));
-        parts.Add(Shapes.Sphere(new Vec3(x, y + 0.64f, z + 0.36f), 0.19f, new Color(0.80f, 0.62f, 0.46f), 4, 6));
+        parts.Add(Shapes.Box(at, new Vec3(0.32f, 0.35f, 0.125f), Seat));
+        parts.Add(Shapes.Box(at + new Vec3(0, 0.16f, 0.36f), new Vec3(0.215f, 0.29f, 0.15f), Shirts[shirt]));
+        parts.Add(Shapes.Sphere(at + new Vec3(0, 0.64f, 0.36f), 0.19f, new Color(0.80f, 0.62f, 0.46f), 4, 6));
     }
 
     static void AddBattersBox(List<MeshPart> parts, float side)

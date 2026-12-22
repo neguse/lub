@@ -18,15 +18,15 @@ class Sdf19 : IGame
     static SdfShape Model()
     {
         // A bone has a name and the joint that it turns around. Pose() moves it.
-        var body = Sdf.Sphere(0.72f).Move(0, -0.42f, 0).Bone("body", new Vec3(0, -0.42f, 0));
-        var head = Sdf.Sphere(0.46f).Move(0, 0.48f, 0).Bone("head", new Vec3(0, 0.10f, 0));
+        var body = Sdf.Sphere(0.72f).Move(new Vec3(0, -0.42f, 0)).Bone("body", new Vec3(0, -0.42f, 0));
+        var head = Sdf.Sphere(0.46f).Move(new Vec3(0, 0.48f, 0)).Bone("head", new Vec3(0, 0.10f, 0));
         // One stick with MirrorX would make two arms with one joint, so each arm is made by itself
         var left = Sdf.Capsule(new Vec3(0.56f, -0.32f, 0), new Vec3(1.04f, 0.24f, 0), 0.13f)
             .Bone("arm_l", new Vec3(0.56f, -0.32f, 0));
         var right = Sdf.Capsule(new Vec3(-0.56f, -0.32f, 0), new Vec3(-1.04f, 0.24f, 0), 0.13f)
             .Bone("arm_r", new Vec3(-0.56f, -0.32f, 0));
         // The eyes are hollows, and a hollow has the color of the shape that cuts it out
-        var eyes = Sdf.Sphere(0.11f).Move(0.17f, 0.56f, -0.40f).MirrorX().Paint(Color.Hex(0x1E2130), 0, 0.15f);
+        var eyes = Sdf.Sphere(0.11f).Move(new Vec3(0.17f, 0.56f, -0.40f)).MirrorX().Paint(Color.Hex(0x1E2130), 0, 0.15f);
 
         // Smin joins two shapes with a soft seam, and Ssub cuts one out with a soft edge
         return body.Smin(head, 0.22f).Smin(left, 0.10f).Smin(right, 0.10f).Paint(Color.Hex(0xE58B52)).Ssub(eyes, 0.06f);
@@ -70,11 +70,11 @@ class Sdf19 : IGame
     {
         var swing = waving ? Math.Sin(time * 4) * 0.5f : 0;
         var nod = waving ? Math.Sin(time * 2) * 0.10f : 0;
-        return Bones.Pack(mesh.Data, (bone, x, y, z) => bone switch
+        return Bones.Pack(mesh.Data, bone => bone.Name switch
         {
-            "arm_l" => Bones.PivotRot(x, y, z, Mat4.RotateZ(-swing)),
-            "arm_r" => Bones.PivotRot(x, y, z, Mat4.RotateZ(swing)),
-            "head" => Bones.PivotRot(x, y, z, Mat4.RotateZ(-nod)),
+            "arm_l" => Bones.PivotRot(bone.Pivot, Mat4.RotateZ(-swing)),
+            "arm_r" => Bones.PivotRot(bone.Pivot, Mat4.RotateZ(swing)),
+            "head" => Bones.PivotRot(bone.Pivot, Mat4.RotateZ(-nod)),
             _ => null,
         });
     }

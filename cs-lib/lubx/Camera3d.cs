@@ -33,13 +33,13 @@ static class Camera3d
             * Mat4.LookAtLh(options.Eye, options.Target, options.Up);
     }
 
-    /// world の位置 (x, y, z) が映る、画面の位置。
+    /// world の位置 point が映る、画面の位置。
     /// X と Y は左上からの px で、右下が (viewportW, viewportH)。Z は深度で 0 から 1。
     /// vp は `Vp` の結果。
     /// camera の後ろにあれば null。
-    public static Vec3? Project(Mat4 vp, float x, float y, float z, float viewportW, float viewportH)
+    public static Vec3? Project(Mat4 vp, Vec3 point, float viewportW, float viewportH)
     {
-        var clip = vp * new Vec4(x, y, z, 1);
+        var clip = vp * new Vec4(point.X, point.Y, point.Z, 1);
         if (clip.W <= 0.01f) return null;
         return new Vec3(
             (clip.X / clip.W * 0.5f + 0.5f) * viewportW,

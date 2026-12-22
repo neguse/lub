@@ -32,8 +32,8 @@ static class Ball
         return Sdf.Sphere(Radius)
             .Paint(Color.Hex(0x194878), 0.35f, 0.12f)
             .Smin(ring, 0.002f)
-            .Ssub(Sdf.Sphere(0.015f).Move(0.024f, 0.098f, 0.027f), 0.002f)
-            .Ssub(Sdf.Sphere(0.015f).Move(-0.024f, 0.098f, 0.027f), 0.002f)
-            .Ssub(Sdf.Sphere(0.018f).Move(0, 0.102f, -0.020f), 0.002f);
+            .Ssub(Sdf.Sphere(0.015f).Move(new Vec3(0.024f, 0.098f, 0.027f)), 0.002f)
+            .Ssub(Sdf.Sphere(0.015f).Move(new Vec3(-0.024f, 0.098f, 0.027f)), 0.002f)
+            .Ssub(Sdf.Sphere(0.018f).Move(new Vec3(0, 0.102f, -0.020f)), 0.002f);
     }
 }
