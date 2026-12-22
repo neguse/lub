@@ -14,7 +14,8 @@
 //   json <depth> [path], objects <depth>
 //   set <path> <value>
 //   lines, values, costs, kept     what has come together
-//   save, load                     a state; `cut <bytes>` leaves only so many
+//   save, load                     a state; `cut <bytes>` leaves only so many,
+//                                  and `byte <at> <value>` damages one
 //   edit                           goes on in the next program
 //   heap <number>                  another one with the same program
 #include "tcs_c.h"
@@ -288,6 +289,11 @@ static void obey(const char *line) {
     why_not(tcs_save(heap, &saved));
   } else if (is(line, "cut", &rest)) {
     saved.size = (size_t)atoi(rest);
+  } else if (is(line, "byte", &rest)) {
+    char *value;
+    size_t at = (size_t)strtol(rest, &value, 10);
+    if (at < saved.size)
+      saved.bytes[at] = (uint8_t)atoi(value);
   } else if (is(line, "load", &rest)) {
     why_not(tcs_load(heap, saved.bytes, saved.size));
   } else if (is(line, "edit", &rest)) {

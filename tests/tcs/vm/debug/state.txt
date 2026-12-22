@@ -183,3 +183,41 @@ Cave.Game.all = [3] (TinySystem.List<Cave.Hero>)
 done
 > look Cave.Game.all
 Cave.Game.all = [4] (TinySystem.List<Cave.Hero>)
+==== a damaged state in which a value lies inside of itself
+namespace Cave;
+record struct Both(Tree Left, int Right);
+union Tree(int, Both);
+static class Game
+{
+    static Tree tree = 0;
+    static void Main()
+    {
+        tree = new Both(new Both(1, 2), 3);
+    }
+}
+----
+namespace Cave;
+record struct Both(Tree Left, int Right, bool IsNew = true);
+union Tree(int, Both);
+static class Game
+{
+    static Tree tree = 0;
+    static int Right() => tree switch { int x => x, Both x => x.Right };
+    static void Main() => Console.WriteLine($"{Right()}");
+}
+----
+> main
+done
+> save
+> byte 17 1
+> cut 22
+> load
+> json 3
+{"Cave.Game.tree":{"$case":"Cave.Both","Left":{"$case":"Cave.Both","Left":{"$case":"Cave.Both"},"Right":3},"Right":3}}
+> save
+> edit
+> json 2
+{"Cave.Game.tree":{"$case":"Cave.Both","Left":{"$case":"Cave.Both"},"Right":3,"IsNew":true}}
+> main
+3
+done
