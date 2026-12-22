@@ -49,7 +49,7 @@ class Tokens
 
     public void Expect(TokenKind kind)
     {
-        if (!Take(kind)) Fail($"expected {Spelling(kind)}");
+        if (!Take(kind)) Lack(Spelling(kind));
     }
 
     public Name ExpectName(string what)
@@ -58,7 +58,7 @@ class Tokens
         if (Take(TokenKind.Name)) return new Name(Of(token), token.Text);
         if (token.Kind == TokenKind.Underscore) Fail($"expected {what}; _ is no name");
         else if (IsWord(token.Kind) && !token.StartsLine) Fail($"expected {what}; {token.Text} is a word of C# and no name");
-        else Fail($"expected {what}");
+        else Stop(Here(), $"expected {what}");
         return new Name(Here(), "");
     }
 
@@ -69,7 +69,7 @@ class Tokens
     {
         if (Take(TokenKind.Semicolon)) return;
         if (Now().StartsLine && !Is(TokenKind.OpenBrace) || Is(TokenKind.CloseBrace) || Is(TokenKind.End)) Refuse(Here(), "expected ;");
-        else Fail("expected ;");
+        else Lack(";");
     }
 
     // The bracket that closes the one at token number `open`. After a mistake between the two reading goes on behind the second.
@@ -79,7 +79,7 @@ class Tokens
         if (Source.Tokens[open].Kind != TokenKind.OpenParen) return;
         var closing = Closing(Source.Tokens[open].Kind);
         if (Take(closing)) return;
-        Fail($"expected {Spelling(closing)}");
+        Lack(Spelling(closing));
         if (Match(open) is not { } end || end < at) return;
         at = end + 1;
         failed = false;
@@ -119,12 +119,24 @@ class Tokens
         if (!failed) errors.Add(new Error(place, text));
     }
 
-    // Says what is wrong where nobody knows how to go on.
+    // Says what is wrong with the token that stands here. Nobody knows how to go on.
     public void Fail(string text)
     {
-        if (failed) return;
+        Stop(Is(TokenKind.End) ? Here() : Of(Now()), text);
+    }
+
+    // Says what is missing here. Nobody knows how to go on.
+    public void Lack(string what)
+    {
         var token = Now();
-        if (token.Kind != TokenKind.Wrong) errors.Add(new Error(Here(), token.StartsLine ? text : Known(token) ?? text));
+        var known = token.StartsLine ? null : Known(token);
+        Stop(Here(), known ?? $"expected {what}");
+    }
+
+    void Stop(Place place, string text)
+    {
+        if (failed) return;
+        if (Now().Kind != TokenKind.Wrong) errors.Add(new Error(place, text));
         failed = true;
     }
 
@@ -136,19 +148,20 @@ class Tokens
         TokenKind.Equal => "an assignment is a statement and has no value",
         TokenKind.Arrow => "a lambda can stand only as an argument",
         TokenKind.Throw => "a throw stands as a statement, or behind =>, behind ?? and on both sides of ? :",
+        TokenKind.Default => "there is no default; write the value itself",
         TokenKind.DotDot => "there are no ranges; write xs.Skip(a).Take(b)",
         TokenKind.HoleFormat => "a ? : in $\"...\" stands in ( )",
         _ => null,
     };
 
-    // All mistakes of the file in the order of their places. A second one at the same place comes from the first.
+    // All mistakes of the file in the order of their places. One that begins in another one, or directly behind it, comes from it.
     public List<Error> Errors()
     {
         var all = Source.Mistakes.Select(mistake => new Error(Between(mistake.Start, mistake.End), mistake.Text));
         foreach (var error in errors) all.Add(error);
         List<Error> once = [];
         foreach (var error in all.OrderBy(error => error.At.Start))
-            if (once.Count == 0 || once[once.Count - 1].At.Start != error.At.Start) once.Add(error);
+            if (once.Count == 0 || once[once.Count - 1].At.End < error.At.Start) once.Add(error);
         return once;
     }
 
@@ -184,19 +197,20 @@ class Tokens
         }
     }
 
-    // The number of the first ( since token number `start` that is still open.
+    // The number of the first ( or [ since token number `start` that is still open.
     int? OpenParen(int start)
     {
         var parens = 0;
         int? first = null;
         for (var i = start; i < at; i++)
         {
-            if (KindAt(i) == TokenKind.OpenParen)
+            var kind = KindAt(i);
+            if (kind == TokenKind.OpenParen || kind == TokenKind.OpenBracket)
             {
                 if (parens == 0) first = i;
                 parens++;
             }
-            if (KindAt(i) == TokenKind.CloseParen && parens > 0)
+            if ((kind == TokenKind.CloseParen || kind == TokenKind.CloseBracket) && parens > 0)
             {
                 parens--;
                 if (parens == 0) first = null;

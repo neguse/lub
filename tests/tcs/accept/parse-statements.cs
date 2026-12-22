@@ -101,10 +101,10 @@ static class Every
         {
             case 1: return "one";
             case -2 or 3:
-            {
-                total = 1;
-                break;
-            }
+                {
+                    total = 1;
+                    break;
+                }
             case Most:
                 total = 2;
                 total = 3;
@@ -148,9 +148,9 @@ static class Every
         foreach (var row in rows) total += row.Count;
         foreach (var (key, value) in new Dictionary<int, int> { }.Pairs()) total += key * value;
         foreach (var (_, value) in Pairs()) total += value;
-        rows: foreach (var row in rows)
+    rows: foreach (var row in rows)
         {
-            columns: foreach (var cell in row)
+        columns: foreach (var cell in row)
             {
                 if (cell == 0) continue rows;
                 if (cell == 1) continue columns;
@@ -158,10 +158,10 @@ static class Every
                 break columns;
             }
         }
-        outer: while (true)
+    outer: while (true)
             for (var j = 0; j < 3; j++)
                 break outer;
-        again: for (var j = 0; j < 3; j++) continue again;
+    again: for (var j = 0; j < 3; j++) continue again;
         return total;
     }
 

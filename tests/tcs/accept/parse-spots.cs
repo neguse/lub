@@ -42,8 +42,8 @@ static class Every
         List<Box<List<int>>> t = [];
         Dictionary<int, List<int?>>? u = null;
         Box<Box<int>?>? v = null;
-        var w = a<b;
-        var x = a>b;
+        var w = a < b;
+        var x = a > b;
         var y = G<int, List<int>>(a) > -b;
         var z = new Box<Box<int>>(new Box<int>(a)).Item.Item < b;
         foreach (var item in Same<List<int>>(xs)) a = item;

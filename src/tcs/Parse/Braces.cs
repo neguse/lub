@@ -21,7 +21,7 @@ class Braces
     {
         if (DoFit(source.Tokens)) return source;
         var braces = new Braces { Source = source };
-        foreach (var token in source.Tokens) braces.Read(token);
+        for (var i = 0; i < source.Tokens.Count; i++) braces.Read(i);
         return new Lexed(braces.tokens, braces.Docs(), source.LineStarts, [.. source.Mistakes, .. braces.mistakes]);
     }
 
@@ -37,8 +37,9 @@ class Braces
         return depth == 0;
     }
 
-    void Read(Token token)
+    void Read(int number)
     {
+        var token = Source.Tokens[number];
         if (token.StartsLine)
         {
             column = Source.ColumnAt(token.Start);
@@ -50,13 +51,17 @@ class Braces
             if (token.StartsLine) CloseTo(column);
             if (!Take(token)) return;
         }
-        else if (token.StartsLine && token.Kind != TokenKind.OpenBrace) CloseTo(column - 1);
+        else if (token.StartsLine && token.Kind != TokenKind.OpenBrace && !IsLabel(Source.Tokens, number)) CloseTo(column - 1);
         if (token.Kind == TokenKind.CloseParen) CloseRound(token, TokenKind.OpenParen);
         if (token.Kind == TokenKind.CloseBracket) CloseRound(token, TokenKind.OpenBracket);
         if (token.Kind == TokenKind.OpenBrace || token.Kind == TokenKind.OpenParen || token.Kind == TokenKind.OpenBracket)
             open.Add(new OpenBracket(token.Kind, LineOf(token), column));
         tokens.Add(token);
     }
+
+    // Many write the name of a loop further to the left than the loop.
+    static bool IsLabel(List<Token> tokens, int number) =>
+        number + 1 < tokens.Count && tokens[number].Kind == TokenKind.Name && tokens[number + 1].Kind == TokenKind.Colon;
 
     // Puts a } for each { whose line is indented further than `least`.
     void CloseTo(int least)
@@ -134,7 +139,7 @@ class Braces
         int? start = null;
         for (var i = tokens.Count - 1; i >= 0; i--)
         {
-            if (!tokens[i].StartsLine) continue;
+            if (!tokens[i].StartsLine || IsLabel(tokens, i)) continue;
             if (Source.ColumnAt(tokens[i].Start) <= column) return start;
             start = i;
         }
