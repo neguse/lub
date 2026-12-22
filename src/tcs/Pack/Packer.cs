@@ -350,10 +350,11 @@ static class Packer
 
     // ---- The plan of a reload
 
-    static void WriteLost(ByteWriter to, int number, Lost lost)
+    // A case that holds only the reason.
+    static void WriteWhy(ByteWriter to, int number, string why)
     {
         to.WriteInt(number);
-        to.WriteString(lost.Why);
+        to.WriteString(why);
     }
 
     static void WriteStaticPlan(ByteWriter to, StaticPlan plan)
@@ -365,7 +366,6 @@ static class Packer
                 to.WriteInt(x.Old);
                 break;
             case Again: to.WriteInt(1); break;
-            case Lost x: WriteLost(to, 2, x); break;
         }
     }
 
@@ -373,40 +373,37 @@ static class Packer
     {
         switch (plan)
         {
-            case Lost x: WriteLost(to, 0, x); break;
-            case AsItIs: to.WriteInt(1); break;
+            case Lost x: WriteWhy(to, 0, x.Why); break;
+            case Gone x: WriteWhy(to, 1, x.Why); break;
+            case AsItIs: to.WriteInt(2); break;
             case EnumPlan x:
-                to.WriteInt(2);
-                to.WriteInt(x.Names.Count);
+                WriteTwo(to, 3, x.Type, x.Names.Count);
                 foreach (var name in x.Names) WriteNamePlan(to, name);
                 break;
             case ValuePlan x:
-                to.WriteInt(3);
-                to.WriteInt(x.Type);
-                to.WriteInt(x.Parts.Count);
+                WriteTwo(to, 4, x.Type, x.Parts.Count);
                 foreach (var part in x.Parts) WritePartPlan(to, part);
                 break;
             case MaybePlan x:
-                to.WriteInt(4);
+                to.WriteInt(5);
                 to.WriteInt(x.Type);
                 break;
             case UnionPlan x:
-                to.WriteInt(5);
-                to.WriteInt(x.Type);
-                to.WriteInt(x.Cases.Count);
+                WriteTwo(to, 6, x.Type, x.Cases.Count);
                 foreach (var one in x.Cases) WriteCasePlan(to, one);
                 break;
             case ListPlan x:
-                to.WriteInt(6);
+                to.WriteInt(7);
                 to.WriteInt(x.Type);
                 break;
             case ClassPlan x:
-                to.WriteInt(7);
-                to.WriteInt(x.Type);
-                to.WriteInt(x.Fields.Count);
+                WriteTwo(to, 8, x.Type, x.Fields.Count);
                 foreach (var field in x.Fields) WriteFieldPlan(to, field);
                 break;
-            case ByItsClass: to.WriteInt(8); break;
+            case ByItsClass x:
+                WriteTwo(to, 9, x.Type, x.Refusals.Count);
+                foreach (var refusal in x.Refusals) WriteWhy(to, refusal.Class, refusal.Why);
+                break;
         }
     }
 
@@ -418,7 +415,10 @@ static class Packer
                 to.WriteInt(0);
                 to.WriteInt(x.Number);
                 break;
-            case Lost x: WriteLost(to, 1, x); break;
+            case Instead x:
+                to.WriteInt(1);
+                WriteWhy(to, x.Number, x.Why);
+                break;
         }
     }
 
@@ -430,7 +430,7 @@ static class Packer
                 to.WriteInt(0);
                 to.WriteInt(x.Number);
                 break;
-            case Lost x: WriteLost(to, 1, x); break;
+            case Gone x: WriteWhy(to, 1, x.Why); break;
         }
     }
 
@@ -446,7 +446,7 @@ static class Packer
                 to.WriteInt(1);
                 to.WriteInt(x.Function);
                 break;
-            case Lost x: WriteLost(to, 2, x); break;
+            case Lost x: WriteWhy(to, 2, x.Why); break;
         }
     }
 
@@ -459,7 +459,7 @@ static class Packer
                 to.WriteInt(x.Old);
                 break;
             case AsMade: to.WriteInt(1); break;
-            case Lost x: WriteLost(to, 2, x); break;
+            case Lost x: WriteWhy(to, 2, x.Why); break;
         }
     }
 
