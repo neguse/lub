@@ -60,7 +60,7 @@ class LiderTest
     // Without lider's windows, only the game
     public bool Hidden() => lider.Stage.Hidden;
     public void SetHidden(bool hidden) => lider.SetHidden(hidden);
-    public float Opacity() => lider.Opacity;
+    public float Opacity() => lider.Stage.Opacity;
 
     // ---- Screens and arrangements
 

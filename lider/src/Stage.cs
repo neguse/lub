@@ -24,6 +24,10 @@ class Stage
     // Fraction of the display that a window in Zen takes
     const float ZenFill = 0.96f;
 
+    // Opacity of what lider draws: while the focus is on the game, one sees the game through it
+    public float Opacity = 1;
+    const float GameOpacity = 0.35f;
+
     public bool ZenShown() => Zen && !Work.OnGame();
 
     // ---- What is shown
@@ -46,6 +50,11 @@ class Stage
 
     // Whether window is the inspector and is to be seen
     public bool ShowsInspector(Window window) => window.Content is Inspector inspector && inspector.View.Shown && window.Position != null && !ZenShown();
+
+    public void Fade(float dt)
+    {
+        Opacity = Ease.Toward(Opacity, Work.OnGame() ? GameOpacity : 1, dt, 0.25f);
+    }
 
     // ---- Where a window is
 

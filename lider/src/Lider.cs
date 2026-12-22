@@ -39,6 +39,7 @@ class Lider : IGame
     public Titles Titles = new Titles { };
     public Picks Picks = new Picks { };
     public OnScreenKeyboard Keyboard = new OnScreenKeyboard { };
+    Hands Hands = new Hands { };
     public Palette Palette = new Palette { };
     HintPanel Hints = new HintPanel { };
     public Arrangements Arrangements = new Arrangements { };
@@ -49,22 +50,6 @@ class Lider : IGame
     public Fonts Fonts = new Fonts { };
     // Number of times the game took in saved source
     public int Reloads = 0;
-    // Controllers: point with the right hand's aim, click with trigger, grab with grip (spread with both hands), scroll with the right stick, and step frames with the left stick while paused
-    // Per hand (left 0, right 1): whether the trigger is pulled, the surface it points at, and the position on that surface
-    List<bool> triggerDown = Lists.Repeat(false, 2);
-    List<Screen?> aimScreen = [null, null];
-    List<Vec2> aimAt = [new Vec2(0, 0), new Vec2(0, 0)];
-    // The hand that is pressing (-1 if none). Only one hand can press at a time
-    int activeHand = -1;
-    bool rightGrip = false;
-    bool leftGrip = false;
-    float stepWait = 0;
-    CylinderPoint? pointer = null;
-    bool oskButton = false;
-    // Opacity of what lider draws (moves toward GameOpacity while focus is on the game)
-    public float Opacity = 1;
-    const float GameOpacity = 0.35f;
-    bool inspectButton = false;
     // Search for files and declarations (Ctrl+P). Angle on the cylinder where the board goes, and the height of its top edge
     public Search Search = new Search { };
     // Current values shown on field declaration lines
@@ -835,7 +820,6 @@ class Lider : IGame
         Hints.Hide();
         Titles.PointAway();
         Edges.Point(null);
-        pointer = null;
         Picks.What = [];
     }
 
@@ -914,7 +898,7 @@ class Lider : IGame
         if (Stage.Hidden || !Quad3d.Ensure())
             return;
         PanelView.DeclareShaders();
-        Opacity = Ease.Toward(Opacity, w.OnGame() ? GameOpacity : 1, dt, 0.25f);
+        Stage.Fade(dt);
         var panelText = Fonts.OnPanels(Stage.Eye.Unrolled());
         w.Tick(dt);
         w.Sync();
@@ -959,30 +943,14 @@ class Lider : IGame
             var eyes = Stage.Eye.Look();
             if (eyes.Count == 0)
                 return;
-            // The pointing ray is the first available of: the pressing hand, the right hand, the left hand
-            var aim = (activeHand >= 0 ? HandRay(activeHand) : null) ?? HandRay(1) ?? HandRay(0) ?? Stage.Eye.Gaze;
-            for (var h = 0; h < 2; h++)
-                AimAt(h, HandRay(h));
-            // The left hand's Y toggles the on-screen keyboard
-            var y = Xr.Input(XrHand.Left) is { } leftHand && leftHand.Secondary;
-            if (y && !oskButton)
-                Keyboard.Keys.Shown = !Keyboard.Keys.Shown;
-            oskButton = y;
-            // On the on-screen keyboard, the key each hand points at lights up
-            for (var h = 0; h < 2; h++)
-                Keyboard.Point(Stage, h, HandRay(h));
-            Triggers(w, w.OnGame());
-            if (!w.OnGame())
-            {
-                if (!Search.Shown)
-                    w.Look(Stage.CodeAt(Stage.Eye.Gaze) is { } windowAt ? windowAt.Window : null, dt);
-                Controllers(w, aim, dt);
-                ShowHints(w, aim);
-            }
-            else
-                HideHints();
+            StepHands(w, dt);
             foreach (var eye in eyes)
-                DrawEye(w, eye);
+            {
+                // On top of a game that is placed in Space and draws to the eyes itself, else on black
+                Gfx.BeginPass(new PassOptions { Target = eye.Target, Load = w.InSpace != null ? GfxLoadAction.Load : GfxLoadAction.Clear, ClearColor = new Color(0, 0, 0) });
+                DrawScene(w, Stage.Eye.Through(eye));
+                Gfx.EndPass();
+            }
             return;
         }
 
@@ -1010,177 +978,62 @@ class Lider : IGame
         Gfx.EndPass();
     }
 
-    static XrHand Hand(int hand) => hand == 0 ? XrHand.Left : XrHand.Right;
-
-    // Turns a hand's (0 left, 1 right) aim into a ray in lider's space (null if the pose is not available)
-    Ray? HandRay(int hand)
+    // What the controllers do. While the focus is on the game, only the on-screen keyboard is pressed, so that the key that brings the focus back can be typed
+    void StepHands(Workspace w, float dt)
     {
-        if (Xr.Input(Hand(hand)) is not { } input || input.AimPose is not { } aim)
-            return null;
-        return Stage.Eye.FromXr(aim.Position, aim.Orientation * new Vec3(0, 0, -1));
-    }
-
-    // Converts the hand's grip position into lider's space (null if the pose is not available)
-    Vec3? GripPoint(int hand)
-    {
-        if (Xr.Input(Hand(hand)) is not { } input || input.GripPose is not { } grip)
-            return null;
-        return Stage.Eye.FromXr(grip.Position, new Vec3(0, 0, -1)).Origin;
-    }
-
-    // Triggers of both hands: press where pointing, and drag by moving while pulled. Only one hand at a time can press and drag; it continues until the hand that pulled first releases.
-    // With oskOnly (while focus is on the game), only the on-screen keyboard is pressed (so the key that brings focus back can be typed)
-    void Triggers(Workspace w, bool oskOnly)
-    {
-        for (var h = 1; h >= 0; h--)
+        var pointer = Hands.Pointer(Stage);
+        Hands.Aim(Stage);
+        if (Hands.KeyboardPressed())
+            Keyboard.Keys.Shown = !Keyboard.Keys.Shown;
+        for (var hand = 0; hand < 2; hand++)
+            Keyboard.Point(Stage, hand, Hands.RayOf(Stage, hand));
+        var typing = w.OnGame();
+        for (var hand = 1; hand >= 0; hand--)
         {
-            // Press and release use separate thresholds so jitter does not repeat them
-            var down = HandRay(h) != null && Xr.Input(Hand(h)) is { } input && input.Trigger > (triggerDown[h] ? 0.3f : 0.7f);
-            if (down && HandRay(h) is { } ray)
-            {
-                if (!triggerDown[h] && oskOnly)
-                    _ = TypeOnScreen(h, ray);
-                else if (!triggerDown[h] && activeHand < 0)
-                {
-                    activeHand = h;
-                    // On the on-screen keyboard, press the key the pressing hand points at
-                    if (!TypeOnScreen(h, ray))
-                        _ = Click(w, ray);
-                }
-                else if (activeHand == h && !oskOnly)
-                    Panels.Drag(Stage, ray);
-            }
-            else if (activeHand == h)
-            {
+            var move = Hands.Trigger(Stage, hand, typing);
+            if (move == TriggerMove.Released)
                 Panels.Release();
-                activeHand = -1;
-            }
-            triggerDown[h] = down;
+            if (Hands.RayOf(Stage, hand) is not { } ray)
+                continue;
+            if (move == TriggerMove.Pressed && !TypeOnScreen(hand, ray) && !typing)
+                _ = Click(w, ray);
+            else if (move == TriggerMove.Held && !typing)
+                Panels.Drag(Stage, ray);
         }
-    }
-
-    // Decides the surface and position that the ray of hand hand points at.
-    // Checking from the nearest screen: if it hits a window, that point; if it hits no window, the farthest surface hit
-    void AimAt(int hand, Ray? pointed)
-    {
-        aimScreen[hand] = null;
-        if (pointed is not { } ray)
+        if (w.OnGame())
+        {
+            HideHints();
             return;
-        var onWindow = false;
-        foreach (var screen in Stage.Work.Screens)
-        {
-            if (!screen.Shown)
-                continue;
-            if (Stage.Eye.Meet(screen, ray) is not { } at)
-                continue;
-            var hit = false;
-            foreach (var window in screen.Windows)
-                if (window.Position is { } position && Math.Abs(at.X - position.X) <= window.Size.X * 0.5f
-                    && Math.Abs(at.Y - position.Y) <= window.Size.Y * 0.5f)
-                    hit = true;
-            var better = aimScreen[hand] is not { } best || (hit && !onWindow)
-                || (hit == onWindow && (hit ? screen.Distance() < best.Distance() : screen.Distance() > best.Distance()));
-            if (!better)
-                continue;
-            aimScreen[hand] = screen;
-            aimAt[hand] = at;
-            onWindow = hit;
         }
-    }
-
-    void Controllers(Workspace w, Ray aim, float dt)
-    {
-        var none = new XrInput(false, new Vec2(0, 0), 0, 0, false, false, false, false, null, null);
-        var right = Xr.Input(XrHand.Right) ?? none;
-        var left = Xr.Input(XrHand.Left) ?? none;
-        pointer = Stage.Eye.OnCylinder(w.CodeScreen, aim);
-
-        var rGrip = right.Grip > (rightGrip ? 0.3f : 0.7f);
-        var lGrip = left.Grip > (leftGrip ? 0.3f : 0.7f);
-        if (rGrip && !rightGrip && pointer is { } start && Stage.CodeAt(aim) is { } hit)
-        {
-            w.FocusWindow = hit.Window;
-            if (Stage.ScreenFor(hit.Window) == w.CodeScreen)
-                Stage.Grab.Start(hit.Window, w.CodeScreen.XAt(start.Angle), start.Y);
-        }
-        if (!rGrip && rightGrip)
-            Stage.Grab.Release();
-        if (Stage.Grab.Holding())
-        {
-            if (!lGrip && leftGrip && pointer is { } end)
-                Stage.Grab.ReleaseTwo(w.CodeScreen.XAt(end.Angle), end.Y);
-            if (lGrip && GripPoint(0) is { } a && GripPoint(1) is { } b)
-            {
-                if (!leftGrip)
-                    Stage.Grab.StartTwo(a, b);
-                Stage.Grab.MoveTwo(a, b);
-            }
-            else if (pointer is { } to)
-                Stage.Grab.Move(w.CodeScreen.XAt(to.Angle), to.Y);
-        }
-        rightGrip = rGrip;
-        leftGrip = lGrip;
-
-        // The left hand's X toggles the inspector
-        if (left.Primary && !inspectButton)
+        if (!Search.Shown)
+            w.Look(Stage.CodeAt(Stage.Eye.Gaze) is { } seen ? seen.Window : null, dt);
+        Hands.Grab(Stage, pointer);
+        if (Hands.InspectorPressed())
             Inspector.Board.Shown = !Inspector.Board.Shown;
-        inspectButton = left.Primary;
-        // The right stick scrolls the inspector if it is pointed at, otherwise the focused panel, at up to 6 notches per second
-        if (Math.Abs(right.Stick.Y) > 0.2f)
-        {
-            if (Inspector.At(Stage, aim) != null)
-                Inspector.Board.Scroll -= right.Stick.Y * dt * 18;
-            else if (w.FocusWindow is { } focus)
-                focus.Code().View().Scroll(right.Stick.Y * dt * 6);
-        }
-        // While paused, tilting the left stick steps frames (every 0.12 seconds while held)
-        stepWait -= dt;
-        if (Math.Abs(left.Stick.X) <= 0.6f)
-            stepWait = 0;
-        else if (Game.Position() >= 0 && stepWait <= 0)
-        {
-            if (left.Stick.X < 0)
-                Game.StepBack();
-            else
-                Game.StepForward();
-            stepWait = 0.12f;
-        }
-    }
-
-    void DrawEye(Workspace w, XrView view)
-    {
-        var world = Stage.Eye.Through(view);
-        // If a game placed in Space draws to the eyes, draw on top of it. If no game is placed there, clear the eyes first, then draw
-        Gfx.BeginPass(new PassOptions { Target = view.Target, Load = w.InSpace != null ? GfxLoadAction.Load : GfxLoadAction.Clear, ClearColor = new Color(0, 0, 0) });
-        DrawScene(w, world);
-        Gfx.EndPass();
+        // The stick scrolls the inspector while the pointer is on it, else the focused window
+        var notches = Hands.Notches(dt);
+        if (Inspector.At(Stage, pointer) != null)
+            Inspector.Board.Scroll -= notches * 3;
+        else if (notches != 0 && w.FocusWindow is { } focus)
+            focus.Code().View().Scroll(notches);
+        var steps = Hands.FrameSteps(Game.Position() >= 0, dt);
+        if (steps < 0)
+            Game.StepBack();
+        else if (steps > 0)
+            Game.StepForward();
+        ShowHints(w, pointer);
     }
 
     void DrawScene(Workspace w, Mat4 vp)
     {
-        var world = new Canvas(vp, Stage.Eye.Around(), Opacity);
+        var world = new Canvas(vp, Stage.Eye.Around(), Stage.Opacity);
         Effects.DrawCold(world);
         if (Stage.ZenShown())
             Quad3d.CurvedSolid(world, new Color(0, 0, 0, 0.55f), 0, 0, Space.R + 2, 2 * Math.PI * (Space.R + 2), 40);
         Panels.DrawLight(Stage, world);
-        // In XR, images on flat screens (game image, inspector) are drawn as screen surfaces before everything else (outside XR, ScreenView puts them on the display)
+        // Outside XR, the pictures on flat screens are on the display already
         if (Stage.Eye.InXr)
-            foreach (var screen in Stage.Work.Screens)
-            {
-                if (!screen.Shown || !screen.OnPlane())
-                    continue;
-                foreach (var window in screen.Windows)
-                {
-                    if (window.ViewportRect is not { } whole || window.ContentRect is not { } part || window.Content.Picture() is not { } picture
-                        || window.Position is not { } at || whole.W <= 0)
-                        continue;
-                    // Convert the part of the rectangle on the display that shows the content into a rectangle on the screen surface
-                    var perM = whole.W / window.Size.X;
-                    var rect = new Vec4(at.X + (part.X + part.W * 0.5f - whole.X - whole.W * 0.5f) / perM,
-                        at.Y - (part.Y + part.H * 0.5f - whole.Y - whole.H * 0.5f) / perM, part.W / perM, part.H / perM);
-                    Stage.Eye.DrawRect(screen, world, rect, new Color(1, 1, 1, screen.Opacity), picture);
-                }
-            }
+            ScreenView.DrawFlat(Stage, world);
         // Titles of images on flat screens (game image, inspector) are drawn before everything else, like the images
         foreach (var screen in Stage.Work.Screens)
             if (screen.Shown && screen.OnPlane())
@@ -1198,23 +1051,11 @@ class Lider : IGame
                 Log.TakeCaret(Stage.Eye.PxOf(on.Vp, caret.Top), Stage.Eye.PxOf(on.Vp, caret.Bottom));
             }
         }
-        // Game images on screens pasted on the display that are not flat are drawn on surfaces in space (images on flat screens pasted on the display are drawn by ScreenView)
         foreach (var screen in Stage.Work.Screens)
-        {
-            if (!screen.Shown || screen.OnPlane())
-                continue;
-            foreach (var window in screen.Windows)
-            {
-                if (window.Content is not GameView || window.Content.Picture() is not { } picture || window.Position == null)
-                    continue;
-                var a = Stage.AngleOf(window);
-                var y = Stage.HeightOf(window);
-                var on = Stage.Eye.CanvasOf(screen, world);
-                Theme.Plate(on, Theme.Surface, a, y, Space.R, window.Size.X, window.Size.Y);
-                Quad3d.Curved(on, picture, new Color(1, 1, 1, 1), a, y, Space.R, window.Size.X, window.Size.Y, 0, 1);
-                Titles.Draw(Stage, window, world);
-            }
-        }
+            if (screen.Shown && !screen.OnPlane())
+                foreach (var window in screen.Windows)
+                    if (ScreenView.DrawRound(Stage, screen, window, world))
+                        Titles.Draw(Stage, window, world);
         // Lights and marks attached to panels move together with the code screen
         var row = Stage.Eye.CanvasOf(w.CodeScreen, world);
         Effects.DrawFlying(row);
@@ -1225,14 +1066,9 @@ class Lider : IGame
         Edges.Draw(Stage, world);
         Keyboard.Draw(Stage, world);
         Tags.Draw(Stage, world);
-        // Points the controllers point at (both hands; shown on the pointed surface with the same apparent size). Drawn after the keyboard so they are visible over the on-screen keyboard too
-        for (var h = 0; Stage.Eye.InXr && h < 2; h++)
-        {
-            if (aimScreen[h] is not { } on)
-                continue;
-            var dot = 0.014f / on.Apparent();
-            Stage.Eye.DrawRect(on, world, new Vec4(aimAt[h].X, aimAt[h].Y, dot, dot), new Color(0.4f, 0.9f, 1.0f, 0.95f));
-        }
+        // In front of the keyboard, on which the hands type
+        if (Stage.Eye.InXr)
+            Hands.Draw(Stage, world);
         Hints.Draw(Stage, world);
         Palette.Draw(Stage, world);
     }
