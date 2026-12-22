@@ -283,6 +283,17 @@ escape     : '\\' ('\\' | '"' | '\'' | '0' | 'n' | 'r' | 't') | '\\u' hex_digit{
 raw_string : '"""' any '"""' ;
 ```
 
+| 字句 | 規格 | SyntaxKind |
+| --- | --- | --- |
+| `name` | 6.4.3 | `IdentifierToken` |
+| `integer`、`real` | 6.4.5.3、6.4.5.4 | `NumericLiteralToken` |
+| `character` | 6.4.5.5 | `CharacterLiteralToken` |
+| `string` | 6.4.5.6 | `StringLiteralToken` |
+| `raw_string` | 規格になし (C# 11 の raw string literals) | `SingleLineRawStringLiteralToken`、`MultiLineRawStringLiteralToken` |
+| `$"…"` の始め、`text`、終わり | 12.8.3 | `InterpolatedStringStartToken`、`InterpolatedStringTextToken`、`InterpolatedStringEndToken` |
+| 注釈 | 6.3.3 | `SingleLineCommentTrivia`、`MultiLineCommentTrivia` |
+| 空白、行の終わり、ファイルの終わり | 6.3.4、6.3.2、6.3.1 | `WhitespaceTrivia`、`EndOfLineTrivia`、`EndOfFileToken` |
+
 - ファイルは UTF-8 である。先頭の BOM は読み飛ばす。行の終わりは LF か CR LF、空白はスペースとタブである (規格 6.3.2、6.3.4)。
 - 行の終わりのほかの CR、タブのほかの制御文字、U+0085、U+2028、U+2029 は、注釈と文字列の中にも書けない。C# はこれらの多くを行の終わりとして読む。
 - 注釈は `//` と `/* */` (6.3.3)。`///` も注釈である。ライブラリの宣言の `///` からは文書を作る。
@@ -304,6 +315,7 @@ keyword と記号は次のものだけを使う。
 | --- | --- |
 | keyword | `bool` `break` `byte` `case` `class` `const` `continue` `default` `double` `else` `enum` `false` `float` `for` `foreach` `if` `in` `int` `interface` `is` `long` `namespace` `new` `null` `operator` `public` `readonly` `return` `static` `string` `struct` `switch` `this` `throw` `true` `using` `void` `while` |
 | contextual keyword | `not` `or` `record` `required` `union` `var` `with` `_` |
+| ライブラリのファイル ([18 章](#18-ライブラリのファイルだけに書けるもの)) だけの keyword | `internal` `partial` `where` |
 | 記号 | `{` `}` `[` `]` `(` `)` `.` `,` `:` `;` `+` `-` `*` `/` `%` `&` `\|` `^` `!` `~` `=` `<` `>` `?` `??` `=>` `..` `&&` `\|\|` `==` `!=` `<=` `>=` `<<` `>>` `>>>` `++` `--` `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` `<<=` `>>=` `>>>=` |
 
 ## 4. ファイルと名前
@@ -544,7 +556,7 @@ keyword と記号は次のものだけを使う。
 - `new C { … }` はオブジェクトを作る。初期値を入れ、そのあと書いた順に `{ }` の中を入れる。入れるフィールドがなくても `{ }` を書く。入れられるのは、そこから見える、`static` でないフィールドで、1 つに 1 度だけである。
 - `new V(…)` は `record struct` の値を作る。引数の書き方はメソッドの呼び出しと同じで、既定値のある部品は省ける。部品があるのに 1 つも書かないことはできない。C# はそのとき、既定値を書いた部品まで 0 にする。
 - `v with { X = 1 }` は `record struct` の写しを作る。`v`、`{ }` の中を書いた順、の順に計算する。同じ部品は 1 度だけ書ける。クラスには書けない。
-- `[a, .. b]` は `List`、`HashSet`、`Dictionary`、`Queue` を作る。どれを作るかは、置く所の型で決まる。だから、`[ ]` のすぐ後ろに `.` は書けない。要素は左から計算し、`..` は、その番が来たときの `List` の中身を並べる。`Dictionary` の要素は `(キー, 値)` で、同じキーが 2 つあれば後の値になる。`Queue` は `[]` だけを書ける。
+- `[a, .. b]` は `List`、`HashSet`、`Dictionary`、`Queue` を作る。どれを作るかは、置く所の型で決まる。だから、`[ ]` のすぐ後ろに `.` は書けない。要素は左から計算し、`..` は、その番が来たときの `List` の中身を並べる。`Dictionary` の要素は `(キー, 値)` で、同じキーが 2 つあれば後の値になる。`Queue` は `[]` だけを書ける。`union` の所に `[ ]` は置けない。`List` の変数に受けてから置く。
 - 新しいオブジェクトを作る場所は、クラスの `new`、`[ ]`、`$"…"`、`List` や文字列を返すメソッドである。
 - ラムダ式は引数にだけ書ける。中身は式 1 つで、引数に型は書かない。引数の数は `Func` と同じで、互いに違う名前にする。外の変数を読めるが、変えられない。`record struct` と `union` のメソッドの中のラムダ式は、`this` とその部品、その型の `static` でないメソッドを使えない。C# も error にする。
 - `throw` は、`??` の右、`? :` の両側、`switch` 式の `=>` の右、メソッドの `=>` の右に書ける。
@@ -782,6 +794,7 @@ enum_member    : name ('=' expression)? ;
 | `delegate`、`Action`、`event`、`Func` をしまうこと | 起きたことはデータで返し、呼ぶ側が読む。途中で値を聞くなら引数のラムダ式。後で呼ぶなら `interface` を実装したオブジェクト | 残るのがデータだけになる |
 | 同じ名前で引数の違うメソッド | 名前を分ける | 呼ぶ先が名前で決まる |
 | メソッドの中のメソッド、文のあるラムダ式 | 型の中のメソッド | メソッドの置き場所を 1 つにする |
+| `xs[^1]`、`xs[1..3]` | `xs[xs.Count - 1]`、`xs.Skip(1).Take(2)` | 列の中を指す書き方を 1 つにする |
 | `char`、`s[i]`、`s.Length`、`foreach` で文字を回すこと | `s.Chars()`、`s.Utf8()`、位置で見る `s.ByteAt(i)` `s.Slice(i, n)` | UTF-16 の単位で数えない |
 | `"hp " + hp`、`string.Format`、`ToString()` | `$"hp {hp}"` | 文字列の組み立て方を 1 つにする |
 | `$"{x,5}"` | 足りない文字数だけ空白を足す: `$"{Lists.Repeat(" ", 5 - s.Chars().Count).Join("")}{s}"` | C# の幅は UTF-16 の単位で数える |
