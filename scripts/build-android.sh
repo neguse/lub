@@ -13,7 +13,7 @@ usage() {
 Usage: bash scripts/build-android.sh --game FILE --package NAME --label TEXT -o OUT.apk [options]
 
   --game FILE         ゲームの C (scripts/tcs.sh c の出力。docs/develop.md の「tcs C のゲームを作る」)
-  --assets DIR        APK に入れるデータ。player はこれを cwd に置いて動く (dev と同じ相対パス)
+  --assets DIR        APK に入れるデータ (lub export android が書いたディレクトリ。shader はここから読む)。player はこれを cwd に置いて動く (dev と同じ相対パス)
   --package NAME      Android の package 名 (例: dev.neguse.lub.hello)
   --label TEXT        app の名前
   -o, --output FILE   出力の APK
