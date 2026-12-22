@@ -234,7 +234,6 @@ class Stage
             if (Work.Windows().Contains(window))
                 continue;
             m.Closing = true;
-            m.CaretShown = false;
             m.Step(m.Angle.Value, m.Y.Value, 0, WindowMotion.SmallScale, false, dt);
             if (m.Gone())
                 Motions.Remove(window);

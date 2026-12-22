@@ -50,23 +50,23 @@ class TestJuice : IGame
         }
         else if (stage == 3)
         {
-            var m = lider.MotionOf(lider.FocusWindow()) ?? throw new Exception("no motion of");
+            var mark = lider.ReactionOf(lider.FocusWindow());
             Test.Check(lider.LastCue() == Cues.Land, $"landing did not sound: {lider.LastCue()}");
             Test.Check(lider.Flash() > 0, "landing did not flash");
-            Test.Check(m.Shake > 0.5f, $"landing did not shake the frame: {m.Shake}");
-            Test.Check(m.LandLabel > 0 && m.LandSeconds >= 0, "the seconds are not shown");
+            Test.Check(mark.Shake > 0.5f, $"landing did not shake the frame: {mark.Shake}");
+            Test.Check(mark.LandLabel > 0 && mark.LandSeconds >= 0, "the seconds are not shown");
             Test.Check(lider.TitleOf(lider.FocusWindow()).Label.EndsWith("s"), $"the title has no seconds: {lider.TitleOf(lider.FocusWindow()).Label}");
             lider.EndFlash();
-            m.Shake = 0;
+            mark.Shake = 0;
             lider.FocusFile().Type("// b\n");
             lider.FocusFile().Save();
             w.Reloaded(false);
         }
         else if (stage == 4)
         {
-            var m = lider.MotionOf(lider.FocusWindow()) ?? throw new Exception("no motion of");
+            var mark = lider.ReactionOf(lider.FocusWindow());
             Test.Check(lider.Flash() == 0, "a repeated landing flashed");
-            Test.Check(m.Shake > 0 && m.Shake < 0.5f, $"a repeated landing shook too much: {m.Shake}");
+            Test.Check(mark.Shake > 0 && mark.Shake < 0.5f, $"a repeated landing shook too much: {mark.Shake}");
             w.TakeErrors([new BuildError(lider.FocusFile().Path, 1, 1, "broken")]);
         }
         else if (stage == 5)
@@ -88,7 +88,7 @@ class TestJuice : IGame
         else if (stage == 7)
         {
             Test.Check(lider.LastCue() == Cues.Move, $"jumping did not sound: {lider.LastCue()}");
-            Test.Check((lider.MotionOf(lider.FocusWindow()) ?? throw new Exception("no motion of")).Arrive > 0, "the arrival is not marked");
+            Test.Check(lider.ReactionOf(lider.FocusWindow()).Arrive > 0, "the arrival is not marked");
             lider.SetJuice(1);
             lider.ForgetCue();
             lider.ForgetLanding();

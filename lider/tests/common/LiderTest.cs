@@ -27,7 +27,10 @@ class LiderTest
     public void Animate(int times = 1)
     {
         for (var i = 0; i < times; i++)
-            lider.Animate(Work(), 1.0f / 60);
+        {
+            lider.Stage.Step(1.0f / 60);
+            lider.Effects.Step(lider.Stage, lider.Panels, lider.Game.Paused(), 1.0f / 60);
+        }
     }
 
     // The command of that name, as from the search or a key
@@ -49,6 +52,8 @@ class LiderTest
     public PanelView Panel(Window window) => lider.Panels.Of(window);
     public TitleView TitleOf(Window window) => lider.TitleOf(window);
     public WindowMotion? MotionOf(Window window) => lider.Stage.MotionOf(window);
+    // What the effects show on it
+    public Reaction ReactionOf(Window window) => lider.Effects.ReactionOf(lider.Stage, window) ?? throw new Exception("the window has no reaction");
     // Whether the running version is shown beside a changed file (else between its lines)
     public bool DiffBeside() => lider.Panels.Beside;
     public void ShowTab(Window window, int tab) => lider.ShowTab(window, tab);
@@ -90,7 +95,7 @@ class LiderTest
     public Vec2 ViewportPoint(Vec3 point) => lider.ViewportPoint(point);
     public Vec2 SurfacePx(Screen screen, float x, float y) => lider.Stage.Eye.PxAt(screen, x, y);
     // Px of the upper end of the caret (X, Y) and its height (Z)
-    public Vec3 CaretViewport() => lider.CaretViewport;
+    public Vec3 CaretViewport() => lider.Log.Caret;
     // Px of the left end (X, Y) and the right end (Z, W) of the recorded frames, all 0 when they are not shown
     public Vec4 TimelineViewport() => lider.TimelinePlace() is { } at ? new Vec4(at.X, at.Y, at.X + at.W, at.Y + at.H) : new Vec4(0, 0, 0, 0);
     // Px of the board of the inspector: left, top, right, bottom
@@ -219,7 +224,7 @@ class LiderTest
     public void KeepFrames(int frames) => lider.Record(frames);
     public void TogglePause() => lider.Game.TogglePause();
     // How far the cool look of a paused game has come (0 to 1)
-    public float Cold() => lider.Cold;
+    public float Cold() => lider.Effects.Cold;
     // Where the game gets the pointer, and the px of its picture
     public InputMap GameInput() => lider.Game.Saved.Map;
     public LoadProfile Costs() => lider.Costs;
@@ -257,23 +262,27 @@ class LiderTest
     // ---- Effects and sounds
 
     // 2 for all of them, 1 without sound, 0 for calmer effects too
-    public void SetJuice(int juice) => lider.SetJuice(juice);
-    public float Flash() => lider.Flash;
+    public void SetJuice(int juice)
+    {
+        lider.Effects.Juice = juice;
+    }
+
+    public float Flash() => lider.Effects.Flash;
     public void EndFlash()
     {
-        lider.Flash = 0;
+        lider.Effects.Flash = 0;
     }
     // As if nothing had landed for a long time: the next landing is not a repeated one
     public void ForgetLanding()
     {
-        lider.LastLandAt = -100;
+        lider.Effects.LastLandAt = -100;
     }
-    public List<Landing> Landings() => lider.Landings;
-    public int ParticleCount() => lider.ParticleCount();
-    public string LastCue() => lider.Cues.Last;
+    public List<Landing> Landings() => lider.Effects.Landings;
+    public int ParticleCount() => lider.Effects.ParticleCount();
+    public string LastCue() => lider.Effects.Cues.Last;
     public void ForgetCue()
     {
-        lider.Cues.Last = "";
+        lider.Effects.Cues.Last = "";
     }
-    public Dictionary<string, float> CuePeaks() => lider.Cues.Peaks;
+    public Dictionary<string, float> CuePeaks() => lider.Effects.Cues.Peaks;
 }

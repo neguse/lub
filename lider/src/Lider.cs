@@ -35,6 +35,8 @@ class Lider : IGame
     public ScreenTags Tags = new ScreenTags { };
     public Edges Edges = new Edges { };
     public CodePanels Panels = new CodePanels { };
+    public Effects Effects = new Effects { };
+    public RecordingLog Log = new RecordingLog { };
     public Fonts Fonts = new Fonts { };
     // Number of times the game took in saved source
     public int Reloads = 0;
@@ -49,29 +51,6 @@ class Lider : IGame
     bool leftGrip = false;
     float stepWait = 0;
     CylinderPoint? pointer = null;
-    // Interaction feedback: particles, and the light that flows when focus moves
-    Particles particles = new Particles { };
-    public Cues Cues = new Cues { };
-    List<Ring> rings = [];
-    // Strength of sound and effects (command juice:cycle: 2 everything, 1 no sound, 0 also tones down effects)
-    public int Juice = 2;
-    // Full-screen flash (decreases from 1 to 0; dark first, then bright)
-    public float Flash = 0;
-    public float LastLandAt = -100;
-    int seenFixed = 0;
-    int seenJumps = 0;
-    // Seconds during which effects are shortened while saving repeatedly
-    const float RepeatSeconds = 2;
-    Window? shownFocus = null;
-    float cometFrom = 0;
-    float cometTo = 0;
-    float cometY = 0;
-    float comet = 1;
-    // Coldness of the space while paused (0 to 1)
-    public float Cold = 0;
-    // Motion of typed characters settling into the surface
-    public List<Landing> Landings = [];
-    public int ParticleCount() => particles.Live.Count;
     // While pointing at a game object and waiting for the Gfx.Pick result
     bool pickPending = false;
     float pickX = 0;
@@ -407,18 +386,6 @@ class Lider : IGame
             Stage.Eye.Zoom(notches);
     }
 
-    public void SetJuice(int juice)
-    {
-        Juice = juice;
-    }
-
-    // Plays a sound of Cues
-    void Sound(string name, float volume, float pitch = 1)
-    {
-        if (Juice == 2)
-            Cues.Play(name, volume, pitch);
-    }
-
     // A key while search is shown. Returns true if the search took it (modifier keys go on to Workspace)
     bool SearchKey(Workspace w, KeyDownEvent pressedKey)
     {
@@ -708,7 +675,7 @@ class Lider : IGame
                 Inspector.Board.Load = !Inspector.Board.Shown || !Inspector.Board.Load;
                 Inspector.Board.Shown = true;
                 return true;
-            case LiderCommand.CycleJuice: SetJuice((Juice + 2) % 3); return true;
+            case LiderCommand.CycleJuice: Effects.Juice = (Effects.Juice + 2) % 3; return true;
             // The rest works on the focused window of code
             default:
                 return w.FocusWindow is { } code && w.Focused() == code && RunOnCode(w, code, command);
@@ -737,38 +704,6 @@ class Lider : IGame
     bool Composing()
     {
         return Stage.Work.Editor.Ime.Composing();
-    }
-
-    // With --caret-log, writes the screen position (px, top left is 0,0) and height of the cursor in the focused panel to standard output when they change,
-    // as "lider_caret x y h" (so editing of the recording can follow where typing happens)
-    string loggedCaret = "";
-    // Screen position (px) of the top edge of the cursor in the focused panel, and its height (Z). Unchanged in frames that are not drawn
-    public Vec3 CaretViewport = new Vec3(0, 0, 0);
-
-    void LogCaret(Mat4 vp, CaretEnds caret)
-    {
-        var top = Stage.Eye.PxOf(vp, caret.Top);
-        var bottom = Stage.Eye.PxOf(vp, caret.Bottom);
-        CaretViewport = new Vec3(top.X, top.Y, bottom.Y - top.Y);
-        var s = $"lider_caret {(int)top.X} {(int)top.Y} {(int)(bottom.Y - top.Y)}";
-        if (!Options.CaretLog || s == loggedCaret)
-            return;
-        loggedCaret = s;
-        Console.WriteLine(s);
-    }
-
-    // With --caret-log, writes the file that typed keys go into (the current tab of the focused panel; empty if lider is not taking input,
-    // the file search is shown, or there is no panel) to standard output as "lider_focus PATH" when it changes
-    // (so the recording tool can check the target file before typing into it)
-    string? loggedFocus = null;
-
-    void LogFocus(Workspace w)
-    {
-        var focus = !w.OnGame() && !Search.Shown && w.Focus() is { } f ? f.Path : "";
-        if (!Options.CaretLog || focus == loggedFocus)
-            return;
-        loggedFocus = focus;
-        Console.WriteLine($"lider_focus {focus}");
     }
 
     // Where the bar of the recorded frames is on the display (null if not shown)
@@ -887,7 +822,7 @@ class Lider : IGame
             Paused = Game.Paused(),
             Errors = w.NextError() != null,
             What = What,
-            Juice = Juice,
+            Juice = Effects.Juice,
         };
         var onBoard = Inspector.At(Stage, ray);
         var closing = markHover is { } marked && TitleOf(marked).Marks[markHoverAt] == TitleView.Close;
@@ -1050,7 +985,7 @@ class Lider : IGame
             title.Tabs = w.TabTitles(window);
             title.Tab = window.Code().Tab;
             // Show the seconds it took to apply the change after the tabs
-            title.Label = Stage.MotionOf(window) is { } motion && motion.LandLabel > 0 ? $"{(int)(motion.LandSeconds * 100) / 100.0f}s" : "";
+            title.Label = Effects.LandSeconds(Stage, window) is { } seconds ? $"{(int)(seconds * 100) / 100.0f}s" : "";
             title.PxW = window.PxW;
             title.Marks.Add(TitleView.Close);
         }
@@ -1655,7 +1590,7 @@ class Lider : IGame
         Inspector.TakeTrace(w, Game);
         Costs.Refresh(Game.Watched());
         Costs.Viewing = Inspector.Board.Shown && Inspector.Board.Load;
-        LogFocus(w);
+        Log.TakeFocus(!w.OnGame() && !Search.Shown && w.Focus() is { } typed ? typed.Path : "");
         if (Stage.Hidden || !Quad3d.Ensure())
             return;
         PanelView.DeclareShaders();
@@ -1665,7 +1600,7 @@ class Lider : IGame
         w.Sync();
         TakePick(w);
 
-        Cues.Declare();
+        Effects.Cues.Declare();
         Fields.Refresh(Game);
         Inspector.FollowScope(Game, Fields);
         // Collect the field declarations of the panels and the method declarations of the inspector
@@ -1690,7 +1625,8 @@ class Lider : IGame
             oskView.Prepare(Keyboard, panelText);
         AssetBoard.Prepare(w.ShownAsset, w.ShownAsset == "" ? "" : w.Relative(w.ShownAsset), panelText);
         PlacePalette(w);
-        Animate(w, dt);
+        Stage.Step(dt);
+        Effects.Step(Stage, Panels, Game.Paused(), dt);
 
         if (Xr.Active())
         {
@@ -1883,206 +1819,6 @@ class Lider : IGame
         }
     }
 
-    // Moves the panel visuals toward their targets and gives feedback for save, reload, typing, and focus moves
-    public void Animate(Workspace w, float dt)
-    {
-        var celebrate = w.Fixed != seenFixed;
-        seenFixed = w.Fixed;
-        var now = Sys.Seconds();
-        var repeat = now - LastLandAt < RepeatSeconds;
-        if (w.Jumps != seenJumps)
-        {
-            seenJumps = w.Jumps;
-            if (w.FocusWindow is { } focusWindow && Stage.MotionOf(focusWindow) is { } arrived)
-                arrived.Arrive = Juice > 0 ? 1 : 0;
-            Sound(Cues.Move, 0.25f);
-        }
-        Stage.Step(dt);
-        foreach (var window in w.Windows())
-        {
-            if (Stage.MotionOf(window) is not { } m)
-                continue;
-            if (m.SeenDoc == null)
-                m.SeenFailures = w.Failures;
-            if (m.SeenDoc != window.Code().Doc())
-            {
-                // When a panel opens or its tab changes, track from the current state of that file (so the switch is not mistaken for a save or an apply)
-                m.SeenDoc = window.Code().Doc();
-                m.SeenSaved = window.Code().Doc().Saved;
-                m.SeenLanded = window.Code().Doc().Landed;
-                m.SeenRevision = window.Code().Doc().Revision;
-                m.SeenRemoved = window.Code().View().Doc.Removed;
-            }
-            if (window == w.FocusWindow)
-                FollowCaret(window, m, dt);
-            else
-                m.CaretShown = false;
-            if (window.Code().Doc().Saved != m.SeenSaved)
-            {
-                m.SeenSaved = window.Code().Doc().Saved;
-                m.Wave = 1;
-                m.SavedAt = now;
-                Sound(Cues.Save, 0.35f);
-            }
-            if (window.Code().Doc().Landed != m.SeenLanded)
-            {
-                // When saved content gets into the game, light flies from the panel into the game space
-                m.SeenLanded = window.Code().Doc().Landed;
-                m.LandSeconds = now - m.SavedAt;
-                m.LandLabel = 2.5f;
-                Land(m, repeat, celebrate);
-                celebrate = false;
-                LastLandAt = now;
-            }
-            // When a line finishes sinking into the surface, a wave spreads from there
-            var panel = Panels.Of(window);
-            if (panel.Step(dt) > 0)
-            {
-                m.Ripple = 1;
-                m.RippleAt = panel.SankAt;
-            }
-            // When characters disappear from the text, particles scatter from where they were
-            var removed = window.Code().View().Doc.Removed;
-            if (removed != m.SeenRemoved)
-            {
-                m.SeenRemoved = removed;
-                Sound(Cues.Key, 0.1f, 0.68f + Cues.Random() * 0.1f);
-                BurstAt(window, m, window.Code().View().RemovedAt(),
-                    new Color(0.95f, 0.75f, 0.35f, 1), 8, 0.35f);
-            }
-            if (window.Code().Doc().Revision != m.SeenRevision)
-            {
-                m.SeenRevision = window.Code().Doc().Revision;
-                m.Pulse = 1;
-            }
-            if (w.Failures != m.SeenFailures)
-            {
-                // If the saved version has a compile error, the panel of the file with the error glows red and red particles spill
-                m.SeenFailures = w.Failures;
-                if (w.ErrorsIn(window.Code().Doc().Path).Count > 0)
-                {
-                    m.Alarm = 1;
-                    m.Shake = Juice > 0 ? 1 : 0;
-                    Sound(Cues.Error, 0.7f);
-                    particles.Burst(m.Angle.Value, m.Y.Value, Space.R - PanelView.FrontGap, 16, 0.35f, 0.5f,
-                        new Color(1.0f, 0.3f, 0.25f, 1), 0.6f);
-                }
-            }
-        }
-        // When the error in a file without a panel is fixed, celebrate in the focused panel
-        if (celebrate && w.FocusWindow is { } focus && Stage.MotionOf(focus) is { } here)
-            Land(here, false, true);
-        if (w.FocusWindow != shownFocus)
-        {
-            if (shownFocus is { } before && w.FocusWindow is { } after && Stage.MotionOf(before) is { } from
-                && Stage.MotionOf(after) is { } to)
-            {
-                cometFrom = from.Angle.Value;
-                cometTo = to.Angle.Value;
-                cometY = to.Y.Value + PanelView.BaseH * to.Scale.Value * 0.5f;
-                comet = 0;
-            }
-            shownFocus = w.FocusWindow;
-            Sound(Cues.Move, 0.15f, 1.3f);
-        }
-        comet = Math.Min(1, comet + dt / 0.3f);
-        Cold = Ease.Toward(Cold, Game.Paused() ? 1 : 0, dt, 0.4f);
-        particles.Step(dt);
-        Flash = Math.Max(0, Flash - dt / 0.22f);
-        for (var i = rings.Count - 1; i >= 0; i--)
-        {
-            rings[i].Age += dt;
-            if (rings[i].Age >= Ring.Seconds)
-                rings.RemoveAt(i);
-        }
-        for (var i = Landings.Count - 1; i >= 0; i--)
-        {
-            Landings[i].Age += dt;
-            if (Landings[i].Age >= Landing.Seconds)
-                Landings.RemoveAt(i);
-        }
-    }
-
-    // Saved content reached the game: the panel frame shakes, the whole screen flashes, and rings and fragments fly.
-    // Shortened while saving repeatedly. When an error is fixed, celebrate bigger than that
-    void Land(WindowMotion m, bool repeat, bool celebrate)
-    {
-        Sound(celebrate ? Cues.Fixed : Cues.Land, celebrate ? 1 : repeat ? 0.45f : 0.8f);
-        if (Juice == 0)
-        {
-            particles.Burst(m.Angle.Value, m.Y.Value, Space.R - PanelView.FrontGap, 8, 0.6f, -1.2f, new Color(0.4f, 0.95f, 1.0f, 1), 0.4f);
-            return;
-        }
-        m.Shake = repeat && !celebrate ? 0.35f : 1;
-        var r = Space.R - PanelView.FrontGap;
-        particles.Burst(m.Angle.Value, m.Y.Value, r, repeat ? 10 : 28, 1.1f, -1.2f, new Color(0.4f, 0.95f, 1.0f, 1), 0.45f, 2.2f);
-        if (!repeat || celebrate)
-        {
-            Flash = 1;
-            rings.Add(new Ring { Angle = m.Angle.Value, Y = m.Y.Value, Size = PanelView.BaseH * m.Scale.Value });
-        }
-        if (!celebrate)
-            return;
-        // Confetti: the top reward, when what was shaking red passes
-        List<Color> colors = [new Color(1, 0.82f, 0.2f), new Color(0.4f, 1, 0.55f), new Color(0.45f, 0.8f, 1), new Color(1, 0.45f, 0.7f), new Color(1, 1, 1)];
-        foreach (var c in colors)
-            particles.Burst(m.Angle.Value, m.Y.Value + PanelView.BaseH * m.Scale.Value * 0.3f, r, 16, 2.4f, -0.8f, c, 1.1f, 3);
-        rings.Add(new Ring { Angle = m.Angle.Value, Y = m.Y.Value, Size = PanelView.BaseH * m.Scale.Value * 0.5f, Color = new Color(1, 0.82f, 0.2f) });
-    }
-
-    // Slides the cursor visual of the focused panel to where the editor last drew it (when focus arrives, shows it in place).
-    // If the cursor advances on the same line and the line got longer by that much, the advanced part becomes a Landing as typed characters
-    void FollowCaret(Window window, WindowMotion m, float dt)
-    {
-        var view = window.Code().View();
-        if (view.Drawn.Carets.FirstOrNull(caret => true) is not { } first)
-        {
-            m.CaretShown = false;
-            return;
-        }
-        var x = first.X;
-        var y = first.Y + view.ScrollY;
-        var line = view.Doc.Selected().Line1;
-        var col = view.Doc.Selected().Col1;
-        var length = view.Doc.Lines[line - 1].ByteCount();
-        if (!m.CaretShown)
-        {
-            m.CaretX.Snap(x);
-            m.CaretY.Snap(y);
-            m.CaretShown = true;
-        }
-        else if (line == m.TypedLine && col > m.TypedCol && length - m.TypedLength == col - m.TypedCol && x > m.TypedX)
-        {
-            Landings.Add(new Landing { Window = window, Line = line, X0 = m.TypedX, X1 = x });
-            Sound(Cues.Key, 0.12f, 0.92f + Cues.Random() * 0.16f);
-        }
-        m.CaretX.Step(x, dt);
-        m.CaretY.Step(y, dt);
-        m.TypedLine = line;
-        m.TypedCol = col;
-        m.TypedLength = length;
-        m.TypedX = x;
-    }
-
-    // Height on the cylinder of the line with the cursor
-    float CursorY(Window window, WindowMotion m)
-    {
-        var view = window.Code().View();
-        var v = (view.LineY(view.Doc.Selected().Line1) + view.LineHeight() * 0.5f) / window.PxH;
-        return m.Y.Value + (0.5f - v) * window.UnscaledSize().Y * m.Scale.Value;
-    }
-
-    // Scatters particles from at, px in the panel's view (top left of the line) (not if outside the panel)
-    void BurstAt(Window window, WindowMotion m, Vec2 at, Color color, int n, float life)
-    {
-        var panel = Panels.Of(window);
-        var lh = window.Code().View().LineHeight();
-        if (at.Y < 0 || at.Y + lh > window.PxH || at.X < 0 || at.X > window.PxW)
-            return;
-        particles.Burst(panel.AngleAt(m.Angle.Value, m.Scale.Value, at.X), panel.YAt(m.Y.Value, m.Scale.Value, at.Y + lh * 0.5f),
-            Space.R - PanelView.FrontGap - 0.01f, n, 0.25f, -0.3f, color, life);
-    }
-
     void DrawEye(Workspace w, XrView view)
     {
         var world = Stage.Eye.Through(view);
@@ -2092,55 +1828,10 @@ class Lider : IGame
         Gfx.EndPass();
     }
 
-    // A ring is 4 bars that get thinner as they spread
-    static void DrawRing(Canvas on, Ring ring)
-    {
-        var t = ring.Age / Ring.Seconds;
-        var size = ring.Size * (1 + 0.9f * t);
-        var bar = 0.035f * (1 - t) * (1 - t) + 0.002f;
-        var r = Space.R - PanelView.FrontGap - 0.03f;
-        var da = size * 0.5f / r;
-        Quad3d.CurvedSolid(on, ring.Color, ring.Angle, ring.Y + size * 0.5f, r, size, bar);
-        Quad3d.CurvedSolid(on, ring.Color, ring.Angle, ring.Y - size * 0.5f, r, size, bar);
-        Quad3d.CurvedSolid(on, ring.Color, ring.Angle - da, ring.Y, r, bar, size);
-        Quad3d.CurvedSolid(on, ring.Color, ring.Angle + da, ring.Y, r, bar, size);
-    }
-
-    // Full-screen flash: mix in a dark color for an instant, then brighten, so it is visible on any background
-    void DrawFlash(Canvas on)
-    {
-        if (Flash <= 0)
-            return;
-        if (on.Shape.Meet(Stage.Eye.Pointed(Stage.Eye.DisplayW * 0.5f, Stage.Eye.DisplayH * 0.5f), Space.R) is not { } at)
-            return;
-        var color = Flash > 0.8f ? new Color(0, 0, 0, 0.35f) : new Color(1, 1, 1, 0.24f * Flash);
-        Quad3d.CurvedSolid(on, color, at.Angle, 0, Space.R - 0.35f, 12, 8);
-    }
-
-    // In XR, if the focused panel is outside the view, show a row of dots shrinking toward it beside where you are looking
-    void DrawFocusCue(Workspace w, Canvas on)
-    {
-        if (!Stage.Eye.InXr || w.FocusWindow is not { } window || on.Shape.Meet(Stage.Eye.Gaze, Space.R) is not { } at)
-            return;
-        var side = Space.OffView(at.Angle, Stage.AngleOf(window), window.UnscaledSize().X * window.Scale * 0.5f / Space.R, CueFov);
-        for (var i = 0; side != 0 && i < 3; i++)
-        {
-            var size = 0.05f - i * 0.015f;
-            Quad3d.Solid(on, on.Shape.Board(at.Angle + side * (CueOffset + i * 0.05f), at.Y, Space.R - PanelView.FrontGap - 0.02f, size, size),
-                new Color(0.5f, 0.9f, 1.0f, 0.9f));
-        }
-    }
-
-    // Half-angle of the view outside which the focused panel counts as off view, and the angle from the look direction where the row of dots goes
-    const float CueFov = 0.5f;
-    const float CueOffset = 0.35f;
-
     void DrawScene(Workspace w, Mat4 vp)
     {
         var world = new Canvas(vp, Stage.Eye.Around(), Opacity);
-        // While paused, wrap the space in a cold color
-        if (Cold > 0.001f)
-            Quad3d.CurvedSolid(world, new Color(0.25f, 0.45f, 1.0f, 0.07f * Cold), 0, 0, Space.R + 2, 2 * Math.PI * (Space.R + 2), 6);
+        Effects.DrawCold(world);
         if (Stage.ZenShown())
             Quad3d.CurvedSolid(world, new Color(0, 0, 0, 0.55f), 0, 0, Space.R + 2, 2 * Math.PI * (Space.R + 2), 40);
         Panels.DrawLight(Stage, world);
@@ -2170,64 +1861,14 @@ class Lider : IGame
                         DrawTitle(w, window, world);
         foreach (var (window, m) in Stage.Motions.Pairs())
         {
-            var angle = m.Angle.Value;
-            var y = m.Y.Value;
-            var scale = m.Scale.Value;
-            var on = Stage.Eye.CanvasOf(Stage.ScreenFor(window), world);
-            var shake = new Vec2((particles.Next() - 0.5f) * 0.03f * m.Shake * m.Shake, (particles.Next() - 0.5f) * 0.05f * m.Shake * m.Shake);
-            Panels.Draw(Stage, window, m, shake, m.Alarm, world);
+            Panels.Draw(Stage, window, m, Effects.ShakeOf(m), Effects.AlarmOf(m), world);
             DrawTitle(w, window, world);
             Panels.DrawOld(Stage, window, m, world);
-            var panel = Panels.Of(window);
-            foreach (var l in Landings)
-                if (l.Window == window)
-                    panel.DrawLanding(on, angle, y, scale, m.Z.Value, l);
-            if (m.CaretShown)
+            if (Effects.DrawOn(Stage, Panels, window, m, world) is { } caret && window == w.FocusWindow)
             {
-                var view = window.Code().View();
-                var drawn = panel.DrawCaret(on, angle, y, scale, m.Z.Value, m.CaretX.Value, m.CaretY.Value - view.ScrollY);
-                if (window == w.FocusWindow && drawn is { } caret)
-                    LogCaret(on.Vp, caret);
-                // Cursors from the second one on (multiple selections) do not slide
-                var carets = view.Drawn.Carets;
-                for (var i = 1; i < carets.Count; i++)
-                    _ = panel.DrawCaret(on, angle, y, scale, m.Z.Value, carets[i].X, carets[i].Y);
+                var on = Stage.Eye.CanvasOf(Stage.ScreenFor(window), world);
+                Log.TakeCaret(Stage.Eye.PxOf(on.Vp, caret.Top), Stage.Eye.PxOf(on.Vp, caret.Bottom));
             }
-            var r = Space.R + m.Z.Value - PanelView.FrontGap - 0.005f;
-            var width = window.UnscaledSize().X * scale * r / Space.R;
-            // Save wave: a bright band flows from top to bottom
-            if (m.Wave > 0)
-                Quad3d.CurvedSolid(on, new Color(0.6f, 0.95f, 1.0f, 0.45f * m.Wave), angle,
-                    y + window.UnscaledSize().Y * scale * (m.Wave - 0.5f), r, width, 0.025f * scale);
-            // Wave spreading up and down from the line that finished sinking
-            if (m.Ripple > 0)
-            {
-                var spread = (1 - m.Ripple) * window.PxH * 0.6f;
-                var face = Space.R + m.Z.Value - 0.003f;
-                var band = 0.012f * scale;
-                List<float> pys = [m.RippleAt - spread, m.RippleAt + spread];
-                foreach (var py in pys)
-                    if (py >= 0 && py <= window.PxH)
-                        Quad3d.CurvedSolid(on, new Color(0.6f, 0.95f, 1.0f, 0.5f * m.Ripple), angle,
-                            panel.YAt(y, scale, py) * face / Space.R, face, window.UnscaledSize().X * scale * face / Space.R, band);
-            }
-            // Red glow for compile errors
-            if (m.Alarm > 0)
-                Quad3d.CurvedSolid(on, new Color(1.0f, 0.2f, 0.15f, 0.25f * m.Alarm), angle, y, r, width,
-                    window.UnscaledSize().Y * scale);
-            // Mark on the jumped-to line: a bright band between dark lines (visible on any background)
-            if (m.Arrive > 0 && window == w.FocusWindow)
-            {
-                var cy = CursorY(window, m);
-                var bandH = panel.Doc.View.LineHeight() / window.PxH * window.UnscaledSize().Y * scale;
-                Quad3d.CurvedSolid(on, new Color(0.5f, 0.9f, 1.0f, 0.5f * m.Arrive), angle, cy, r, width, bandH);
-                Quad3d.CurvedSolid(on, new Color(0, 0, 0, 0.7f * m.Arrive), angle, cy + bandH * 0.55f, r, width, bandH * 0.1f);
-                Quad3d.CurvedSolid(on, new Color(0, 0, 0, 0.7f * m.Arrive), angle, cy - bandH * 0.55f, r, width, bandH * 0.1f);
-            }
-            // The typed line flashes briefly
-            if (m.Pulse > 0 && window == w.FocusWindow)
-                Quad3d.CurvedSolid(on, new Color(1.0f, 0.85f, 0.4f, 0.18f * m.Pulse), angle,
-                    CursorY(window, m), r, width, panel.Doc.View.LineHeight() / window.PxH * window.UnscaledSize().Y * scale);
         }
         // Game images on screens pasted on the display that are not flat are drawn on surfaces in space (images on flat screens pasted on the display are drawn by ScreenView)
         foreach (var screen in Stage.Work.Screens)
@@ -2248,27 +1889,11 @@ class Lider : IGame
         }
         // Lights and marks attached to panels move together with the code screen
         var row = Stage.Eye.CanvasOf(w.CodeScreen, world);
-        // When focus moves, light flows from the previous panel to the next
-        if (comet < 1)
-        {
-            var t = comet * comet * (3 - 2 * comet);
-            var a = cometFrom + (cometTo - cometFrom) * t;
-            Quad3d.Solid(row, row.Shape.Board(a, cometY, Space.R - PanelView.FrontGap - 0.02f, 0.04f, 0.04f),
-                new Color(0.5f, 0.9f, 1.0f, 0.9f * (1 - comet * 0.5f)));
-        }
-        foreach (var p in particles.Live)
-        {
-            var size = (0.01f + 0.01f * p.Life / p.MaxLife) * p.Size;
-            Quad3d.Solid(row, row.Shape.Board(p.Angle, p.Y, p.Radius, size, size),
-                new Color(p.Color.R, p.Color.G, p.Color.B, p.Life / p.MaxLife));
-        }
+        Effects.DrawFlying(row);
         // The inspector on a non-flat screen is drawn on a surface in space (images on flat screens are shown through the same path as the game image)
         if (Inspector.DrawRound(Stage, world))
             DrawTitle(w, Inspector.Window, world);
-        foreach (var ring in rings)
-            DrawRing(row, ring);
-        DrawFlash(row);
-        DrawFocusCue(w, row);
+        Effects.DrawFront(Stage, row);
         Edges.Draw(Stage, world);
         // The on-screen keyboard is drawn in front of other windows
         if (w.ScreenOf(KeyboardWindow) is { } keys && keys.Shown && KeyboardWindow.Position is { } keysAt && Keyboard.Picture != null)
