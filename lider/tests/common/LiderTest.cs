@@ -76,7 +76,7 @@ class LiderTest
     public float BoardAngle() => lider.BoardAngle();
     // Px of a point of the space, and of a point of a screen
     public Vec2 ViewportPoint(Vec3 point) => lider.ViewportPoint(point);
-    public Vec2 SurfacePx(Screen screen, float x, float y) => lider.SurfacePx(screen, x, y);
+    public Vec2 SurfacePx(Screen screen, float x, float y) => lider.Eye.PxAt(screen, x, y);
     // Px of the upper end of the caret (X, Y) and its height (Z)
     public Vec3 CaretViewport() => lider.CaretViewport;
     // Px of the left end (X, Y) and the right end (Z, W) of the recorded frames, all 0 when they are not shown

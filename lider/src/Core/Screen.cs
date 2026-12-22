@@ -58,17 +58,23 @@ class Screen
     // Angle of the cylinder's center (+Z is 0, right is positive)
     public float Angle() => Math.Atan2(Position.X, Position.Z);
 
-    // Cylinder angle at x on the surface
-    public float AngleAt(float x)
-    {
-        return Angle() + x / Space.R;
-    }
+    // Whether it is a flat screen (regardless of what it is fixed to).
+    // Things on it are drawn and hit at radius Space.R, so that they have the same apparent size from straight in front of the viewer
+    public bool OnPlane() => Shape == ScreenShape.Plane;
 
-    // x on the surface at cylinder angle angle
-    public float XAt(float angle)
-    {
-        return (angle - Angle()) * Space.R;
-    }
+    // Factor that turns a length on a flat screen (distance Position.Z) into the same apparent length at radius Space.R
+    public float ViewScale() => Space.R / Position.Z;
+
+    // Factor that turns a length on the surface into the same apparent length at radius Space.R
+    public float Apparent() => OnPlane() ? ViewScale() : 1;
+
+    // Angle on the cylinder of radius Space.R at x on the surface, and the height there at y on the surface
+    public float AngleAt(float x) => OnPlane() ? (Position.X + x) / Position.Z : Angle() + x / Space.R;
+    public float HeightAt(float y) => OnPlane() ? (Position.Y + y) * ViewScale() : y;
+
+    // x and y on the surface at an angle and a height on the cylinder of radius Space.R
+    public float XAt(float angle) => OnPlane() ? angle * Position.Z - Position.X : (angle - Angle()) * Space.R;
+    public float YAt(float height) => OnPlane() ? height / ViewScale() - Position.Y : height;
 
     // Depth range (meters)
     public const float MinDepth = 0.6f;
