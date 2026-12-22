@@ -73,6 +73,8 @@ bool audio_voice(AudioState *st, const char *key, int snd, bool loop,
                  float volume, float pitch, float pan);
 
 void audio_master_volume(AudioState *st, float volume);
+// The volume of the page that shows the game, beside that of the game itself.
+void audio_listener_volume(AudioState *st, float volume);
 
 void audio_state_info(AudioState *st, AudioInfo *out);
 

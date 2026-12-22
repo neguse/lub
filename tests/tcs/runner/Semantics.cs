@@ -15,28 +15,26 @@ namespace TcsTests;
 sealed class Semantics
 {
     readonly CSharpCompilation program;
-    readonly Declarations declarations;
+    readonly TypeTable table;
     readonly ILookup<int, Written> pieces; // by the number of the file. Every piece stands in one file
 
     public Semantics(TinySystem.List<Parsed> parsed, CSharpCompilation program)
     {
         this.program = program;
-        var errors = new TinySystem.List<Common.Error>();
-        var names = NameTable.Make(parsed, errors);
-        declarations = DeclarationReader.Read(names, errors, []);
-        Constants.ReadAll(declarations);
-        declarations.KeepsReadings = true;
-        pieces = Pieces.Read(declarations).All().ToLookup(piece => piece.Home.File);
+        var binder = new Binder { IsTold = true };
+        _ = binder.Bind(parsed);
+        table = binder.Kept!.Table;
+        pieces = binder.Kept.Written().ToLookup(piece => piece.Home.File);
     }
 
     public IReadOnlyList<string> Differences(int file, string text, SyntaxTree tree)
     {
-        var comparison = new Comparison(declarations, program.GetSemanticModel(tree), text, tree);
+        var comparison = new Comparison(table, program.GetSemanticModel(tree), text, tree);
         foreach (var piece in pieces[file]) comparison.Add(piece);
         return comparison.Run();
     }
 
-    sealed class Comparison(Declarations declarations, SemanticModel model, string text, SyntaxTree tree)
+    sealed class Comparison(TypeTable table, SemanticModel model, string text, SyntaxTree tree)
     {
         readonly Dictionary<Span, (string Type, Constant? Constant)> own = [];
         readonly Dictionary<Span, string> placed = [];
@@ -45,18 +43,18 @@ sealed class Semantics
 
         public void Add(Written piece)
         {
-            foreach (var reading in piece.Readings ?? [])
+            foreach (var reading in piece.Findings ?? [])
             {
                 var at = new Span(reading.At.Start, reading.At.End);
-                if (reading.IsPlaced) placed.TryAdd(at, NameOf(piece.Table, reading.Type));
-                else own[at] = (NameOf(piece.Table, reading.Type), reading.Constant);
+                if (reading.IsPlaced) placed.TryAdd(at, NameOf(reading.Type));
+                else own[at] = (NameOf(reading.Type), reading.Constant);
             }
             foreach (var use in piece.Uses)
             {
-                if (use.Target is not MethodNumber number) continue;
+                if (use.Target is not Method method) continue;
                 var at = new Span(use.At.Start, use.At.End);
                 if (!calls.TryGetValue(at, out var known)) calls[at] = known = [];
-                known.Add(NameOf(piece.Table, declarations.Methods[number.Number], [.. use.Arguments]));
+                known.Add(NameOf(method, [.. use.Arguments]));
             }
         }
 
@@ -176,7 +174,7 @@ sealed class Semantics
             if (symbol == null || symbol.MethodKind is MethodKind.BuiltinOperator or MethodKind.Constructor or MethodKind.DelegateInvoke) return;
             var definition = symbol.ReducedFrom is not { } extension ? symbol : extension.TypeArguments.IsEmpty ? extension : extension.Construct([.. symbol.TypeArguments]);
             var holder = definition.ContainingType;
-            if (holder.Name is "List" or "Enum" || holder.SpecialType != SpecialType.None || holder.TypeKind == TypeKind.Interface) return;
+            if (holder.Name is "List" or "Enum" || holder.SpecialType != SpecialType.None || holder.TypeKind == Microsoft.CodeAnalysis.TypeKind.Interface) return;
             // `==` of a value: the compiler wrote it.
             if (symbol.IsImplicitlyDeclared) return;
             var their = $"{NameOf(holder)}.{Operator(definition)}{InBrackets(definition.TypeArguments)}";
@@ -199,26 +197,26 @@ sealed class Semantics
 
         // ---- Names of types, the same from both
 
-        string NameOf(TypeTable table, Method method, IReadOnlyList<TypeId> arguments)
+        string NameOf(Method method, IReadOnlyList<TypeId> arguments)
         {
             var count = method.Variables.Count - method.OwnVariables;
-            var holder = declarations.Names.Types[method.In.Number].WholeName;
-            var name = method.Kind == Syntax.MethodKind.Operator ? method.Name.Text.Split('(')[0] : method.Name.Text;
-            return $"{holder}{InBrackets(table, arguments.Take(count))}.{name}{InBrackets(table, arguments.Skip(count))}";
+            var holder = table.WholeNameOf(method.In);
+            var name = method.Kind == Syntax.MethodKind.Operator ? method.Name.Split('(')[0] : method.Name;
+            return $"{holder}{InBrackets(arguments.Take(count))}.{name}{InBrackets(arguments.Skip(count))}";
         }
 
-        string NameOf(TypeTable table, TypeId type) => table.Of(type) switch
+        string NameOf(TypeId type) => table.Of(type) switch
         {
-            Declared x => $"{declarations.Names.Types[x.Type.Number].WholeName}{InBrackets(table, x.Arguments)}",
-            Maybe x => $"{NameOf(table, x.Of)}?",
-            Bind.Tuple x => $"({string.Join(", ", Enumerable.Select(x.Types, part => NameOf(table, part)))})",
-            Callable x => $"Func<{string.Join(", ", Enumerable.Select(x.Parameters, part => NameOf(table, part)).Append(NameOf(table, x.Result)))}>",
+            Declared x => $"{table.WholeNameOf(x.Type)}{InBrackets(x.Arguments)}",
+            Maybe x => $"{NameOf(x.Of)}?",
+            Bind.Tuple x => $"({string.Join(", ", Enumerable.Select(x.Types, part => NameOf(part)))})",
+            Callable x => $"Func<{string.Join(", ", Enumerable.Select(x.Parameters, part => NameOf(part)).Append(NameOf(x.Result)))}>",
             _ => table.Whole(type),
         };
 
-        string InBrackets(TypeTable table, IEnumerable<TypeId> types)
+        string InBrackets(IEnumerable<TypeId> types)
         {
-            var all = string.Join(", ", types.Select(type => NameOf(table, type)));
+            var all = string.Join(", ", types.Select(type => NameOf(type)));
             return all == "" ? "" : $"<{all}>";
         }
 

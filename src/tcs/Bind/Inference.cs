@@ -33,7 +33,7 @@ class Inference
             if (one is { } type) types.Add(type);
         if (types.IndexOrNull(type => body.Table().Of(type) is Callable) is { } func)
         {
-            body.Wrong(at, $"{body.Declarations.Table.Show(method.Variables[func])} would stand for a Func; a Func is only called and handed on as a Func");
+            body.Wrong(at, $"{body.Show(method.Variables[func])} would stand for a Func; a Func is only called and handed on as a Func");
             return null;
         }
         return types;
@@ -58,8 +58,7 @@ class Inference
         foreach (var number in inference.In(to)) inference.Fixed[number] = inference.Best(inference.Bounds[number]);
         var filled = inference.FillKnown(to);
         if (filled == TypeTable.Unknown) return false;
-        var table = body.Table();
-        if (filled != type && table.Bare(filled) != table.Bare(type) && !(body.Contents.IsInterface(filled) && Conversions.CanChange(body.Contents, type, filled))) return false;
+        if (filled != type && body.Contents.Bare(filled) != body.Contents.Bare(type) && !(body.Contents.IsInterface(filled) && Conversions.CanChange(body.Contents, type, filled))) return false;
         for (var i = 0; i < method.Variables.Count; i++)
             if (inference.Fixed[i] is { } known && !Fits(body, known, method.Variables[i])) return false;
         return true;
@@ -68,7 +67,7 @@ class Inference
     // Whether the type may stand for a T with a `where`, which only the library writes.
     public static bool Fits(BodyReader body, TypeId type, TypeId variable)
     {
-        if (type == TypeTable.Unknown || body.Declarations.Table.Of(variable) is not Variable wanted || wanted.Constraint == Constraint.None) return true;
+        if (type == TypeTable.Unknown || body.Table().Of(variable) is not Variable wanted || wanted.Constraint == Constraint.None) return true;
         var isThing = body.Table().Of(type) switch
         {
             Plain x => x == Plain.String,
@@ -93,7 +92,7 @@ class Inference
                     Body.Wrong(operand.At, Conversions.WhyNoType(operand.Form));
                     return null;
                 }
-                Body.Wrong(at, $"the arguments do not say which type {Body.Declarations.Table.Show(method.Variables[i])} is; write {method.Name.Text}<...>( )");
+                Body.Wrong(at, $"the arguments do not say which type {Body.Show(method.Variables[i])} is; write {method.Name}<...>( )");
                 return null;
             }
         return null;
@@ -133,7 +132,6 @@ class Inference
         foreach (var number in In(to)) Bounds[number].Untyped = operand;
     }
 
-    // Parameters speak of T's in the table of the declarations; all types here are in that of the body, which stands on it.
     TypeTable Table() => Body.Table();
     Contents Contents() => Body.Contents;
 

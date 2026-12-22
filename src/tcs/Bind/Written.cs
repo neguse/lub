@@ -4,32 +4,31 @@ using Shapes;
 
 namespace Bind;
 
-// What one piece of source became: a method with its lambdas, or an initial value. It depends on that source and on the table of declarations
-// alone. Its types have the numbers of its own table, and its calls count in Uses; Gatherer gives the numbers of the program.
+// What one piece of source became: a method with its lambdas, or an initial value. It depends on that source and on the facts alone. Its T's
+// stay as they are, and its calls count in Uses; Gatherer gives the numbers of the program.
 class Written
 {
-    public required Home Home;
-    public required TypeTable Table;
-    public List<Error> Errors = [];
-    public List<Mention> Mentions = [];
+    public required Home Home; // where its name stood when it was read
     public List<Use> Uses = [];
     public List<Template> Functions = []; // the piece itself, then its lambdas
-    public required List<Reading>? Readings; // null unless Declarations.KeepsReadings
+    public List<string> Consts = []; // the names and the values of those in an initial value, in the order in which they stand there
+    public required List<Finding>? Findings; // null unless the tests ask for them
 }
 
 // What an expression turned out to be: its own type, or with IsPlaced the type it gets from the place where it stands.
-record struct Reading(Place At, TypeId Type, Constant? Constant, bool IsPlaced);
+record struct Finding(Place At, TypeId Type, Constant? Constant, bool IsPlaced);
 
 // A function where it is called, with the types for its T's: those of its type first, then its own.
 record struct Use(Target Target, List<TypeId> Arguments, Place At);
-union Target(MethodNumber, LambdaTarget, Ability);
+union Target(Method, LambdaTarget, Ability);
 record struct LambdaTarget(int Function); // in Functions of the same piece
 
 // What the library asks about values whose type it does not know, and what $"{x}" asks. The answer is a function for each type.
 enum Ability { Same, Hash, Order, Text }
 
-// A function that may still have T's in it. The places in it count from the beginning of the file, those of the program from the Home. Order says for each local which number it has in the program: a lambda first finds out while it is
-// read which values it keeps, and they come before its parameters. Empty when all stay where they are.
+// A function that may still have T's in it. The places in it count from the beginning of the file, those of the program from the Home. Order
+// says for each local which number it has in the program: a lambda first finds out while it is read which values it keeps, and they come before
+// its parameters. Empty when all stay where they are.
 record struct Template(List<Local> Locals, List<int> Order, int ParameterCount, TypeId Result, List<Statement> Body);
 
 // Every statement of the IL is made here, with its place.

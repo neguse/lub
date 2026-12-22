@@ -239,9 +239,21 @@ void tcs_each_new(TcsHeap *heap, TcsNewAt from,
 TcsString *tcs_string_space(TcsHeap *heap, size_t count);
 // A list with room for `space` items, none of them there yet.
 TcsList *tcs_list_space(TcsHeap *heap, const TcsType *type, int32_t space);
+// Writes the item of `size` bytes `count` times, which is above 0.
+void tcs_fill(void *items, const void *item, size_t size, int32_t count);
+
 // A list of `count` times the item, without items when `count` is not above 0.
-TcsList *tcs_list_filled(TcsHeap *heap, const TcsType *type, const void *item,
-                         int32_t count);
+// It is here so that a C compiler that knows the count knows it of the list.
+static inline TcsList *tcs_list_filled(TcsHeap *heap, const TcsType *type,
+                                       const void *item, int32_t count) {
+  TcsList *list = tcs_list_space(heap, type, count);
+  if (count > 0) {
+    tcs_fill(list->items, item, type->of->size, count);
+    list->count = count;
+  }
+  return list;
+}
+
 // Makes room for `more` items behind the last one.
 void tcs_list_grow(TcsHeap *heap, TcsList *list, int32_t more);
 // Opens a gap at `at`, which is not checked, and gives its place. The caller
@@ -344,6 +356,9 @@ typedef struct TcsWalk {
 bool tcs_walk(TcsHeap *heap, TcsWalk *walk, int32_t depth, int32_t items,
               bool strings);
 void tcs_walk_end(TcsWalk *walk);
+// A container of the library can hold on to what was taken out of it for a
+// while. This gives that up. Nobody who uses the container sees a difference.
+void tcs_tidy(void *object);
 // The path of a place in `holder`, behind what `into` holds. It ends with a NUL
 // that `size` does not count. A value and its first part lie at the same
 // offset: `type` says which one is meant, NULL the innermost one.

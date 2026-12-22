@@ -183,9 +183,18 @@ LubStatus lub_input_focused(LubContext *ctx, bool *out) {
 // On web, SDL defers the Pointer Lock request until the next input event
 // (Pointer Lock is granted only during a user action).
 LubStatus lub_input_capture_mouse(LubContext *ctx, bool captured, bool *out) {
-  SDL_Window *window = lub_api_app(ctx)->proc->window;
+  App *app = lub_api_app(ctx);
+  SDL_Window *window = app->proc->window;
   *out = window && SDL_SetWindowRelativeMouseMode(window, captured);
+  if (*out)
+    app->captures_mouse = captured;
   return LUB_OK;
+}
+
+void api_input_release_mouse(App *app) {
+  if (app->captures_mouse && app->proc->window)
+    SDL_SetWindowRelativeMouseMode(app->proc->window, false);
+  app->captures_mouse = false;
 }
 
 // InputPadAxis and InputPadButton have the numbers of SDL.

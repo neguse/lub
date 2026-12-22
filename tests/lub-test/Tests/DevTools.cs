@@ -26,27 +26,29 @@ public static class DevTools
         var work = run.Temp;
         Task<Output> Check(params string[] args) => run.Exec(site.Lub, ["check", .. args], env);
 
-        // Passes because the inputs include the .cs in subdirectories, the cs-lib implementation (Lubx) and the stub (Lub)
+        // Passes because the sources are those in the subdirectories too, and the libraries are there (Lub and Lubx)
         Write(Path.Combine(work, "good", "Good.csproj"), "");
         Write(Path.Combine(work, "good", "Good.cs"), """
             using Lub;
             using Lubx;
 
-            public static class Good
+            class Good : IGame
             {
-                public static void OnInit()
+                Mat4 camera = Mat4.Identity;
+
+                public void Init()
                 {
-                    App.Config(new ConfigOpts { Width = Helper.Size, Height = Helper.Size });
+                    App.Config(new ConfigOptions { Width = Helper.Size, Height = Helper.Size });
                 }
 
-                public static void OnFrame(float dt)
+                public void Frame(float dt)
                 {
-                    Color c = Color.Rgb(1.0f, 1.0f, 1.0f);
+                    camera = Camera3d.Vp(new Camera3dOptions { Eye = Vec3.One, Target = Vec3.Zero });
                 }
             }
             """);
         Write(Path.Combine(work, "good", "sub", "Helper.cs"), """
-            public static class Helper
+            static class Helper
             {
                 public const int Size = 64;
             }
@@ -54,12 +56,12 @@ public static class DevTools
         var good = await Check(Path.Combine(work, "good", "Good.csproj"));
         run.Check(good.Ok, "a valid entry was rejected");
         run.Check(!good.Text.Contains("backend selected", StringComparison.Ordinal), "the check started the game");
-        run.Check(!Directory.Exists(Path.Combine(work, "good", ".lub")), "the check wrote a build output");
+        run.Check(Directory.GetFileSystemEntries(Path.Combine(work, "good")).Length == 3, "the check wrote into the project");
 
-        // Sees the same inputs as lub <csproj>: the .cs of a Lub="Source" reference are inputs too, and *.ref.cs are declaration-only references (--ref)
+        // Sees the same sources as lub <csproj>: the .cs of a Lub="Source" reference are among them, and a *.ref.cs declares what C does, which the check does not need
         Write(Path.Combine(work, "shared", "Shared.csproj"), "");
         Write(Path.Combine(work, "shared", "Shared.cs"), """
-            public static class Shared
+            static class Shared
             {
                 public static int Twice(int v) { return v * 2; }
             }
@@ -72,29 +74,38 @@ public static class DevTools
             </Project>
             """);
         Write(Path.Combine(work, "uses", "Native.ref.cs"), """
-            public static class Native
+            static partial class Native
             {
-                public static int Get() { return 0; }
+                public static partial int Get();
             }
             """);
         Write(Path.Combine(work, "uses", "Uses.cs"), """
-            public static class Uses
+            using Lub;
+
+            class Uses : IGame
             {
-                public static void OnFrame(float dt)
+                int twice = 0;
+
+                public void Init() { }
+
+                public void Frame(float dt)
                 {
-                    int v = Shared.Twice(Native.Get());
+                    twice = Shared.Twice(Native.Get());
                 }
             }
             """);
         var uses = await Check(Path.Combine(work, "uses", "Uses.csproj"));
         run.Check(uses.Ok, "an entry with a Lub=\"Source\" reference and a *.ref.cs was rejected");
-        run.Check(!Directory.Exists(Path.Combine(work, "uses", ".lub")), "the check wrote a build output");
 
         Write(Path.Combine(work, "bad", "Bad.csproj"), "");
         Write(Path.Combine(work, "bad", "Bad.cs"), """
-            public static class Bad
+            using Lub;
+
+            class Bad : IGame
             {
-                public static void OnFrame(float dt)
+                public void Init() { }
+
+                public void Frame(float dt)
                 {
                     NoSuchType.Call();
                 }
@@ -102,8 +113,8 @@ public static class DevTools
             """);
         var bad = await Check(Path.Combine(work, "bad", "Bad.csproj"));
         run.Check(bad.ExitCode == 1, "a broken entry should exit 1, got " + bad.ExitCode);
-        run.Check(bad.Text.Split('\n').Any(l => l.Contains("Bad.cs", StringComparison.Ordinal) && l.Contains("NoSuchType", StringComparison.Ordinal)),
-            "the diagnostic does not name the problem");
+        run.Check(bad.Text.Split('\n').Any(l => l.Contains("bad/Bad.cs(9,9): error: ", StringComparison.Ordinal) && l.Contains("NoSuchType", StringComparison.Ordinal)),
+            "the error does not say where the problem is and what");
 
         var none = await Check();
         run.Check(none.ExitCode == 1, "no entry should exit 1, got " + none.ExitCode);

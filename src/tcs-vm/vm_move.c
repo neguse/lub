@@ -28,14 +28,15 @@ typedef struct Note {
   const char *why, *end; // `end` says what stands there now
   TcsBytes path;         // of the first place
   int32_t count;
-  int64_t keys; // that went
+  int64_t keys;   // that went
+  bool is_static; // it is about this static and nothing else
 } Note;
 
 typedef struct Mover {
   TcsHeap *from, *into; // the same one when the state stays where it is
   const char *statics;  // the old ones
   const Plan *plan;
-  bool *is_changed; // the constants that have another value now
+  bool *is_changed; // the statics that have another value now
   Checker checker;
   TcsWalk walk; // the old things. Each has its number + 1 in its block
   Thing *things;
@@ -70,9 +71,6 @@ static void *new_thing(Mover *m, const TcsType *type, size_t size,
 
 static const TypePlan *plan_of(const Mover *m, const TcsType *type) {
   return &m->plan->types[type - m->plan->was->base.types];
-}
-static const Shape *shape_of(const Program *program, const TcsType *type) {
-  return program->shapes[type - program->base.types];
 }
 
 // ---- What the writer is told
@@ -120,7 +118,8 @@ static Note *new_note(Mover *m, const char *why, const char *end) {
 static Note *note_at(Mover *m, int32_t holder, size_t offset,
                      const TcsType *type, const char *why, const char *end) {
   for (int32_t i = 0; i < m->note_count; i++)
-    if (m->notes[i].why == why && m->notes[i].end == end) {
+    if (m->notes[i].why == why && m->notes[i].end == end &&
+        !m->notes[i].is_static) {
       m->notes[i].count++;
       return &m->notes[i];
     }
@@ -131,7 +130,9 @@ static Note *note_at(Mover *m, int32_t holder, size_t offset,
 
 static void note_static(Mover *m, const Static *one, const char *why,
                         const char *end) {
-  put_text(&new_note(m, why, end)->path, one->name);
+  Note *made = new_note(m, why, end);
+  made->is_static = true;
+  put_text(&made->path, one->name);
 }
 
 static void note(Mover *m, const TcsType *type, const char *at, const char *why,
@@ -247,7 +248,7 @@ static const char *gone(Mover *m, const TcsType *type, const char *at) {
         continue;
       const TcsMember *part = &type->members[entry->number];
       const char *one = gone(m, part->type, at + part->offset);
-      if (one && shape_of(m->plan->now, plan->type)->parts[i].number < 0)
+      if (one && entry->initial < 0)
         why = one;
     }
     return why;
@@ -285,9 +286,11 @@ static const char *gone_inside(Mover *m, int32_t number) {
   m->start = at;
   if (type->kind == TCS_CLASS) {
     const TypePlan *plan = plan_of(m, type);
+    if (plan->is_library)
+      tcs_tidy(block + 1);
     for (int32_t i = 0; i < plan->entry_count; i++) {
       const Entry *entry = &plan->entries[i];
-      if (entry->kind != FROM || entry->number < 0)
+      if (entry->kind != FROM)
         continue;
       const TcsMember *field = &type->members[entry->number];
       const char *one = gone(m, field->type, at + field->offset);
@@ -431,8 +434,7 @@ static void move_parts(Mover *m, const TcsType *type, const TypePlan *plan,
     } else if (entry->why) {
       note(m, type, at, entry->why, default_now);
     }
-    run_initial(m, shape_of(m->plan->now, plan->type)->parts[i].number,
-                into->name, to + into->offset);
+    run_initial(m, entry->initial, into->name, to + into->offset);
   }
 }
 
@@ -556,7 +558,6 @@ static void fill_list(Mover *m, const TcsType *type, const TcsList *was,
 static void fill_object(Mover *m, const TcsType *type, const char *was,
                         char *now) {
   const TypePlan *plan = plan_of(m, type);
-  const Shape *shape = shape_of(m->plan->now, plan->type);
   char *made = NULL; // another one, to get initial values from
   for (int32_t i = 0; i < plan->entry_count; i++) {
     const Entry *entry = &plan->entries[i];
@@ -565,15 +566,13 @@ static void fill_object(Mover *m, const TcsType *type, const char *was,
       lose_at(m, m->walk.found[m->holder].holder,
               m->walk.found[m->holder].offset, NULL, entry->why);
     if (entry->kind == FROM) {
-      if (entry->number < 0)
-        continue;
       const TcsMember *from = &type->members[entry->number];
       const char *why = why_gone(m, from->type, was + from->offset);
       if (!why) {
         move_value(m, from->type, was + from->offset, now + into->offset);
         continue;
       }
-      if (shape->parts[i].is_required)
+      if (entry->initial < 0)
         lose(m, from->type, was + from->offset, why);
       note(m, from->type, was + from->offset, why, again);
     } else if (entry->why) {
@@ -581,23 +580,25 @@ static void fill_object(Mover *m, const TcsType *type, const char *was,
               m->walk.found[m->holder].offset, NULL, entry->why, initial_now);
     }
     if (!made) {
-      check(m, shape->maker, shape->name);
+      check(m, entry->initial, plan->type->name);
       made = tcs_take(m->into, plan->type, plan->type->object_size);
       memset(made, 0, plan->type->object_size);
       void *argument = made;
-      run(m, shape->maker, NULL, (void *[]){&argument});
+      run(m, entry->initial, NULL, (void *[]){&argument});
     }
     memcpy(now + into->offset, made + into->offset, into->type->size);
   }
 }
 
 static void fill(Mover *m, int32_t number) {
-  const TcsBlock *block = m->walk.found[number].block;
+  TcsBlock *block = m->walk.found[number].block;
   const TcsType *type = block->of.type;
   const char *was = (const char *)(block + 1);
   m->holder = number;
   m->start = was;
   m->filling = m->things[number].made;
+  if (type->kind == TCS_CLASS && plan_of(m, type)->is_library)
+    tcs_tidy(block + 1);
   if (type->kind == TCS_CLASS)
     fill_object(m, type, was, m->filling);
   else if (type->kind == TCS_LIST)
@@ -757,6 +758,7 @@ static void move_static(Mover *m, int32_t number) {
       memcpy(to, m->start, type->size);
     if (!why)
       return;
+    m->is_changed[number] = true;
     note_static(m, one, why, again);
   }
   m->filling = NULL;

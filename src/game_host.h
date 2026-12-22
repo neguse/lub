@@ -102,8 +102,16 @@ void game_host_set(struct App *app, const GameHost *host);
 // that is done. lub_host_frame_begin gives one more frame, then LUB_HOST_END.
 bool game_host_quits(const struct App *app);
 
+// In front of the first value of every game: nothing is left of the one that
+// ran before it in this app but the resources and sounds declared by a key.
+void game_host_begins(struct App *app);
+
 // New code runs from the next frame on (App.Reloaded).
 void game_host_reloaded(struct App *app);
+
+// How loud the game is for the one who listens, whatever it says itself
+// (Audio.MasterVolume).
+void game_host_volume(struct App *app, float volume);
 
 // An event of a loop that SDL drives (SDL_AppEvent). A loop of its own needs
 // nothing: lub_host_frame_begin takes the events that wait.
