@@ -76,7 +76,7 @@ class DeclarationReader
         type.At = type.Sources.Count == 1 ? Names.PlaceOf(type.Sources[0]) : null;
         if (before is { } old && type.At is { } now && IsRight(type) && Names.Files[now.File].SaysTheSame(old, now))
         {
-            if (now.Start != old.Start) MoveType(type, Names.DeclarationOf(type.Sources[0]), now.Start);
+            MoveType(type, Names.DeclarationOf(type.Sources[0]), now.Start);
             return;
         }
         var fields = type.Fields;
@@ -187,7 +187,8 @@ class DeclarationReader
         return made;
     }
 
-    // ---- What says the same as before, and stands elsewhere
+    // ---- What says the same as before, and may stand elsewhere. It takes the new syntax also where it has not moved: the old one of the whole
+    // file can go then.
 
     static void MoveType(DeclaredType type, Declaration declaration, int start)
     {
@@ -747,16 +748,16 @@ class DeclarationReader
             type.MakerFields = [];
             return;
         }
-        var start = Names.HeadingOf(Names.DeclarationOf(type.Sources[0])).Name.At.Start;
+        var at = Names.HeadingOf(Names.DeclarationOf(type.Sources[0])).Name.At;
         List<MakerField> fields = [];
         foreach (var field in type.Fields)
             if (field.Syntax.Kind == FieldKind.Instance && field.Syntax.Initial != null && field.Reading is { } reading)
-                fields.Add(new MakerField(field.Number, reading, field.Syntax.Name.At.Start - start));
+                fields.Add(new MakerField(field.Number, reading, field.Syntax.Name.At.Start - at.Start));
         var maker = type.Maker ?? new Piece { Of = type };
         type.Maker = maker;
-        if (maker.Reading is { } made && Alike.All(type.MakerFields, fields, (one, other) => one == other))
+        if (maker.Reading is { } made && maker.Written is { } written && written.Home.File == at.File && Alike.All(type.MakerFields, fields, (one, other) => one == other))
         {
-            made.Move(start);
+            made.Move(at.Start);
             return;
         }
         type.MakerFields = fields;
