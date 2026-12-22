@@ -54,7 +54,7 @@ static class Listing
             if (Conversions.Settle(body, part.Value) is not { } spread) isRight = false;
             else if (body.Table().InList(spread.Type) is not { } from)
             {
-                body.Wrong(part.Value.At, $".. takes a list, not a {body.Show(spread.Type)}");
+                body.Wrong(part.Value.At, $".. takes a list, not {body.A(spread.Type)}");
                 isRight = false;
             }
             else if (!Conversions.CanChange(body.Contents, from, item))

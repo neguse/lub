@@ -47,14 +47,38 @@ static class NameTable
         }
         foreach (var file in files)
         {
+            if (!file.IsLibrary && file.Syntax.Namespace is { } own && WhyNotNamespace(names, own.Text) is { } why) errors.Add(new Error(own.At, why));
             foreach (var use in file.Syntax.Usings)
                 if (!names.Namespaces.ContainsKey(use.Text)) errors.Add(new Error(use.At, $"there is no namespace {use.Text}"));
             foreach (var declaration in file.Syntax.Types) Declare(names, file, declaration, errors);
         }
+        AskNamespaces(names, files, errors);
         names.Library = new LibraryTypes(
             InNamespace(names, Library, "List"), InNamespace(names, Library, "Dictionary"), InNamespace(names, Library, "HashSet"),
             InNamespace(names, Library, "Queue"), InNamespace(names, Library, "Grid"));
         return names;
+    }
+
+    // A namespace and a type of one name would stand in each other's way.
+    static void AskNamespaces(Names names, List<Parsed> files, List<Error> errors)
+    {
+        HashSet<string> types = [];
+        foreach (var type in names.Types) types.Add(type.Name);
+        HashSet<string> said = [];
+        foreach (var file in files)
+            if (file.Syntax.Namespace is { } own && types.Contains(own.Text) && !said.Contains(own.Text))
+            {
+                said.Add(own.Text);
+                errors.Add(new Error(own.At, $"there is a type {own.Text} too; give the namespace or the type another name"));
+            }
+    }
+
+    static string? WhyNotNamespace(Names names, string name)
+    {
+        if (IsOfNet(name)) return $"{name} belongs to .NET; give the namespace another name";
+        for (var i = 0; i < names.Files.Count; i++)
+            if (names.Files[i].IsLibrary && names.Files[i].Namespace == name) return $"{name} is the namespace of a library; give this one another name";
+        return null;
     }
 
     static List<string> UsesOf(FileSyntax file)
@@ -77,7 +101,7 @@ static class NameTable
                 names.Types[there.Number].Sources.Add(new DeclaredAt(file.Syntax.File, declaration));
             else errors.Add(new Error(heading.Name.At, $"there is already a type {name}"));
         }
-        else if (space == "" && IsNamespace(names, name)) errors.Add(new Error(heading.Name.At, $"{name} is the name of a namespace"));
+        else if (IsOfNet(name)) errors.Add(new Error(heading.Name.At, $"{name} is a namespace of .NET; give the type another name"));
         else
         {
             names.Namespaces[space][name] = new TypeNumber(names.Types.Count);
@@ -97,8 +121,9 @@ static class NameTable
         InterfaceDeclaration d => d.Heading,
     };
 
-    // .NET brings two namespaces of its own that every program can see.
-    static bool IsNamespace(Names names, string name) => name != "" && names.Namespaces.ContainsKey(name) || name == "System" || name == "Microsoft";
+    static bool IsNamespace(Names names, string name) => name != "" && names.Namespaces.ContainsKey(name) || IsOfNet(name);
+    // The namespaces that .NET brings, which every program can see.
+    static bool IsOfNet(string name) => name == "System" || name == "Microsoft";
 
     public static TypeByName Find(Names names, int file, string name)
     {

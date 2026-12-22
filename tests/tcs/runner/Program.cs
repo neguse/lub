@@ -20,7 +20,7 @@ static class Program
     // As many as one removed token can give: the place itself, and what the text behind it then is.
     const int MostErrors = 3;
 
-    const int MostShown = 40;
+    const int MostShown = 200;
     const int Threads = 4;
 
     // Where TinyC# stands in the repository besides tcs and the library, each folder without those in it.

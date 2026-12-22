@@ -35,7 +35,7 @@ static class Patterns
     {
         var local = body.Declare(some.Gets, body.Table().InMaybe(on) ?? TypeTable.Unknown, new LocalRule(true, false));
         if (on == TypeTable.Unknown) return null;
-        if (body.Table().InMaybe(on) == null) return Wrong(body, some.Gets.At, $"a {body.Show(on)} is always there; only a type with a ? may be null");
+        if (body.Table().InMaybe(on) == null) return Wrong(body, some.Gets.At, $"{body.A(on)} is always there; only a type with a ? may be null");
         return new OneFit(Fits.Case(1), [new AnyFit(local)]);
     }
 
@@ -89,16 +89,16 @@ static class Patterns
         return fits.Count == 1 ? fits[0] : new EitherFit(fits);
     }
 
-    static string WhyNoCases(BodyReader body, TypeId on) => $"a {body.Show(on)} does not hold one of several types; only a union does";
+    static string WhyNoCases(BodyReader body, TypeId on) => $"{body.A(on)} does not hold one of several types; only a union does";
 
     static Fit? ReadConstant(BodyReader body, ExpressionSyntax value, TypeId on)
     {
         var operand = Expressions.Read(body, value);
         if (operand.Form is Failed || on == TypeTable.Unknown) return null;
         if (operand.Form is NullOperand)
-            return body.Table().InMaybe(on) == null ? Wrong(body, value.At, $"a {body.Show(on)} is never null") : new OneFit(Fits.Case(0), []);
+            return body.Table().InMaybe(on) == null ? Wrong(body, value.At, $"{body.A(on)} is never null") : new OneFit(Fits.Case(0), []);
         var inside = body.Table().InMaybe(on) ?? on;
-        if (!IsSwitchable(body.Contents, inside)) return Wrong(body, value.At, $"a {body.Show(on)} has no values that could stand here");
+        if (!IsSwitchable(body.Contents, inside)) return Wrong(body, value.At, $"{body.A(on)} has no values that could stand here");
         if (Constants.Of(body, operand, inside) is not { } constant) return null;
         var fit = new OneFit(Fits.Known(constant), []);
         return on == inside ? fit : new OneFit(Fits.Case(1), [fit]);
@@ -138,7 +138,7 @@ static class Patterns
     static Fit? ReadTuple(BodyReader body, Place at, TuplePattern pattern, TypeId on)
     {
         if (on == TypeTable.Unknown) return null;
-        if (body.Table().Of(on) is not Tuple tuple) return Wrong(body, at, $"a {body.Show(on)} is no tuple");
+        if (body.Table().Of(on) is not Tuple tuple) return Wrong(body, at, $"{body.A(on)} is no tuple");
         if (tuple.Types.Count != pattern.Elements.Count) return Wrong(body, at, $"{pattern.Elements.Count} patterns for {tuple.Types.Count} values");
         List<Fit> fits = [];
         for (var i = 0; i < tuple.Types.Count; i++)
@@ -162,11 +162,11 @@ static class Patterns
         var inside = contents.Table.InMaybe(on) ?? on;
         return inside == TypeTable.Unknown || IsSwitchable(contents, inside) || contents.CasesOf(inside) != null
             ? null
-            : $"a switch looks at whole numbers, bool, strings, enums and unions, not at a {body.Show(on)}";
+            : $"a switch looks at whole numbers, bool, strings, enums and unions, not at {body.A(on)}";
     }
 
     // Reads the patterns of a switch, says which lines are never reached and what is left out.
-    public static List<Fit> AskCovering(BodyReader body, Place at, List<Fit> fits, List<Place> places, TypeId on)
+    public static List<Fit> AskCovering(BodyReader body, Place at, List<Fit> fits, List<Place> places, TypeId on, string rest)
     {
         var covering = new Covering { Contents = body.Contents };
         List<Fit> above = [];
@@ -178,7 +178,7 @@ static class Patterns
                 above.Add(way);
             }
         }
-        if (covering.Example(above, new AnyFit(null), on) is { } missing) body.Wrong(at, $"the switch leaves out {missing}");
+        if (covering.Example(above, new AnyFit(null), on) is { } missing) body.Wrong(at, $"the switch leaves out {(missing == "_" ? rest : missing)}");
         return above;
     }
 }

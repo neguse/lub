@@ -61,7 +61,7 @@ class DeclarationReader
         List<TypeId> variables = [.. before];
         foreach (var parameter in parameters)
         {
-            if (variables.Any(other => To.Table.Show(other) == parameter.Name.Text)) Wrong(parameter.Name.At, $"there is already a {parameter.Name.Text}");
+            if (variables.Any(other => To.Table.Show(other) == parameter.Name.Text)) Wrong(parameter.Name.At, $"there is already {Words.A(parameter.Name.Text)}");
             variables.Add(To.Table.MakeVariable(variables.Count, parameter.Name.Text, parameter.Constraint));
         }
         return variables;
@@ -86,7 +86,7 @@ class DeclarationReader
 
     void ReadClass(TypeNumber type, ClassDeclaration d, TypeMembers members, TypeReader reader)
     {
-        if (d.IsStatic && d.Heading.Parameters.Count > 0) Wrong(d.Heading.Parameters[0].Name.At, "a static class has no types to fill in; give them to its methods");
+        if (d.IsStatic && d.Heading.Parameters.Count > 0) Wrong(d.Heading.Parameters[0].Name.At, "a static class has no type parameters; its methods have them");
         List<TypeId> interfaces = [];
         foreach (var syntax in d.Interfaces)
         {
@@ -188,7 +188,7 @@ class DeclarationReader
         {
             if (member.Number is { } number) next = NumberOf(number) ?? next;
             if (member.Name.Text == "value__") WrongName(member.Name);
-            if (members.ByName.ContainsKey(member.Name.Text)) Wrong(member.Name.At, $"there is already a {member.Name.Text}");
+            if (members.ByName.ContainsKey(member.Name.Text)) Wrong(member.Name.At, $"there is already {Words.A(member.Name.Text)}");
             else
             {
                 members.ByName[member.Name.Text] = new EnumNameMember(next);
@@ -218,7 +218,7 @@ class DeclarationReader
         List<MethodNumber> methods = [];
         foreach (var signature in d.Methods)
         {
-            if (signature.TypeParameters.Count > 0) Wrong(signature.TypeParameters[0].Name.At, "a method of an interface has no types to fill in");
+            if (signature.TypeParameters.Count > 0) Wrong(signature.TypeParameters[0].Name.At, "a method of an interface has no type parameters");
             foreach (var parameter in signature.Parameters)
                 if (parameter.Default is { } value) Wrong(value.At, "a method of an interface has no values for what is left out");
             methods.Add(Add(type, signature, MethodKind.Instance, Access.Public, new NoBody(), members, reader));
@@ -232,16 +232,16 @@ class DeclarationReader
 
     void AddMember(TypeNumber type, TypeMembers members, Name name, Member member)
     {
-        if (Reserved.IsMember(name.Text)) WrongName(name);
+        if (Reserved.IsMember(name.Text, To.Names.Types[type.Number].Declaration)) WrongName(name);
         else if (name.Text == To.Names.Types[type.Number].Name) Wrong(name.At, $"{name.Text} is the name of the type itself");
         else if (members.ByName.ContainsKey(name.Text) || members.Variables.Any(variable => To.Table.Show(variable) == name.Text))
-            Wrong(name.At, $"there is already a {name.Text} in {To.Names.Types[type.Number].Name}");
+            Wrong(name.At, $"there is already {Words.A(name.Text)} in {To.Names.Types[type.Number].Name}");
         else members.ByName[name.Text] = member;
     }
 
     void AddStatic(TypeNumber type, FieldDeclaration field, TypeMembers members, TypeReader reader)
     {
-        if (members.Variables.Count > 0) Wrong(field.Name.At, "a type with types to fill in has no static fields and no consts; put them into a static class");
+        if (members.Variables.Count > 0) Wrong(field.Name.At, "a type with type parameters has no static fields and no consts; put them into a static class");
         var read = reader.Read(field.Type, TypeUse.Field);
         var known = read == TypeTable.Unknown || CanBeConst(read);
         if (field.Initial is not { } initial) return;
@@ -249,10 +249,10 @@ class DeclarationReader
         {
             if (!known) Wrong(field.Type.At, "a const is a number, a bool, a string or a name of an enum; write static readonly");
             AddMember(type, members, field.Name, new ConstMember(new ConstNumber(To.Consts.Count)));
-            To.Consts.Add(new ConstField { Name = field.Name, In = type, File = reader.Site.File, Type = read, Access = field.Access, Initial = initial });
+            To.Consts.Add(new ConstField { Name = field.Name, In = type, File = reader.Site.File, Type = read, Access = field.Access, Initial = initial, Value = known ? new NotRead() : new NoConstant() });
             return;
         }
-        if (field.Kind == FieldKind.StaticReadonly && known && read != TypeTable.Unknown) Wrong(field.Name.At, $"write const for a {To.Table.Show(read)}");
+        if (field.Kind == FieldKind.StaticReadonly && known && read != TypeTable.Unknown) Wrong(field.Name.At, $"write const for {To.Table.A(read)}");
         AddMember(type, members, field.Name, new StaticMember(new StaticNumber(To.Statics.Count)));
         To.Statics.Add(new StaticField(field.Name, type, reader.Site.File, read, field.Access, field.Kind == FieldKind.StaticReadonly, initial));
     }
@@ -293,7 +293,7 @@ class DeclarationReader
         {
             var name = parameter.Name;
             if (parameters.Any(other => other.Name.Text == name.Text)) Wrong(name.At, $"there are two parameters {name.Text}");
-            if (signature.TypeParameters.Any(own => own.Name.Text == name.Text)) Wrong(name.At, $"{name.Text} is one of the types to fill in");
+            if (signature.TypeParameters.Any(own => own.Name.Text == name.Text)) Wrong(name.At, $"{name.Text} is a type parameter");
             parameters.Add(new Parameter(name, types.Read(parameter.Type, TypeUse.Parameter), DefaultOf(parameter)));
         }
         AskDefaults(signature.Parameters, "parameter");
@@ -379,7 +379,7 @@ class DeclarationReader
         var extended = method.Parameters[0].Type;
         if (To.Table.Of(extended) is Variable) Wrong(method.Name.At, "an extension method for every type is not possible; name a type behind this");
         var declared = To.Names.Types[type.Number];
-        if (!declared.IsLibrary && Reserved.IsExtension(method.Name.Text, extended == Types.String)) WrongName(method.Name);
+        if (!declared.IsLibrary && Reserved.IsExtension(method.Name.Text, new Contents { Declarations = To, Table = To.Table }, extended)) WrongName(method.Name);
         var space = To.Names.Files[method.File].Namespace;
         if (!To.Extensions.ContainsKey(space)) To.Extensions[space] = [];
         var byName = To.Extensions[space];
@@ -392,13 +392,13 @@ class DeclarationReader
         var signature = declaration.Signature;
         var at = signature.Name.At;
         var count = signature.Parameters.Count;
-        if (signature.TypeParameters.Count > 0) Wrong(at, "an operator has no types to fill in");
+        if (signature.TypeParameters.Count > 0) Wrong(at, "an operator has no type parameters");
         if (signature.Parameters.FirstOrNull(parameter => parameter.Default != null) is { } left) Wrong(left.Name.At, "an operator takes both sides; no value stands for one");
         var method = MethodOf(type, signature, MethodKind.Operator, Access.Public, declaration.Body, members, reader);
         if (method.Result == Types.None) Wrong(at, "an operator gives a result");
         if (count != 2 && !(count == 1 && signature.Name.Text == "-")) Wrong(at, $"{signature.Name.Text} takes two values; only - can also stand in front of one");
         else if (!method.Parameters.Any(parameter => parameter.Type == members.Self || parameter.Type == TypeTable.Unknown))
-            Wrong(at, $"one side of the operator is a {To.Table.Show(members.Self)}");
+            Wrong(at, $"one side of the operator is {To.Table.A(members.Self)}");
         else if (members.Operators.Any(other => IsSameOperator(To.Methods[other.Number], method))) Wrong(at, $"there is already a {signature.Name.Text} for these types");
         members.Operators.Add(new MethodNumber(To.Methods.Count));
         members.Methods.Add(new MethodNumber(To.Methods.Count));

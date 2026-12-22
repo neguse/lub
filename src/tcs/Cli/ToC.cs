@@ -1,4 +1,5 @@
 using Emit;
+using Machine;
 using WriteC;
 
 namespace Cli;
