@@ -226,7 +226,7 @@ class Lider : IGame
         foreach (var name in w.InitChanged)
         {
             var declared = Search.Find(name);
-            if (declared is { } item ? item.Path != window.Code().Doc().Path : window != w.FocusWindow)
+            if (declared is { } item ? item.Path != window.Code().Doc().Path() : window != w.FocusWindow)
                 continue;
             notices.Add($"{(declared is { } at ? $"{at.Line + 1}: " : "")}{name} の初期値は動いている物に入りません (Shift+F5 で作り直すと入る)");
         }
@@ -329,7 +329,7 @@ class Lider : IGame
             return;
         }
         // Keys become commands through the table (Keymap). Keys that do not become commands go into the focused Code
-        _ = w.Type(key.Key, true, key.Typed, key.Plain, name => RunByKey(name, repeated));
+        w.Type(key.Key, key.Typed, key.Plain, name => RunByKey(name, repeated));
     }
 
     public void KeyUp(KeyUpEvent key)
@@ -337,9 +337,7 @@ class Lider : IGame
         var w = Stage.Work;
         w.SetMods(key.Mods);
         _ = w.Repeated(key.Key, false);
-        if (!w.OnGame())
-            _ = w.Type(key.Key, false, key.Typed, key.Plain, name => RunByKey(name, false));
-        else if (!LeavesGame(key.Key, key.Plain))
+        if (w.OnGame() && !LeavesGame(key.Key, key.Plain))
             SendGame(key);
     }
 
@@ -1089,7 +1087,7 @@ class Lider : IGame
 
     void LogFocus(Workspace w)
     {
-        var focus = !w.OnGame() && !Search.Shown && w.Focus() is { } f ? f.Path : "";
+        var focus = !w.OnGame() && !Search.Shown && w.Focus() is { } f ? f.Path() : "";
         if (!Options.CaretLog || focus == loggedFocus)
             return;
         loggedFocus = focus;
@@ -1418,10 +1416,10 @@ class Lider : IGame
             var doc = over.Window.Code().Doc();
             var line = Panel(over.Window).CostLineAt(over.Uv.X * over.Window.PxW, over.Uv.Y * over.Window.PxH);
             var live = line < 0 ? -1 : doc.LiveLine(line - 1);
-            found = live < 0 ? null : Costs.At(doc.Path, live + 1);
-            passes = live < 0 ? "" : Costs.PassesAt(doc.Path, live + 1);
-            var method = Search.MethodAt(doc.Path, line);
-            place = $"{(method != "" ? $"{method}  " : "")}{w.Relative(doc.Path)}:{line}";
+            found = live < 0 ? null : Costs.At(doc.Path(), live + 1);
+            passes = live < 0 ? "" : Costs.PassesAt(doc.Path(), live + 1);
+            var method = Search.MethodAt(doc.Path(), line);
+            place = $"{(method != "" ? $"{method}  " : "")}{w.Relative(doc.Path())}:{line}";
         }
         if (found is { } cost)
             foreach (var s in LoadProfile.Detail(cost, place, passes))
@@ -2465,11 +2463,11 @@ class Lider : IGame
                 window.Scale = Space.FlatScale;
             }
             var panel = Panel(window);
-            panel.Errors = w.ErrorsIn(window.Code().Doc().Path);
+            panel.Errors = w.ErrorsIn(window.Code().Doc().Path());
             panel.Notices = InitNotices(w, window);
             panel.ErrorsVersion = w.ErrorsVersion;
             panel.Costs = Costs;
-            panel.Fields = Fields.For(Search.DeclarationsIn(window.Code().Doc().Path), window.Code().View().FirstVisibleLine(), window.Code().View().LastVisibleLine());
+            panel.Fields = Fields.For(Search.DeclarationsIn(window.Code().Doc().Path()), window.Code().View().FirstVisibleLine(), window.Code().View().LastVisibleLine());
             var differs = window == w.FocusWindow && window.Code().Doc().Differs();
             panel.OldShown = differs && DiffBeside && !Stage.ZenShown();
             PlaceDiff(window, panel.OldShown);
@@ -2921,7 +2919,7 @@ class Lider : IGame
             {
                 // If the saved version has a compile error, the panel of the file with the error glows red and red particles spill
                 m.SeenFailures = w.Failures;
-                if (w.ErrorsIn(window.Code().Doc().Path).Count > 0)
+                if (w.ErrorsIn(window.Code().Doc().Path()).Count > 0)
                 {
                     m.Alarm = 1;
                     m.Shake = Juice > 0 ? 1 : 0;

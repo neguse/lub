@@ -37,7 +37,7 @@ class TestLayers : IGame
         Test.Check(!panel.Moving(5), "a line moved on the first draw");
 
         doc.MoveTo(4, doc.Text(4).ByteCount());
-        doc.Type("x");
+        Ed.Put(doc, "x");
         Ed.Step();
         Ed.Prepare(panel, text, log);
         Test.Check(panel.Moving(5) && panel.MovingToFront(5), "the typed line 5 did not start to float");
@@ -45,7 +45,7 @@ class TestLayers : IGame
         Test.Check(panel.Step(PanelView.MoveSeconds * 0.5f) == 0 && panel.Moving(5), "the floating line stopped halfway");
         Test.Check(panel.Step(PanelView.MoveSeconds) == 0 && !panel.Moving(5), "the floating line did not arrive or counted as sunk");
 
-        doc.Save();
+        Ed.SaveFile(doc);
         _ = doc.Reloaded();
         Ed.Prepare(panel, text, log);
         Test.Check(panel.Moving(5) && !panel.MovingToFront(5), "the reloaded line 5 did not start to sink");

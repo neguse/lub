@@ -176,13 +176,6 @@ class Editor
             _ = Keymap.Perform(Mods.Stroke($"{clicks}lclick"), run);
     }
 
-    // A left click with only the commands of the editor
-    public void Click(DocView view, float x, float y)
-    {
-        Press(view, x, y, name => Run(name));
-        view.Release();
-    }
-
     // Asking -------------------------------------------------------------------
 
     // Opens the prompt, unless something is asked already

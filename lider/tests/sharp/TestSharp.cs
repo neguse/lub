@@ -82,7 +82,7 @@ class TestSharp : IGame
             Test.Check(low.InkEnd > 40, "the coarse panel drew nothing");
             // The character at the right edge appears in the same place (doubled in texture px, off by a few px due to differences in glyph shapes)
             Test.Check(Math.Abs(high.InkEnd - low.InkEnd * Density) <= 6, $"text ends at {high.InkEnd} and {low.InkEnd}");
-            doc.Type("1");
+            Ed.Put(doc, "1");
             Ed.Step();
             Ed.Prepare(part, fine, log);
             Test.Check(part.RedrawnLines == 1, $"typing one character redrew {part.RedrawnLines} lines (-1 is all)");
