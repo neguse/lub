@@ -1,5 +1,6 @@
 // The state directory of the run (src/state_dir.h).
 #include "state_dir.h"
+#include "path_util.h"
 #include <SDL3/SDL.h>
 #include <errno.h>
 #include <stdio.h>
