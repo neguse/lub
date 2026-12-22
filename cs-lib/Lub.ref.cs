@@ -731,7 +731,7 @@ record struct LoadedImage(Bytes? Pixels, int Width, int Height, GfxPixelFormat F
 
 /// path の先にあるもの。
 /// Size は file の byte 数 (2^31 - 1 で頭打ち)。
-/// Version は中身が変わったかもしれないときに変わる番号で、前に見た値と比べるためだけに使う (machine の file は更新時刻から、lub に埋めた cs-lib は中身から作る)。
+/// Version は中身が変わったかもしれないときに変わる番号で、前に見た値と比べるためだけに使う (machine の file は更新時刻と大きさから、lub に埋めた cs-lib は中身から作る)。
 /// Kind が Missing なら、Size と Version は 0。
 record struct FileStat(IoKind Kind, int Size, int Version);
 

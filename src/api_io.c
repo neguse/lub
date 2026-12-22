@@ -182,8 +182,8 @@ typedef struct IoEntry {
   int32_t version;
   char error[512];
   bool gives; // Whether the contents are given out
-  // FileStat.version of the file when it was read (0: read it again)
-  int64_t stamp;
+  // What the file was when it was read (FILE_MISSING: read it again)
+  FileStat read;
   uint64_t hash;
   bool parsed_ok; // Whether the parsed contents are valid
   // parsed (per kind)
@@ -438,12 +438,14 @@ static void io_look(App *app, IoEntry *e, const FileView *view,
     FileError why;
     io_answer(e, LUB_IO_STATUS_ERROR, 0,
               files_names(view, file, &why) ? "missing" : why.text, false);
-    e->stamp = 0;
+    e->read.kind = FILE_MISSING;
     return;
   }
-  if (e->stamp && e->stamp == st.version)
+  // Two files can have one time (from one archive), so the size counts too
+  if (e->read.kind == FILE_REGULAR && e->read.version == st.version &&
+      e->read.size == st.size)
     return;
-  e->stamp = 0;
+  e->read.kind = FILE_MISSING;
   size_t len = 0;
   uint8_t *bytes = (uint8_t *)files_read(view, file, &len, NULL);
   if (!bytes) {
@@ -456,7 +458,7 @@ static void io_look(App *app, IoEntry *e, const FileView *view,
     export_read(e->path, bytes, len);
   uint64_t hash = lub_io_fnv1a64(bytes, len);
   if (e->parsed_ok && e->hash == hash) {
-    e->stamp = st.version;
+    e->read = st;
     SDL_free(bytes);
     io_answer(e, LUB_IO_STATUS_READY, version_of(hash), "", true);
     return;
@@ -497,7 +499,7 @@ static void io_look(App *app, IoEntry *e, const FileView *view,
       snprintf(err, sizeof(err), "png_load failed: %s", stbi_failure_reason());
       // The same bytes fail again. A glTF is tried again, because it also takes
       // other files.
-      e->stamp = st.version;
+      e->read = st;
       break;
     }
     io_entry_retire_parsed(app, e);
@@ -514,7 +516,7 @@ static void io_look(App *app, IoEntry *e, const FileView *view,
     io_keep(e, err);
     return;
   }
-  e->stamp = st.version;
+  e->read = st;
   e->hash = hash;
   io_answer(e, LUB_IO_STATUS_READY, version_of(hash), "", true);
 }
@@ -656,7 +658,7 @@ static void io_look_again(App *app, LubStr path) {
     for (IoEntry *e = app->io_cache->buckets[i]; e; e = e->next)
       if (lub_str_eq(path, e->path)) {
         e->looked = 0;
-        e->stamp = 0;
+        e->read.kind = FILE_MISSING;
       }
 }
 
@@ -696,7 +698,7 @@ LubStatus lub_io_stat(LubContext *ctx, LubStr path, LubFileStat *out) {
     *out = (LubFileStat){st.kind == FILE_DIRECTORY ? LUB_IO_KIND_DIRECTORY
                                                    : LUB_IO_KIND_FILE,
                          st.size > INT32_MAX ? INT32_MAX : (int32_t)st.size,
-                         version_of((uint64_t)st.version)};
+                         version_of((uint64_t)st.version ^ st.size)};
   return LUB_OK;
 }
 

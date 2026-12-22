@@ -116,7 +116,10 @@ public static class Files
             await Expect("the font comes", true, false, "font True 24 22, picture False 0, shader False");
             File.Copy(run.Site.Path_("tests", "dotnet", "Small", "data", "picture.png"), picture);
             await Expect("the picture comes", true, true, "font True 24 22, picture True 32, shader False");
+            // Files out of one archive have one time
+            var time = File.GetLastWriteTimeUtc(font);
             File.Copy(run.Site.Path_("lider", "src", "data", "UDEVGothic-Regular.ttf"), font, true);
+            File.SetLastWriteTimeUtc(font, time);
             await Expect("the font changes", true, true, "font True 19 16, picture True 32, shader False");
             File.WriteAllBytes(font, File.ReadAllBytes(font)[..100_000]);
             await Expect("half of a font", false, true, "lubx: data/font.ttf: it is no TrueType font", "font False 0 0, picture True 32, shader False");
