@@ -8236,7 +8236,7 @@
                   "name": "Step",
                   "kind": "method",
                   "signature": "static StepInfo Step(WorldRef3d world, float dt, Func<ShapeView3d, ShapeView3d, bool>? filter = null, Func<Contact3d, bool>? preSolve = null, Func<MaterialValue, MaterialValue, float>? friction = null, Func<MaterialValue, MaterialValue, float>? restitution = null)",
-                  "doc": "時間を dt 秒進める。\n溜まった時間が FixedDt を超えた回数だけ刻みを進める。\nfilter は、当たりそうな 2 つの shape を当てるか。\npreSolve は、PreSolve を付けた shape の接触を、この刻みで効かせるか。\nfriction と restitution は、2 つの材質の値を混ぜる。渡さなければ、摩擦は積の平方根、反発は大きいほう。\nどの関数も `Step` の間だけ呼ばれ、中で `Phys3d` は呼べない。"
+                  "doc": "時間を dt 秒進める。\n溜まった時間が FixedDt を超えた回数だけ刻みを進める。\nfilter は、当たりそうな 2 つの shape を当てるか。\npreSolve は、PreSolve を付けた shape の接触を、この刻みで効かせるか。\n片方が三角形の mesh、地形、複合の shape なら聞かれず、いつも効く。\nfriction と restitution は、2 つの材質の値を混ぜる。渡さなければ、摩擦は積の平方根、反発は大きいほう。\nどの関数も `Step` の間だけ呼ばれ、中で `Phys3d` は呼べない。"
                 },
                 {
                   "name": "FindBody",

@@ -48,7 +48,7 @@ class Player
 {
     [method: Slow] void Step() { } //! attribute
     void Hurt([param: Slow] int amount) { } //! attribute
-    static void Heal<[typevar: Slow] T>(T thing) { } //! type parameter
+    static void Heal<[typevar: Slow] T>(T thing) { } //! attributes
 }
 //---- a namespace of .NET
 namespace System; //! System
