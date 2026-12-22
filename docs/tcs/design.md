@@ -161,6 +161,7 @@ C の関数は、ライブラリのファイルに `partial` のメソッドと�
 | `tests/tcs/refuse` | error にするプログラム。`//---- 題` で 1 つずつ分け、error の出る行の終わりに `//! 文の一部` と書く。1 行に 2 つ出るなら 2 つ並べる。`//!` だけの行は、次の行のことを言う |
 | `tests/tcs/run` | 動かすプログラムと、その出力。VM、C、.NET の 3 つで比べる。`tests/tcs/run/run.sh` が動かす |
 | `tests/tcs/library` | 標準ライブラリの試験。C で書いた関数を .NET と C の両方で呼び、結果が 1 ビットも違わないことを確かめる。言語仕様の 19 章の名前が宣言と同じことも調べる。`scripts/tcs-lib-test.sh` が動かす |
+| `tests/tcs/self` | tcs 自身の source。.NET の tcs、C にした tcs、tcs VM の上の tcs の 3 つが、同じ C と同じ module を書くことを確かめる。`tests/tcs/self/self.sh` が動かす |
 | `scripts/tcs-spec.sh` | 言語仕様の対応の文書に抜けがなく、例と合っていることを調べる |
 | `scripts/tcs-test.sh` | `accept` と `refuse` を試し、リポジトリにある TinyC# の全部について、tcs の読んだ木を C# のコンパイラの木と比べる。名前の一部を渡すと、それを含むものだけを試す |
 
