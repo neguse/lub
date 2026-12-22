@@ -42,7 +42,7 @@ class LiderTest
     public void FocusGame() => lider.FocusGame();
     public void FocusCode() => lider.FocusCode();
 
-    public Window InspectWindow() => lider.InspectWindow;
+    public Window InspectWindow() => lider.Inspector.Window;
     public Window SearchWindow() => lider.SearchWindow;
     public Window KeyboardWindow() => lider.KeyboardWindow;
     public PanelView Panel(Window window) => lider.Panel(window);
@@ -81,7 +81,7 @@ class LiderTest
     public static Vec3 PositionOf(Window window) => window.Position ?? throw new Exception("the window is not placed");
     public float WindowAngle(Window window) => lider.Stage.AngleOf(window);
     public float WindowY(Window window) => lider.Stage.HeightOf(window);
-    public float BoardAngle() => lider.Stage.AngleOf(lider.InspectWindow);
+    public float BoardAngle() => lider.Stage.AngleOf(lider.Inspector.Window);
     // The point of the space at that angle and height of the cylinder around the viewer, which is unrolled outside XR
     public Vec3 PointAt(float angle, float y) => lider.Stage.Eye.Around().At(angle, y, Space.R);
     public bool Unrolled() => lider.Stage.Eye.Unrolled();
@@ -92,7 +92,14 @@ class LiderTest
     public Vec3 CaretViewport() => lider.CaretViewport;
     // Px of the left end (X, Y) and the right end (Z, W) of the recorded frames, all 0 when they are not shown
     public Vec4 TimelineViewport() => lider.TimelinePlace() is { } at ? new Vec4(at.X, at.Y, at.X + at.W, at.Y + at.H) : new Vec4(0, 0, 0, 0);
-    public Vec4 BoardViewport() => lider.BoardViewport();
+    // Px of the board of the inspector: left, top, right, bottom
+    public Vec4 BoardViewport()
+    {
+        var at = lider.Inspector.Place(lider.Stage);
+        var a = ViewportPoint(PointAt(at.Angle - at.W * 0.5f / Space.R, at.Y + at.H * 0.5f));
+        var b = ViewportPoint(PointAt(at.Angle + at.W * 0.5f / Space.R, at.Y - at.H * 0.5f));
+        return new Vec4(a.X, a.Y, b.X, b.Y);
+    }
     public float PixelRatio() => lider.PixelRatio;
     public void SetPixelRatio(float ratio)
     {
@@ -101,7 +108,7 @@ class LiderTest
     // Shows everything in this part of the display only
     public void SetArea(float x, float y, float w, float h)
     {
-        lider.Area = new PixelRect { X = x, Y = y, W = w, H = h };
+        lider.Slide.Area = new PixelRect { X = x, Y = y, W = w, H = h };
     }
 
     // ---- Keys and the mouse, as lub gives them
@@ -190,11 +197,11 @@ class LiderTest
 
     // ---- The inspector and the marks of instances
 
-    public InspectView Inspector() => lider.InspectBoard;
+    public InspectView Inspector() => lider.Inspector.Board;
     public FieldValues Fields() => lider.Fields;
-    public void EnterScope(InspectRow row) => lider.EnterScope(row);
-    public void ScopeToInstance(string id) => lider.ScopeToInstance(id);
-    public void ToggleInstance(string cls, string id) => lider.ToggleInstance(cls, id);
+    public void EnterScope(InspectRow row) => lider.Inspector.EnterScope(lider.Game, lider.Fields, row);
+    public void ScopeToInstance(string id) => lider.Inspector.ScopeToInstance(lider.Game, lider.Fields, id);
+    public void ToggleInstance(string cls, string id) => lider.Inspector.ToggleInstance(lider.Game, lider.Fields, cls, id);
     // Writes the value at a path of the paused game, as Enter in the search does and as a click on a value does
     public void SetValue(string path, string text) => lider.SetValue(path, text);
     public void EditValue(string path, string text) => lider.EditValue(Work(), path, text);

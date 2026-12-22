@@ -1,4 +1,4 @@
-// In non-XR, the display area where the inspector and the focused panel are placed (Lider.Area, --area).
+// In non-XR, the display area where the inspector and the focused panel are placed (Slide.Area, --area).
 //   - The panel and the inspector fit inside the area; the panel's right edge is at the area's right edge, and the inspector is lined up to the left of the panel
 //   - It also fits vertically in the area
 //   - Even while there is no panel, the inspector is at the area's left edge

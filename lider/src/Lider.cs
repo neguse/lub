@@ -29,26 +29,14 @@ class Lider : IGame
     public OpenGame Game = new OpenGame { };
     // The recorded frames of the game, over the bottom edge of its picture
     TimelineView Timeline = new TimelineView { };
+    // Alt+I shows it and moves focus to it, or hides it if it has focus; the left hand's X also toggles it
+    public InspectorPanel Inspector = new InspectorPanel { };
+    public Slide Slide = new Slide { };
     // Number of times the game took in saved source
     public int Reloads = 0;
     MonoText? text = null;
     // Glyphs for the panel body text (density → glyphs). Same column width and line height as text
     Dictionary<int, MonoText> panelTexts = [];
-    // Horizontal position of the non-XR view (x on the plane). The target, and the focused panel at the time the target was set
-    Spring viewX = new Spring { Value = 0 };
-    float viewTarget = 0;
-    Window? followed = null;
-    // In non-XR, the part of the display where the inspector and the focused panel are placed (Options --area).
-    // null if it is not set: the panels have the default size and the view follows the focused panel
-    public PixelRect? Area = null;
-    // Fraction of the area width used for the inspector
-    const float AreaBoard = 0.34f;
-    // When an area is set, the height aligned with the middle of the area. The middle of the height including the panel title
-    float AreaCenterY() => Area != null ? PanelView.TitleH * Space.FlatScale * 0.5f : 0;
-    float followedAngle = 0;
-    float followedScale = 0;
-    float followedBoard = 0;
-    float followedOld = 0;
     Dictionary<int, PanelView> panels = [];
     // Controllers: point with the right hand's aim, click with trigger, grab with grip (spread with both hands), scroll with the right stick, and step frames with the left stick while paused
     // Per hand (left 0, right 1): whether the trigger is pulled, the surface it points at, and the position on that surface
@@ -99,11 +87,6 @@ class Lider : IGame
     public List<string> What = [];
     // Number of MainTex pixels per 1 unit of screen coordinates (CSS px on web)
     public float PixelRatio = 1;
-    // Inspector (Alt+I shows it and moves focus to it, or hides it if it has focus; the left hand's X also toggles it). Its content is the Inspector window, placed on the same screen as the code panels.
-    // In the overlay arrangement it goes at the far left of the code screen; in the side-by-side arrangement, at the end of the backdrop screen
-    public InspectView InspectBoard = new InspectView { };
-    // The contents of the windows below are objects held here, so Init puts them in
-    public Window InspectWindow = new Window { Content = new GameView { } };
     // How the running version is shown while the text differs from it: on a board at the side, or inside the text (command code:diff-side)
     public bool DiffBeside = true;
     // On-screen keyboard (toggled with the command keyboard:toggle and the left hand's Y). Its content is the Osk window, first shown on the screen low in front (desk)
@@ -135,8 +118,6 @@ class Lider : IGame
     bool inspectButton = false;
     // Radius of the boards shown in front (the running-version board, the band when an area is set)
     const float InspectR = Space.R - 0.12f;
-    // Non-XR opens panels large, so the inspector text is made about the same size
-    float InspectScale() => Stage.Eye.Unrolled() ? 1.4f : 1;
     // Hints for the operations that currently apply to the pointed-at thing
     HintCard hintCard = new HintCard { };
     // Hint window and the screen it goes on (a flat screen fixed to the view; stacked in the bottom right corner)
@@ -174,7 +155,7 @@ class Lider : IGame
         Costs.Enabled = Options.Profile;
         Game.Project = Options.Game != "" ? Paths.Normalize(Options.Game) : "";
         gameWindow.Content = new GameView { Version = Game.Saved };
-        InspectWindow.Content = new Inspector { View = InspectBoard };
+        Inspector.Init();
         KeyboardWindow.Content = Keyboard;
         HintWindow.Content = new Hints { Card = hintCard };
         SearchWindow.Content = Search;
@@ -182,7 +163,7 @@ class Lider : IGame
         Search.Window = SearchWindow;
         backdrop.Windows.Add(gameWindow);
         hud.Windows.Add(HintWindow);
-        Area = Options.Area;
+        Slide.Area = Options.Area;
         // Show the difference between the text and the running version inside the panel (inline) from the start (can be switched with the command code:diff-side)
         if (Options.InlineDiff)
             DiffBeside = false;
@@ -283,7 +264,7 @@ class Lider : IGame
     // Whether the ray points at a lider element (a window, its title and edges, the search board)
     bool OverLider(Workspace w, Ray ray)
     {
-        return Search.Shown || OskUv(w, ray) != null || TagAt(ray) != null || OnSpaceTag(ray) || InspectAt(ray) != null || TitleAt(w, ray) != null || Stage.CodeAt(ray) != null
+        return Search.Shown || OskUv(w, ray) != null || TagAt(ray) != null || OnSpaceTag(ray) || Inspector.At(Stage, ray) != null || TitleAt(w, ray) != null || Stage.CodeAt(ray) != null
             || (!Stage.Zen && EdgeWindow(w, ray) != null);
     }
 
@@ -436,8 +417,8 @@ class Lider : IGame
         else if (Stage.Grab.Holding() && !Stage.Eye.InXr)
             Stage.Grab.Zoom(notches);
         // On a panel, scroll; with Ctrl held, change the field of view to zoom in
-        else if (!EditorCore.Mods.Ctrl && InspectAt(ray) != null)
-            InspectBoard.Scroll -= notches * 3;
+        else if (!EditorCore.Mods.Ctrl && Inspector.At(Stage, ray) != null)
+            Inspector.Board.Scroll -= notches * 3;
         else if (!EditorCore.Mods.Ctrl && !Stage.Eye.InXr && Stage.CodeAt(ray) is { } hit)
             EditorHost.Scroll(hit.Window.Code().ViewId(), notches);
         else
@@ -749,8 +730,8 @@ class Lider : IGame
     {
         if (TitleAt(w, ray) is { } title)
             return title.Window;
-        if (InspectAt(ray) != null)
-            return InspectWindow;
+        if (Inspector.At(Stage, ray) != null)
+            return Inspector.Window;
         return Stage.CodeAt(ray) is { } hit ? hit.Window : null;
     }
 
@@ -765,9 +746,9 @@ class Lider : IGame
             Search.Cancel(w);
         else if (window == assetWindow)
             w.ShownAsset = "";
-        else if (window == InspectWindow)
+        else if (window == Inspector.Window)
         {
-            InspectBoard.Shown = false;
+            Inspector.Board.Shown = false;
             if (w.Focused() == window)
                 w.FocusCode();
         }
@@ -782,60 +763,6 @@ class Lider : IGame
             w.CloseFocusedTab();
         else
             Close(w, window);
-    }
-
-    // Narrows the inspector to a row. For an instance, also makes the editor's field values show that instance
-    public void EnterScope(InspectRow row)
-    {
-        InspectBoard.Tree.Enter(Game.Watched(), row);
-        if (row.Id != "")
-            Fields.Select(row.Key);
-    }
-
-    // Makes the narrowed instance follow where it was found by tracing from statics (FieldValues). Goes back to the class when it can no longer be found
-    void FollowScope()
-    {
-        var tree = InspectBoard.Tree;
-        if (tree.ScopeId == "")
-            return;
-        var path = Fields.PathOf(tree.ScopeClass, tree.ScopeId);
-        if (path == "")
-            tree.ScopeTo(Game.Watched(), 1);
-        else
-            tree.Rebase(path);
-    }
-
-    // Instance whose execution marks are drawn (the narrowing ScopeId; the marks are cleared when it changes)
-    string tracedScope = "";
-
-    // Narrows to the instance with id (does nothing if it has not been found by tracing from statics)
-    public void ScopeToInstance(string id)
-    {
-        if (Fields.Find(id) is not { } found)
-            return;
-        Fields.Select(found.Path);
-        InspectBoard.Tree.EnterInstance(Game.Watched(), found.Class, id, found.Path);
-    }
-
-    // Returns the inspector to the i-th level of the breadcrumbs. When leaving an instance, also clears the editor's instance selection
-    public void ScopeTo(int i)
-    {
-        var cls = InspectBoard.Tree.ScopeClass;
-        var id = InspectBoard.Tree.ScopeId;
-        InspectBoard.Tree.ScopeTo(Game.Watched(), i);
-        if (id != "" && InspectBoard.Tree.ScopeId == "" && Fields.IsSelected(cls, id))
-            Fields.Toggle(cls, id);
-    }
-
-    // The instance marker on a class line in the editor was pressed: select that instance and narrow the inspector to it too (if already selected, deselect it and go back to the class)
-    public void ToggleInstance(string cls, string id)
-    {
-        Fields.Toggle(cls, id);
-        var path = Fields.PathOf(cls, id);
-        if (Fields.IsSelected(cls, id) && path != "")
-            InspectBoard.Tree.EnterInstance(Game.Watched(), cls, id, path);
-        else if (InspectBoard.Tree.ScopeId == id)
-            InspectBoard.Tree.ScopeTo(Game.Watched(), 1);
     }
 
     // Shows the panel's i-th tab and moves focus to it (a tab in the title was pressed)
@@ -974,17 +901,17 @@ class Lider : IGame
             case LiderCommand.SaveState: Search.Ask(w, "状態の名前", AskedName.State); return true;
             case LiderCommand.ToggleInspector:
                 // If not shown, show it and move focus; if focus is elsewhere, move focus; if it has focus, close it
-                if (InspectBoard.Shown && w.Focused() == InspectWindow)
-                    Close(w, InspectWindow);
+                if (Inspector.Board.Shown && w.Focused() == Inspector.Window)
+                    Close(w, Inspector.Window);
                 else
                 {
-                    InspectBoard.Shown = true;
-                    w.FocusTo(InspectWindow);
+                    Inspector.Board.Shown = true;
+                    w.FocusTo(Inspector.Window);
                 }
                 return true;
             case LiderCommand.ToggleLoad:
-                InspectBoard.Load = !InspectBoard.Shown || !InspectBoard.Load;
-                InspectBoard.Shown = true;
+                Inspector.Board.Load = !Inspector.Board.Shown || !Inspector.Board.Load;
+                Inspector.Board.Shown = true;
                 return true;
             case LiderCommand.CycleJuice: SetJuice((Juice + 2) % 3); return true;
             // The rest works on the focused window of code
@@ -1049,18 +976,8 @@ class Lider : IGame
         Console.WriteLine($"lider_focus {focus}");
     }
 
-    // Screen px of the inspector board in the last drawn frame (left, top, right, bottom)
-    public Vec4 BoardViewport()
-    {
-        var at = InspectPlace();
-        var shape = Stage.Eye.Around();
-        var a = ViewportPoint(shape.At(at.Angle - at.W * 0.5f / Space.R, at.Y + at.H * 0.5f, Space.R));
-        var b = ViewportPoint(shape.At(at.Angle + at.W * 0.5f / Space.R, at.Y - at.H * 0.5f, Space.R));
-        return new Vec4(a.X, a.Y, b.X, b.Y);
-    }
-
     // Where the bar of the recorded frames is on the display (null if not shown)
-    public PixelRect? TimelinePlace() => Timeline.Place(Game, gameWindow.ContentRect, Area);
+    public PixelRect? TimelinePlace() => Timeline.Place(Game, gameWindow.ContentRect, Slide.Area);
 
     // Screen px (top left is 0,0), in the last drawn frame, of a position on the code screen (in reference layout coordinates)
     public Vec2 ViewportPoint(Vec3 p) => Stage.Eye.PxOn(Stage.Work.CodeScreen, p);
@@ -1095,14 +1012,14 @@ class Lider : IGame
     {
         if (PressOsk(w, ray))
             return;
-        if (InspectAt(ray) is { } uv)
+        if (Inspector.At(Stage, ray) is { } uv)
         {
             // Focus moves to the pressed window (if a line that jumps to code is pressed, focus moves to the opened Code)
-            w.FocusTo(InspectWindow);
-            if (InspectBoard.Load)
-                ClickLoad(w, uv);
-            else
-                ClickTree(w, uv);
+            w.FocusTo(Inspector.Window);
+            if (Inspector.Board.Load)
+                Inspector.PressLoad(w, Costs, Search, uv);
+            else if (Inspector.PressTree(w, Game, Fields, Search, uv) is { } row)
+                EditValue(w, row.Key, row.Text);
             return;
         }
         if (!Stage.Zen && !Stage.Eye.InXr && EdgeWindow(w, ray) is { } edged)
@@ -1133,7 +1050,7 @@ class Lider : IGame
             if (Panel(hit.Window).MarkAt(hit.Uv.X * hit.Window.PxW, hit.Uv.Y * hit.Window.PxH) is { } instance)
             {
                 if (instance.Id != "")
-                    ToggleInstance(instance.Class, instance.Id);
+                    Inspector.ToggleInstance(Game, Fields, instance.Class, instance.Id);
                 else
                     Fields.NextPage(instance.Class);
                 return;
@@ -1150,44 +1067,6 @@ class Lider : IGame
         }
         if (pickGame && Game.Paused())
             RequestPick(ray);
-    }
-
-    // The load list was pressed at uv: another resource, or the place of a row
-    void ClickLoad(Workspace w, Vec2 uv)
-    {
-        var tab = InspectBoard.TabAt(uv);
-        if (tab >= 0)
-            Costs.Metric = tab;
-        if (InspectBoard.LoadAt(uv) is { } load)
-        {
-            w.FocusCode();
-            Search.GoToPlace(w, load.Path, load.Line - 1);
-        }
-    }
-
-    // The tree of values was pressed at uv
-    void ClickTree(Workspace w, Vec2 uv)
-    {
-        var crumb = InspectBoard.CrumbAt(uv);
-        if (crumb >= 0)
-        {
-            ScopeTo(crumb);
-            return;
-        }
-        if (InspectBoard.RowAt(uv) is not { } row)
-            return;
-        if (row.Target != "" && InspectBoard.OnJump(uv))
-        {
-            Fields.Select(row.Key);
-            w.FocusCode();
-            Search.GoTo(w, row.Target);
-        }
-        else if (row.Scopable && InspectBoard.OnScope(uv))
-            EnterScope(row);
-        else if (row.Openable && !row.Cycle)
-            InspectBoard.Tree.Toggle(row.Key);
-        else if (Editable(row))
-            EditValue(w, row.Key, row.Text);
     }
 
     // Shows hints for operations on what the ray points at, in a fixed place at the bottom right (call outside the pass to the screen).
@@ -1212,7 +1091,7 @@ class Lider : IGame
         var c = new HintContext
         {
             Vr = Stage.Eye.InXr,
-            InspectShown = InspectBoard.Shown,
+            InspectShown = Inspector.Board.Shown,
             Zen = Stage.Zen,
             Differs = w.FocusWindow is { } focusWindow && focusWindow.Code().Doc().Differs(),
             SideBySide = DiffBeside,
@@ -1221,7 +1100,7 @@ class Lider : IGame
             What = What,
             Juice = Juice,
         };
-        var onBoard = InspectAt(ray);
+        var onBoard = Inspector.At(Stage, ray);
         var closing = markHover is { } marked && TitleOf(marked).Marks[markHoverAt] == TitleView.Close;
         var edged = onBoard == null && !Stage.Eye.InXr && !Stage.Zen ? EdgeWindow(w, ray) : null;
         edgeHoverWindow = edged;
@@ -1231,21 +1110,7 @@ class Lider : IGame
         else if (closing)
             c.Target = HintTarget.Close;
         else if (onBoard is { } uv)
-        {
-            c.Target = HintTarget.Inspect;
-            if (InspectBoard.Load)
-                c.Jump = InspectBoard.LoadAt(uv) != null;
-            else
-                c.Crumb = InspectBoard.CrumbAt(uv) >= 0;
-            if (!InspectBoard.Load && InspectBoard.RowAt(uv) is { } row)
-            {
-                c.Openable = row.Openable && !row.Cycle;
-                c.Editable = Editable(row);
-                c.Open = row.Open;
-                c.Jump = row.Target != "" && InspectBoard.OnJump(uv);
-                c.Scope = row.Scopable && InspectBoard.OnScope(uv);
-            }
-        }
+            Inspector.Hint(c, Game, uv);
         else if (Stage.CodeAt(ray) is { } over)
         {
             c.Target = HintTarget.Window;
@@ -1270,7 +1135,7 @@ class Lider : IGame
             return;
         hintCard.Prepare(HintRules.For(new HintContext
         {
-            InspectShown = InspectBoard.Shown,
+            InspectShown = Inspector.Board.Shown,
             Zen = Stage.Zen,
             Paused = Game.Paused(),
             Errors = w.NextError() != null,
@@ -1348,35 +1213,22 @@ class Lider : IGame
     // If pointing at a row of the load list or at the load to the right of a panel line, shows that line's load as a text-only line (above the hint tag)
     List<Hint> DetailHints(Workspace w, Ray ray)
     {
-        List<Hint> hints = [];
         if (!Costs.Enabled)
-            return hints;
-        LineCost? found = null;
-        var place = "";
-        var passes = "";
-        if (InspectAt(ray) is { } uv)
-        {
-            if (InspectBoard.LoadAt(uv) is { } load)
-            {
-                found = load.Cost;
-                place = $"{load.Place}{(load.Sub != "" ? $" ← {load.Sub}" : "")}  {load.Where}";
-                passes = load.Draws > 0 ? $"{load.Draws} draws" : "";
-            }
-        }
-        else if (Stage.CodeAt(ray) is { } over)
-        {
-            var doc = over.Window.Code().Doc();
-            var line = Panel(over.Window).CostLineAt(over.Uv.X * over.Window.PxW, over.Uv.Y * over.Window.PxH);
-            var live = line < 0 ? -1 : doc.LiveLine(line - 1);
-            found = live < 0 ? null : Costs.At(doc.Path, live + 1);
-            passes = live < 0 ? "" : Costs.PassesAt(doc.Path, live + 1);
-            var method = Search.MethodAt(doc.Path, line);
-            place = $"{(method != "" ? $"{method}  " : "")}{w.Relative(doc.Path)}:{line}";
-        }
-        if (found is { } cost)
-            foreach (var s in LoadProfile.Detail(cost, place, passes))
-                hints.Add(new Hint { Icon = HintIcon.None, Key = "", Label = s });
-        return hints;
+            return [];
+        var lines = Inspector.At(Stage, ray) is { } uv ? Inspector.LoadAt(uv) : Stage.CodeAt(ray) is { } over ? LoadAt(w, over) : [];
+        return lines.Select(line => new Hint { Icon = HintIcon.None, Key = "", Label = line });
+    }
+
+    // The load of the line at which hit points in words (nothing if there is no load there)
+    List<string> LoadAt(Workspace w, WindowHit hit)
+    {
+        var doc = hit.Window.Code().Doc();
+        var line = Panel(hit.Window).CostLineAt(hit.Uv.X * hit.Window.PxW, hit.Uv.Y * hit.Window.PxH);
+        var live = line < 0 ? -1 : doc.LiveLine(line - 1);
+        if (live < 0 || Costs.At(doc.Path, live + 1) is not { } cost)
+            return [];
+        var method = Search.MethodAt(doc.Path, line);
+        return LoadProfile.Detail(cost, $"{(method != "" ? $"{method}  " : "")}{w.Relative(doc.Path)}:{line}", Costs.PassesAt(doc.Path, live + 1));
     }
 
     // While the mouse and controllers belong to the game, clears the hints and highlight for the pointed thing
@@ -1396,69 +1248,6 @@ class Lider : IGame
         if (Stage.Work.FocusWindow is not { } window || !Panel(window).OldShown)
             return 0;
         return PanelView.OldW * (Stage.MotionOf(window) is { } m ? m.Scale.Value : window.Scale) + PanelView.OldGap;
-    }
-
-    // Places the inspector window on a screen if shown, and removes it if hidden
-    void PlaceInspector(Workspace w)
-    {
-        // Put it on a screen only while shown. It is first put on the screen where the code panels go. Afterwards, it stays on the screen it was moved to
-        var on = w.ScreenOf(InspectWindow);
-        var home = w.Home ?? w.CodeScreen;
-        if (on != null && !InspectBoard.Shown)
-        {
-            w.TakeOut(InspectWindow);
-            InspectWindow.Position = null;
-            InspectWindow.ViewportRect = null;
-            on = null;
-        }
-        if (InspectBoard.Shown && on == null)
-        {
-            // Put it leftmost on the code screen (single row), and last on other screens
-            if (home == w.CodeScreen)
-                home.Windows.Insert(0, InspectWindow);
-            else
-                home.Windows.Add(InspectWindow);
-            on = home;
-        }
-        // While an area is set, line it up right to the left of the focused panel (fit these 2 into the area)
-        var row = w.CodeScreen.Windows;
-        if (Area != null && on == w.CodeScreen && w.FocusWindow is { } beside && row.Contains(beside))
-        {
-            row.Remove(InspectWindow);
-            row.Insert(row.IndexOrNull(window => window == beside) ?? 0, InspectWindow);
-        }
-        // The first code panel goes in the middle of the code screen (the inspector is lined up to its left).
-        // While fixed to the view, the view cannot be moved sideways, so the focused window is put in the middle
-        if (w.CodeScreen.Anchor == ScreenAnchor.View && w.Focused() is { } focused && row.Contains(focused))
-            w.CodeScreen.Origin = focused;
-        else
-            w.CodeScreen.Origin = row.FirstOrNull(window => window.Content is Code);
-        // In a single row, the inspector's pixel count and scale decide its size
-        InspectWindow.PxW = InspectBoard.PxW;
-        InspectWindow.PxH = InspectBoard.PxH;
-        InspectWindow.Scale = InspectScale();
-        // On flat screens, fit it into the rectangle decided by the arrangement rule
-        if (on is { } plane && plane.OnPlane() && InspectWindow.Position != null)
-            InspectBoard.SetSize(InspectPlace().W / InspectScale(), InspectPlace().H / InspectScale());
-        // Do not put focus on a hidden window
-        if (w.Focused() == InspectWindow && !Stage.ShowsInspector(InspectWindow))
-            w.FocusCode();
-    }
-
-    // Where the inspector is, and its left edge (meters at radius Space.R)
-    BoardPlace InspectPlace() => Stage.InspectorPlace(InspectWindow);
-    float InspectLeft() => InspectPlace().Angle * Space.R - InspectPlace().W * 0.5f;
-
-    // If pointing at the inspector, the position within it
-    Vec2? InspectAt(Ray ray)
-    {
-        if (!Stage.ShowsInspector(InspectWindow))
-            return null;
-        var place = InspectPlace();
-        // Images on flat screens are drawn before Code, so parts hidden behind Code cannot be pointed at
-        if (place.Screen.OnPlane() && Stage.CodeAt(ray) != null)
-            return null;
-        return Stage.Hit(place, ray);
     }
 
     // If pointing over the pressed panel, select from the pressed point to there
@@ -1572,11 +1361,11 @@ class Lider : IGame
             title.PxW = Panel(window).PxW;
             title.Marks.Add(TitleView.Close);
         }
-        else if (window == InspectWindow)
+        else if (window == Inspector.Window)
         {
             // While versions are side by side, also show the name of the version being viewed
-            title.Label = $"{(InspectBoard.Load ? "Load" : "Inspector")}{(Game.Draft is { } draft ? $": {(Game.Watched() == draft.Version ? draft.Label() : "保存済み")}" : "")}";
-            title.PxW = BarPxW(window) ?? InspectBoard.PxW;
+            title.Label = $"{(Inspector.Board.Load ? "Load" : "Inspector")}{(Game.Draft is { } draft ? $": {(Game.Watched() == draft.Version ? draft.Label() : "保存済み")}" : "")}";
+            title.PxW = BarPxW(window) ?? Inspector.Board.PxW;
             title.Marks.Add(TitleView.Close);
         }
         else
@@ -1706,7 +1495,7 @@ class Lider : IGame
                 doc.MoveTo(place.Line, 0);
             // Narrow to the instance that drew it (the this of the stack level of the opened line)
             if (caller.Self != "")
-                ScopeToInstance(caller.Self);
+                Inspector.ScopeToInstance(Game, Fields, caller.Self);
             return;
         }
     }
@@ -1754,7 +1543,7 @@ class Lider : IGame
         var moved = mx != hoverX || my != hoverY;
         hoverX = mx;
         hoverY = my;
-        var game = Game.Paused() && InspectAt(ray) == null && TitleAt(w, ray) == null && Stage.CodeAt(ray) == null && !Search.Shown;
+        var game = Game.Paused() && Inspector.At(Stage, ray) == null && TitleAt(w, ray) == null && Stage.CodeAt(ray) == null && !Search.Shown;
         if (moved || !game)
         {
             hoverStill = 0;
@@ -2129,16 +1918,14 @@ class Lider : IGame
             if (a.Name != name)
                 continue;
             // The shown inspector is also placed where the arrangement decides
-            PlaceInspector(w);
+            Inspector.Arrange(Stage, Slide.Area != null);
             a.Apply(w);
             ArrangementName = name;
             // Reset the sideways view slide when the arrangement changes
-            viewTarget = 0;
-            viewX.Snap(0);
-            followed = null;
+            Slide.Reset();
             // At the new place, it grows from a small size, the same as when opened
             Stage.Motions.Clear();
-            PlaceInspector(w);
+            Inspector.Arrange(Stage, Slide.Area != null);
             return true;
         }
         return false;
@@ -2189,12 +1976,6 @@ class Lider : IGame
             ListCommands();
         }
         StateNotice = Game.Watched().Save(StateSlots + at) is not { } error ? "" : $"状態「{name}」を控えられません: {error}";
-    }
-
-    // Whether it is an inspector value row that can be rewritten while paused (expand/collapse rows, method rows, and separator rows cannot be written)
-    bool Editable(InspectRow row)
-    {
-        return Game.Paused() && !row.Openable && row.Text != "";
     }
 
     // A value was pressed while paused: a bool is toggled; for anything else, the user types a new value in the search field
@@ -2349,19 +2130,14 @@ class Lider : IGame
             panel.PxW = window.PxW;
             panel.PxH = window.PxH;
         }
-        InspectBoard.Lapse();
+        Inspector.Board.Lapse();
         LoadArrangements(w);
         LoadKeys();
-        PlaceInspector(w);
+        Inspector.Arrange(Stage, Slide.Area != null);
         // Records are received and discarded even while lider is not shown (not accumulated)
-        var changed = InspectBoard.Tree.ScopeId != tracedScope;
-        tracedScope = InspectBoard.Tree.ScopeId;
-        w.Trace.Take(Game.Watched().TakeTraceFor(tracedScope != "" ? InspectTree.ScopePin : ""), Game.Watched().TakeValues());
-        // The lines taken now ran before the scope changed, so they are of other instances too
-        if (changed)
-            w.Trace.ForgetLines();
+        Inspector.TakeTrace(w, Game);
         Costs.Refresh(Game.Watched());
-        Costs.Viewing = InspectBoard.Shown && InspectBoard.Load;
+        Costs.Viewing = Inspector.Board.Shown && Inspector.Board.Load;
         // While viewing the profile, show load numbers in place of line numbers (line numbers are not drawn, and the column is wide enough for 4 digits)
         var numbersOff = Costs.Enabled && Costs.Viewing;
         EditorCore.Metrics.LineNumbers = !numbersOff;
@@ -2389,7 +2165,7 @@ class Lider : IGame
 
         Cues.Declare();
         Fields.Refresh(Game);
-        FollowScope();
+        Inspector.FollowScope(Game, Fields);
         // Collect the field declarations of the panels and the method declarations of the inspector
         var now = fieldFrames;
         fieldFrames++;
@@ -2423,9 +2199,9 @@ class Lider : IGame
                 Panel(window).Declare(panelText);
         // Keep the atlas even for text other than the panel body text, since hints and inspect use it
         glyphs.Glyphs.Ensure();
-        if (Search.Shown || InspectBoard.Shown)
+        if (Search.Shown || Inspector.Board.Shown)
             Search.Refresh(w);
-        InspectBoard.Prepare(panelText, Game.Watched(), w, Search, Fields, Costs);
+        Inspector.Board.Prepare(panelText, Game.Watched(), w, Search, Fields, Costs);
         PrepareTitles(w, panelText);
         if (Search.Shown)
             searchView.Prepare(Search, panelText);
@@ -2469,27 +2245,11 @@ class Lider : IGame
             return;
         }
 
-        // The sideways view slide and the width that fits on the display are counted in meters on the code screen surface
-        var depth = w.CodeScreen.Radius();
-        var halfViewportH = Stage.Eye.HalfHeight(depth);
         var mouse = Input.MousePos();
         var forGame = MouseForGame(w, mouse.X, mouse.Y);
         if (!forGame && Input.MouseDown(MouseButton.Right) && !Stage.Grab.Holding() && HeldScreen == null)
-        {
-            var dx = Input.MouseDelta().X;
-            viewTarget -= dx * 2 * halfViewportH / Stage.Eye.DisplayH;
-            viewX.Snap(viewTarget);
-        }
-        var pxPerM = Stage.Eye.DisplayH / (2 * halfViewportH);
-        if (Area is { } area)
-            FitArea(w, area, pxPerM);
-        else
-            FollowFocus(w, halfViewportH * Stage.Eye.DisplayW / Stage.Eye.DisplayH);
-        viewX.Step(viewTarget, dt);
-        // If an area is set, align vertically with the middle of the area too:
-        // the panel title sits above the body, so the middle of the height including the title (height TitleH / 2 on the surface) goes to the middle of the area
-        Stage.Eye.Slide(-viewX.Value / depth,
-            Area is { } part ? ((Stage.Eye.DisplayH * 0.5f - part.Y - part.H * 0.5f) / pxPerM - AreaCenterY() - w.CodeScreen.Position.Y) / depth : 0);
+            Slide.Drag(Stage, Input.MouseDelta().X);
+        Slide.Step(Stage, Inspector, OldBoardW(), dt);
         PointOsk(w, 0, null);
         PointOsk(w, 1, Stage.Eye.RayAt(mouse.X, mouse.Y));
         if (!forGame)
@@ -2506,68 +2266,6 @@ class Lider : IGame
         DrawScene(w, Stage.Eye.World);
         Gfx.EndPass();
     }
-
-    // Decides the inspector and panel sizes and the view so they fit in the area.
-    // pxPerM is the pixels per 1 meter on the surface (radius R). The inspector is in front (InspectR), so it looks R / InspectR times larger
-    void FitArea(Workspace w, PixelRect area, float pxPerM)
-    {
-        // The inspector goes at the left of the area, at the same height as the panel body
-        InspectBoard.SetSize(area.W * AreaBoard / pxPerM / InspectScale(), (area.H / pxPerM - PanelView.TitleH * Space.FlatScale) / InspectScale());
-        var gap = Strip.Gap * pxPerM;
-        foreach (var window in w.Windows())
-        {
-            var pxW = (int)((area.W * (1 - AreaBoard) - gap) / pxPerM / window.Scale / PanelView.BaseW * PanelView.BasePxW);
-            var pxH = (int)((area.H / pxPerM / window.Scale - PanelView.TitleH) / PanelView.BaseW * PanelView.BasePxW);
-            if (window.WidthPx != pxW || window.HeightPx != pxH)
-                window.Resize(pxW, pxH);
-        }
-        if (w.FocusWindow is not { } focus)
-        {
-            // If there is no panel, align the inspector's left edge with the area's left edge
-            if (Stage.ShowsInspector(InspectWindow))
-            {
-                viewTarget = InspectLeft() - (area.X - Stage.Eye.DisplayW * 0.5f) / pxPerM;
-                viewX.Snap(viewTarget);
-            }
-            return;
-        }
-        if (Stage.Grab.Holding())
-            return;
-        // Align the panel's right edge with the area's right edge
-        var right = Stage.AngleOf(focus) * Space.R + focus.UnscaledSize().X * focus.Scale * 0.5f;
-        viewTarget = right - (area.X + area.W - Stage.Eye.DisplayW * 0.5f) / pxPerM;
-    }
-
-    // When focus moves or a panel moves, move the view target until the focused panel is visible (after the row is moved, it does not follow until the next move)
-    void FollowFocus(Workspace w, float halfViewport)
-    {
-        // If there are no code panels, move the inspector to the left edge of the display
-        if (w.FocusWindow == null && Stage.ShowsInspector(InspectWindow) && Stage.ScreenFor(InspectWindow) == w.CodeScreen)
-            viewTarget = InspectLeft() - FollowMargin + halfViewport;
-        if (w.FocusWindow is not { } window || Stage.Grab.Holding() || Stage.ScreenFor(window) != w.CodeScreen)
-            return;
-        var angle = Stage.AngleOf(window);
-        // If the inspector is lined up right to the left of the focused panel, move the view so the inspector is visible too (its left edge; 0 if not lined up)
-        var row = w.CodeScreen.Windows;
-        var beside = Stage.ShowsInspector(InspectWindow) && row.Contains(InspectWindow) && row.IndexOrNull(item => item == InspectWindow) == (row.IndexOrNull(item => item == window) ?? -1) - 1;
-        var board = beside ? InspectLeft() : 0;
-        if (window == followed && angle == followedAngle && window.Scale == followedScale && board == followedBoard && OldBoardW() == followedOld)
-            return;
-        followed = window;
-        followedAngle = angle;
-        followedScale = window.Scale;
-        followedBoard = board;
-        followedOld = OldBoardW();
-        var half = window.UnscaledSize().X * window.Scale * 0.5f;
-        // Include the running-version board to the left of the panel
-        var left = beside ? Math.Min(board, angle * Space.R - half - OldBoardW()) : angle * Space.R - half - OldBoardW();
-        // If the board and the panel do not both fit, show the board side (the right end of the panel has less text)
-        var right = Math.Min(angle * Space.R + half, left + 2 * (halfViewport - FollowMargin));
-        viewTarget = Space.FollowX(viewTarget, (left + right) * 0.5f, (right - left) * 0.5f + FollowMargin, halfViewport);
-    }
-
-    // Width left outside the panel when the view follows it (meters)
-    const float FollowMargin = 0.03f;
 
     // Height of the floor where panels cast light, and distance from the cylinder axis (the origin is the midpoint of both eyes after Recenter; the floor height is provisional)
     const float FloorY = -1.1f;
@@ -2686,13 +2384,13 @@ class Lider : IGame
 
         // The left hand's X toggles the inspector
         if (left.Primary && !inspectButton)
-            InspectBoard.Shown = !InspectBoard.Shown;
+            Inspector.Board.Shown = !Inspector.Board.Shown;
         inspectButton = left.Primary;
         // The right stick scrolls the inspector if it is pointed at, otherwise the focused panel, at up to 6 notches per second
         if (Math.Abs(right.Stick.Y) > 0.2f)
         {
-            if (InspectAt(aim) != null)
-                InspectBoard.Scroll -= right.Stick.Y * dt * 18;
+            if (Inspector.At(Stage, aim) != null)
+                Inspector.Board.Scroll -= right.Stick.Y * dt * 18;
             else if (w.FocusWindow is { } focus)
                 EditorHost.Scroll(focus.Code().ViewId(), right.Stick.Y * dt * 6);
         }
@@ -3108,14 +2806,8 @@ class Lider : IGame
                 new Color(p.Color.R, p.Color.G, p.Color.B, p.Life / p.MaxLife));
         }
         // The inspector on a non-flat screen is drawn on a surface in space (images on flat screens are shown through the same path as the game image)
-        if (Stage.ShowsInspector(InspectWindow) && InspectBoard.Texture is { } texture && !InspectPlace().Screen.OnPlane())
-        {
-            var place = InspectPlace();
-            var on = Stage.Eye.CanvasOf(place.Screen, world);
-            Theme.Plate(on, Theme.Surface, place.Angle, place.Y, Space.R, place.W, place.H);
-            Quad3d.Curved(on, texture, new Color(1, 1, 1, 1), place.Angle, place.Y, Space.R, place.W, place.H, 0, 1);
-            DrawTitle(w, InspectWindow, world);
-        }
+        if (Inspector.DrawRound(Stage, world))
+            DrawTitle(w, Inspector.Window, world);
         foreach (var ring in rings)
             DrawRing(row, ring);
         DrawFlash(row);
