@@ -13,6 +13,7 @@ class Changes
     public required TypeTable Table;
     public required Entries Entries;
     public required StaticOrder Order;
+    public required Standing Standing;
     public bool IsAnew = true; // the walk has begun again, so nothing of the last program can be taken over
     public bool HasOtherTypes = true; // a type is another one
     public bool HasOtherStatics = false; // the walk has come to a static that was not there
@@ -59,6 +60,7 @@ class Changes
                 break;
         }
         if (now is { } taken && entry.Arguments.Count == 0) taken.Take();
+        Standing.See(entry);
     }
 
     void WriteExternal(EntryWriter to, Method method)
@@ -105,6 +107,10 @@ class Changes
         entry.Functions = [];
         entry.Type = null;
         entry.External = null;
+        entry.Sets = null;
+        entry.Asks = null;
+        entry.Calls = null;
+        entry.Does = null;
     }
 
     // Of what is not in the program only the number is kept.

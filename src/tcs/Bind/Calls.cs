@@ -178,6 +178,7 @@ static class Calls
 
     static Operand Finish(BodyReader body, Place at, Callee callee, List<TypeSyntax> typeArguments, List<ArgumentSyntax> syntaxes)
     {
+        var first = body.To.Extent();
         List<Given> given = [];
         if (callee.IsExtension && callee.Receiver is { } extended) given.Add(new Given(null, extended.At, new Operand(extended.At, new Typed(extended.Type, extended.Code, null))));
         foreach (var argument in Arguments.Read(body, syntaxes)) given.Add(argument);
@@ -185,8 +186,18 @@ static class Calls
         var result = Fit(body, at, callee, typeArguments, given, arguments);
         foreach (var argument in arguments)
             if (argument.Lambda is { } lambda && argument.Read == null) Lambdas.ReadLost(body, lambda);
+        if (result.Form is not Failed && callee.Receiver is { } receiver && !callee.IsExtension && FieldOf(body, receiver.Code) is { } field && body.Contents.CanHaveMethods(receiver.Type))
+            body.To.Calls = Few.With(body.To.Calls, new WrittenCall(field, callee.Name, first, body.To.Extent(), receiver.At));
         return result;
     }
+
+    // Where the value stands to C# as well; null for a copy. Of a part C# makes one.
+    static FieldKey? FieldOf(BodyReader body, Expression code) => code switch
+    {
+        LoadStatic x => new FieldKey(null, x.Static),
+        LoadField x => body.FieldOf(x.Object, x.Field),
+        _ => null,
+    };
 
     static Operand Fit(BodyReader body, Place at, Callee callee, List<TypeSyntax> typeArguments, List<Given> given, List<CallArgument> arguments)
     {
@@ -290,6 +301,7 @@ static class Calls
     {
         var result = body.Table().Fill(method.Result, types);
         var values = arguments.Values;
+        if (method.Asked is { } wanted) body.To.Asks = Few.With(body.To.Asks, new Ask(method.In, wanted));
         if (method.Kind == MethodKind.Instance && method.In == body.Table().Library.List)
             return new Operand(at, new NoResult(method.Name, [.. arguments.First, OnList(at, method.Name, values)]));
         Expression code = method.Asked is { } place

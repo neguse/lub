@@ -23,6 +23,19 @@ class Specializer
         for (var i = 1; i < written.Functions.Count; i++) numbers.Add(to.Entries.Functions.NumberOf($"{name}#{i - 1}"));
         var writer = new Specializer { To = to, Written = written, Arguments = to.Entry.Arguments, Numbers = numbers };
         for (var i = 0; i < numbers.Count; i++) to.Add(numbers[i], writer.Function(i == 0 ? name : $"{name}#{i - 1}", written.Functions[i]), null);
+        to.Entry.Sets = written.Sets;
+        to.Entry.Asks = written.Asks;
+        if (written.Calls is { } calls) to.Entry.Calls = calls.Select(call => writer.CopyFieldCall(call));
+    }
+
+    FieldCall CopyFieldCall(WrittenCall call)
+    {
+        List<Entry> runs = [];
+        for (var i = call.Before.Uses; i < call.After.Uses; i++)
+            if (Written.Uses[i].Target is Method method) runs.Add(To.Entries.EntryOfMethod(method, Written.Uses[i].Arguments.Select(argument => Closed(argument))));
+        var asks = (Written.Asks ?? []).Take(call.After.Asks).Skip(call.Before.Asks);
+        var funcs = (Written.Funcs ?? []).Take(call.After.Funcs).Skip(call.Before.Funcs);
+        return new FieldCall(call.On, call.Name, runs, asks, funcs.FirstOrNull(func => true), call.At);
     }
 
     Function Function(string name, Template template)
