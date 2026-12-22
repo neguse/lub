@@ -3,7 +3,8 @@
 // tcs.h like any other. A Compiler is one run of it, and has one program that
 // is being edited. Two versions of a game are two compilers.
 //
-// It touches no file and no window, and one thread at a time may use it.
+// It touches no file and no window, and one thread at a time may use it. What a
+// build leaves behind goes away on a thread of its own, so nobody waits for it.
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>

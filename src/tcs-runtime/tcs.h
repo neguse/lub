@@ -221,6 +221,13 @@ typedef struct TcsStop {
 // The bug that ended the last call that gave false. Good until the next call.
 const TcsStop *tcs_stopped(TcsHeap *heap);
 
+// Every call ends by giving back what the program does not need any more. After
+// tcs_clear_later it does not: a host that is waited for calls tcs_clear when
+// it has time, on any thread, while nothing else uses the heap. The next call
+// may come without it, and needs more memory then.
+void tcs_clear_later(TcsHeap *heap);
+void tcs_clear(TcsHeap *heap);
+
 #ifdef __cplusplus
 }
 #endif
