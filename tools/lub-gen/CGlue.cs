@@ -181,7 +181,8 @@ sealed class CGlue
         }
     });
 
-    // ---- From the C API into the program. type is an expression for the TcsType of the value; a list and an object are made with it
+    // ---- From the C API into the program. type is an expression for the TcsType of the value, which only a list and an object are made with:
+    // the functions for what holds neither do without it, so that a Func can get them
 
     void Out(Text text, Use use, string from, string name, string to, string type)
     {
@@ -221,7 +222,7 @@ sealed class CGlue
             text.Line($"{to} = tcs_object(heap, {type});");
             text.Line($"{OutOf(((NamedUse)use).Type)}(heap, {type}, &{from}, {to});");
         }
-        else text.Line($"{OutOf(((NamedUse)use).Type)}(heap, {type}, &{from}, &{to});");
+        else text.Line($"{OutOf(((NamedUse)use).Type)}(heap, {(HasList(use) ? type + ", " : "")}&{from}, &{to});");
     }
 
     string OutOf(ApiType type)
@@ -230,10 +231,10 @@ sealed class CGlue
         if (!known.Add(name)) return name;
         var to = Memory(new NamedUse(type)).TrimEnd('*', ' ');
         var body = new Text(2);
-        body.Block($"static void {name}(TcsHeap *heap, const TcsType *type, const {Names.Type(type)} *from, {to} *to)", () =>
+        var typed = HasList(new NamedUse(type));
+        body.Block($"static void {name}(TcsHeap *heap, {(typed ? "const TcsType *type, " : "")}const {Names.Type(type)} *from, {to} *to)", () =>
         {
             body.Line("(void)heap;");
-            body.Line("(void)type;");
             body.Line("memset(to, 0, sizeof(*to));");
             if (type.Kind == Kind.Union)
                 Cases(body, type, (member, at) =>
@@ -379,7 +380,7 @@ sealed class CGlue
                 if (HasList(one)) throw new Mistake($"{function.Where}: what {parameter.Name} gets can hold no list and no object"); // its TcsType is not known here
                 if (Shape.Of(one) == Way.Value) continue;
                 body.Line($"{Memory(one)} v{i};");
-                body.Line($"{OutOf(((NamedUse)one).Type)}(heap, NULL, a{i}, &v{i});");
+                body.Line($"{OutOf(((NamedUse)one).Type)}(heap, a{i}, &v{i});");
             }
             var values = func.Parameters.Select((one, i) => Shape.Of(one) == Way.Value ? $"&a{i}" : $"&v{i}");
             body.Line($"void *arguments[] = {{{string.Join(", ", values)}}};");
