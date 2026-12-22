@@ -4,13 +4,12 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using Code;
 using Pack;
-using Reload;
 using Module = Code.Module;
 
 namespace TcsTests;
 
 // Pack against the contract. By chapter 7 of docs/tcs/design.md the bytes of a value follow from its type alone, so nothing in here knows an
-// instruction, a shape or a plan by its name: programs are made up from the types, Packer writes them, and the types say how to read them back.
+// instruction or a shape by its name: programs are made up from the types, Packer writes them, and the types say how to read them back.
 static class Packed
 {
     static readonly string[] Numbered = ["Files", "Types", "Statics", "Functions", "Homes", "Externals"];
@@ -26,15 +25,15 @@ static class Packed
         var all = new Dictionary<string, List<int>>();
         foreach (var name in Numbered) all[name] = [.. Enumerable.Range(0, ListOf(first, name).Count)];
         Module? has = null;
-        foreach (var (module, numbers, plan) in new[] { (first, all, null), (second, patch, (Plan?)maker.Make(typeof(Plan))) })
+        foreach (var (module, numbers) in new[] { (first, all), (second, patch) })
         {
-            has = Reader.Apply(has, [.. Packer.Pack(PatchOf(module, numbers, plan))], out var gotPlan);
-            if ((Unequal(Text(module), Text(has)) ?? Unequal(Text(plan), Text(gotPlan))) is { } difference) return difference;
+            has = Reader.Apply(has, [.. Packer.Pack(PatchOf(module, numbers))]);
+            if (Unequal(Text(module), Text(has)) is { } difference) return difference;
         }
         return null;
     }
 
-    static Patch PatchOf(Module module, Dictionary<string, List<int>> numbers, Plan? plan)
+    static Patch PatchOf(Module module, Dictionary<string, List<int>> numbers)
     {
         return new Patch
         {
@@ -45,7 +44,6 @@ static class Packed
             Functions = Of("Functions"),
             Homes = Of("Homes"),
             Externals = Of("Externals"),
-            Plan = plan,
         };
         TinySystem.List<int> Of(string name) => [.. numbers[name]];
     }
@@ -201,7 +199,7 @@ static class Packed
         int at = 0;
 
         // The program that one has who had `has` and takes these bytes.
-        public static Module Apply(Module? has, byte[] bytes, out object? plan)
+        public static Module Apply(Module? has, byte[] bytes)
         {
             var reader = new Reader(bytes);
             if (Encoding.ASCII.GetString(reader.Take(4)) != "tcsb") throw new InvalidDataException("no tcsb in front");
@@ -214,7 +212,6 @@ static class Packed
                 var field = typeof(Module).GetField(name)!;
                 field.SetValue(module, reader.Read(field.FieldType));
             }
-            plan = reader.Read(typeof(bool)) is true ? reader.Read(typeof(Plan)) : null;
             if (reader.at != bytes.Length) throw new InvalidDataException($"{bytes.Length - reader.at} bytes behind the end");
             return module;
         }

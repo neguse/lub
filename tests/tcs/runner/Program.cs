@@ -13,7 +13,7 @@ namespace TcsTests;
 //   the repo      all TinyC# in it: tcs reads the tree that the C# compiler reads, and takes itself as it takes a file of accept/
 //   edits         accept/parse-*.cs with one token taken out, doubled or moved: never a crash, few errors for one mistake, and what tcs still
 //                 takes, the C# compiler reads as the same tree
-//   pack          made-up programs with every kind of instruction, type and plan: what Pack writes is read back as the same
+//   pack          made-up programs with every kind of instruction and type: what Pack writes is read back as the same
 //
 // A file that ends in .ref.cs is a file of a library.
 static class Program
