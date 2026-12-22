@@ -328,9 +328,10 @@ static int run_saver(Saver *saver, const TcsHeap *heap) {
 }
 
 static bool is_idle(TcsHeap *heap, const char *what) {
-  if (heap->entry)
+  bool is_idle = !heap->entry && !heap->paused;
+  if (!is_idle)
     tcs_because(heap, "a state can not be %s while the program runs", what);
-  return !heap->entry;
+  return is_idle;
 }
 
 bool tcs_save(TcsHeap *heap, TcsBytes *into) {
