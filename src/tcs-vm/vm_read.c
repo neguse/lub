@@ -824,7 +824,7 @@ static Types *new_types(Maker *m, int32_t count) {
 
 // The types of the program before stay when nothing alive can be of one that
 // has changed, and new ones come behind them. For that it has to be the last
-// program that has them.
+// program that has them. One that is gone stays too, for those programs.
 static Layout lay_out(Maker *m) {
   Program *program = m->program;
   Reader *reader = &m->reader;
@@ -838,9 +838,12 @@ static Layout lay_out(Maker *m) {
   if (stays) {
     program->types = l.types = was->types;
     l.types->uses++;
-    for (int32_t i = 0; i < m->type_count; i++)
-      if (!is_gone(program->shapes[m->types[i]], m->types[i]))
-        numbers[l.count++] = m->types[i];
+    for (int32_t i = 0; i < m->type_count; i++) {
+      int32_t number = m->types[i];
+      if (number >= was->base.type_count ||
+          !is_gone(program->shapes[number], number))
+        numbers[l.count++] = number;
+    }
   } else {
     l.types = new_types(m, count);
     for (; l.count < count; l.count++)
