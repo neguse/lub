@@ -93,7 +93,7 @@ class Gatherer
         if (Contents.CasesOf(type) is not { } cases) return;
         for (var i = 0; i < cases.Count; i++)
             if (DeclarationReader.NoCase(Declarations, Table, cases[i]) is { } none) WrongType(type, at, none);
-            else if (cases.Take(i).Contains(cases[i])) WrongType(type, at, $"{Table.Show(cases[i])} would be a case twice");
+            else if (cases.Take(i).Any(other => Table.Bare(other) == Table.Bare(cases[i]))) WrongType(type, at, $"{Table.Show(cases[i])} would be a case twice");
     }
 
     void WrongType(TypeId type, Place at, string why)

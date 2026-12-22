@@ -89,7 +89,7 @@ static class Actors { static IActor Make() => 3; } //! IActor
 enum Kind { Bat, Slime }
 static class Kinds
 {
-    static int Number(Kind kind) => (int)kind; //! Kind
+    static int Number(Kind kind) => (int)kind; //! numbers
     static Kind First() => 0; //! Kind
 }
 //---- an enum that is counted
@@ -150,7 +150,7 @@ static class Words
 {
     static string Line(int hp) =>
         $"{hp //! line
-        }"; //! closes nothing
+        }";
 }
 //---- ? : in a hole without ( )
 static class Words { static string Line(bool isOn) => $"{isOn ? 1 : 2}"; } //! ( )

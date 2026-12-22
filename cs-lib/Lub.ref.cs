@@ -2240,6 +2240,7 @@ static partial class Phys3d
     /// 溜まった時間が FixedDt を超えた回数だけ刻みを進める。
     /// filter は、当たりそうな 2 つの shape を当てるか。
     /// preSolve は、PreSolve を付けた shape の接触を、この刻みで効かせるか。
+    /// 片方が三角形の mesh、地形、複合の shape なら聞かれず、いつも効く。
     /// friction と restitution は、2 つの材質の値を混ぜる。渡さなければ、摩擦は積の平方根、反発は大きいほう。
     /// どの関数も `Step` の間だけ呼ばれ、中で `Phys3d` は呼べない。
     public static partial StepInfo Step(WorldRef3d world, float dt,

@@ -48,7 +48,8 @@ class Inference
 
     static List<Bounds> NoBounds(Method method) => method.Variables.Select(variable => new Bounds { });
 
-    // Whether an extension method extends this type, by its first parameter alone.
+    // Whether an extension method extends this type, by its first parameter alone. C# looks for it without a glance at the ? of objects, and
+    // whether the value fits is asked behind that.
     public static bool Extends(BodyReader body, Method method, TypeId type)
     {
         var to = method.Parameters[0].Type;
@@ -57,7 +58,8 @@ class Inference
         foreach (var number in inference.In(to)) inference.Fixed[number] = inference.Best(inference.Bounds[number]);
         var filled = inference.FillKnown(to);
         if (filled == TypeTable.Unknown) return false;
-        if (filled != type && !(body.Contents.IsInterface(filled) && Conversions.CanChange(body.Contents, type, filled))) return false;
+        var table = body.Table();
+        if (filled != type && table.Bare(filled) != table.Bare(type) && !(body.Contents.IsInterface(filled) && Conversions.CanChange(body.Contents, type, filled))) return false;
         for (var i = 0; i < method.Variables.Count; i++)
             if (inference.Fixed[i] is { } known && !Fits(body, known, method.Variables[i])) return false;
         return true;

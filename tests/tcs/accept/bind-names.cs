@@ -1,0 +1,110 @@
+// Chapter 4: which thing a name means.
+namespace Caves;
+
+enum Kind { Bat, Slime }
+// A type of the own namespace comes before the one of the library with the same name.
+record struct Random(int Seed);
+interface IActor { int Act(int by); }
+
+class Enemy : IActor
+{
+    public Kind Kind = Kind.Slime;
+    public Random Random = new Random(3);
+    int hp = 3;
+    static int count = 0;
+
+    public int Act(int by)
+    {
+        var kind = Kind.Bat;
+        if (Kind == Kind.Bat) return by;
+        return kind == Kind ? hp : this.hp + by;
+    }
+    public static Enemy Make(Kind Kind)
+    {
+        count++;
+        return new Enemy { Kind = Kind, hp = Kind == Kind.Bat ? 1 : 2 };
+    }
+    public int Hidden(int hp) => this.hp + hp + Seen(hp);
+    int Seen(int Seen) => Seen * 2;
+    public static int Count() => count;
+    // The same type sees what is not public, also in another object.
+    public bool IsLike(Enemy other) => other.hp == hp && other.Seen(1) == Seen(1);
+}
+
+static class Rooms
+{
+    static int Beside(bool isOpen, List<int> all)
+    {
+        if (isOpen)
+        {
+            var size = 3;
+            return size;
+        }
+        else
+        {
+            var size = 4;
+            _ = size;
+        }
+        for (var i = 0; i < 3; i++) { }
+        for (var i = 0L; i < 3; i++) { }
+        foreach (var one in all) _ = one;
+        foreach (var one in all) { var size = one; _ = size; }
+        while (all.FirstOrNull(one => one > 3) is { } found) return found;
+        while (all.FirstOrNull(one => one > 4) is { } found) return found;
+        return 0;
+    }
+
+    static int Lambdas(List<int> all, int one)
+    {
+        var count = all.Where(one => one > 3).Select(one => one * 2).Count;
+        var sum = all.Sum(n => all.Where(m => m > n).Sum(m => m + one));
+        List<int?> holes = [1, null];
+        var some = holes.Sum(hole => hole is { } there ? there : 0) + holes.Sum(hole => hole is { } there ? there : 1);
+        return count + sum + some;
+    }
+
+    static int Sections(int n, int? maybe)
+    {
+        switch (n)
+        {
+            case 1:
+                var first = n;
+                return first;
+            case 2:
+                var second = n + 1;
+                return second;
+            default: break;
+        }
+        // What a condition gives a name is there behind the statement too.
+        if (maybe is not { } known) return 3;
+        if (n > 4) return known;
+        var isThere = maybe is { } again && again > 3;
+        return isThere ? known + 1 : known;
+    }
+
+    static int Loops(List<int> all)
+    {
+        var sum = 0;
+    all: foreach (var a in all) foreach (var b in all)
+        {
+            if (a == b) continue all;
+            if (a > 5) break all;
+            sum += b;
+        }
+    down: while (sum > 3)
+        {
+            sum--;
+            if (sum == 7) break down;
+        }
+        return sum;
+    }
+
+    static int Types(Enemy enemy) => enemy.Kind == Kind.Bat ? Enemy.Count() : enemy.Random.Seed;
+}
+
+static class Reading
+{
+    // The names of parameters may differ from those of the interface, and an object goes where its interface stands.
+    static int Of(IActor actor) => actor.Act(by: 3);
+    static int All() => Of(new Enemy { }) + new Enemy { }.Act(4) + Enemy.Make(Kind.Bat).Hidden(3);
+}

@@ -14,8 +14,7 @@ namespace Live;
 class Session
 {
     Binder binder = new Binder { };
-    // Each file by its number. One that is gone is an empty file without a path.
-    List<SourceFile> sources = [];
+    // Each file by its number. One that is gone is an empty file.
     List<Parsed> files = [];
     Dictionary<string, int> numbers = [];
     // Each function by its number, as it went through Emit, and what came out.
@@ -23,11 +22,12 @@ class Session
     List<Routine> routines = [];
     Module? has = null; // what the VM has
 
-    // `now` is all files of the program, those that have not changed among them. The bytes say what has to become different in the VM; they fit
-    // to one that has taken all bytes before them.
-    public Answer Update(List<SourceFile> now)
+    // `changed` is every file that is new or says something else now, all of them at first, and `gone` the paths of those that are not there any
+    // more. The bytes say what has to become different in the VM; they fit to one that has taken all bytes before them.
+    public Answer Update(List<SourceFile> changed, List<string> gone)
     {
-        Read(now);
+        foreach (var source in changed) Read(source);
+        foreach (var path in gone) Read(new SourceFile(path, "", false));
         switch (binder.Bind(files))
         {
             case Refused refused: return refused;
@@ -40,29 +40,17 @@ class Session
         throw new Exception("neither a program nor refused");
     }
 
-    void Read(List<SourceFile> now)
+    void Read(SourceFile source)
     {
-        HashSet<string> there = [];
-        foreach (var source in now)
+        var number = numbers.GetOrNull(source.Path) ?? files.Count;
+        var parsed = Parser.Parse(number, source);
+        if (number < files.Count)
         {
-            there.Add(source.Path);
-            if (numbers.GetOrNull(source.Path) is { } number) Put(number, source);
-            else
-            {
-                numbers[source.Path] = sources.Count;
-                sources.Add(source);
-                files.Add(Parser.Parse(files.Count, source));
-            }
+            files[number] = parsed;
+            return;
         }
-        foreach (var (path, number) in numbers.Pairs())
-            if (!there.Contains(path)) Put(number, new SourceFile("", "", false));
-    }
-
-    void Put(int number, SourceFile source)
-    {
-        if (sources[number] == source) return;
-        sources[number] = source;
-        files[number] = Parser.Parse(number, source);
+        numbers[source.Path] = number;
+        files.Add(parsed);
     }
 
     Module Emitted(Program program)
