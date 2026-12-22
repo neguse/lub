@@ -6,7 +6,6 @@ using Il;
 using Layers;
 using Pack;
 using Parse;
-using Reload;
 
 namespace Live;
 
@@ -82,7 +81,6 @@ class Session
             Functions = Others(old.Functions.Count, now.Functions.Count, i => old.Functions[i] == now.Functions[i]),
             Homes = Others(old.Homes.Count, now.Homes.Count, i => old.Homes[i] == now.Homes[i]),
             Externals = Others(old.Externals.Count, now.Externals.Count, i => old.Externals[i] == now.Externals[i]),
-            Plan = Planner.Plan(old, now),
         }
         : new Patch
         {
@@ -93,7 +91,6 @@ class Session
             Functions = Others(0, now.Functions.Count, i => false),
             Homes = Others(0, now.Homes.Count, i => false),
             Externals = Others(0, now.Externals.Count, i => false),
-            Plan = null,
         };
 
     // The numbers that are new or that stand for something else now.

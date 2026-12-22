@@ -149,6 +149,10 @@ static class Use
 
     static Attack Swing(Random random) => random.Next(2) == 0 ? new Miss() : new Hit(3, Element.Fire, "sword");
 
+    // What is left out has the value behind the =
+    static Hit Cast(int power, Element element = Element.Fire, Element? weak = Element.Water, string? by = null, Event? before = null) =>
+        new Hit(before == null ? power : power + 1, weak ?? element, by);
+
     static void Play()
     {
         var knight = new Knight { Title = "Sir", Hp = 12 };
@@ -160,6 +164,7 @@ static class Use
         happened = "rest";
         Attack swing = Swing(new Random { Seed = 1 });
         happened = swing;
+        happened = Cast(4).Damage + Cast(4, by: "wand", before: happened).Damage;
         if (Range([3, 1, 2]) is { } range) Console.WriteLine($"{range.Low} {range.High}");
         var (first, _) = Range([5]) ?? (0, 0);
         Console.WriteLine($"{Lengths().Most}");

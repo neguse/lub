@@ -915,7 +915,7 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 | `ConditionalExpression` | 一部 | 両側の型が 1 つに決まらないとき、置く所の型になる [11](language.md#11-型の推論) |
 | `ImplicitThrow` | 一部 | `throw` の側は型を持たない [11](language.md#11-型の推論) |
 | `Deconstruction` | 一部 | タプルを `var (a, b)` で受ける [5.5](language.md#55-タプル) |
-| `ImplicitEnumeration` | 入らない | `0` は `enum` にならない [6.5](language.md#65-enum) |
+| `ImplicitEnumeration` | 一部 | 省いた引数に、C# が `enum` の最初の名前を入れるときだけ [7.2](language.md#72-メソッド)。`0` は `enum` にならない [6.5](language.md#65-enum) |
 | `ImplicitDynamic` | 入らない | `dynamic` はない |
 | `ImplicitUserDefined` | 入らない | 変えるメソッドを書く [10](language.md#10-変換) |
 | `MethodGroup` | 入らない | `x => F(x)` と書く [5.6](language.md#56-func) |
@@ -935,10 +935,10 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 | ConversionKind | 印 | TinyC# |
 | --- | --- | --- |
 | `ExplicitNumeric` | 一部 | 数どうしの `(int)x` [10](language.md#10-変換) |
-| `ExplicitNullable` | 入らない | `x is { } v` か `??` で取り出す [5.3](language.md#53-t) |
+| `ExplicitNullable` | 一部 | 省いた `K?` の引数に、C# が `enum` の既定値を入れるときだけ [7.2](language.md#72-メソッド)。取り出すのは `x is { } v` か `??` [5.3](language.md#53-t) |
 | `ExplicitTupleLiteral` | 入らない | 部品を 1 つずつ変える [10](language.md#10-変換) |
 | `ExplicitTuple` | 入らない | 部品を 1 つずつ変える [10](language.md#10-変換) |
-| `ExplicitEnumeration` | 入らない | `enum` と数は変わらない [6.5](language.md#65-enum) |
+| `ExplicitEnumeration` | 一部 | 省いた引数に、C# が `enum` のほかの名前を入れるときだけ [7.2](language.md#72-メソッド)。書いて変えることはない [6.5](language.md#65-enum) |
 | `ExplicitReference` | 入らない | `union` を `is` で調べる [13](language.md#13-パターンと-switch) |
 | `Unboxing` | 入らない | `object` はない。`union` [6.4](language.md#64-union) |
 | `ExplicitDynamic` | 入らない | `dynamic` はない |
@@ -1082,7 +1082,7 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 | `BaseReference` | 入らない | 継承はない [6.1](language.md#61-class) |
 | `ConditionalAccess` | 入らない | `if (x is { } v)` [5.3](language.md#53-t) |
 | `ConditionalReceiver` | 入らない | `if (x is { } v)` [5.3](language.md#53-t) |
-| `DefaultExpression` | 入らない | 値を書く [20](language.md#20-c-から無くしたものとその代わり) |
+| `DefaultExpression` | 一部 | 省いた引数に、C# が既定値の `null` を入れるときだけ [7.2](language.md#72-メソッド)。`default` は書けない [20](language.md#20-c-から無くしたものとその代わり) |
 | `NewT` | 入らない | 作るラムダ式を渡す [6.7](language.md#67-型引数) |
 | `AnonymousObjectCreationExpression` | 入らない | `record struct` に名前を付ける [6.3](language.md#63-record-struct) |
 | `AnonymousPropertyDeclaration` | 入らない | `record struct` に名前を付ける [6.3](language.md#63-record-struct) |

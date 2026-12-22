@@ -22,7 +22,8 @@ class Numbers<K> : IBox<int>, IBox2<K>
 interface IBox2<T> { T Same(T one); }
 
 record struct Nothing();
-record struct Cell(int X, int Y = 2, string? Name = null, Kind Kind = Kind.Slime, float Size = 1);
+record struct Cell(int X, int Y = 2, string Name = "", float Size = 1);
+record struct Look(int X, string? Name = null, Kind Kind = Kind.Slime);
 // Around a list, a class or a union a value can hold itself.
 record struct Leaf(List<Leaf> Below, Node? Up, Tree Around);
 class Node { public Leaf? Leaf = null; public Node? Next = null; }
@@ -63,15 +64,17 @@ static class Use
     static readonly List<Kind> kinds = [Kind.Bat];
     static int score = Lives;
 
-    static int Many(int a, int b = Lives, long c = 4, string d = Title, Kind e = Kind.Slime, int? f = null, float g = 'a', byte h = 7) => a + b;
+    static int Many(int a, int b = Lives, long c = 4, string d = Title, float g = 'a', byte h = 7) => a + b;
+    static int Few(int a, Kind kind = Kind.Slime, int? most = null) => a;
 
     static void Calls(List<int> all, Both both, Money money)
     {
         _ = Many(1);
         _ = Many(1, 2, 3);
         _ = Many(1, c: 3, b: 2);
-        _ = Many(b: 1, a: 2, f: 4, h: 8);
-        _ = Many(1, e: Kind.Bat, d: "other");
+        _ = Many(b: 1, a: 2, g: 4, h: 8);
+        _ = Many(1, d: "other");
+        _ = Few(1, most: 3, kind: Kind.Bat) + Few(2, Kind.Slime, null) + new Look(1, "a", Kind.Bat).X;
         _ = all.Total() + all.Last() + More.Total(all) + all.Select(one => $"{one}").Last().Utf8().Count;
         Both? none = null;
         _ = both.IsThere() || none.IsThere();
