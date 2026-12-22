@@ -155,7 +155,7 @@ scripts/gen-api.sh --check   # 生成物が engine の宣言に追いついて�
 - `tests/golden/` — 描画テスト (`tests/cs/` の一部) の正解画像
 - `tests/c/` — C 内部モジュールの単体テスト (CMake の `lub_*_smoke` ターゲット)
 - `tests/vm/` — ホットリロード・プロジェクト監視・拡張など player 周りの結合テスト
-- `tests/dotnet/` — engine との結びのテスト。`Values` はどの種類の値も engine に渡して受け取り、`Small` は絵、文字、音、入力を 1 つずつ使うゲーム、`Layout` は struct の並びが C と .NET で同じことを確かめる
+- `tests/dotnet/` — engine との結びのテスト。`Values` はどの種類の値も engine に渡して受け取り、`Small` は絵、文字、音、入力を 1 つずつ使うゲーム、`Lubx` は `cs-lib/lubx` の全部を 1 度ずつ使い、`Layout` は struct の並びが C と .NET で同じことを確かめる
 - `tests/cmake/` — 外部 CMake 組み込みの検証
 - `tests/tcs*/` — tcs 自身のテスト。`scripts/tcs-test.sh` で動かす ([docs/tcs/design.md](tcs/design.md) の 9 章)
 - `tests/lub-test/` — テストを走らせるランナー
