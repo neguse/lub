@@ -19,20 +19,15 @@ static void update(Origin *origin, Player *player) {
 
 static void nothing(Origin *origin) { (void)origin; }
 
-static Origin *open_linked(const RunOptions *options, const char **game) {
-  static Origin origin = {update, nothing, false};
+static Origin *open_linked(const RunOptions *options, const char **name) {
+  static Origin origin = {update, nothing, NULL, false};
+  (void)name;
   if (options->word_count || options->out || options->extension_count) {
     SDL_Log("lub: this is one game: it takes neither a project nor -o and "
             "--extension");
     return NULL;
   }
-  int32_t count;
-  const TcsGame *games = tcs_games(&tcs_program, &count);
-  *game = options->entry ? options->entry : count ? games[0].name : "";
-  if (count == 1 || options->entry)
-    return &origin;
-  SDL_Log("lub: the program has %d games; --entry says which one", (int)count);
-  return NULL;
+  return &origin;
 }
 
 SDL_AppResult SDL_AppInit(void **state, int argc, char **argv) {

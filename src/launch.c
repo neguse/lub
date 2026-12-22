@@ -1,10 +1,10 @@
 // What the command line of the player asks for (include/lub/lub_player.h): to
 // run a program, to check, edit or export one.
-#include "launch.h"
 #include "api_internal.h"
-#include "csproj.h"
+#include "debug.h"
 #include "extension.h"
 #include "files.h"
+#include "opened.h"
 #include "path_util.h"
 #include "player_args.h"
 #include "run.h"
@@ -15,11 +15,6 @@
 #include <lub/lub_player.h>
 #include <stdlib.h>
 #include <string.h>
-
-static bool ends_with(const char *path, const char *end) {
-  size_t size = strlen(path), of = strlen(end);
-  return size >= of && SDL_strcasecmp(path + size - of, end) == 0;
-}
 
 static bool is_file(const char *path) {
   SDL_PathInfo info;
@@ -37,8 +32,8 @@ static void print_usage(void) {
       "-o <dir>\n"
       "\n"
       "options:\n"
-      "  --entry CLASS              the class of the game, when it is not "
-      "named as the file\n"
+      "  --entry CLASS              the class of the game, when the program "
+      "has several\n"
       "  --backend B[:D]            draw with backend B on device D (no D = "
       "the GPU),\n"
       "                             over the Backend of App.Config\n"
@@ -136,7 +131,7 @@ static const char *find_beside(void) {
 
 // A name that is no path is a sample: samples/<name>/<Entry>.csproj.
 static const char *find_sample(const char *word) {
-  if (ends_with(word, ".csproj") || ends_with(word, ".tcsb") ||
+  if (path_ends_with(word, ".csproj") || path_ends_with(word, ".tcsb") ||
       strpbrk(word, "/\\"))
     return word;
   char dir[512];
@@ -150,7 +145,7 @@ static const char *find_sample(const char *word) {
   return path ? path : word;
 }
 
-const char *launch_program(const char *word) {
+static const char *find_program(const char *word) {
   return word ? find_sample(word) : find_beside();
 }
 
@@ -160,7 +155,7 @@ const char *launch_program(const char *word) {
 static void place(RunOptions *options, const char *path) {
   char root[FILES_PATH_MAX], csproj[FILES_PATH_MAX];
   files_project_dir(path, root, sizeof root);
-  if (ends_with(path, ".csproj")) {
+  if (path_ends_with(path, ".csproj")) {
     files_from_cwd(path, csproj, sizeof csproj);
   } else {
     char name[256];
@@ -173,39 +168,18 @@ static void place(RunOptions *options, const char *path) {
   options->host.project = lub_str_c(SDL_strdup(csproj));
 }
 
-Origin *launch_origin(const char *path) {
-  char whole[FILES_PATH_MAX];
-  files_from_cwd(path, whole, sizeof whole);
-  if (ends_with(path, ".csproj")) {
-#ifdef LUB_HAS_COMPILER
-    return live_open(whole);
-#else
-    SDL_Log("lub: %s: this lub can not compile, so it runs only a .tcsb", path);
-    return NULL;
-#endif
-  }
-  size_t size;
-  uint8_t *bytes = (uint8_t *)SDL_LoadFile(whole, &size);
-  if (!bytes) {
-    SDL_Log("lub: %s: %s", path, SDL_GetError());
-    return NULL;
-  }
-  Origin *origin = module_open(path, bytes, size);
-  SDL_free(bytes);
-  return origin;
-}
-
-static Origin *open_program(const RunOptions *options, const char **game) {
-  const char *path = options->words[0];
-  static char name[256];
-  path_basename_noext(path, name, sizeof name);
-  *game = options->entry ? options->entry : name;
-  return launch_origin(path);
+static Origin *open_program(const RunOptions *options, const char **name) {
+  static char given[256];
+  char path[FILES_PATH_MAX];
+  path_basename_noext(options->words[0], given, sizeof given);
+  *name = given;
+  files_from_cwd(options->words[0], path, sizeof path);
+  return origin_of(path);
 }
 
 static SDL_AppResult launch_run(RunOptions *options) {
-  static const RunKind kind = {open_program, NULL, NULL};
-  options->words[0] = launch_program(options->words[0]);
+  static const RunKind kind = {open_program, &opened_apps, &debug_hooks};
+  options->words[0] = find_program(options->words[0]);
   if (!options->words[0] || options->word_count > 1) {
     print_usage();
     return SDL_APP_FAILURE;
