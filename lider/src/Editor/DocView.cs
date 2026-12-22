@@ -372,7 +372,7 @@ class DocView
         var (l1, c1) = ResolvePixelPosition(x, y);
         var l2 = msLine;
         var c2 = msCol;
-        if (EditorCore.Ctrl)
+        if (EditorCore.Mods.Ctrl)
         {
             if (l1 > l2)
             {
@@ -441,7 +441,7 @@ class DocView
         if (!HoveringGutter)
             return false;
         var line = ResolvePixelPosition(x, y).Line;
-        if (EditorCore.Shift)
+        if (EditorCore.Mods.Shift)
         {
             var (sline, _, sline2, _) = Doc.GetSelection(true);
             if (line > sline)

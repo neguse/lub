@@ -187,24 +187,19 @@ static class EditorHost
         Key.Down => "down",
         Key.Up => "up",
         Key.KeypadEnter => "keypad enter",
-        Key.LeftCtrl => "left ctrl",
-        Key.LeftShift => "left shift",
-        Key.LeftAlt => "left alt",
-        Key.LeftSuper => "left gui",
-        Key.RightCtrl => "right ctrl",
-        Key.RightShift => "right shift",
-        Key.RightAlt => "right alt",
-        Key.RightSuper => "right gui",
         _ => null,
     };
 
     // Runs a command of the editor by name (false if the editor has none of this name, or it does not apply)
     public static bool Run(string name) => EditorCommands.Find(name) is { } command && Commands.Run(command);
 
-    // A key was pressed or released, with only the commands of the editor
-    public static void EditorKey(Key key, bool down)
+    // These modifier keys are held now
+    public static void SetMods(Mods mods)
     {
-        OnKey(key, down, 0, name => Run(name));
+        // Ctrl ends the composition, so that commands such as saving find its text in the doc
+        if (mods.Ctrl && !EditorCore.Mods.Ctrl)
+            Ime.Commit();
+        EditorCore.Mods = mods;
     }
 
     // A key was pressed or released. Goes through the keymap immediately: run runs the command of a name (Run for those of the editor), and tells whether it applied
@@ -214,8 +209,7 @@ static class EditorHost
             return;
         if (!down)
         {
-            Ime.Release(name);
-            EditorCore.KeyReleased(name);
+            EditorCore.KeyReleased();
         }
         else if (Ime.Key(name))
         {
@@ -404,7 +398,7 @@ static class EditorHost
         EditorCore.PressX = x;
         EditorCore.PressY = y;
         if (!view.OnMousePressed(x, y, pressClicks))
-            _ = Keymap.OnMousePressed(pressClicks, run);
+            _ = EditorCore.Keymap.Perform(EditorCore.Mods.Stroke($"{(pressClicks - 1) % 3 + 1}lclick"), run);
         EditorCore.Redraw = true;
     }
 

@@ -166,13 +166,14 @@ class LiderTest
     public Osk Keyboard() => lider.Keyboard;
     // The command that waits for a new key
     public string? KeyFor() => lider.Search.KeyFor();
-    public string StrokeOf(string command) => Keymap.StrokeOf(command);
-    public string ShownStrokeOf(string command) => Keymap.ShownOf(command);
-    public string CommandsOf(string stroke) => Keymap.CommandsOf(stroke);
+    public Mods HeldMods() => EditorCore.Mods;
+    public string StrokeOf(string command) => EditorCore.Keymap.StrokeOf(command);
+    public string ShownStrokeOf(string command) => EditorCore.Keymap.ShownOf(command);
+    public string CommandsOf(string stroke) => EditorCore.Keymap.CommandsOf(stroke);
     // The lines of the key file
-    public string KeyFile() => Keymap.Lines().Select(line => $"{line}\n").Join("");
-    public void LoadKeyFile(string text) => Keymap.Load(text);
-    public void ResetKeys() => Keymap.Reset();
+    public string KeyFile() => EditorCore.Keymap.Lines().Select(line => $"{line}\n").Join("");
+    public void LoadKeyFile(string text) => EditorCore.Keymap.Load(text);
+    public void ResetKeys() => EditorCore.Keymap.Reset();
 
     // ---- The inspector and the marks of instances
 

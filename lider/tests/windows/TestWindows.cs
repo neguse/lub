@@ -156,11 +156,11 @@ class TestWindows : IGame
         Test.Check(w.Windows().Count == 0 || w.FocusWindow != null, "closing a closed window broke the focus");
 
         w.SetMods(KeyMods.Alt);
-        Test.Check(w.Alt, "Alt is not tracked");
+        Test.Check(lider.HeldMods().Alt, "Alt is not tracked");
         w.FocusTo(new Window { Content = new GameView { } });
         w.SetMods(0);
         w.FocusCode();
-        Test.Check(!w.Alt, "Alt stayed down after it was released while hidden");
+        Test.Check(!lider.HeldMods().Alt, "Alt stayed down after it was released while hidden");
 
         Test.Near(Space.FollowX(0, 0.5f, 0.3f, 1), 0, "a visible window moved the view");
         Test.Near(Space.FollowX(0, 2, 0.3f, 1), 1.3f, "the view did not go right to the window");

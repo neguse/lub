@@ -394,7 +394,7 @@ class Lider : IGame
 
     // Whether the key moves focus between the game and Code. Before the editor is started, the table cannot be looked up, so it is F1
     static bool LeavesGame(Key key, int plain) =>
-        Document.Booted ? EditorHost.NameOf(key, plain) is { } name && Keymap.Binds(name, "focus:game") : key == Key.F1;
+        Document.Booted ? EditorHost.NameOf(key, plain) is { } name && EditorCore.Keymap.Binds(EditorCore.Mods.Stroke(name), "focus:game") : key == Key.F1;
 
     public void MouseDown(MouseDownEvent mouse)
     {
@@ -496,9 +496,9 @@ class Lider : IGame
         else if (grab.Holding() && lastEye == null)
             grab.Zoom(notches);
         // On a panel, scroll; with Ctrl held, change the field of view to zoom in
-        else if (!w.Ctrl && InspectAt(ray) != null)
+        else if (!EditorCore.Mods.Ctrl && InspectAt(ray) != null)
             InspectBoard.Scroll -= notches * 3;
-        else if (!w.Ctrl && lastEye == null && WindowAt(w, ray) is { } hit)
+        else if (!EditorCore.Mods.Ctrl && lastEye == null && WindowAt(w, ray) is { } hit)
             EditorHost.Scroll(hit.Window.Code().ViewId(), notches);
         else
             fov = Math.Max(15, Math.Min(90, fov - notches * 4));
@@ -531,7 +531,7 @@ class Lider : IGame
         // The key that moves focus to the game works even while search is shown (search is closed)
         if (LeavesGame(key, pressedKey.Plain))
             return false;
-        if (key == Key.Escape || (w.Ctrl && key == Key.P))
+        if (key == Key.Escape || (EditorCore.Mods.Ctrl && key == Key.P))
             Search.Cancel(w);
         else if (key == Key.Enter)
             Search.Commit(w);
@@ -541,7 +541,7 @@ class Lider : IGame
             Search.Move(w, 1);
         else if (key == Key.Backspace)
             Search.Backspace(w);
-        else if (!w.Ctrl && pressedKey.Typed != 0)
+        else if (!EditorCore.Mods.Ctrl && pressedKey.Typed != 0)
             Search.Type(w, Texts.CharOf(pressedKey.Typed));
         return true;
     }
@@ -625,7 +625,7 @@ class Lider : IGame
     const float OutlineW = 0.004f;
     const float OutlinePad = 0.02f;
 
-    public bool ScreensLit() => Work is { } work && (HeldScreen != null || (work.Alt && !work.OnGame() && LiderShown()));
+    public bool ScreensLit() => Work is { } work && (HeldScreen != null || (EditorCore.Mods.Alt && !work.OnGame() && LiderShown()));
 
     // Factor that turns a length on the surface into the same apparent length at radius Space.R
     static float Apparent(Screen screen)
@@ -1046,7 +1046,7 @@ class Lider : IGame
                 return true;
             case LiderCommand.SetKey: Search.Ask(w, "key を変える命令", AskedName.Command); return true;
             case LiderCommand.ResetKeys:
-                Keymap.Reset();
+                EditorCore.Keymap.Reset();
                 SaveKeys();
                 return true;
             case LiderCommand.ToggleKeyboard: Keyboard.Shown = !Keyboard.Shown; return true;
@@ -2572,20 +2572,20 @@ class Lider : IGame
         keysLoaded = true;
         if (file.Text is not { } text)
             return;
-        Keymap.Load(text);
+        EditorCore.Keymap.Load(text);
         // At least one key that brings focus back from the game is always needed
-        if (Keymap.StrokeOf("focus:game") == "")
-            Keymap.Bind("f1", "focus:game");
+        if (EditorCore.Keymap.StrokeOf("focus:game") == "")
+            EditorCore.Keymap.Bind("f1", "focus:game");
     }
 
     static void SaveKeys()
     {
-        _ = Io.SaveText(KeysPath, $"{Keymap.Lines().Join("\n")}\n");
+        _ = Io.SaveText(KeysPath, $"{EditorCore.Keymap.Lines().Join("\n")}\n");
     }
 
     static string KeyPrompt(string name)
     {
-        var now = Keymap.ShownOf(name);
+        var now = EditorCore.Keymap.ShownOf(name);
         return $"{name} の key を押す (今は {(now != "" ? now : "無し")}。Esc でやめる)";
     }
 
@@ -2597,19 +2597,19 @@ class Lider : IGame
             Search.Cancel(w);
             return;
         }
-        var stroke = Keymap.Stroke(key);
+        var stroke = EditorCore.Mods.Stroke(key);
         if (!Keymap.Assignable(stroke))
         {
             Search.Prompt = $"{Keymap.Shown(stroke)} は割り当てられない (Ctrl か Alt を付けた key か、F key)";
             return;
         }
         // Do not let other commands take the key that brings focus back from the game
-        if (command != "focus:game" && Keymap.Binds(key, "focus:game"))
+        if (command != "focus:game" && EditorCore.Keymap.Binds(stroke, "focus:game"))
         {
             Search.Prompt = $"{Keymap.Shown(stroke)} は focus:game の key なので割り当てられない";
             return;
         }
-        Keymap.Bind(stroke, command);
+        EditorCore.Keymap.Bind(stroke, command);
         SaveKeys();
         Search.Cancel(w);
     }

@@ -241,7 +241,7 @@ static class HintRules
         var last = "";
         foreach (var name in names)
         {
-            var shown = Keymap.ShownOf(name);
+            var shown = EditorCore.Keymap.ShownOf(name);
             if (shown == "")
                 continue;
             var parts = shown.SplitBy("+");

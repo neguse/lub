@@ -390,7 +390,7 @@ class Search
     {
         foreach (var command in Commands)
         {
-            var stroke = Keymap.ShownOf(command.Name);
+            var stroke = EditorCore.Keymap.ShownOf(command.Name);
             Rank(new SearchItem { Text = command.Name, Where = $"{command.Label}{(stroke != "" ? $"  [{stroke}]" : "")}", Command = command.Name }, scores, query);
         }
     }

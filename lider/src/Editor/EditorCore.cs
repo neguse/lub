@@ -30,11 +30,8 @@ static class EditorCore
     // Size of things newly opened by the command view and others (the last drawn size)
     public static float RootW = 800;
     public static float RootH = 600;
-    // Modifier keys held down
-    public static bool Ctrl = false;
-    public static bool Shift = false;
-    public static bool Alt = false;
-    public static bool AltGr = false;
+    public static readonly Keymap Keymap = new Keymap { };
+    public static Mods Mods = new Mods(false, false, false);
     // Where the button was pressed last (px within the view), for the commands of the mouse
     public static float PressX = 0;
     public static float PressY = 0;
@@ -58,7 +55,6 @@ static class EditorCore
         Booted = true;
         Command.View.Metrics = Metrics;
         Paths.Init();
-        Keymap.Init();
     }
 
     public static void Error(string message)
@@ -167,19 +163,14 @@ static class EditorCore
     // A key was pressed. run runs the command of a name, and tells whether it applied
     public static void KeyPressed(string key, Func<string, bool> run)
     {
-        DidKeymap = false;
         // If there is composing text, the key is used for the composition
-        if (ImeEditing)
-            _ = Keymap.TrackModifier(key, true);
-        else
-            DidKeymap = Keymap.OnKeyPressed(key, run);
+        DidKeymap = !ImeEditing && Keymap.Perform(Mods.Stroke(key), run);
         Redraw = true;
         UpdateViews();
     }
 
-    public static void KeyReleased(string key)
+    public static void KeyReleased()
     {
-        Keymap.OnKeyReleased(key);
         DidKeymap = false;
         Redraw = true;
         UpdateViews();

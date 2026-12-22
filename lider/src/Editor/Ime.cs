@@ -21,8 +21,6 @@ static class Ime
     public static bool Composing = false;
     static string? dict = null;
     static bool opened = false;
-    static bool ctrl = false;
-    static bool shift = false;
 
     // Position of the composing text (where the candidate box goes)
     public static float LocX = 0;
@@ -248,7 +246,7 @@ static class Ime
         else if (k == "left" || k == "right")
         {
             var dir = k == "left" ? -1 : 1;
-            if (shift)
+            if (EditorCore.Mods.Shift)
                 Jamo.Resize(dir, NBest);
             else
                 Jamo.SetFocus(Math.Max(0, Math.Min(f + dir, Jamo.ClauseCount() - 1)));
@@ -286,18 +284,7 @@ static class Ime
     // A key was pressed. true if the IME used the key (it is not passed to the editor)
     public static bool Key(string k)
     {
-        if (k == "left ctrl" || k == "right ctrl")
-        {
-            ctrl = true;
-            Commit();
-            return false;
-        }
-        if (k == "left shift" || k == "right shift")
-        {
-            shift = true;
-            return false;
-        }
-        if (k == "space" && ctrl)
+        if (k == "space" && EditorCore.Mods.Ctrl)
         {
             Toggle();
             return true;
@@ -314,14 +301,6 @@ static class Ime
         if (!Jamo.Converting())
             return KeyInput(k);
         return KeyConverting(k);
-    }
-
-    public static void Release(string k)
-    {
-        if (k == "left ctrl" || k == "right ctrl")
-            ctrl = false;
-        if (k == "left shift" || k == "right shift")
-            shift = false;
     }
 
     // Characters that start conversion (letters, digits, and symbols in the romaji table)
