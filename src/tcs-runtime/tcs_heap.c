@@ -1,0 +1,932 @@
+#include "tcs_heap.h"
+
+#include "utf8/tcs_utf8.h"
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+enum {
+  FIRST_CHUNK = 256 * 1024,
+  MOST_CHUNK = 8 * 1024 * 1024,
+  KEPT_CHUNKS = 4 * 1024 * 1024, // what the next call finds ready, at most
+  LARGE = 32 * 1024,             // from here on a thing has memory of its own
+  PAGE = 32 * 1024,
+  LEAST_ENOUGH = 1024 * 1024,
+  POISON = 0xA5
+};
+
+struct TcsChunk {
+  TcsChunk *next;
+  size_t size;
+  uint64_t bytes[];
+};
+
+struct TcsLarge {
+  TcsLarge *next;
+  size_t size;
+  TcsBlock block;
+};
+
+// Cells of one size, one behind the other. A cell that is free has no flags.
+struct TcsPage {
+  TcsPage *next;
+  uint32_t cell, count;
+  uint64_t cells[];
+};
+
+// The collector itself has run out of memory half way: there is nothing to go
+// back to.
+TCS_COLD static void die(void) {
+  fputs("tcs: out of memory\n", stderr);
+  abort();
+}
+
+static void *grown(void *array, int32_t *space, size_t item) {
+  *space = *space ? *space * 2 : 256;
+  array = realloc(array, (size_t)*space * item);
+  if (!array)
+    die();
+  return array;
+}
+
+// ---- New things
+
+static size_t whole_size(size_t size) {
+  return (sizeof(TcsBlock) + size + 7) & ~(size_t)7;
+}
+
+static bool next_chunk(TcsHeap *heap) {
+  TcsChunk *chunk = heap->chunk ? heap->chunk->next : heap->chunks;
+  if (!chunk) {
+    size_t size = heap->new_in_full / 4;
+    if (size < FIRST_CHUNK)
+      size = FIRST_CHUNK;
+    if (size > MOST_CHUNK)
+      size = MOST_CHUNK;
+    chunk = malloc(sizeof(TcsChunk) + size);
+    if (!chunk)
+      return false;
+    chunk->next = NULL;
+    chunk->size = size;
+    if (heap->chunk)
+      heap->chunk->next = chunk;
+    else
+      heap->chunks = chunk;
+  }
+  if (heap->chunk)
+    heap->new_in_full += (size_t)(heap->room - (char *)heap->chunk->bytes);
+  heap->chunk = chunk;
+  heap->room = (char *)chunk->bytes;
+  heap->room_end = heap->room + chunk->size;
+  return true;
+}
+
+static size_t new_bytes(const TcsHeap *heap) {
+  return heap->new_in_full +
+         (heap->chunk ? (size_t)(heap->room - (char *)heap->chunk->bytes) : 0);
+}
+
+static TcsBlock *new_large(size_t whole) {
+  TcsLarge *large = malloc(offsetof(TcsLarge, block) + whole);
+  if (!large)
+    return NULL;
+  large->size = whole;
+  return &large->block;
+}
+
+static TcsLarge *large_of(TcsBlock *block) {
+  return (TcsLarge *)(void *)((char *)block - offsetof(TcsLarge, block));
+}
+
+TCS_COLD void *tcs_take_slowly(TcsHeap *heap, const TcsType *type,
+                               size_t size) {
+  if (size > (size_t)PTRDIFF_MAX - 64)
+    tcs_stop(heap, "out of memory");
+  size_t whole = whole_size(size);
+  if (heap->new_most && new_bytes(heap) + whole > heap->new_most)
+    tcs_stop(heap, "out of memory");
+  if (whole < LARGE) {
+    if (!next_chunk(heap))
+      tcs_stop(heap, "out of memory");
+    return tcs_take(heap, type, size);
+  }
+  TcsBlock *block = new_large(whole);
+  if (!block)
+    tcs_stop(heap, "out of memory");
+  block->of.type = type;
+  block->id = 0;
+  block->flags = TCS_LARGE;
+  large_of(block)->next = heap->new_large;
+  heap->new_large = large_of(block);
+  heap->new_in_full += whole;
+  return block + 1;
+}
+
+// ---- Old things
+
+static TcsBlock *cell_at(TcsPage *page, uint32_t at) {
+  return (TcsBlock *)(void *)((char *)page->cells + (size_t)at * page->cell);
+}
+
+static bool new_page(TcsHeap *heap, int32_t kind) {
+  TcsPage *page = malloc(PAGE);
+  if (!page)
+    return false;
+  page->cell = (uint32_t)(kind + 1) * TCS_CELL;
+  page->count = (uint32_t)((PAGE - sizeof(TcsPage)) / page->cell);
+  page->next = heap->pages[kind];
+  heap->pages[kind] = page;
+  for (uint32_t i = page->count; i-- > 0;) {
+    TcsBlock *cell = cell_at(page, i);
+    cell->flags = 0;
+    cell->of.moved = heap->free_cells[kind];
+    heap->free_cells[kind] = cell;
+  }
+  return true;
+}
+
+void *tcs_take_old(TcsHeap *heap, const TcsType *type, size_t size,
+                   uint32_t flags) {
+  if (size > (size_t)PTRDIFF_MAX - 64)
+    return NULL;
+  size_t whole = whole_size(size);
+  TcsBlock *block;
+  if (whole <= TCS_CELL * TCS_CELL_SIZES) {
+    int32_t kind = (int32_t)((whole - 1) / TCS_CELL);
+    if (!heap->free_cells[kind] && !new_page(heap, kind))
+      return NULL;
+    block = heap->free_cells[kind];
+    heap->free_cells[kind] = block->of.moved;
+    whole = (size_t)(kind + 1) * TCS_CELL;
+    block->flags = TCS_OLD | flags;
+  } else {
+    block = new_large(whole);
+    if (!block)
+      return NULL;
+    large_of(block)->next = heap->old_large;
+    heap->old_large = large_of(block);
+    block->flags = TCS_OLD | TCS_LARGE | flags;
+  }
+  block->of.type = type;
+  block->id = 0;
+  heap->old_added += whole;
+  heap->memory.old_bytes += whole;
+  heap->memory.old_blocks++;
+  return block + 1;
+}
+
+// ---- Collecting. Both walks, the one that copies what is new and the one that
+// marks what is old, follow the same pointers.
+
+typedef enum Walk { COPY, MARK } Walk;
+
+static void look_into(TcsHeap *heap, TcsBlock *block) {
+  if (heap->pending_count == heap->pending_space)
+    heap->pending =
+        grown(heap->pending, &heap->pending_space, sizeof(TcsBlock *));
+  heap->pending[heap->pending_count++] = block;
+}
+
+// The bytes of a block that is not the items of a list.
+static size_t size_of(const TcsBlock *block) {
+  const TcsType *type = block->of.type;
+  switch (type->kind) {
+  case TCS_STRING:
+    return sizeof(TcsString) +
+           (size_t)((const TcsString *)(const void *)(block + 1))->count + 1;
+  case TCS_LIST:
+    return sizeof(TcsList);
+  case TCS_CLASS:
+    return type->object_size;
+  default:
+    return type->size;
+  }
+}
+
+static void *copied(TcsHeap *heap, TcsBlock *block, size_t size) {
+  if (block->flags & (TCS_OLD | TCS_CONSTANT))
+    return block + 1;
+  if (block->flags & TCS_MOVED)
+    return block->of.moved;
+  if (block->flags & TCS_LARGE) {
+    // It goes over to the old ones as it is. The list of the large ones is
+    // sorted out in the end.
+    block->flags |= TCS_OLD;
+    size_t whole = large_of(block)->size;
+    heap->old_added += whole;
+    heap->memory.old_bytes += whole;
+    heap->memory.old_blocks++;
+    heap->memory.kept_bytes += whole;
+    return block + 1;
+  }
+  void *to = tcs_take_old(heap, block->of.type, size, block->flags);
+  if (!to)
+    die();
+  memcpy(to, block + 1, size);
+  TCS_BLOCK(to)->id = block->id;
+  heap->memory.kept_bytes += whole_size(size);
+  block->of.moved = to;
+  block->flags |= TCS_MOVED;
+  return to;
+}
+
+static inline void follow(TcsHeap *heap, char *at, Walk walk) {
+  void *pointer;
+  memcpy(&pointer, at, sizeof pointer);
+  if (!pointer)
+    return;
+  TcsBlock *block = TCS_BLOCK(pointer);
+  if (walk == COPY) {
+    if (block->flags & (TCS_OLD | TCS_CONSTANT))
+      return;
+    if (block->flags & TCS_MOVED) {
+      memcpy(at, &block->of.moved, sizeof pointer);
+      return;
+    }
+    bool is_leaf = block->of.type->kind == TCS_STRING;
+    pointer = copied(heap, block, size_of(block));
+    memcpy(at, &pointer, sizeof pointer);
+    if (!is_leaf)
+      look_into(heap, TCS_BLOCK(pointer));
+  } else {
+    if (block->flags & (TCS_MARKED | TCS_CONSTANT))
+      return;
+    block->flags |= TCS_MARKED;
+    if (block->of.type->kind != TCS_STRING)
+      look_into(heap, block);
+  }
+}
+
+static void walk_value(TcsHeap *heap, const TcsType *type, char *at,
+                       Walk walk) {
+  if (!type->has_pointers)
+    return;
+  switch (type->kind) {
+  case TCS_STRING:
+  case TCS_CLASS:
+  case TCS_INTERFACE:
+  case TCS_LIST:
+    follow(heap, at, walk);
+    return;
+  case TCS_VALUE:
+    for (int32_t i = 0; i < type->member_count; i++)
+      walk_value(heap, type->members[i].type, at + type->members[i].offset,
+                 walk);
+    return;
+  case TCS_MAYBE:
+    if (tcs_is_pointer(type->of))
+      follow(heap, at, walk);
+    else if (*(int32_t *)(void *)at)
+      walk_value(heap, type->of, at + type->members[0].offset, walk);
+    return;
+  case TCS_UNION: {
+    const TcsMember *member = &type->members[*(int32_t *)(void *)at];
+    if (member->is_boxed)
+      follow(heap, at + member->offset, walk);
+    else
+      walk_value(heap, member->type, at + member->offset, walk);
+    return;
+  }
+  default:
+    return;
+  }
+}
+
+static void walk_block(TcsHeap *heap, TcsBlock *block, Walk walk) {
+  const TcsType *type = block->of.type;
+  char *at = (char *)(block + 1);
+  if (type->kind == TCS_CLASS) {
+    for (int32_t i = 0; i < type->member_count; i++)
+      walk_value(heap, type->members[i].type, at + type->members[i].offset,
+                 walk);
+  } else if (type->kind == TCS_LIST) {
+    TcsList *list = (TcsList *)(void *)at;
+    if (!list->items)
+      return;
+    size_t item = type->of->size;
+    TcsBlock *items = TCS_BLOCK(list->items);
+    if (walk == COPY) {
+      if (!(items->flags & (TCS_OLD | TCS_LARGE))) {
+        // Only what is there is copied, but the room behind it stays: the next
+        // Add of a list that grows needs it.
+        void *to =
+            tcs_take_old(heap, type, item * (size_t)list->space, TCS_ITEMS);
+        if (!to)
+          die();
+        memcpy(to, list->items, item * (size_t)list->count);
+        heap->memory.kept_bytes += whole_size(item * (size_t)list->space);
+        list->items = to;
+      } else {
+        copied(heap, items, 0);
+      }
+    } else {
+      items->flags |= TCS_MARKED;
+    }
+    if (type->of->has_pointers)
+      for (int32_t i = 0; i < list->count; i++)
+        walk_value(heap, type->of, (char *)list->items + item * (size_t)i,
+                   walk);
+  } else {
+    walk_value(heap, type, at, walk);
+  }
+}
+
+static void walk_statics(TcsHeap *heap, Walk walk) {
+  const TcsProgram *program = heap->program;
+  for (int32_t i = 0; i < program->static_count; i++)
+    walk_value(heap, program->statics[i].type,
+               heap->statics + program->statics[i].offset, walk);
+}
+
+static void walk_pending(TcsHeap *heap, Walk walk) {
+  while (heap->pending_count > 0)
+    walk_block(heap, heap->pending[--heap->pending_count], walk);
+}
+
+// Copies out what the statics and the old things that were written to still
+// reach, and makes the chunks empty.
+static void collect_new(TcsHeap *heap) {
+  walk_statics(heap, COPY);
+  for (int32_t i = 0; i < heap->dirty_count; i++) {
+    heap->dirty[i]->flags &= ~(uint32_t)TCS_DIRTY;
+    walk_block(heap, heap->dirty[i], COPY);
+  }
+  heap->dirty_count = 0;
+  walk_pending(heap, COPY);
+
+  int32_t alive = 0;
+  for (int32_t i = 0; i < heap->watched_count; i++) {
+    TcsBlock *block = heap->watched_blocks[i];
+    if (block->flags & TCS_MOVED)
+      block = TCS_BLOCK(block->of.moved);
+    if (!(block->flags & TCS_OLD))
+      continue;
+    heap->watched[alive] = heap->watched[i];
+    heap->watched_blocks[alive++] = block;
+  }
+  heap->watched_count = alive;
+
+  for (TcsLarge *large = heap->new_large; large;) {
+    TcsLarge *next = large->next;
+    if (large->block.flags & TCS_OLD) {
+      large->next = heap->old_large;
+      heap->old_large = large;
+    } else {
+      free(large);
+    }
+    large = next;
+  }
+  heap->new_large = NULL;
+
+  size_t kept = 0;
+  TcsChunk **link = &heap->chunks;
+  while (*link) {
+    TcsChunk *chunk = *link;
+    if (!heap->stress && kept + chunk->size <= KEPT_CHUNKS) {
+      kept += chunk->size;
+      link = &chunk->next;
+    } else {
+      *link = chunk->next;
+      free(chunk);
+    }
+  }
+  heap->chunk = NULL;
+  heap->new_in_full = 0;
+  if (heap->chunks)
+    next_chunk(heap);
+  else
+    heap->room = heap->room_end = NULL;
+}
+
+static void collect_old(TcsHeap *heap) {
+  walk_statics(heap, MARK);
+  walk_pending(heap, MARK);
+
+  int32_t alive = 0;
+  for (int32_t i = 0; i < heap->watched_count; i++) {
+    if (!(heap->watched_blocks[i]->flags & TCS_MARKED))
+      continue;
+    heap->watched[alive] = heap->watched[i];
+    heap->watched_blocks[alive++] = heap->watched_blocks[i];
+  }
+  heap->watched_count = alive;
+
+  size_t bytes = 0, blocks = 0;
+  for (int32_t kind = 0; kind < TCS_CELL_SIZES; kind++) {
+    heap->free_cells[kind] = NULL;
+    TcsPage **link = &heap->pages[kind];
+    while (*link) {
+      TcsPage *page = *link;
+      TcsBlock *free_before = heap->free_cells[kind];
+      uint32_t used = 0;
+      for (uint32_t i = page->count; i-- > 0;) {
+        TcsBlock *cell = cell_at(page, i);
+        if (cell->flags & TCS_MARKED) {
+          cell->flags &= ~(uint32_t)TCS_MARKED;
+          used++;
+          continue;
+        }
+        if (heap->stress)
+          memset(cell, POISON, page->cell);
+        cell->flags = 0;
+        cell->of.moved = heap->free_cells[kind];
+        heap->free_cells[kind] = cell;
+      }
+      if (used == 0) {
+        heap->free_cells[kind] = free_before;
+        *link = page->next;
+        free(page);
+        continue;
+      }
+      bytes += (size_t)used * page->cell;
+      blocks += used;
+      link = &page->next;
+    }
+  }
+  for (TcsLarge **link = &heap->old_large; *link;) {
+    TcsLarge *large = *link;
+    if (large->block.flags & TCS_MARKED) {
+      large->block.flags &= ~(uint32_t)TCS_MARKED;
+      bytes += large->size;
+      blocks++;
+      link = &large->next;
+    } else {
+      *link = large->next;
+      free(large);
+    }
+  }
+  heap->memory.old_bytes = bytes;
+  heap->memory.old_blocks = blocks;
+  heap->memory.collections++;
+  heap->old_added = 0;
+  heap->old_enough = bytes > LEAST_ENOUGH ? bytes : LEAST_ENOUGH;
+}
+
+void tcs_collect(TcsHeap *heap, bool all) {
+  heap->memory.new_bytes = new_bytes(heap);
+  heap->memory.kept_bytes = 0;
+  heap->memory.returns++;
+  collect_new(heap);
+  if (all || heap->stress || heap->old_added >= heap->old_enough)
+    collect_old(heap);
+}
+
+void tcs_stress(TcsHeap *heap, bool on) { heap->stress = on; }
+
+TCS_COLD void tcs_dirty(TcsHeap *heap, TcsBlock *block) {
+  if (heap->dirty_count == heap->dirty_space)
+    heap->dirty = grown(heap->dirty, &heap->dirty_space, sizeof(TcsBlock *));
+  heap->dirty[heap->dirty_count++] = block;
+  block->flags |= TCS_DIRTY;
+}
+
+void tcs_stored(TcsHeap *heap, void *object_or_list) {
+  tcs_wrote(heap, object_or_list);
+}
+
+// ---- Watching
+
+void tcs_watch(TcsHeap *heap, uint32_t id, void *object) {
+  tcs_unwatch(heap, id);
+  if (heap->watched_count == heap->watched_space) {
+    int32_t space = heap->watched_space;
+    heap->watched = grown(heap->watched, &space, sizeof(uint32_t));
+    heap->watched_blocks =
+        grown(heap->watched_blocks, &heap->watched_space, sizeof(TcsBlock *));
+  }
+  heap->watched[heap->watched_count] = id;
+  heap->watched_blocks[heap->watched_count++] = TCS_BLOCK(object);
+}
+
+void tcs_unwatch(TcsHeap *heap, uint32_t id) {
+  for (int32_t i = 0; i < heap->watched_count; i++) {
+    if (heap->watched[i] != id)
+      continue;
+    heap->watched_count--;
+    heap->watched[i] = heap->watched[heap->watched_count];
+    heap->watched_blocks[i] = heap->watched_blocks[heap->watched_count];
+    return;
+  }
+}
+
+void *tcs_watched(TcsHeap *heap, uint32_t id) {
+  for (int32_t i = 0; i < heap->watched_count; i++)
+    if (heap->watched[i] == id)
+      return heap->watched_blocks[i] + 1;
+  return NULL;
+}
+
+// ---- Strings, objects and lists
+
+TcsString *tcs_string_space(TcsHeap *heap, size_t count) {
+  if (count > INT32_MAX - 1)
+    tcs_stop(heap, "a string of more than 2147483646 bytes");
+  TcsString *string =
+      tcs_take(heap, tcs_string_type(heap), sizeof(TcsString) + count + 1);
+  string->count = (int32_t)count;
+  string->bytes[count] = 0;
+  return string;
+}
+
+TcsString *tcs_string(TcsHeap *heap, const char *bytes, int32_t count) {
+  const unsigned char *from = (const unsigned char *)bytes;
+  size_t length = count > 0 ? (size_t)count : 0;
+  size_t clean = length ? tcs_utf8_scrub_length(from, length) : 0;
+  TcsString *string = tcs_string_space(heap, clean);
+  if (clean == length && length)
+    memcpy(string->bytes, bytes, length);
+  else if (length)
+    tcs_utf8_scrub(from, length, (unsigned char *)string->bytes);
+  return string;
+}
+
+TcsString *tcs_string_z(TcsHeap *heap, const char *text) {
+  size_t count = strlen(text);
+  if (count > INT32_MAX - 1)
+    tcs_stop(heap, "a string of more than 2147483646 bytes");
+  return tcs_string(heap, text, (int32_t)count);
+}
+
+void *tcs_object(TcsHeap *heap, const TcsType *type) {
+  void *object = tcs_take(heap, type, type->object_size);
+  memset(object, 0, type->object_size);
+  return object;
+}
+
+static void *items_space(TcsHeap *heap, const TcsType *type, int32_t space) {
+  uint64_t size = (uint64_t)space * type->of->size;
+  if (size > (uint64_t)PTRDIFF_MAX - 64)
+    tcs_stop(heap, "out of memory");
+  void *items = tcs_take(heap, type, (size_t)size);
+  TCS_BLOCK(items)->flags |= TCS_ITEMS;
+  return items;
+}
+
+TcsList *tcs_list_space(TcsHeap *heap, const TcsType *type, int32_t space) {
+  TcsList *list = tcs_take(heap, type, sizeof(TcsList));
+  list->count = 0;
+  list->space = 0;
+  list->items = NULL;
+  if (space > 0) {
+    list->items = items_space(heap, type, space);
+    list->space = space;
+  }
+  return list;
+}
+
+TcsList *tcs_list(TcsHeap *heap, const TcsType *type, int32_t count) {
+  TcsList *list = tcs_list_space(heap, type, count);
+  if (count > 0) {
+    memset(list->items, 0, (size_t)count * type->of->size);
+    list->count = count;
+  }
+  return list;
+}
+
+void tcs_list_grow(TcsHeap *heap, TcsList *list, int32_t more) {
+  if (more <= list->space - list->count)
+    return;
+  if (more > INT32_MAX - list->count)
+    tcs_stop(heap, "a list of more than 2147483647 items");
+  const TcsType *type = tcs_type_of(list);
+  size_t item = type->of->size;
+  int32_t need = list->count + more;
+  int32_t space = list->space > INT32_MAX / 2 ? INT32_MAX : list->space * 2;
+  if (space < 4)
+    space = 4;
+  if (space < need)
+    space = need;
+  if (list->items) {
+    // The last thing that was made can become longer where it stands.
+    char *end =
+        (char *)TCS_BLOCK(list->items) + whole_size(item * (size_t)list->space);
+    uint64_t longer = (uint64_t)item * (uint32_t)space;
+    if (end == heap->room && longer < LARGE &&
+        whole_size((size_t)longer) - whole_size(item * (size_t)list->space) <=
+            (size_t)(heap->room_end - heap->room)) {
+      heap->room = (char *)TCS_BLOCK(list->items) + whole_size((size_t)longer);
+      list->space = space;
+      return;
+    }
+  }
+  void *items = items_space(heap, type, space);
+  if (list->count > 0)
+    memcpy(items, list->items, item * (size_t)list->count);
+  list->items = items;
+  list->space = space;
+  tcs_wrote(heap, list);
+}
+
+void *tcs_list_gap(TcsHeap *heap, TcsList *list, int32_t at) {
+  if (list->count == list->space)
+    tcs_list_grow(heap, list, 1);
+  size_t item = tcs_type_of(list)->of->size;
+  char *gap = (char *)list->items + item * (size_t)at;
+  memmove(gap + item, gap, item * (size_t)(list->count - at));
+  list->count++;
+  return gap;
+}
+
+void tcs_list_close(TcsList *list, int32_t at) {
+  size_t item = tcs_type_of(list)->of->size;
+  char *gap = (char *)list->items + item * (size_t)at;
+  list->count--;
+  memmove(gap, gap + item, item * (size_t)(list->count - at));
+}
+
+void tcs_list_append(TcsHeap *heap, TcsList *list, const TcsList *from) {
+  int32_t count = from->count;
+  if (count == 0)
+    return;
+  tcs_list_grow(heap, list, count);
+  const TcsType *type = tcs_type_of(list)->of;
+  memcpy((char *)list->items + type->size * (size_t)list->count, from->items,
+         type->size * (size_t)count);
+  list->count += count;
+  if (type->has_pointers)
+    tcs_wrote(heap, list);
+}
+
+// ---- Calls and stops
+
+static void leave(TcsHeap *heap) {
+  heap->entry = heap->entry->outer;
+  if (!heap->entry)
+    tcs_collect(heap, false);
+}
+
+bool tcs_enter(TcsHeap *heap,
+               void (*body)(TcsHeap *heap, void *context, void *into,
+                            void *const *arguments),
+               void *context, void *into, void *const *arguments) {
+  TcsEntry entry;
+  entry.outer = heap->entry;
+  if (!entry.outer)
+    heap->has_stopped = false;
+  heap->entry = &entry;
+  if (setjmp(entry.back) != 0) {
+    leave(heap);
+    return false;
+  }
+  body(heap, context, into, arguments);
+  leave(heap);
+  return true;
+}
+
+static void run_func(TcsHeap *heap, void *func, void *into,
+                     void *const *arguments) {
+  ((TcsFunc *)func)->call(heap, func, into, arguments);
+}
+
+bool tcs_call_func(TcsHeap *heap, TcsFunc *func, void *into,
+                   void *const *arguments) {
+  if (!heap->stopping && tcs_enter(heap, run_func, func, into, arguments))
+    return true;
+  heap->stopping = true;
+  if (func->result_size)
+    memset(into, 0, func->result_size);
+  return false;
+}
+
+void tcs_stop(TcsHeap *heap, const char *format, ...) {
+  // A function of the engine that was told of a stop and gives up as well: the
+  // first one is the one to report.
+  if (heap->stopping)
+    tcs_stop_on(heap);
+  va_list values;
+  va_start(values, format);
+  int length = vsnprintf(NULL, 0, format, values);
+  va_end(values);
+  if (length < 0)
+    length = 0;
+  if ((size_t)length + 1 > heap->stop_space) {
+    char *text = realloc(heap->stop_text, (size_t)length + 1);
+    if (text) {
+      heap->stop_text = text;
+      heap->stop_space = (size_t)length + 1;
+    }
+  }
+  if (heap->stop_text) {
+    va_start(values, format);
+    vsnprintf(heap->stop_text, heap->stop_space, format, values);
+    va_end(values);
+  }
+  heap->stop.text = heap->stop_text ? heap->stop_text : "out of memory";
+  heap->stop.callers = NULL;
+  heap->stop.caller_count = 0;
+  if (!heap->entry) {
+    fprintf(stderr, "tcs: stopped outside of a program: %s\n", heap->stop.text);
+    abort();
+  }
+  if (heap->program->callers) {
+    heap->program->callers(heap, &heap->stop);
+  } else if (heap->program->places) {
+    heap->stop.callers = &heap->program->places[heap->place];
+    heap->stop.caller_count = 1;
+  }
+  heap->has_stopped = true;
+  longjmp(heap->entry->back, 1);
+}
+
+void tcs_stop_on(TcsHeap *heap) {
+  heap->stopping = false;
+  longjmp(heap->entry->back, 1);
+}
+
+const TcsStop *tcs_stopped(TcsHeap *heap) {
+  return heap->has_stopped ? &heap->stop : NULL;
+}
+
+// ---- The host
+
+TcsHeap *tcs_heap_new(const TcsProgram *program, void *host) {
+  TcsHeap *heap = calloc(1, sizeof *heap);
+  if (!heap)
+    return NULL;
+  heap->program = program;
+  heap->host = host;
+  heap->old_enough = LEAST_ENOUGH;
+  heap->statics = calloc(1, program->statics_size + 1u);
+  if (!heap->statics || (program->attach && !program->attach(heap))) {
+    free(heap->statics);
+    free(heap);
+    return NULL;
+  }
+  return heap;
+}
+
+void tcs_heap_free(TcsHeap *heap) {
+  if (!heap)
+    return;
+  if (heap->program->detach)
+    heap->program->detach(heap);
+  for (TcsChunk *chunk = heap->chunks, *next; chunk; chunk = next) {
+    next = chunk->next;
+    free(chunk);
+  }
+  for (TcsLarge *large = heap->new_large, *next; large; large = next) {
+    next = large->next;
+    free(large);
+  }
+  for (TcsLarge *large = heap->old_large, *next; large; large = next) {
+    next = large->next;
+    free(large);
+  }
+  for (int32_t kind = 0; kind < TCS_CELL_SIZES; kind++)
+    for (TcsPage *page = heap->pages[kind], *next; page; page = next) {
+      next = page->next;
+      free(page);
+    }
+  free(heap->statics);
+  free(heap->dirty);
+  free(heap->pending);
+  free(heap->watched);
+  free(heap->watched_blocks);
+  free(heap->stop_text);
+  free(heap);
+}
+
+void *tcs_host(TcsHeap *heap) { return heap->host; }
+
+const TcsGame *tcs_games(const TcsProgram *program, int32_t *count) {
+  *count = program->game_count;
+  return program->games;
+}
+
+bool tcs_has_main(const TcsProgram *program) { return program->main >= 0; }
+
+static void run_start(TcsHeap *heap, void *context, void *into,
+                      void *const *arguments) {
+  (void)context;
+  (void)into;
+  (void)arguments;
+  heap->program->start(heap);
+}
+
+static void run_function(TcsHeap *heap, void *function, void *into,
+                         void *const *arguments) {
+  heap->program->call(heap, *(int32_t *)function, into, arguments);
+}
+
+// The functions of a TcsGame and `main` have no result: one byte that nobody
+// reads.
+static bool call_function(TcsHeap *heap, int32_t function,
+                          void *const *arguments) {
+  uint64_t none;
+  return tcs_enter(heap, run_function, &function, &none, arguments);
+}
+
+bool tcs_start(TcsHeap *heap) {
+  return tcs_enter(heap, run_start, NULL, NULL, NULL);
+}
+
+bool tcs_game_start(TcsHeap *heap, const TcsGame *game) {
+  return call_function(heap, game->start, NULL);
+}
+
+bool tcs_game_frame(TcsHeap *heap, const TcsGame *game, float dt) {
+  void *arguments[] = {&dt};
+  return call_function(heap, game->frame, arguments);
+}
+
+bool tcs_main(TcsHeap *heap) {
+  return call_function(heap, heap->program->main, NULL);
+}
+
+// ---- Checking, for tests
+
+static bool check_value(const TcsType *type, const char *at);
+
+static bool check_block(const TcsType *type, const void *pointer) {
+  if (!pointer)
+    return true;
+  const TcsBlock *block = (const TcsBlock *)pointer - 1;
+  if (block->flags & TCS_CONSTANT)
+    return type->kind == TCS_STRING;
+  if (!(block->flags & TCS_OLD) ||
+      (block->flags & (TCS_DIRTY | TCS_MARKED | TCS_MOVED | TCS_ITEMS)) ||
+      block->flags >> TCS_NUMBER)
+    return false;
+  return type->kind == TCS_INTERFACE ? block->of.type->kind == TCS_CLASS
+                                     : block->of.type == type;
+}
+
+static bool check_value(const TcsType *type, const char *at) {
+  if (!type->has_pointers)
+    return true;
+  switch (type->kind) {
+  case TCS_VALUE:
+    for (int32_t i = 0; i < type->member_count; i++)
+      if (!check_value(type->members[i].type, at + type->members[i].offset))
+        return false;
+    return true;
+  case TCS_MAYBE:
+    if (tcs_is_pointer(type->of))
+      return check_block(type->of, *(void *const *)(const void *)at);
+    return !*(const int32_t *)(const void *)at ||
+           check_value(type->of, at + type->members[0].offset);
+  case TCS_UNION: {
+    int32_t which = *(const int32_t *)(const void *)at;
+    if (which < 0 || which >= type->member_count)
+      return false;
+    const TcsMember *member = &type->members[which];
+    at += member->offset;
+    return member->is_boxed
+               ? check_block(member->type, *(void *const *)(const void *)at)
+               : check_value(member->type, at);
+  }
+  default:
+    return check_block(type, *(void *const *)(const void *)at);
+  }
+}
+
+static bool check_contents(const TcsBlock *block) {
+  const TcsType *type = block->of.type;
+  const char *at = (const char *)(block + 1);
+  if (block->flags & TCS_ITEMS || type->kind == TCS_STRING)
+    return true;
+  if (type->kind == TCS_CLASS) {
+    for (int32_t i = 0; i < type->member_count; i++)
+      if (!check_value(type->members[i].type, at + type->members[i].offset))
+        return false;
+    return true;
+  }
+  if (type->kind != TCS_LIST)
+    return check_value(type, at);
+  const TcsList *list = (const TcsList *)(const void *)at;
+  if (list->count < 0 || list->count > list->space ||
+      (list->space > 0) != (list->items != NULL))
+    return false;
+  if (!list->items)
+    return true;
+  const TcsBlock *items = (const TcsBlock *)list->items - 1;
+  if (!(items->flags & TCS_OLD) || !(items->flags & TCS_ITEMS) ||
+      items->of.type != type)
+    return false;
+  for (int32_t i = 0; i < list->count; i++)
+    if (!check_value(type->of,
+                     (const char *)list->items + (size_t)i * type->of->size))
+      return false;
+  return true;
+}
+
+bool tcs_heap_check(TcsHeap *heap) {
+  // What is in use after a collection of everything is all there is, so no walk
+  // is needed.
+  tcs_collect(heap, true);
+  const TcsProgram *program = heap->program;
+  for (int32_t i = 0; i < program->static_count; i++)
+    if (!check_value(program->statics[i].type,
+                     heap->statics + program->statics[i].offset))
+      return false;
+  for (int32_t kind = 0; kind < TCS_CELL_SIZES; kind++)
+    for (TcsPage *page = heap->pages[kind]; page; page = page->next)
+      for (uint32_t i = 0; i < page->count; i++)
+        if (cell_at(page, i)->flags && !check_contents(cell_at(page, i)))
+          return false;
+  for (TcsLarge *large = heap->old_large; large; large = large->next)
+    if (!check_contents(&large->block))
+      return false;
+  return true;
+}
