@@ -1059,7 +1059,7 @@ void vm_detach(TcsHeap *heap) {
     return;
   vm_end_watch(vm);
   vm_end_code(vm);
-  free(vm->notes);
+  arena_free(&vm->note_arena);
   free(vm->callers);
   free(vm->stack);
   free(vm);

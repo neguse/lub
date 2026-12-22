@@ -74,7 +74,8 @@ static class Game
 ----
 Cave.Game.byColor[Color.Blue]: Cave.Color.Blue is gone, so it is Red now
 Cave.Game.byColor[Color.Green]: Cave.Color.Green is gone, so it is Red now
-Cave.Game.byColor and 1 more: 5 of the keys have become the same as others and are gone
+Cave.Game.byColor: 2 of the keys have become the same as others and are gone
+Cave.Game.byCell: 3 of the keys have become the same as others and are gone
 ----
 1 blue
 3 0 2 4

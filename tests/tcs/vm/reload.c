@@ -398,31 +398,47 @@ static char *types_of(const TcsProgram *program) {
 
 // ---- A step
 
-// What the writer is told, without the places: which of many is the first one
-// depends on the numbers of the statics.
-static char *reasons(const char *notes) {
-  char *lines[1000];
-  int32_t count = 0;
-  while (*notes && count < 1000) {
-    const char *end = strchr(notes, '\n');
-    size_t size = end ? (size_t)(end - notes) : strlen(notes);
-    const char *more = strstr(notes, " and "), *why = strstr(notes, ": ");
-    lines[count] = malloc(size + 40);
-    int times = 1;
-    if (more && more < why)
-      times = atoi(more + 5) + 1;
-    snprintf(lines[count++], size + 40, "%.*s, %d times",
-             (int)(size - (size_t)(why - notes)), why, times);
-    notes += size + (end != NULL);
+typedef enum Told {
+  FOR_WRITER, // what the log says
+  AS_IT_IS,   // all of the notes
+  NO_PLACES,  // which of many is the first one depends on the numbers of the
+              // statics
+} Told;
+
+// The notes of the heap, a line for each.
+static char *notes_of(TcsHeap *heap, Told told) {
+  int32_t count;
+  const TcsNote *notes = tcs_vm_notes(heap, &count);
+  char **lines = calloc((size_t)count + 1, sizeof *lines);
+  for (int32_t i = 0; i < count; i++) {
+    const TcsNote *note = &notes[i];
+    size_t at = strlen(note->path);
+    if (strncmp(note->text, note->path, at) != 0)
+      FAIL("a note about %s says: %s", note->path, note->text);
+    if (note->more > 0)
+      at = (size_t)(strchr(note->text + at, ':') - note->text);
+    Text line = {0};
+    if (told == AS_IT_IS)
+      put(&line, "%d more ", (int)note->more);
+    if (told == NO_PLACES)
+      put(&line, "%d times ", (int)note->more + 1);
+    if (told != FOR_WRITER)
+      put(&line, "[%s] ", note->declared);
+    const char *text = told == NO_PLACES ? note->text + at : note->text;
+    put_bytes(&line, text, strlen(text));
+    put_bytes(&line, "\n", 1);
+    lines[i] = line.all;
   }
-  qsort(lines, (size_t)count, sizeof *lines, by_line);
+  if (told == NO_PLACES)
+    qsort(lines, (size_t)count, sizeof *lines, by_line);
   Text all = {0};
+  put_bytes(&all, "", 0);
   for (int32_t i = 0; i < count; i++) {
     put_bytes(&all, lines[i], strlen(lines[i]));
-    put(&all, "\n");
     free(lines[i]);
   }
-  return all.all ? all.all : calloc(1, 1);
+  free(lines);
+  return all.all;
 }
 
 static void same_text(const char *what, const char *a, const char *b) {
@@ -430,9 +446,9 @@ static void same_text(const char *what, const char *a, const char *b) {
     show(what, a, b);
 }
 
-static void same_reasons(const char *a, const char *b) {
-  char *one = reasons(a), *other = reasons(b);
-  same_text("the notes are others", one, other);
+static void same_notes(const char *what, TcsHeap *a, TcsHeap *b, Told told) {
+  char *one = notes_of(a, told), *other = notes_of(b, told);
+  same_text(what, one, other);
   free(one);
   free(other);
 }
@@ -499,8 +515,10 @@ static void go_on(Run *run, const Two *was, const Two *now, bool says) {
   else
     same_state("a state is another one in the same program", run->heap,
                through.heap);
-  if (tcs_vm_notes(through.heap)[0])
-    FAIL("notes about nothing: %s", tcs_vm_notes(through.heap));
+  int32_t about_nothing;
+  const TcsNote *notes = tcs_vm_notes(through.heap, &about_nothing);
+  if (about_nothing)
+    FAIL("notes about nothing: %s", notes[0].text);
   tcs_save(through.heap, &between);
 
   bool by_load =
@@ -515,14 +533,17 @@ static void go_on(Run *run, const Two *was, const Two *now, bool says) {
          by_name ? "" : tcs_why(named.heap));
   if (is_good && by_load && by_name) {
     run->program = now->own;
-    if (says)
-      fputs(tcs_vm_notes(run->heap), stdout);
+    if (says) {
+      char *notes_now = notes_of(run->heap, FOR_WRITER);
+      fputs(notes_now, stdout);
+      free(notes_now);
+    }
     if (!tcs_heap_check(run->heap) || !tcs_heap_check(loaded.heap) ||
         !tcs_heap_check(named.heap))
       FAIL("the heap is broken");
-    same_text("other notes from a saved state", tcs_vm_notes(run->heap),
-              tcs_vm_notes(loaded.heap));
-    same_reasons(tcs_vm_notes(run->heap), tcs_vm_notes(named.heap));
+    same_notes("other notes from a saved state", run->heap, loaded.heap,
+               AS_IT_IS);
+    same_notes("the notes are others", run->heap, named.heap, NO_PLACES);
     same_state("a saved state is another one", run->heap, loaded.heap);
     same_state("a state that went by names is another one", run->heap,
                named.heap);

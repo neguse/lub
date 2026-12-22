@@ -38,6 +38,35 @@ static const char *text(Planner *p, const char *format, ...) {
   return to;
 }
 
+const Reason *vm_reason(Arena *arena, const char *text, const char *name,
+                        int32_t words) {
+  Reason *made = arena_take(arena, sizeof(Reason));
+  char *to = made ? arena_take(arena, strlen(name) + 1) : NULL;
+  if (!to)
+    return NULL;
+  // Type arguments have words of their own
+  char *end = to;
+  int32_t depth = 0;
+  for (; *name; name++) {
+    depth += *name == '<';
+    if (depth == 0)
+      *end++ = *name;
+    depth -= *name == '>';
+  }
+  while (end > to && (end[-1] != '.' || --words > 0))
+    end--;
+  *made = (Reason){text, end};
+  return made;
+}
+
+static const Reason *reason(Planner *p, const char *text, const char *name,
+                            int32_t words) {
+  const Reason *made = vm_reason(p->reader.arena, text, name, words);
+  if (!made)
+    bad(&p->reader, "out of memory");
+  return made;
+}
+
 // ---- Which one is which
 
 // The numbers of the new ones by their names.
@@ -142,8 +171,10 @@ static void plan_enum(Planner *p, TypePlan *to, const Shape *was,
     }
     to->is_same = false;
     *entry = (Entry){.kind = INSTEAD, .number = now->parts[0].number};
-    entry->why = text(p, "%s.%s is gone, so it is %s now", was->name,
-                      was->parts[i].name, now->parts[0].name);
+    entry->why = reason(p,
+                        text(p, "%s.%s is gone, so it is %s now", was->name,
+                             was->parts[i].name, now->parts[0].name),
+                        was->name, 1);
   }
 }
 
@@ -161,10 +192,12 @@ static void plan_union(Planner *p, TypePlan *to, const Shape *was,
       continue;
     }
     p->plan->can_go = true;
-    to->entries[i] =
-        (Entry){.kind = GONE,
-                .why = text(p, "%s is no %s any more",
-                            type_name(p->was, was->parts[i].type), was->name)};
+    to->entries[i] = (Entry){
+        .kind = GONE,
+        .why = reason(p,
+                      text(p, "%s is no %s any more",
+                           type_name(p->was, was->parts[i].type), was->name),
+                      was->name, 1)};
   }
 }
 
@@ -191,13 +224,16 @@ static void plan_parts(Planner *p, TypePlan *to, const Shape *was,
     }
     to->is_same = false;
     const char *what = from >= 0 ? "has another type" : "is new";
+    const char *name = text(p, "%s.%s", now->name, part->name);
     entry->kind = entry->initial < 0 ? LOST : INITIAL;
     if (entry->kind == LOST)
       entry->why =
-          text(p, "%s.%s %s, and there is no %s for it", now->name, part->name,
-               what, is_class ? "initial value" : "default value");
+          reason(p,
+                 text(p, "%s %s, and there is no %s for it", name, what,
+                      is_class ? "initial value" : "default value"),
+                 name, 2);
     else if (from >= 0)
-      entry->why = text(p, "%s.%s %s", now->name, part->name, what);
+      entry->why = reason(p, text(p, "%s %s", name, what), name, 2);
   }
 }
 
@@ -219,7 +255,8 @@ static void plan_library(Planner *p, TypePlan *to, const Shape *now) {
   to->is_library = strncmp(now->name, library, sizeof library - 1) == 0;
   if (!to->is_library || to->is_same)
     return;
-  to->gone = text(p, "%s is made of other parts now", now->name);
+  to->gone =
+      reason(p, text(p, "%s is made of other parts now", now->name), "", 1);
   p->plan->can_go = true;
 }
 
@@ -308,32 +345,37 @@ static void plan_interface(Planner *p, int32_t number) {
   }
 }
 
-// A value is the same only when all that is in it is.
-static bool holds_same(const Plan *plan, const TcsType *type) {
+// A value is the same only when all that is in it is. This is the type in it
+// that is not, or -1.
+static int32_t other_in(const Plan *plan, const TcsType *type) {
   const TcsType *types = plan->was->base.types;
-  if (type->kind == TCS_ENUM)
-    return true;
-  if (type->kind == TCS_LIST)
-    return plan->types[type->of - types].is_same;
+  if (type->kind == TCS_LIST && !plan->types[type->of - types].is_same)
+    return (int32_t)(type->of - types);
   if (type->kind != TCS_VALUE && type->kind != TCS_MAYBE &&
       type->kind != TCS_UNION)
-    return true;
+    return -1;
   for (int32_t i = 0; i < type->member_count; i++)
     if (!plan->types[type->members[i].type - types].is_same)
-      return false;
-  return true;
+      return (int32_t)(type->members[i].type - types);
+  return -1;
 }
 
 static void find_same(const Plan *plan) {
   int32_t count = plan->was->base.type_count;
+  for (int32_t i = 0; i < count; i++)
+    plan->types[i].changed = i;
   // Until nothing changes, for a type can stand before those that it is made
   // of.
   for (bool is_done = false; !is_done;) {
     is_done = true;
     for (int32_t i = 0; i < count; i++) {
       TypePlan *it = &plan->types[i];
-      if (it->is_same && !holds_same(plan, &plan->was->base.types[i]))
-        it->is_same = is_done = false;
+      int32_t other =
+          it->is_same ? other_in(plan, &plan->was->base.types[i]) : -1;
+      if (other < 0)
+        continue;
+      it->is_same = is_done = false;
+      it->changed = plan->types[other].changed;
     }
   }
   for (int32_t i = 0; i < count; i++) {
@@ -405,8 +447,9 @@ static void plan_statics(Planner *p, bool renews) {
       continue;
     to->from = from[i];
     const Static *old = to->from < 0 ? NULL : was->statics[to->from];
-    if (old)
-      to->why = why_again(p, old, one);
+    const char *why = old ? why_again(p, old, one) : NULL;
+    if (why)
+      to->why = reason(p, why, one->name, 2);
     to->is_constant = is_constant(now, one);
     to->is_made = to->is_constant && (renews || old != one);
     // One that was gone in between has another place.
