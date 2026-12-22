@@ -1,67 +1,37 @@
-// Camera2d of the implementation library lubx.
-// Coordinate return values use the stub's coordinate wire format (Vec2d).
-// The multi-return of Gfx.size / Input.mouse_pos is received through out arguments.
-
 using Lub;
 
 namespace Lubx;
 
-/// <summary>
-/// Conversion between 2D world coordinates (arbitrary units, y up) and logical screen px (y down).
-/// ppm is px per world unit.
-/// (originX, originY) is the screen position of the world origin.
-/// </summary>
-public class Camera2d
+/// 2D の world と画面の、位置を直し合う。
+/// world は y が上、単位はゲームが決める。
+/// 画面は左上が原点で y が下、大きさは LogicalW × LogicalH。window の大きさとは違ってよい。
+class Camera2d
 {
-    public float Ppm;
-    public float OriginX;
-    public float OriginY;
-    public float LogicalW;
-    public float LogicalH;
+    /// world の 1 が、画面で何 px か。
+    public required float Ppm;
+    /// world の原点が映る、画面の位置。
+    public required float OriginX;
+    public required float OriginY;
+    public required float LogicalW;
+    public required float LogicalH;
 
-    public Camera2d(float logicalW, float logicalH, float ppm,
-        float originX, float originY)
-    {
-        this.LogicalW = logicalW;
-        this.LogicalH = logicalH;
-        this.Ppm = ppm;
-        this.OriginX = originX;
-        this.OriginY = originY;
-    }
+    /// world の x が映る、画面の x。
+    public float Sx(float wx) => OriginX + wx * Ppm;
 
-    /// <summary>world x → viewport x</summary>
-    public float Sx(float wx)
-    {
-        return OriginX + wx * Ppm;
-    }
+    /// world の y が映る、画面の y。
+    public float Sy(float wy) => OriginY - wy * Ppm;
 
-    /// <summary>world y → viewport y</summary>
-    public float Sy(float wy)
-    {
-        return OriginY - wy * Ppm;
-    }
+    /// 画面の x に映っている、world の x。
+    public float Wx(float sx) => (sx - OriginX) / Ppm;
 
-    /// <summary>viewport x → world x</summary>
-    public float Wx(float sxv)
-    {
-        return (sxv - OriginX) / Ppm;
-    }
+    /// 画面の y に映っている、world の y。
+    public float Wy(float sy) => (OriginY - sy) / Ppm;
 
-    /// <summary>viewport y → world y</summary>
-    public float Wy(float syv)
+    /// mouse が指している、world の位置。
+    public Vec2 MouseWorld()
     {
-        return (OriginY - syv) / Ppm;
-    }
-
-    /// <summary>Mouse position in world coordinates.
-    /// Includes the conversion from real window px → logical px.
-    /// </summary>
-    public Vec2d MouseWorld()
-    {
-        Gfx.Size(out var gw, out var gh);
-        Input.MousePos(out var mx, out var my);
-        var lx = mx * LogicalW / gw;
-        var ly = my * LogicalH / gh;
-        return new Vec2d { X = Wx(lx), Y = Wy(ly) };
+        var (windowW, windowH) = Gfx.Size();
+        var mouse = Input.MousePos();
+        return new Vec2(Wx(mouse.X * LogicalW / windowW), Wy(mouse.Y * LogicalH / windowH));
     }
 }
