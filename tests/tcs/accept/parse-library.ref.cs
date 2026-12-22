@@ -4,7 +4,6 @@ using TinySystem;
 namespace Library;
 
 /// The keys of the keyboard.
-[Native("key")]
 enum Key
 {
     /// Nothing is held.
@@ -14,24 +13,21 @@ enum Key
     Last = -1,
 }
 
-[Native("window")]
-[Opaque]
+[Initial]
 static partial class Window
 {
     public const int Most = 3;
 
     /// Opens it.
     /// Twice is a bug.
-    [Native("window_open", 1, true)]
-    public static partial void Open(string title, [Count(2)] int width, int height = 240);
+    public static partial void Open(string title, int width, int height = 240);
     public static partial bool IsOpen();
     internal static partial int Handle();
     internal static partial long Bits(int a);
     internal static partial void Close();
     public static partial List<Key> Keys(this string text);
-    internal static int Twice() => Handle() * 2;
-    [Inline] internal const int Hidden = 1;
-    [Inline]
+    [Initial] internal static int Twice() => Handle() * 2;
+    internal const int Hidden = 1;
     internal static readonly List<int> Sizes = [1, 2];
 }
 
@@ -45,7 +41,6 @@ internal record struct Handle(int Number);
 internal union Either(Handle, Key);
 internal interface IHidden
 {
-    [Native("step")]
     void Step();
 }
 internal class Plain : IHidden

@@ -14,6 +14,7 @@ union Plant(Rose, Oak, Weed);
 static class Watching
 {
     const int Lucky = 7;
+    const int Most = int.MaxValue;
 
     static string Name(Plant plant) => plant switch
     {
@@ -38,7 +39,7 @@ static class Watching
     {
         Lucky => 100,
         -1 or 0 => 0,
-        int.MaxValue => 1,
+        Most => 1,
         var other => other * 2,
     };
 
