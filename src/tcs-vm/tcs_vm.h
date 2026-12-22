@@ -1,5 +1,9 @@
-// The tcs VM: runs the module that Packer writes, under the same heap and the
-// same functions as the C of `tcs c` (tcs.h).
+// The tcs VM: runs what Packer writes, under the same heap and the same
+// functions as the C of `tcs c` (tcs.h).
+//
+// A program never changes. The first Patch of tcs makes one, and each later one
+// makes another program of the one before, which stays as it was. Both share
+// what is the same, so this costs only what the Patch holds.
 #ifndef TCS_VM_H
 #define TCS_VM_H
 
@@ -10,37 +14,44 @@
 extern "C" {
 #endif
 
-// Makes a program from the bytes of a module, which are copied. NULL when they
-// are damaged, or when an external is missing: then `*why` says so, to be given
-// back with free. It needs no heap, so another thread can do it while the game
-// runs. Heaps can share a program.
+// Makes a program from the bytes of the first Patch, which are copied. NULL
+// when they are damaged, or when an external is missing: then `*why` says so,
+// to be given back with free. It needs no heap, so another thread can do it
+// while the game runs another program.
 TcsProgram *tcs_vm_load(const uint8_t *bytes, size_t size,
                         const TcsExternal *externals, int32_t external_count,
                         char **why);
-// When no heap uses the program any more.
+
+// What becomes of `was` with the Patch that tcs wrote after the one that made
+// `was`. Every Patch goes to the program of the one before it, whether a heap
+// could take that one or not. NULL as in tcs_vm_load; then `was` is as good as
+// before. A program and those that Patches made of it belong to one thread at a
+// time, with the heaps that run them.
+TcsProgram *tcs_vm_patch(const TcsProgram *was, const uint8_t *bytes,
+                         size_t size, char **why);
+
+// When no heap runs the program any more. The others go on without it.
 void tcs_vm_unload(TcsProgram *program);
 
-// ---- Another program for the same state. Only while no call of the host is
-// under way.
+// ---- Another program for the same state (chapter 16 of
+// docs/tcs/language.md). Only while no call of the host is under way.
 
-// Puts the program `now` in the place of the one that the heap runs. The state
-// moves as `plan` says: the bytes of Packer.PackPlan for what Planner makes of
-// the two modules. Objects keep their ids and what tcs_watch_at keeps an eye
-// on. False when the state can not go on: nothing has changed, and tcs_why says
-// why. Afterwards the heap has no use for the old program any more, and what
-// tcs_games gave for it is not good for the heap.
-bool tcs_vm_reload(TcsHeap *heap, const TcsProgram *now, const uint8_t *plan,
-                   size_t size);
+// Puts the program `now` in the place of the one that the heap runs, and the
+// state goes on in it. Objects keep their ids and what tcs_watch_at keeps an
+// eye on. False when the state can not go on: nothing has changed, and tcs_why
+// says why. Afterwards the heap has no use for the old program any more, and
+// what tcs_games gave for it is not good for the heap.
+bool tcs_vm_reload(TcsHeap *heap, const TcsProgram *now);
 
 // Puts a state in the place of the one that the heap has, which tcs_save wrote
-// when the heap ran the program `was`. `plan` leads from `was` to the program
-// that the heap runs now.
+// when the heap ran the program `was`. The heap goes on with the program that
+// it runs now.
 bool tcs_vm_load_state(TcsHeap *heap, const TcsProgram *was,
-                       const uint8_t *plan, size_t plan_size,
-                       const uint8_t *state, size_t state_size);
+                       const uint8_t *state, size_t size);
 
 // What the writer has to know about the last of these that went well: a line
-// for each thing that did not stay as it was. "" when all did.
+// for each thing that could not keep its value, with why, and with what it is
+// now. "" when all did.
 const char *tcs_vm_notes(TcsHeap *heap);
 
 // ---- From any thread
