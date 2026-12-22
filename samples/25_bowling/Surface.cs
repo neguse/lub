@@ -12,13 +12,20 @@ static class Surface
             float4 shadow : TEXCOORD2; float2 mr : TEXCOORD3;
             float4 color : COLOR0; float4 pos : SV_Position;
         };
+        // The veins of the ball. The ring has less blue than red, and stays as it is.
+        float3 paint(V v) {
+            if (!MARBLE || v.color.b <= v.color.r) return v.color;
+            float3 at = v.pos / RADIUS;
+            float vein = pow(0.5 + 0.5 * sin(at.x * 15 + at.y * 9 + 3 * sin(at.z * 7)), 5);
+            return float3(0.10, 0.23, 0.43) + vein * float3(0.22, 0.40, 0.34);
+        }
         [shader("vertex")] Out vs_main(uint id : LUB_VERTEX_ID) {
             V v = verts[id]; Out o;
             float4 world = mul(r3d.model, float4(v.pos, 1));
             o.pos = mul(r3d.mvp, float4(v.pos, 1));
             o.world = world.xyz; o.normal = mul(r3d.model, float4(v.normal, 0)).xyz;
             o.shadow = mul(r3d.light_mvp, world); o.mr = v.mr;
-            o.color = float4(pow(v.color * r3d.tint.rgb, float3(2.2, 2.2, 2.2)), r3d.tint.a);
+            o.color = float4(pow(paint(v) * r3d.tint.rgb, float3(2.2, 2.2, 2.2)), r3d.tint.a);
             return o;
         }
         """;
@@ -79,6 +86,12 @@ static class Surface
         }
         """;
 
-    public static ShaderRef Shader() =>
-        Gfx.UseShader("bw25_surface", $"{Renderer3d.ShaderUniforms}{Vs}", $"{Renderer3d.ShaderUniforms}{Fs}", 1);
+    public static ShaderRef Shader() => Make("bw25_surface", false);
+
+    // The same with light veins through the dark blue of the ball.
+    public static ShaderRef Marble() => Make("bw25_marble", true);
+
+    static ShaderRef Make(string key, bool isMarble) => Gfx.UseShader(key,
+        $"{Renderer3d.ShaderUniforms}static const bool MARBLE = {(isMarble ? "true" : "false")}; static const float RADIUS = {Ball.Radius};\n{Vs}",
+        $"{Renderer3d.ShaderUniforms}{Fs}", 1);
 }

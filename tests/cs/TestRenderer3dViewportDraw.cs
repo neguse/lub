@@ -24,8 +24,8 @@ class TestRenderer3dViewportDraw : IGame
     public void Frame(float dt)
     {
         if (Check.Over()) return;
-        if (!ball.Ready())
-            ball.Rebuild(Shapes3d.Sphere(12, 24));
+        if (App.JustLoaded())
+            ball.SetParts([Shapes.Sphere(Vec3.Zero, 1, Color.White, 12, 24)]);
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.5f, 0.5f, 0.5f) });
         Gfx.EndPass();
         ren.Begin(new Camera { Eye = new Vec3(0, 0, -3), Target = new Vec3(0, 0, 0) });

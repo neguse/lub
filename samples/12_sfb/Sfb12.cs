@@ -179,9 +179,11 @@ class Sfb12 : IGame
         var blurred = Assets.RenderTarget("sfb_bloomA", width, height, GfxPixelFormat.Rgba8);
         var halfBlurred = Assets.RenderTarget("sfb_bloomB", width, height, GfxPixelFormat.Rgba8);
 
-        var things = Things();
-        var thingsCount = things.Count / Shapes.Stride;
-        var thingsBuffer = new Binding("verts", Gfx.FrameData(things));
+        var things = Mesh.PartsMesh(Things());
+        List<Binding> thingsBuffers = [
+            new Binding("verts", Gfx.FrameData(Mesh.Interleave(things, MeshLayout.PositionNormalColor))),
+            new Binding("indices", Gfx.FrameIndices(things.Indices)),
+        ];
         var screenFlipped = Gfx.UseBuffer("sfb_quad", ScreenFlipped, 1);
         var screen = Gfx.UseBuffer("sfb_quadF", Screen, 1);
         var hero = DeclareHero();
@@ -203,7 +205,7 @@ class Sfb12 : IGame
 
         // The shadow map: how far from the sun the nearest surface is
         Gfx.BeginPass(new PassOptions { Target = shadow, DepthTarget = shadowDepth, ClearColor = Color.White, ClearDepth = 1 });
-        Gfx.Draw(shaders[Pass.Shadow], thingsCount, [thingsBuffer, toSun], Solid);
+        Gfx.Draw(shaders[Pass.Shadow], things.Indices.Count, [.. thingsBuffers, toSun], Solid);
         Gfx.Draw(shaders[Pass.HeroShadow], hero.Count, [.. hero.Buffers, toSun, new Binding("model", hero.Pose)], Solid);
         Gfx.EndPass();
 
@@ -227,7 +229,7 @@ class Sfb12 : IGame
             toSun,
             new Binding("light_dir_view", Vec4.FromVec3(toView.MulDir(Sun).Normalize(), 0)),
         ];
-        Gfx.Draw(shaders[Pass.Geometry], thingsCount, [thingsBuffer, .. seen], Solid);
+        Gfx.Draw(shaders[Pass.Geometry], things.Indices.Count, [.. thingsBuffers, .. seen], Solid);
         List<Binding> material =
         [
             new Binding("albedo", checkerTexture),
@@ -324,33 +326,32 @@ class Sfb12 : IGame
 
     // --- Scene ---
 
-    // Everything but the hero, as triangles with a color. It moves, so it is made in every frame.
-    List<float> Things()
+    // Everything but the hero. It moves, so it is made in every frame.
+    List<MeshPart> Things()
     {
-        List<float> triangles = [];
-        AddFloor(triangles);
-        Shapes.Box(triangles, -0.05f, 0.12f, 0.48f, 0.88f, 0.24f, 0.34f, new Color(0.95f, 0.76f, 0.38f));
-        Shapes.Box(triangles, -0.58f, 0.52f + Math.Sin(time * 1.4f) * 0.07f, -0.12f, 0.42f, 0.42f, 0.42f, new Color(0.18f, 0.72f, 0.78f));
-        Shapes.Sphere(triangles,
-            0.62f + Math.Cos(time * 1.1f) * 0.20f, 0.58f + Math.Sin(time * 1.7f) * 0.08f, -0.18f + Math.Sin(time * 0.8f) * 0.22f,
-            0.22f, new Color(0.95f, 0.28f, 0.34f), 14, 28);
-        Shapes.Box(triangles, 0.92f, 0.34f, 0.36f, 0.18f, 0.68f, 0.18f, new Color(0.48f, 0.39f, 0.86f));
-        return triangles;
+        var ball = new Vec3(
+            0.62f + Math.Cos(time * 1.1f) * 0.20f, 0.58f + Math.Sin(time * 1.7f) * 0.08f, -0.18f + Math.Sin(time * 0.8f) * 0.22f);
+        return [
+            .. Floor(),
+            Shapes.Box(new Vec3(-0.05f, 0.12f, 0.48f), new Vec3(0.44f, 0.12f, 0.17f), new Color(0.95f, 0.76f, 0.38f)),
+            Shapes.Box(new Vec3(-0.58f, 0.52f + Math.Sin(time * 1.4f) * 0.07f, -0.12f), Vec3.Splat(0.21f), new Color(0.18f, 0.72f, 0.78f)),
+            Shapes.Sphere(ball, 0.22f, new Color(0.95f, 0.28f, 0.34f), 14, 28),
+            Shapes.Box(new Vec3(0.92f, 0.34f, 0.36f), new Vec3(0.09f, 0.34f, 0.09f), new Color(0.48f, 0.39f, 0.86f)),
+        ];
     }
 
-    static void AddFloor(List<float> triangles)
+    static List<MeshPart> Floor()
     {
-        AddRug(triangles, -2.3f, 2.3f, -1.55f, 1.75f, 0, new Color(0.50f, 0.55f, 0.50f));
+        List<MeshPart> parts = [Rug(-2.3f, 2.3f, -1.55f, 1.75f, 0, new Color(0.50f, 0.55f, 0.50f))];
         var line = new Color(0.36f, 0.40f, 0.37f);
-        for (var i = -4; i <= 4; i++) AddRug(triangles, i * 0.48f - 0.005f, i * 0.48f + 0.005f, -1.55f, 1.75f, 0.003f, line);
-        for (var i = -3; i <= 3; i++) AddRug(triangles, -2.3f, 2.3f, i * 0.48f - 0.005f, i * 0.48f + 0.005f, 0.003f, line);
+        for (var i = -4; i <= 4; i++) parts.Add(Rug(i * 0.48f - 0.005f, i * 0.48f + 0.005f, -1.55f, 1.75f, 0.003f, line));
+        for (var i = -3; i <= 3; i++) parts.Add(Rug(-2.3f, 2.3f, i * 0.48f - 0.005f, i * 0.48f + 0.005f, 0.003f, line));
+        return parts;
     }
 
-    static void AddRug(List<float> triangles, float left, float right, float front, float back, float y, Color color)
-    {
-        Shapes.Quad(triangles,
+    static MeshPart Rug(float left, float right, float front, float back, float y, Color color) =>
+        Shapes.Quad(
             new Vec3(left, y, front), new Vec3(right, y, front), new Vec3(right, y, back), new Vec3(left, y, back), Vec3.Up, color);
-    }
 
     // The sphere, or the avocado when it is asked for.
     Hero DeclareHero()

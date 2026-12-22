@@ -12,7 +12,7 @@ API は 2 つの層に分かれている。
 | 2D の絵 | `SpriteBatch`、`Atlas`、`Camera2d` |
 | 文字 | `Text` (決まった大きさ)、`MeshText` (大きな題名) |
 | 3D の絵 | `Renderer3d`、`Mesh3d`、`Camera3d` |
-| 3D の形を作る | `Shapes3d` (立方体、球、円柱)、`Sdf` (球や箱の足し引き)、`Bones` (骨で動かす) |
+| 3D の形を作る | `Shapes` (箱、球、円柱、四角形を集める)、`Sdf` (球や箱の足し引き)、`Bones` (骨で動かす) |
 | ファイルを使えるものにする | `Assets` |
 | 効果音を式から作る | `Sfx` |
 | 決まった間隔で進める | `FixedStep` |
@@ -94,22 +94,21 @@ class Game : IGame
     public void Frame(float dt)
     {
         time += dt;
-        if (ball.Data == null || App.Reloaded())
+        if (App.JustLoaded())
         {
-            floor.Rebuild(Shapes3d.Cube());
-            ball.Rebuild(Shapes3d.Sphere(16, 24));
+            floor.SetParts([Shapes.Box(Vec3.Zero, new Vec3(5, 0.1f, 5), new Color(0.5f, 0.6f, 0.5f))]);
+            ball.SetParts([Shapes.Sphere(Vec3.Zero, 1, new Color(0.9f, 0.4f, 0.3f))]);
         }
 
         renderer.Begin(new Camera { Eye = new Vec3(0, 4, -8), Target = new Vec3(0, 1, 0) });
-        renderer.Draw(floor, Mat4.Scale(new Vec3(5, 0.1f, 5)), new Draw3dOptions { Tint = new Color(0.5f, 0.6f, 0.5f) });
-        renderer.Draw(ball, Mat4.Translate(new Vec3(0, 1 + Math.Abs(Math.Sin(time * 3)) * 2, 0)),
-            new Draw3dOptions { Tint = new Color(0.9f, 0.4f, 0.3f) });
+        renderer.Draw(floor, Mat4.Identity);
+        renderer.Draw(ball, Mat4.Translate(new Vec3(0, 1 + Math.Abs(Math.Sin(time * 3)) * 2, 0)));
         renderer.End();
     }
 }
 ```
 
-- 形は、`Shapes3d` と `Sdf` で作るか、glTF のファイルから読む ([ファイルとアセット](09-io.md))。`Rebuild` は GPU に送り直すので、形が変わったときだけ呼ぶ。
+- 形は `Mesh3d` に入れる。`Shapes` の部品は `SetParts`、`Sdf` の形は `SetSdf`、glTF のファイルから読んだ mesh は `SetData` ([ファイルとアセット](09-io.md))。`SetParts` と `SetSdf` は、前と同じ形なら何もしない。だから、`App.JustLoaded()` のフレームに全部の形を入れておくと、コードを直したとき、変わった形だけが作り直される。
 - 光は `renderer.Light`、影の届く範囲は `renderer.Shadow`、霧は `renderer.Fog`、輪郭線は `renderer.Outline` で変える。
 - 透ける物には、`Tint` の透明度と一緒に `Blend = Blends.Alpha` を渡す。
 - `End` の後に 2D を重ねるときは、`Load = GfxLoadAction.Load` で pass を始める。

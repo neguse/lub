@@ -12,8 +12,8 @@ class Game : IGame
     int frame = 0;
     bool failed = false;
     int counted = 0;
-    int reloads = 0;
-    int saved = 0; // the reloads when the last text was saved
+    int loads = 0; // the frames that were the first with their code
+    int saved = 1; // the loads when the last text was saved
     float savedAt = 0;
     Tree planted = new Tree { };
     static readonly Vec2 Start = new Vec2(1, 2);
@@ -31,7 +31,7 @@ class Game : IGame
         // An error is told once nothing else has changed for a while
         if (frame != 20 || Sys.Seconds() > savedAt + 0.5f) frame += 1;
         counted += Step();
-        if (App.Reloaded()) reloads += 1;
+        if (App.JustLoaded()) loads += 1;
         switch (frame)
         {
             case 5: Save("Step() => ", "1;", "1000;"); break;
@@ -66,7 +66,7 @@ class Game : IGame
 
     void Save(string before, string old, string new_)
     {
-        Expect($"the reloads: {reloads}", reloads == saved);
+        Expect($"the loads: {loads}", loads == saved);
         saved += new_ == "oops;" ? 0 : 1;
         savedAt = Sys.Seconds();
         var text = Io.LoadText("Game.cs").Text ?? "";

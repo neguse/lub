@@ -30,10 +30,10 @@ namespace Lub {
             call.Done(LubNative.lub_app_exporting(call.Context, &r_out));
             return r_out;
         }
-        public static partial bool Reloaded() {
+        public static partial bool JustLoaded() {
             using var call = LubCall.Begin();
             bool r_out = default;
-            call.Done(LubNative.lub_app_reloaded(call.Context, &r_out));
+            call.Done(LubNative.lub_app_just_loaded(call.Context, &r_out));
             return r_out;
         }
         public static partial string? TakeError() {
@@ -457,6 +457,12 @@ namespace Lub {
             }
             LubNative.LubMeshData r_out = default;
             call.Done(LubNative.lub_mesh_sdf_mesh(call.Context, all11, nodes.Count, root, n, skinK, &r_out));
+            return LubConvert.Out_MeshData(r_out);
+        }
+        public static partial MeshData PartsMesh(List<MeshPart> parts) {
+            using var call = LubCall.Begin();
+            LubNative.LubMeshData r_out = default;
+            call.Done(LubNative.lub_mesh_parts_mesh(call.Context, call.Pin(parts), parts.Count, &r_out));
             return LubConvert.Out_MeshData(r_out);
         }
         public static partial List<float> Interleave(MeshData mesh, MeshLayout layout) {
@@ -2256,7 +2262,7 @@ internal struct LubMoverPlane3d {
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_app_quit(void* ctx, int a_code);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_app_quitting(void* ctx, bool* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_app_exporting(void* ctx, bool* r_out);
-[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_app_reloaded(void* ctx, bool* r_out);
+[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_app_just_loaded(void* ctx, bool* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_app_take_error(void* ctx, LubNative.LubStr* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_app_args(void* ctx, LubNative.LubStr** r_out, int* r_out_count);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_app_restart(void* ctx, AppRef a_app);
@@ -2322,6 +2328,7 @@ internal struct LubMoverPlane3d {
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_png_save(void* ctx, LubNative.LubStr a_path, LubNative.LubByteSource* a_pixels, int a_width, int a_height, int a_stride, LubNative.LubStr* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_mesh_surface_nets(void* ctx, float* a_grid, int a_grid_count, int a_nx, int a_ny, int a_nz, float a_cell, Vec3 a_origin, LubNative.LubMeshData* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_mesh_sdf_mesh(void* ctx, LubNative.LubSdfNode* a_nodes, int a_nodes_count, int a_root, int a_n, float a_skin_k, LubNative.LubMeshData* r_out);
+[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_mesh_parts_mesh(void* ctx, MeshPart* a_parts, int a_parts_count, LubNative.LubMeshData* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_mesh_interleave(void* ctx, LubNative.LubMeshData* a_mesh, MeshLayout a_layout, float** r_out, int* r_out_count);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_font_metrics(void* ctx, LubNative.LubByteSource* a_font, FontMetrics* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_font_glyph(void* ctx, LubNative.LubByteSource* a_font, int a_codepoint, float a_px, LubNative.LubGlyphBitmap* r_out);

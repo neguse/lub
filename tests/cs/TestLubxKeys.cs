@@ -22,7 +22,7 @@ class TestLubxKeysGame
     {
         var itsSnd = Sfx.Synth($"{root}/sfx", 0.01f, 1, (t, u) => gain);
         var mesh = new Mesh3d { Key = $"{root}/mesh" };
-        mesh.Rebuild(Shapes3d.Cube());
+        mesh.SetParts([Shapes.Box(Vec3.Zero, Vec3.One, Color.White)]);
         List<byte> pixels = [];
         for (int i = 0; i < 2 * 2 * 4; i++)
             pixels.Add(255);

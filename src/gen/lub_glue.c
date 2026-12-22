@@ -1908,14 +1908,14 @@ void Lub_App_Exporting(TcsHeap *heap, void *into, void *const *arguments, const 
   (*to) = r_out;
 }
 
-void Lub_App_Reloaded(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
+void Lub_App_JustLoaded(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
   (void)into;
   (void)arguments;
   (void)types;
   LubContext *ctx = tcs_host(heap);
   bool r_out;
   memset(&r_out, 0, sizeof(r_out));
-  done(heap, ctx, lub_app_reloaded(ctx, &r_out));
+  done(heap, ctx, lub_app_just_loaded(ctx, &r_out));
   bool *to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = r_out;
@@ -3061,6 +3061,24 @@ void Lub_Mesh_SdfMesh(TcsHeap *heap, void *into, void *const *arguments, const T
   LubMeshData r_out;
   memset(&r_out, 0, sizeof(r_out));
   done(heap, ctx, lub_mesh_sdf_mesh(ctx, a_nodes, (*p_nodes)->count, *p_root, *p_n, *p_skin_k, &r_out));
+  G_MeshData **to = into;
+  assert(types->result->size == sizeof(*to));
+  (*to) = tcs_object(heap, types->result);
+  out_MeshData(heap, types->result, &r_out, (*to));
+}
+
+void Lub_Mesh_PartsMesh(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
+  (void)into;
+  (void)arguments;
+  (void)types;
+  LubContext *ctx = tcs_host(heap);
+  TcsList *const *p_parts = arguments[0];
+  assert(types->parameters[0]->size == sizeof(*p_parts));
+  const LubMeshPart *a_parts;
+  a_parts = (*p_parts)->items;
+  LubMeshData r_out;
+  memset(&r_out, 0, sizeof(r_out));
+  done(heap, ctx, lub_mesh_parts_mesh(ctx, a_parts, (*p_parts)->count, &r_out));
   G_MeshData **to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = tcs_object(heap, types->result);
@@ -5692,7 +5710,7 @@ const TcsExternal lub_externals[] = {
   {"Lub_App_Quit", Lub_App_Quit},
   {"Lub_App_Quitting", Lub_App_Quitting},
   {"Lub_App_Exporting", Lub_App_Exporting},
-  {"Lub_App_Reloaded", Lub_App_Reloaded},
+  {"Lub_App_JustLoaded", Lub_App_JustLoaded},
   {"Lub_App_TakeError", Lub_App_TakeError},
   {"Lub_App_Args", Lub_App_Args},
   {"Lub_App_Restart", Lub_App_Restart},
@@ -5758,6 +5776,7 @@ const TcsExternal lub_externals[] = {
   {"Lub_Png_Save", Lub_Png_Save},
   {"Lub_Mesh_SurfaceNets", Lub_Mesh_SurfaceNets},
   {"Lub_Mesh_SdfMesh", Lub_Mesh_SdfMesh},
+  {"Lub_Mesh_PartsMesh", Lub_Mesh_PartsMesh},
   {"Lub_Mesh_Interleave", Lub_Mesh_Interleave},
   {"Lub_Font_Metrics", Lub_Font_Metrics},
   {"Lub_Font_Glyph", Lub_Font_Glyph},

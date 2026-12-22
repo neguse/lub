@@ -2,7 +2,7 @@ LUB_TEXTURE2D(shadow_map);
 
 struct FSIn {
   float3 normal : TEXCOORD0;
-  float4 color : COLOR;
+  float3 color : COLOR;
   float4 light_pos : TEXCOORD1;
 };
 
@@ -42,6 +42,5 @@ float shadow_factor(float4 light_pos) {
   float diffuse = saturate(dot(n, to_light));
   float hemi = 0.22 + 0.18 * saturate(n.y);
   float shadow = shadow_factor(i.light_pos);
-  float3 rgb = i.color.rgb * (hemi + diffuse * 0.88) * shadow;
-  return float4(rgb, i.color.a);
+  return float4(i.color * (hemi + diffuse * 0.88) * shadow, 1.0);
 }

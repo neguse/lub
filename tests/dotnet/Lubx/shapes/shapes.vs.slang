@@ -1,10 +1,13 @@
-// The vertex of Lubx.Shapes.
+// MeshLayout.PositionNormalColor of Lub.
 struct Vertex {
   float3 pos;
   float pad0;
   float3 normal;
   float pad1;
-  float4 color;
+  float3 color;
+  float pad2;
+  float2 metal_rough;
+  float2 pad3;
 };
 StructuredBuffer<Vertex> verts;
 struct Uniforms {
@@ -13,7 +16,7 @@ struct Uniforms {
 ConstantBuffer<Uniforms> u;
 struct VSOut {
   float3 normal : TEXCOORD0;
-  float4 color : COLOR;
+  float3 color : COLOR;
   float4 pos : SV_Position;
 };
 

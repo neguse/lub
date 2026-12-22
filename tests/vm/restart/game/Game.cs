@@ -19,6 +19,7 @@ class Game : IGame
         frames += 1;
         statics += 1;
         var isSecond = Io.LoadText("first").Status == IoStatus.Ready;
+        if (App.JustLoaded() != (frames == 1)) Fail($"frame {frames} is {(App.JustLoaded() ? "" : "not ")}the first one");
         if (App.Quitting() != (frames == 4)) Fail($"frame {frames} is {(App.Quitting() ? "" : "not ")}the last one");
         if (frames == 1 && isSecond && Gfx.KeepBuffer("kept", 1) == null) Fail("the buffer is gone");
         if (!isSecond) _ = Gfx.UseBuffer<float>("kept", [1.0f, 2.0f, 3.0f], 1);

@@ -96,10 +96,11 @@ class Tonton22 : IGame
 
     public void Frame(float dt)
     {
-        if (cube.Data == null)
+        if (App.JustLoaded())
         {
-            cube.Rebuild(Shapes3d.Cube());
-            cylinder.Rebuild(Shapes3d.Cylinder(28));
+            cube.SetParts([Shapes.Box(Vec3.Zero, Vec3.One, Color.White)]);
+            cylinder.SetParts([Shapes.Cylinder(Vec3.Zero, 1, 1, Color.White, 28)]);
+            foreach (var wrestler in wrestlers) darumas[wrestler.Index].SetSdf(Daruma.Model(wrestler.BodyColor), Daruma.Cells);
         }
         step.Add(dt);
         while (step.Next())
@@ -330,9 +331,7 @@ class Tonton22 : IGame
 
     void DrawWrestler(Wrestler wrestler, Wrestler opponent)
     {
-        // The shape is made of numbers in Daruma.cs, so it is made again when they were changed
         var mesh = darumas[wrestler.Index];
-        if (!mesh.Ready() || App.Reloaded()) mesh.Rebuild(Daruma.Make(wrestler.BodyColor));
         if (mesh.Data is not { } data) return;
 
         // The capsule turns around itself as it likes. That is not shown: the daruma leans as the capsule does, and always looks at the opponent.

@@ -4,12 +4,12 @@ using Lub;
 using TinySystem;
 
 /// 形を、球や箱の足し引きで作る。
-/// `Sdf` で元になる形を作り、`SdfShape` のメソッドをつないで動かしたり合わせたりして、`Sdf.ToMesh` で mesh にする。
+/// `Sdf` で元になる形を作り、`SdfShape` のメソッドをつないで動かしたり合わせたりして、`Mesh3d.SetSdf` で描く mesh にする。
 ///
 /// ```
 /// var body = Sdf.Sphere(0.72f).Move(0, -0.42f, 0);
 /// var head = Sdf.Sphere(0.46f).Move(0, 0.48f, 0);
-/// mesh3d.Rebuild(Sdf.ToMesh(body.Smin(head, 0.22f).Paint(Color.Hex(0xC05030)), 64));
+/// mesh3d.SetSdf(body.Smin(head, 0.22f).Paint(Color.Hex(0xC05030)), 64);
 /// ```
 ///
 /// 形はどれも原点を中心に作る。
@@ -98,9 +98,16 @@ static class Sdf
     /// `Bone` を付けた形なら、骨の重みも作る。skinK は、骨の境目の重みを混ぜる幅。
     public static MeshData ToMesh(SdfShape shape, int n, float skinK = 0.1f)
     {
+        var nodes = Nodes(shape);
+        return Mesh.SdfMesh(nodes, nodes.Count - 1, n, skinK);
+    }
+
+    /// 形を、`Mesh.SdfMesh` に渡す節の列にする。根は最後の節。
+    public static List<SdfNode> Nodes(SdfShape shape)
+    {
         List<SdfNode> nodes = [];
-        var root = Flatten(shape, nodes);
-        return Mesh.SdfMesh(nodes, root, n, skinK);
+        _ = Flatten(shape, nodes);
+        return nodes;
     }
 
     // Adds the children before their parent, and gives the place of the shape in the list.
@@ -108,7 +115,7 @@ static class Sdf
     {
         var a = shape.A is { } first ? Flatten(first, nodes) : -1;
         var b = shape.B is { } second ? Flatten(second, nodes) : -1;
-        nodes.Add(new SdfNode(shape.Op, a, b, shape.Params, shape.Name));
+        nodes.Add(new SdfNode(shape.Op, a, b, [.. shape.Params], shape.Name));
         return nodes.Count - 1;
     }
 

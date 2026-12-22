@@ -63,18 +63,14 @@ class Scene
     Mesh3d ball = new Mesh3d { Key = "cg_rod_sphere" };
     Mesh3d headMesh = new Mesh3d { Key = "cg_head" };
     Mesh3d cube = new Mesh3d { Key = "cg_cube" };
-    bool made = false;
 
-    // The models are made once, and again when the code of a running game has changed.
     public void MakeModels()
     {
-        if (made && !App.Reloaded()) return;
-        foreach (var (kind, mesh) in bearMeshes.Pairs()) mesh.Rebuild(Sdf.ToMesh(Bears.Model(kind), 56));
-        cylinder.Rebuild(Shapes3d.Cylinder(32));
-        ball.Rebuild(Shapes3d.Sphere(16, 32));
-        headMesh.Rebuild(Sdf.ToMesh(HeadModel(), 56));
-        cube.Rebuild(Shapes3d.Cube());
-        made = true;
+        foreach (var (kind, mesh) in bearMeshes.Pairs()) mesh.SetSdf(Bears.Model(kind), 56);
+        cylinder.SetParts([Shapes.Cylinder(Vec3.Zero, 1, 1, Color.White, 32)]);
+        ball.SetParts([Shapes.Sphere(Vec3.Zero, 1, Color.White, 16, 32)]);
+        headMesh.SetSdf(HeadModel(), 56);
+        cube.SetParts([Shapes.Box(Vec3.Zero, Vec3.One, Color.White)]);
     }
 
     // A dome on a ring.

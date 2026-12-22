@@ -49,7 +49,7 @@ class Bowling25 : IGame
 
     public void Frame(float dt)
     {
-        scene.MakeModels();
+        if (App.JustLoaded()) scene.MakeModels();
         var world = Phys3d.World("bowling", new WorldOptions3d
         {
             Gravity = new Vec3(0, -9.81f, 0),

@@ -130,10 +130,11 @@ class Renderer3d
     }
 
     /// mesh を置く。model は、mesh の位置を world の位置にする行列。
-    /// mesh がまだ `Rebuild` されていなければ、何もしない。
+    /// mesh にまだ形が入っていなければ、何もしない。
     public void Draw(Mesh3d mesh, Mat4 model, Draw3dOptions? options = null)
     {
-        if (!mesh.Ready() || mesh.Vb is not { } vb || mesh.Ib is not { } ib) return;
+        mesh.Ensure();
+        if (mesh.Vb is not { } vb || mesh.Ib is not { } ib) return;
         var o = options ?? new Draw3dOptions { };
         draws.Add(new Renderer3dDraw(
             vb, ib, mesh.IndexCount, mesh.Skinned, model, o.Tint, o.Blend, o.Bones, o.Shader, o.Textures));
