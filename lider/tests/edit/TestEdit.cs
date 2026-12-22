@@ -9,47 +9,36 @@
 //   - A file with CRLF line endings is saved with CRLF
 //   - The minimap shows what was typed on the board of the opened file
 // The test runner (tests/lub-test) copies this to a temporary directory and starts it (because game/Target.cs gets rewritten).
-using System;
-using System.Collections.Generic;
 using Lub;
 using LiderCore;
 using LiderEditor;
 
-public static class TestEdit
+class TestEdit : IGame
 {
-    static int countAt;
-    static Document? edited;
-    static float waited;
-    static bool failed;
+    Lider lider = new Lider { };
+    int countAt = 0;
+    Document? edited = null;
+    float waited = 0;
+    bool failed = false;
 
-    public static void OnInit()
+    public void Init()
     {
         TestInit();
-        Lider.OnInit();
+        lider.Init();
     }
 
-    public static void OnEvent(EventData e)
-    {
-        Lider.OnEvent(e);
-    }
-
-    public static void OnQuit()
-    {
-        Lider.OnQuit();
-    }
-
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
         TestFrame(dt);
-        Lider.OnFrame(dt);
+        lider.Frame(dt);
     }
 
     static void TestInit()
     {
-        App.Config(new ConfigOpts { Width = 640, Height = 360 });
+        App.Config(new ConfigOptions { Width = 640, Height = 360 });
     }
 
-    static void TestFrame(float dt)
+    void TestFrame(float dt)
     {
         if (failed)
             return;
@@ -60,7 +49,7 @@ public static class TestEdit
             Check(waited < 60, "the game did not start in 60 seconds");
             return;
         }
-        if (edited == null)
+        if (edited is not { } editedNow)
         {
             Edit();
             waited = 0;
@@ -70,73 +59,79 @@ public static class TestEdit
         if (value == 1)
         {
             Check(Lider.Reloads == 0, "lider got a reload before the edit was applied");
-            Check(edited!.LineChanged(edited.Line), "the saved line sank before the reload");
-            Check(InFront(edited, "return 2;"), "the saved line is not drawn in the front layer before the reload");
+            Check(editedNow.LineChanged(editedNow.Line()), "the saved line sank before the reload");
+            Check(InFront(editedNow, "return 2;"), "the saved line is not drawn in the front layer before the reload");
             Check(waited < 60, "the edit was not applied in 60 seconds");
             return;
         }
-        Check(value == 2, "Target.Value() is " + value + ", want 2");
+        Check(value == 2, $"Target.Value() is {value}, want 2");
         Check(Lider.Reloads >= 1, "lider did not get the reload");
-        Check(Game("Count") > countAt, "the game frame count went back to its initial value: " + Game("Count") + " after " + countAt);
-        Check(!edited.LineChanged(edited.Line), "the saved line is still floating after the reload");
-        Check(!InFront(edited, "return 2;"), "the saved line is still drawn in the front layer after the reload");
+        Check(Game("Count") > countAt, $"the game frame count went back to its initial value: {Game("Count")} after {countAt}");
+        Check(!editedNow.LineChanged(editedNow.Line()), "the saved line is still floating after the reload");
+        Check(!InFront(editedNow, "return 2;"), "the saved line is still drawn in the front layer after the reload");
         if (failed)
             return;
         Console.WriteLine("PASS");
         App.Quit(0);
     }
 
-    static void Edit()
+    void Edit()
     {
         var path = Options.TestFile;
         var w = Lider.Work;
         Check(path != "" && w != null, "--test-file or the workspace is missing");
-        Check(w!.Files.Contains(path!), "the workspace does not list " + path);
-        w.FocusOn(path!);
-        var doc = w.Focus;
-        Check(doc != null, "cannot open " + path);
-        Check(doc!.Find("return 1;"), "no 'return 1;' in " + path);
+        var wNow = w ?? throw new Exception("no w");
+        // TODO(tcs): take the value out with is { } or is not { }
+        Check(wNow.Files.Contains(path!), $"the workspace does not list {path}");
+        // TODO(tcs): take the value out with is { } or is not { }
+        wNow.FocusOn(path!);
+        var doc = wNow.Focus();
+        Check(doc != null, $"cannot open {path}");
+        var docNow = doc ?? throw new Exception("no doc");
+        Check(docNow.Find("return 1;"), $"no 'return 1;' in {path}");
         // Move after `return `, delete 1, type 2, and save with Ctrl+S
         for (var i = 0; i < 7; i++)
-            Press(w, Keys.Right);
-        Press(w, Keys.Delete);
-        Press(w, 31);
-        Check(doc.Dirty, "the document is not dirty after typing");
-        w.SetMods(Keys.ModCtrl);
-        Press(w, Keys.S);
-        w.SetMods(0);
-        Check(!doc.Dirty, "the document is still dirty after saving");
-        Io.LoadText(path!, out var text, out _, out _, out _);
-        Check(text != null && text.Contains("return 2;") && !text.Contains("return 1;"), "the saved file was not edited");
+            Press(wNow, Keys.Right);
+        Press(wNow, Keys.Delete);
+        Press(wNow, 31);
+        Check(docNow.Dirty(), "the document is not dirty after typing");
+        wNow.SetMods(Keys.ModCtrl);
+        Press(wNow, Keys.S);
+        wNow.SetMods(0);
+        Check(!docNow.Dirty(), "the document is still dirty after saving");
+        // TODO(tcs): take the value out with is { } or is not { }
+        var textOrNull = Io.LoadText(path!).Text;
+        Check(textOrNull is { } text && text.Contains("return 2;") && !text.Contains("return 1;"), "the saved file was not edited");
         countAt = Game("Count");
         Check(countAt > 0, "cannot read the game frame count");
-        edited = doc;
-        SaveCrlf(Options.Root + "/crlf.txt");
+        edited = docNow;
+        SaveCrlf($"{Options.Root}/crlf.txt");
     }
 
     // Current value of the game's static (-1 if it cannot be read)
     static int Game(string name)
     {
         foreach (var n in GameApp.Inspect("Game", 0, 100))
-            if (n.Name == name && int.TryParse(n.Text, out var value))
+            if (n.Name == name && n.Text.ToIntOrNull() is { } value)
                 return value;
         return -1;
     }
 
-    static void SaveCrlf(string path)
+    void SaveCrlf(string path)
     {
-        Io.SaveText(path, "a\r\nb\r\n");
+        _ = Io.SaveText(path, "a\r\nb\r\n");
         var doc = Document.Open(path);
-        Check(doc != null, "cannot open " + path);
-        doc!.Type("x");
-        doc.Save();
-        Io.LoadText(path, out var text, out _, out _, out _);
-        Check(text == "xa\r\nb\r\n", "saved a CRLF file as " + (text ?? "null").Replace("\r", "\\r").Replace("\n", "\\n"));
+        Check(doc != null, $"cannot open {path}");
+        var d = doc ?? throw new Exception("no doc");
+        d.Type("x");
+        d.Save();
+        var text = Io.LoadText(path).Text;
+        Check(text == "xa\r\nb\r\n", $"saved a CRLF file as {(text ?? "null").Replace("\r", "\\r").Replace("\n", "\\n")}");
     }
 
     // Whether, among the editor commands drawn at the window size, the characters of the line containing text are drawn on the front layer
     // (Syntax highlighting splits a line into per-word commands, so commands are looked up by line number)
-    static bool InFront(Document doc, string text)
+    bool InFront(Document doc, string text)
     {
         var line = -1;
         for (var l = 0; l < doc.LineCount() && line < 0; l++)
@@ -146,23 +141,23 @@ public static class TestEdit
         for (var i = 0; i < n; i++)
             if (line > 0 && EditorHost.CmdKind(i) == 2 && EditorHost.CmdLine(i) == line)
                 return PanelView.Front(doc, EditorHost.CmdLine(i));
-        Check(false, "no text command for '" + text + "'");
+        Check(false, $"no text command for '{text}'");
         return false;
     }
 
     static void Press(Workspace w, int key)
     {
-        w.Key(key, true);
-        w.Key(key, false);
+        _ = w.Key(key, true);
+        _ = w.Key(key, false);
     }
 
     // Report only the first failure and exit
-    static void Check(bool cond, string message)
+    void Check(bool cond, string message)
     {
         if (cond || failed)
             return;
         failed = true;
-        Console.WriteLine("FAIL " + message);
+        Console.WriteLine($"FAIL {message}");
         App.Quit(1);
     }
 }

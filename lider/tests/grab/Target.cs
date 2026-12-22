@@ -1,5 +1,5 @@
 // The file tests/grab opens.
-public static class GrabTarget
+static class GrabTarget
 {
     public static int One()
     {

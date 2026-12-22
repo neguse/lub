@@ -1,2 +1,4 @@
-lub: reloaded
-lub: reload failed: the build has errors
+lub: reloaded Game.cs (
+lub: the game goes on as it was, because of this:
+Game.cs(25,19): error: there is no oops here
+PASS

@@ -1,12 +1,10 @@
 // Editor colors, padding, and font ids.
 // Colors are Lite XL's default colors (colors/default.lua) with lider's colors layered on top (a night indigo background, no warm colors for text).
 // Colors are numbers with RGBA packed into 32 bits (R in the top 8 bits).
-using System.Collections.Generic;
-using TinySystem.Text;
 
 namespace LiderEditor;
 
-public static class Style
+static class Style
 {
     public const float PaddingX = 14;
     public const float PaddingY = 7;
@@ -15,6 +13,7 @@ public static class Style
     public const float CaretWidth = 2;
     // Columns for tabs and indentation
     public const int TabSize = 4;
+    public const string TabText = "    ";
     // px moved per wheel notch
     public const float WheelScroll = 50;
 
@@ -37,69 +36,42 @@ public static class Style
     }
 
     // No background is painted on the surface (the back layers and the glow of executed lines show through)
-    public static readonly int Background = Rgba(0, 0, 0, 0);
-    public static readonly int Background3 = Hex("#252529");
-    public static readonly int Text = Hex("#a9b1d0");
-    public static readonly int Caret = Hex("#8fa8ff");
-    public static readonly int Accent = Hex("#e8ecf6");
-    public static readonly int Dim = Hex("#5c6480");
-    public static readonly int Divider = Hex("#1a1f2e");
-    public static readonly int Selection = Hex("#2f3f6b");
-    public static readonly int LineNumber = Hex("#3f4660");
-    public static readonly int LineNumber2 = Hex("#8a93b2");
+    public const int Background = 0;
+    public const int Background3 = 0x252529 << 8 | 0xff;
+    public const int Text = 0xa9b1d0 << 8 | 0xff;
+    public const int Caret = 0x8fa8ff << 8 | 0xff;
+    public const int Accent = 0xe8ecf6 << 8 | 0xff;
+    public const int Dim = 0x5c6480 << 8 | 0xff;
+    public const int Divider = 0x1a1f2e << 8 | 0xff;
+    public const int Selection = 0x2f3f6b << 8 | 0xff;
+    public const int LineNumber = 0x3f4660 << 8 | 0xff;
+    public const int LineNumber2 = 0x8a93b2 << 8 | 0xff;
     // The current line band is faint
-    public static readonly int LineHighlight = Rgba(255, 255, 255, 12);
-    public static readonly int Scrollbar = Hex("#3a4260");
+    public const int LineHighlight = 0xffffff << 8 | 12;
+    public const int Scrollbar = 0x3a4260 << 8 | 0xff;
     // The confirmation strip is not painted red; it sits on the background color
-    public static readonly int Nagbar = Hex("#1a2142");
-    public static readonly int NagbarText = Hex("#e8ecf6");
+    public const int Nagbar = 0x1a2142 << 8 | 0xff;
+    public const int NagbarText = 0xe8ecf6 << 8 | 0xff;
 
-    // Colors per token kind (TokenType). Amber is reserved for execution and values, so text uses no warm colors
-    static List<int>? syntax;
+    const int normal = 0xccd4ee << 8 | 0xff;
+    const int comment = 0x606c92 << 8 | 0xff;
+    const int keyword = 0xa99cf5 << 8 | 0xff;
+    const int type = 0x6fc7e8 << 8 | 0xff;
+    const int number = 0xf09ac0 << 8 | 0xff;
+    const int text = 0x8fd0a8 << 8 | 0xff;
+    const int mark = 0x93a9d6 << 8 | 0xff;
+    const int function = 0x8fb4ff << 8 | 0xff;
 
-    public static int Syntax(int type)
+    // Amber is reserved for execution and values, so source uses no warm colors
+    public static int Syntax(TokenColor color) => color switch
     {
-        if (syntax == null)
-            syntax = new List<int>
-            {
-                Hex("#ccd4ee"), // normal
-                Hex("#ccd4ee"), // symbol
-                Hex("#606c92"), // comment
-                Hex("#a99cf5"), // keyword
-                Hex("#6fc7e8"), // keyword2
-                Hex("#f09ac0"), // number
-                Hex("#f09ac0"), // literal
-                Hex("#8fd0a8"), // string
-                Hex("#93a9d6"), // operator
-                Hex("#8fb4ff"), // function
-            };
-        return syntax[type];
-    }
-
-    public static int Rgba(int r, int g, int b, int a)
-    {
-        return (r << 24) | (g << 16) | (b << 8) | a;
-    }
-
-    // "#rrggbb" or "#rrggbbaa"
-    public static int Hex(string s)
-    {
-        var u = new Utf8Bytes(s);
-        var r = Digit(u[1]) * 16 + Digit(u[2]);
-        var g = Digit(u[3]) * 16 + Digit(u[4]);
-        var b = Digit(u[5]) * 16 + Digit(u[6]);
-        var a = u.Length >= 9 ? Digit(u[7]) * 16 + Digit(u[8]) : 255;
-        return Rgba(r, g, b, a);
-    }
-
-    static int Digit(int c)
-    {
-        if (c >= '0' && c <= '9')
-            return c - '0';
-        if (c >= 'a' && c <= 'f')
-            return c - 'a' + 10;
-        if (c >= 'A' && c <= 'F')
-            return c - 'A' + 10;
-        return 0;
-    }
+        TokenColor.Normal or TokenColor.Symbol => normal,
+        TokenColor.Comment => comment,
+        TokenColor.Keyword => keyword,
+        TokenColor.Type => type,
+        TokenColor.Number or TokenColor.Literal => number,
+        TokenColor.Text => text,
+        TokenColor.Operator => mark,
+        TokenColor.Function => function,
+    };
 }

@@ -81,12 +81,14 @@ class Breakout3d10 : IGame
             Tick();
         }
 
-        if (Assets.Shader("breakout3d_shader", "data/10_breakout3d.vs.slang", "data/10_breakout3d.fs.slang") is not { } shader) return;
+        if (Assets.Shader("breakout3d_shader", "data/10_breakout3d.vs.slang", "data/10_breakout3d.fs.slang")
+            is not { } shader) return;
 
         List<Vertex> vertices = [];
         AddRoom(vertices);
         AddBricks(vertices);
-        AddBox(vertices, new Vec3(paddleX, PaddleY, -0.10f), new Vec3(PaddleWidth, PaddleHeight, PaddleDepth), new Color(0.94f, 0.96f, 0.86f));
+        AddBox(vertices, new Vec3(paddleX, PaddleY, -0.10f), new Vec3(PaddleWidth, PaddleHeight, PaddleDepth),
+            new Color(0.94f, 0.96f, 0.86f));
         AddSphere(vertices, new Vec3(ballX, ballY, -0.20f), BallRadius, new Color(1, 0.95f, 0.65f));
         AddLivesAndScore(vertices);
         var all = Gfx.FrameData(vertices);
@@ -298,7 +300,8 @@ class Breakout3d10 : IGame
         for (var i = 0; i < lives; i++)
             AddSphere(vertices, new Vec3(-0.88f + i * 0.08f, -0.94f, -0.15f), 0.025f, new Color(0.95f, 0.32f, 0.36f));
         for (var i = 0; i < Math.Min(score, 12); i++)
-            AddBox(vertices, new Vec3(0.48f + i * 0.04f, -0.94f, -0.12f), new Vec3(0.022f, 0.055f, 0.04f), new Color(0.26f, 0.82f, 0.62f));
+            AddBox(vertices, new Vec3(0.48f + i * 0.04f, -0.94f, -0.12f), new Vec3(0.022f, 0.055f, 0.04f),
+                new Color(0.26f, 0.82f, 0.62f));
     }
 
     // There is no light. Each side has a brightness of its own, so that the edges can be seen.

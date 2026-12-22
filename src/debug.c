@@ -250,13 +250,36 @@ static void add_node(void *context, const TcsNode *node) {
                            node->is_outside};
 }
 
+// The libraries are in every program under these names (project.h).
+static bool is_library(const char *file) {
+  return file && (strncmp(file, "cs-lib/", 7) == 0 ||
+                  strncmp(file, "tcs-system/", 11) == 0);
+}
+
+typedef struct Roots {
+  List *list;
+  int32_t from, count;
+} Roots;
+
+// The statics of the libraries are found by their path only.
+static void add_root(void *context, const TcsNode *node) {
+  Roots *roots = (Roots *)context;
+  if (is_library(node->file) || roots->from-- > 0 || roots->count <= 0)
+    return;
+  roots->count--;
+  add_node(roots->list, node);
+}
+
 static bool inspect(App *of, App *asker, LubStr path, int32_t offset,
                     int32_t count, const LubInspectNode **out, int32_t *n) {
   char *text = SDL_strndup(path.ptr, (size_t)path.len);
   TcsHeap *heap = heap_of(of);
   List list = {asker, NULL, 0, 0};
+  Roots roots = {&list, offset, count};
   bool is_there =
-      heap && text && tcs_look(heap, text, offset, count, add_node, &list);
+      heap && text &&
+      (text[0] ? tcs_look(heap, text, offset, count, add_node, &list)
+               : tcs_look(heap, "", 0, INT32_MAX, add_root, &roots));
   SDL_free(text);
   *out = (const LubInspectNode *)list.items;
   *n = list.count;

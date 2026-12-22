@@ -114,6 +114,21 @@ static bool take_reference(void *user, const char *tag, size_t size) {
   return true;
 }
 
+static bool refuse_compile(void *user, const char *tag, size_t size) {
+  Reading *r = (Reading *)user;
+  char what[FILES_PATH_MAX] = "";
+  // An Update changes no more than what an IDE shows
+  static const char *const names[] = {"Include", "Remove"};
+  for (size_t i = 0; i < SDL_arraysize(names) && !what[0]; i++)
+    if (csproj_attr(tag, size, names[i], what, sizeof what))
+      fail(r->project, r->path,
+           "Compile %s=\"%s\": lub reads no Compile items. A program is every "
+           ".cs file in the directory of its .csproj and below, without bin, "
+           "obj and what begins with a dot",
+           names[i], what);
+  return true;
+}
+
 // Adds a .csproj and those that it takes its sources from.
 static void read_project(Project *p, const char *path) {
   for (int32_t i = 0; i < p->project_count; i++)
@@ -135,6 +150,7 @@ static void read_project(Project *p, const char *path) {
   }
   Reading reading = {p, path};
   csproj_items(text, "ProjectReference", take_reference, &reading);
+  csproj_items(text, "Compile", refuse_compile, &reading);
   files_free(text);
 }
 

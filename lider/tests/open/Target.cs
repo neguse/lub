@@ -1,4 +1,4 @@
 // The file TestOpen opens first.
-public static class Target
+static class Target
 {
 }

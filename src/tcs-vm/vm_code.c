@@ -387,6 +387,16 @@ static const TcsMember *member(Writer *w, const TcsType *type, int32_t number) {
   return &type->members[number];
 }
 
+// The place that the field `number` of the object in a register has in its
+// type.
+static int32_t field_of(Writer *w, int32_t object, int32_t number) {
+  const Shape *shape = w->program->shapes[w->routine->types[object]];
+  if (number < 0 || number >= shape->part_count ||
+      shape->parts[number].member < 0)
+    bad(&w->reader, "%s has no field %d", shape->name, number);
+  return shape->parts[number].member;
+}
+
 static TcsKind kind_of_number(Writer *w, int32_t number) {
   static const TcsKind kinds[] = {TCS_BYTE, TCS_INT, TCS_LONG, TCS_FLOAT,
                                   TCS_DOUBLE};
@@ -1083,7 +1093,7 @@ static void write_instruction(Writer *w, const Instruction *it,
   }
   case LOAD_FIELD_OP: {
     const TcsType *type = of_kind(w, v[1], TCS_CLASS, "an object");
-    const TcsMember *field = member(w, type, v[2]);
+    const TcsMember *field = &type->members[field_of(w, v[1], v[2])];
     use->into = v[0];
     uint32_t from = read_type_of(w, v[1], type);
     simple(w, LOAD_N_OPERATION, of_type(w, v[0], field->type), from,
@@ -1093,13 +1103,14 @@ static void write_instruction(Writer *w, const Instruction *it,
   }
   case STORE_FIELD_OP: {
     const TcsType *type = of_kind(w, v[0], TCS_CLASS, "an object");
-    const TcsMember *field = member(w, type, v[1]);
+    int32_t number = field_of(w, v[0], v[1]);
+    const TcsMember *field = &type->members[number];
     uint32_t from = read_type_of(w, v[2], field->type);
     // An object that is being made may be written to before it is whole. The
     // check looks at that.
     if (w->made[v[0]] >= 0) {
       use->object = v[0];
-      use->field = v[1];
+      use->field = number;
     } else {
       reads(w, use, v[0]);
     }
@@ -1380,10 +1391,14 @@ static bool has_bit(const uint64_t *bits, int32_t at) {
   return bits[at / 64] >> (at % 64) & 1;
 }
 
-static bool is_required(const Writer *w, int32_t number, int32_t field) {
-  return w->program->shapes[w->routine->types[number]]
-      ->parts[field]
-      .is_required;
+// Whether what makes an object has to give the member a value, and not the
+// Maker.
+static bool is_required(const Writer *w, int32_t number, int32_t member) {
+  const Shape *shape = w->program->shapes[w->routine->types[number]];
+  int32_t part = member; // or behind it, for what is gone is no member
+  while (shape->parts[part].member != member)
+    part++;
+  return shape->parts[part].is_required;
 }
 
 static int32_t field_count(const Writer *w, int32_t number) {

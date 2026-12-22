@@ -2,57 +2,47 @@
 //   - It goes back to the recorded point and keeps running from there
 //   - Even if a field is added to a class and saved after recording, it can go back to that record (the earlier fields get the recorded values, and the added field gets its initializer's value)
 //   - Restoring while paused keeps running from the restored state
-using System;
 using Lub;
 using LiderCore;
 
-public static class TestState
+class TestState : IGame
 {
-    static int stage;
-    static int frames;
-    static int savedCount;
-    static int savedA;
-    static bool failed;
+    Lider lider = new Lider { };
+    int stage = 0;
+    int frames = 0;
+    int savedCount = 0;
+    int savedA = 0;
+    bool failed = false;
 
-    public static void OnInit()
+    public void Init()
     {
-        App.Config(new ConfigOpts { Width = 640, Height = 360 });
-        Lider.OnInit();
+        App.Config(new ConfigOptions { Width = 640, Height = 360 });
+        lider.Init();
     }
 
-    public static void OnEvent(EventData e)
+    public void Frame(float dt)
     {
-        Lider.OnEvent(e);
-    }
-
-    public static void OnQuit()
-    {
-        Lider.OnQuit();
-    }
-
-    public static void OnFrame(float dt)
-    {
-        Lider.OnFrame(dt);
+        lider.Frame(dt);
         if (failed || GameApp.Frames < 20)
             return;
         frames++;
-        Check(frames < 3000, "the test did not finish (stage " + stage + ")");
-        var w = Lider.Work!;
+        Check(frames < 3000, $"the test did not finish (stage {stage})");
+        var w = Lider.Work ?? throw new Exception("no work");
         if (stage == 0)
         {
             Lider.SaveState("a");
-            Check(Lider.StateNotice == "", "saving the state failed: " + Lider.StateNotice);
+            Check(Lider.StateNotice == "", $"saving the state failed: {Lider.StateNotice}");
             savedCount = Read("Game", "Count");
             savedA = Read("Game.T", "A");
-            Check(savedCount > 0 && savedA > 5, "cannot read the game: Count " + savedCount + " A " + savedA);
+            Check(savedCount > 0 && savedA > 5, $"cannot read the game: Count {savedCount} A {savedA}");
             frames = 0;
             stage = 1;
         }
         else if (stage == 1 && frames == 20)
         {
-            Check(Read("Game", "Count") >= savedCount + 15, "the game did not go on after saving: " + Read("Game", "Count"));
-            Lider.Run("state:load:a");
-            Check(Lider.StateNotice == "", "loading the state failed: " + Lider.StateNotice);
+            Check(Read("Game", "Count") >= savedCount + 15, $"the game did not go on after saving: {Read("Game", "Count")}");
+            _ = Lider.Run("state:load:a");
+            Check(Lider.StateNotice == "", $"loading the state failed: {Lider.StateNotice}");
             frames = 0;
             stage = 2;
         }
@@ -62,7 +52,7 @@ public static class TestState
             Back("after loading");
             // After recording, add a field to the class and save
             w.FocusOn(Options.TestFile);
-            var doc = w.Focus!;
+            var doc = w.Focus() ?? throw new Exception("no focus");
             Check(doc.Find("public int A = 5;"), "no field to edit");
             doc.Type("public int B = 7;\n    ");
             doc.Save();
@@ -75,30 +65,30 @@ public static class TestState
         }
         else if (stage == 4 && frames == 20)
         {
-            Lider.Run("state:load:a");
-            Check(Lider.StateNotice == "", "loading the state into the edited version failed: " + Lider.StateNotice);
+            _ = Lider.Run("state:load:a");
+            Check(Lider.StateNotice == "", $"loading the state into the edited version failed: {Lider.StateNotice}");
             frames = 0;
             stage = 5;
         }
         else if (stage == 5 && frames == 3)
         {
             Back("after loading into the edited version");
-            Check(Read("Game.T", "B") == 7, "the added field is " + Read("Game.T", "B") + ", want its initializer 7");
+            Check(Read("Game.T", "B") == 7, $"the added field is {Read("Game.T", "B")}, want its initializer 7");
             // Restore while paused
-            Lider.Run("game:pause");
+            _ = Lider.Run("game:pause");
             frames = 0;
             stage = 6;
         }
         else if (stage == 6 && frames == 10)
         {
-            Check(GameApp.Position >= 0, "the game is not paused");
-            Lider.Run("state:load:a");
+            Check(GameApp.Position() >= 0, "the game is not paused");
+            _ = Lider.Run("state:load:a");
             frames = 0;
             stage = 7;
         }
         else if (stage == 7 && frames == 3)
         {
-            Check(GameApp.Position < 0, "the game is still paused after loading a state");
+            Check(GameApp.Position() < 0, "the game is still paused after loading a state");
             Back("after loading while paused");
             Console.WriteLine("PASS");
             App.Quit(0);
@@ -106,28 +96,28 @@ public static class TestState
     }
 
     // Whether it is slightly after the recorded point (a few frames after restoring)
-    static void Back(string when)
+    void Back(string time)
     {
         var count = Read("Game", "Count");
         var a = Read("Game.T", "A");
-        Check(count >= savedCount && count <= savedCount + 6, when + ": Count " + count + ", saved at " + savedCount);
-        Check(a >= savedA && a <= savedA + 6, when + ": A " + a + ", saved at " + savedA);
+        Check(count >= savedCount && count <= savedCount + 6, $"{time}: Count {count}, saved at {savedCount}");
+        Check(a >= savedA && a <= savedA + 6, $"{time}: A {a}, saved at {savedA}");
     }
 
     static int Read(string path, string name)
     {
         foreach (var n in GameApp.Inspect(path, 0, 100))
-            if (n.Name == name && int.TryParse(n.Text, out var value))
+            if (n.Name == name && n.Text.ToIntOrNull() is { } value)
                 return value;
         return -1;
     }
 
-    static void Check(bool ok, string message)
+    void Check(bool ok, string message)
     {
         if (ok || failed)
             return;
         failed = true;
-        Console.WriteLine("FAIL " + message);
+        Console.WriteLine($"FAIL {message}");
         App.Quit(1);
     }
 }

@@ -172,7 +172,7 @@ static class CWriter
         List<string> lines = [];
         List<string> statics = [];
         foreach (var one in module.Statics)
-            statics.Add($"  {{{CText.Quoted(one.Name)}, &types[{one.Type.Number}], offsetof(Statics, s{statics.Count}), {(one.IsReadonly ? "true" : "false")}}}");
+            statics.Add($"  {{{CText.Quoted(one.Name)}, &types[{one.Type.Number}], offsetof(Statics, s{statics.Count}), {(one.IsReadonly ? "true" : "false")}, NULL}}");
         if (statics.Count > 0) lines.Add($"static const TcsStatic statics[] = {{\n{statics.Join(",\n")}}};");
         lines.Add("static void start(TcsHeap *h) {");
         lines.Add("  (void)h;");

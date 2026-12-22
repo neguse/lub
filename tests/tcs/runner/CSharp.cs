@@ -16,6 +16,11 @@ sealed class CSharp
 
     readonly CSharpCompilation library;
 
+    CSharp(CSharpCompilation library)
+    {
+        this.library = library;
+    }
+
     public CSharp(string system)
     {
         var props = XDocument.Load(Path.Combine(system, "tcs-system.props"));
@@ -34,6 +39,10 @@ sealed class CSharp
 
     public static string? FirstSyntaxError(SyntaxTree tree) =>
         tree.GetDiagnostics().FirstOrDefault(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error) is { } error ? Show(error) : null;
+
+    // With these files in the library as well. The C# of the engine has pointers in it.
+    public CSharp And(IEnumerable<SourceText> files) =>
+        new(With(files.Select(file => Read(file.Text, file.Path))).WithOptions(library.Options.WithAllowUnsafe(true)));
 
     // The program of these files and the library.
     public CSharpCompilation With(params IEnumerable<SyntaxTree> trees) => library.AddSyntaxTrees(trees);

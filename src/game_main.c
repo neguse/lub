@@ -19,9 +19,9 @@ static void update(Origin *origin, Player *player) {
 
 static void nothing(Origin *origin) { (void)origin; }
 
-static Origin *open_linked(const RunOptions *options, const char **name) {
+static Origin *open_linked(const RunOptions *options, const char **module) {
   static Origin origin = {update, nothing, NULL, false};
-  (void)name;
+  (void)module;
   if (options->word_count || options->out || options->extension_count) {
     SDL_Log("lub: this is one game: it takes neither a project nor -o and "
             "--extension");

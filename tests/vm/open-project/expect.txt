@@ -1,3 +1,4 @@
-lub: reloaded
-lub: restarted
+lub: reloaded Child.cs (
+lub: test/child/Child.csproj goes on as it was, because of this:
+Child.cs(12,18): error: there is no oops here
 PASS

@@ -6,29 +6,29 @@ namespace UseLubx;
 /// `Atlas`、`SpriteBatch`、`Text`、`MeshText`: 平らな絵。
 class UseSprites
 {
-    const string font = "fonts/MPLUS1p-subset.ttf";
-    const int side = 4;
+    const string FontPath = "fonts/MPLUS1p-subset.ttf";
+    const int Side = 4;
 
     SpriteBatch batch = new SpriteBatch { Key = "use_batch", LogicalW = 640, LogicalH = 360 };
     SpriteBatch plain = new SpriteBatch { Key = "use_plain", LogicalW = 640, LogicalH = 360, Instanced = false };
     Atlas? picture = null;
     Atlas? board = null;
-    MeshText title = new MeshText { Key = "use_title", TtfPath = font, Version = 1, LogicalW = 640, LogicalH = 360 };
+    MeshText title = new MeshText { Key = "use_title", TtfPath = FontPath, Version = 1, LogicalW = 640, LogicalH = 360 };
     Text? text = null;
     float time = 0;
 
     public void Init()
     {
         picture = Atlas.FromPng("use_picture", "small/picture.png");
-        board = Atlas.FromPixels("use_board", side, side, Board(255), null, new TextureOptions { Filter = GfxFilter.Nearest });
+        board = Atlas.FromPixels("use_board", Side, Side, Board(255), null, new TextureOptions { Filter = GfxFilter.Nearest });
     }
 
     static List<byte> Board(byte light)
     {
         List<byte> pixels = [];
-        for (var i = 0; i < side * side; i++)
+        for (var i = 0; i < Side * Side; i++)
         {
-            var value = (i + i / side) % 2 == 0 ? light : (byte)40;
+            var value = (i + i / Side) % 2 == 0 ? light : (byte)40;
             pixels.Add(value);
             pixels.Add(value);
             pixels.Add(40);
@@ -42,7 +42,7 @@ class UseSprites
     {
         time += dt;
         batch.Ensure();
-        if (text == null && Io.LoadBytes(font).Data != null) text = Text.Make("use_text", font, 24, 512);
+        if (text == null && Io.LoadBytes(FontPath).Data != null) text = Text.Make("use_text", FontPath, 24, 512);
         if (text is not { } letters || picture is not { } photo || board is not { } squares) return false;
         letters.Ensure();
         _ = squares.Ensure();
@@ -77,7 +77,7 @@ class UseSprites
         into.Disc(x + 70, 60, 40, new Color(0.9f, 0.5f, 0.2f));
         into.Quad(photo, whole, x + 10, 110, 50, 50);
         into.Sprite(photo, whole, x + 100, 135, 50, 50, 0.4f, new Color(1, 1, 1, 0.6f));
-        into.Quad(squares, new Rect(0, 0, side, side), x + 10, 180, 48, 48);
+        into.Quad(squares, new Rect(0, 0, Side, Side), x + 10, 180, 48, 48);
         into.SpriteColor(squares, new Rect(0, 0, 2, 2), x + 100, 205, 40, 40, 0.8f, 0.6f, 0.6f, 1, 1, 1);
         letters.Draw(into, "AVいろ", x + 10, 270);
         into.Rect(x + 10, 276, letters.Width("AVいろ"), 2);

@@ -2,55 +2,44 @@
 // It disappears when the next reload is applied.
 // The window rewrites and saves game/Target.cs (part of the game build lider opens), so this goes through lub's watch and tcs.
 // The rewrite happens after the game starts running.
-using System;
-using System.Collections.Generic;
 using Lub;
 using LiderCore;
 using LiderEditor;
 
-public static class TestReloadNotes
+class TestReloadNotes : IGame
 {
+    Lider lider = new Lider { };
     const int Delete = 76;
-    static int frames;
-    static int stage;
-    static int reloads;
-    static float waited;
-    static bool failed;
-    static Document? doc;
+    int frames = 0;
+    int stage = 0;
+    int reloads = 0;
+    float waited = 0;
+    bool failed = false;
+    Document? doc = null;
 
-    public static void OnInit()
+    public void Init()
     {
         TestInit();
-        Lider.OnInit();
+        lider.Init();
     }
 
-    public static void OnEvent(EventData e)
-    {
-        Lider.OnEvent(e);
-    }
-
-    public static void OnQuit()
-    {
-        Lider.OnQuit();
-    }
-
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
         TestFrame(dt);
-        Lider.OnFrame(dt);
+        lider.Frame(dt);
     }
 
     static void TestInit()
     {
-        App.Config(new ConfigOpts { Width = 320, Height = 180 });
+        App.Config(new ConfigOptions { Width = 320, Height = 180 });
     }
 
-    static void TestFrame(float dt)
+    void TestFrame(float dt)
     {
         frames++;
         if (failed || frames < 3)
             return;
-        var w = Lider.Work!;
+        var w = Lider.Work ?? throw new Exception("no work");
         waited += dt;
         // Wait for the game build
         if (GameApp.Frames == 0)
@@ -58,11 +47,11 @@ public static class TestReloadNotes
             Check(waited < 60, "the game did not start in 60 seconds");
             return;
         }
-        Check(waited < 60, "stage " + stage + " did not finish in 60 seconds (" + w.InitChanged.Count + " notes, " + Lider.Reloads + " reloads)");
+        Check(waited < 60, $"stage {stage} did not finish in 60 seconds ({w.InitChanged.Count} notes, {Lider.Reloads} reloads)");
         if (stage == 0)
         {
             w.FocusOn(Options.TestFile);
-            doc = w.Focus!;
+            doc = w.Focus() ?? throw new Exception("no focus");
             Lider.Search.Refresh(w);
             Replace("Hp = 40", "40", "100");
             stage = 1;
@@ -73,9 +62,9 @@ public static class TestReloadNotes
         {
             if (w.InitChanged.Count == 0)
                 return;
-            var notices = Lider.InitNotices(w, w.FocusWindow!);
-            Check(w.InitChanged.Count == 1 && w.InitChanged[0] == "ReloadNotesTarget.Hp", "got the notes " + string.Join(", ", w.InitChanged));
-            Check(notices.Count == 1 && notices[0].StartsWith("4: ReloadNotesTarget.Hp ") && notices[0].Contains("Shift+F5"), "the window shows " + string.Join(", ", notices));
+            var notices = Lider.InitNotices(w, w.FocusWindow ?? throw new Exception("no focus window"));
+            Check(w.InitChanged.Count == 1 && w.InitChanged[0] == "ReloadNotesTarget.Hp", $"got the notes {w.InitChanged.Join(", ")}");
+            Check(notices.Count == 1 && notices[0].StartsWith("4: ReloadNotesTarget.Hp ") && notices[0].Contains("Shift+F5"), $"the window shows {notices.Join(", ")}");
             if (failed)
                 return;
             reloads = Lider.Reloads;
@@ -94,19 +83,20 @@ public static class TestReloadNotes
     }
 
     // Retype from as to in line, and save
-    static void Replace(string line, string from, string to)
+    void Replace(string line, string from, string to)
     {
-        var at = IndexOf(doc!.Lines(), line);
-        var col = Utf8.IndexOf(doc.Text(at), from);
-        EditorHost.Focus(doc.Id);
-        doc.MoveTo(at, col);
-        for (var i = 0; i < Utf8.Bytes(from); i++)
+        var d = doc ?? throw new Exception("no doc");
+        var at = IndexOf(d.Lines(), line);
+        var col = Utf8.IndexOf(d.Text(at), from);
+        EditorHost.Focus(d.Id);
+        d.MoveTo(at, col);
+        for (var i = 0; i < from.ByteCount(); i++)
         {
             EditorHost.Key(Delete, true);
             EditorHost.Key(Delete, false);
         }
-        doc.Type(to);
-        doc.Save();
+        d.Type(to);
+        d.Save();
     }
 
     static int IndexOf(List<string> lines, string part)
@@ -117,12 +107,12 @@ public static class TestReloadNotes
         return -1;
     }
 
-    static void Check(bool ok, string message)
+    void Check(bool ok, string message)
     {
         if (ok || failed)
             return;
         failed = true;
-        Console.WriteLine("FAIL " + message);
+        Console.WriteLine($"FAIL {message}");
         App.Quit(1);
     }
 }

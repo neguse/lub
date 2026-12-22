@@ -131,6 +131,8 @@ typedef struct Part {
   int32_t type;
   int32_t number; // of a name of an enum its number, of a part the function
                   // that gives what stands behind its `=`, or -1
+  int32_t member; // its place in TcsType.members, or -1 for a field that is
+                  // gone: nothing in memory knows of it
   bool is_boxed;
   bool is_required;
 } Part;
@@ -140,8 +142,8 @@ typedef struct Shape {
   Batch *batch;
   TcsKind kind;
   const Part *parts;
-  int32_t part_count;
-  int32_t of; // of a T? and a list
+  int32_t part_count, member_count; // the second one without what is gone
+  int32_t of;                       // of a T? and a list
   int32_t maker;
   const Implementation *implementations;
   int32_t implementation_count;
@@ -597,15 +599,16 @@ typedef enum EntryKind {
   TO,      // of a name its number, of a case its place
   INSTEAD, // the name is gone, and the value becomes this one
   GONE,    // the case is gone, and with it every value of it
-  FROM,    // what this part or field of the old type holds
-  INITIAL, // its initial value: of a part what the function `number` gives, of
-           // a field what the Maker sets. `why` when it had a value before
+  FROM,    // what this member of the old type holds
+  INITIAL, // its initial value. `why` when it had a value before
   LOST     // it has nothing to go on with
 } EntryKind;
 
 typedef struct Entry {
   EntryKind kind;
   int32_t number;
+  int32_t initial; // of a part the function that gives its initial value, of a
+                   // field the Maker, which sets it. -1: it has none
   const char *why;
 } Entry;
 
@@ -621,8 +624,8 @@ typedef struct TypePlan {
                        // then `why` says why
   const char *why;
   const char *gone; // of a class or a value of the library: why all of them are
-  Entry *entries;   // of an enum and a union by the old ones, of a value and a
-                    // class by the new ones
+  Entry *entries;   // of an enum and a union by the old members, of a value and
+                    // a class by the new ones
   int32_t entry_count;
   Refusal *refusals; // of an interface
   int32_t refusal_count;

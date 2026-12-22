@@ -2,6 +2,7 @@
 #include "player.h"
 #include "api_internal.h"
 #include "game_host.h"
+#include "path_util.h"
 #include "watchdog.h"
 #include <SDL3/SDL.h>
 #include <signal.h>
@@ -19,6 +20,7 @@ struct Player {
   App *app;
   Origin *origin;
   char entry[256], name[256]; // of the game (player_new)
+  char title[FILES_PATH_MAX]; // what the log calls it
   Observer *observer;
   // The newest program. The heap runs an older one until a restart
   Program *newest;
@@ -27,6 +29,7 @@ struct Player {
   bool is_running; // the statics have their first values
   TcsGame game;
   int32_t reloads, restarts;
+  uint64_t restart_for; // when the change came that asks for a restart, or 0
   BuildError *errors;
   int32_t error_count;
   Text error_text, notes;
@@ -117,7 +120,7 @@ static const char *running_what;
 
 static void put_caller(void *context, const TcsCaller *caller, uint32_t self) {
   (void)self;
-  if (caller->at.line > 0) // not the call into the game itself
+  if (caller->at.line > 0) // as in put_site
     add_text((Text *)context, "\n  at %s (%s:%d)", caller->function,
              caller->at.path, (int)caller->at.line);
 }
@@ -223,9 +226,8 @@ void player_refuse(Player *p, ReloadEnd end, const BuildError *errors,
       add_text(&p->error_text, "%s: error: ", e->path);
     add_text(&p->error_text, "%s\n", e->text);
   }
-  SDL_Log("lub: %s\n%s",
-          p->is_running ? "the game goes on as it was, because of this:"
-                        : "the game can not start, because of this:",
+  SDL_Log("lub: %s %s, because of this:\n%s", p->title,
+          p->is_running ? "goes on as it was" : "can not start",
           text_of(&p->error_text));
   p->end = p->trouble = end;
 }
@@ -269,14 +271,15 @@ void player_take(Player *p, Program *program, const char *changed,
   program_drop(p->newest);
   p->newest = program_keep(program);
   if (!p->is_running) {
+    p->restart_for = began;
     player_restart(p);
     return;
   }
   if (!program->ops->reload(p->heap, program->tcs)) {
-    SDL_Log("lub: %s: the game starts again, because its state can not go on: "
-            "%s",
-            changed, tcs_why(p->heap));
+    SDL_Log("lub: %s: %s starts again, because its state can not go on: %s",
+            changed, p->title, tcs_why(p->heap));
     p->app->restart_requested = true;
+    p->restart_for = began;
     return;
   }
   program_drop(p->program);
@@ -295,14 +298,15 @@ void player_take(Player *p, Program *program, const char *changed,
 // ---- player.h
 
 Player *player_new(App *app, Origin *origin, const char *entry,
-                   const char *name) {
+                   const char *module) {
   Player *p = (Player *)calloc(1, sizeof(Player));
   if (!p)
     return NULL;
   p->app = app;
   p->origin = origin;
   SDL_strlcpy(p->entry, entry, sizeof p->entry);
-  SDL_strlcpy(p->name, name, sizeof p->name);
+  path_basename_noext(module, p->name, sizeof p->name);
+  SDL_strlcpy(p->title, app->opened_by ? module : "the game", sizeof p->title);
   return p;
 }
 
@@ -336,7 +340,15 @@ void player_restart(Player *p) {
     return;
   bool is_first = !p->heap;
   p->end = start(p) ? RELOAD_RESTARTED : RELOAD_FAILED;
-  p->restarts += !is_first && p->end == RELOAD_RESTARTED;
+  if (!is_first && p->end == RELOAD_RESTARTED) {
+    p->restarts++;
+    if (p->restart_for)
+      SDL_Log("lub: restarted (%.1f ms)",
+              (double)(SDL_GetTicksNS() - p->restart_for) / 1e6);
+    else
+      SDL_Log("lub: restarted");
+  }
+  p->restart_for = 0;
 }
 
 TcsHeap *player_heap(const Player *p) { return p->is_running ? p->heap : NULL; }
@@ -379,6 +391,8 @@ typedef struct Sites {
 
 static void put_site(void *context, const TcsCaller *caller, uint32_t self) {
   Sites *sites = (Sites *)context;
+  if (caller->at.line <= 0) // the call into the game itself
+    return;
   char id[16] = "";
   if (self)
     snprintf(id, sizeof id, "\t%u", (unsigned)self);
@@ -402,8 +416,9 @@ static void print_caller(void *context, const TcsCaller *caller,
                          uint32_t self) {
   (void)context;
   (void)self;
-  fprintf(stderr, "  at %s (%s:%d)\n", caller->function, caller->at.path,
-          (int)caller->at.line);
+  if (caller->at.line > 0) // as in put_site
+    fprintf(stderr, "  at %s (%s:%d)\n", caller->function, caller->at.path,
+            (int)caller->at.line);
 }
 
 // Prints more than a signal handler may: the process ends anyway.

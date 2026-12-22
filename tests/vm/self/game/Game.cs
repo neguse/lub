@@ -1,112 +1,87 @@
-// Per-instance inspection interface (opens ../child/Child.cs with App.Use and inspects it).
-//   - Sys.TakeTraceFor does not return lines that were only executed with this set to another instance of the same class as the pinned instance (Sys.InspectPin) (it does return lines of other classes and statics)
-//   - Self of Gfx.PickResult is the Id of the this instance for each stack frame, in the same order as Site (an empty line for static frames)
-//   - Sys.InspectInstances returns each instance reachable from statics once, with the same path and Id as Sys.Inspect
-using System;
-using System.Collections.Generic;
+// What Sys and Gfx.Pick say about one object of a class of the app that was opened (../child/Child.cs).
+// - Sys.InspectInstances gives each object that the state holds once, with the path and the id that Sys.Inspect gives.
+// - Sys.TakeTraceFor leaves out the lines that only other objects of the class of the pinned one ran.
+// - A PickCaller has the id of `this` of each step on the way to the draw.
 using Lub;
 
-public static class Game
+class Game : IGame
 {
-    static int frame;
-    static bool failed;
-    static string left = "";
-    static bool picked;
+    int frame = 0;
+    string left = "";
+    string game = "";
+    bool failed = false;
 
-    static string ChildCsproj()
+    public void Init()
     {
-        // GAME_CS is test/game/Game.cs (the mount test is the directory of the test)
-        var game = Environment.GetEnvironmentVariable("GAME_CS") ?? "";
-        return game.Replace("game/Game.cs", "child/Child.csproj");
+        App.Config(new ConfigOptions { Width = 64, Height = 64 });
     }
 
-    static void Fail(string message)
+    public void Frame(float dt)
     {
-        if (failed)
-            return;
-        failed = true;
-        Console.WriteLine("FAIL " + message);
-        App.Quit(1);
-    }
-
-    static bool Has(List<string> lines, string end)
-    {
-        foreach (var l in lines)
-            if (l.EndsWith(end))
-                return true;
-        return false;
-    }
-
-    public static void OnInit()
-    {
-        App.Config(new ConfigOpts { Width = 64, Height = 64 });
-    }
-
-    public static void OnFrame(float dt)
-    {
-        if (failed)
-            return;
-        var rt = Gfx.UseTexture("child", 64, 64, Gfx.PixelFormat.Rgba8, null, 1, new TextureOpts { Target = true });
-        if (rt == null) return;
-        var child = App.Use("child", ChildCsproj());
-        var ok = App.Step(child, rt, dt);
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { 0, 0, 0, 1 } });
+        if (App.Quitting()) return;
+        frame += 1;
+        var target = Gfx.UseTextureEmpty("child", 64, 64, GfxPixelFormat.Rgba8, new TextureOptions { Target = true });
+        var child = App.Use("child", "test/child/Child.csproj", "");
+        Expect("the step", App.Step(child, target, dt, new StepInput { }) ? "went well" : "stopped", "went well");
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
         Gfx.EndPass();
-        if (Sys.Seconds() > 120)
+        switch (frame)
         {
-            Fail("timeout after " + frame + " frames of the opened app");
-            return;
+            case 3:
+                left = IdOf(child, "game(Child)", "left");
+                game = IdOf(child, "", "game(Child)");
+                var found = Sys.InspectInstances(child, 8, 1000).Select(one => $"{one.Type} {one.Path}{(one.Id == left ? " (left)" : "")}").Join(", ");
+                Expect("the instances", found, "Child game(Child), Crate game(Child).left (left), Crate game(Child).right");
+                Sys.InspectPin(child, "left", "game(Child).left");
+                _ = Sys.TakeTraceFor(child, "left");
+                break;
+            case 4:
+                // Begins to leave out lines
+                _ = Sys.TakeTraceFor(child, "left");
+                break;
+            case 5:
+                Expect("the lines of the left one", Of(Sys.TakeTraceFor(child, "left")), "Draw, Frame");
+                break;
+            case 6:
+                _ = Sys.TakeTraceFor(child, "");
+                break;
+            case 7:
+                Expect("the lines of all", Of(Sys.TakeTraceFor(child, "")), "Draw, Spin, Frame");
+                Gfx.Pick(child, Gfx.MainTex, 16, 32);
+                break;
+            default: break;
         }
-        // Step is false while waiting for the build
-        if (!ok) return;
-        frame++;
-        if (frame == 3)
+        if (frame > 7 && Gfx.PickResult(child) is { } hit)
         {
-            foreach (var n in Sys.Inspect("Child", 0, 10, child))
-                if (n.Name == "Left")
-                    left = n.Id;
-            var found = "";
-            foreach (var i in Sys.InspectInstances(8, 1000, child))
-                found += i.Type + " " + i.Path + (i.Id == left ? " (left)" : "") + ", ";
-            if (found != "Crate Child.Left (left), Crate Child.Right, ")
-            {
-                Fail("InspectInstances: " + found);
-                return;
-            }
-            Sys.InspectPin("left", "Child.Left", child);
-            Sys.TakeTraceFor("left", child);
-            Gfx.Pick(Gfx.MainTex!, 16, 32, child);
-            return;
+            Expect("the pick", hit.Callers.Select(caller => $"{caller.Site} {(caller.Self == left ? "left" : caller.Self == game ? "game" : caller.Self)}").Join(", "), "Child.cs:13 left, Child.cs:33 game");
+            if (failed) return;
+            Console.WriteLine("PASS");
+            App.Quit();
         }
-        if (frame == 4)
-        {
-            // Draw was also executed by Left, so it is returned; Spin was executed only by Right, so it is not. The lines of the static OnFrame are returned
-            var lines = Sys.TakeTraceFor("left", child);
-            if (!Has(lines, "Child.cs:12") || Has(lines, "Child.cs:19") || !Has(lines, "Child.cs:46"))
-                Fail("TakeTraceFor(left): " + string.Join(" ", lines));
-        }
-        if (frame == 5)
-        {
-            // Everything if key is empty
-            var all = Sys.TakeTraceFor("", child);
-            if (!Has(all, "Child.cs:19"))
-                Fail("TakeTraceFor(\"\") left out a line: " + string.Join(" ", all));
-        }
-        if (frame > 4 && !picked)
-        {
-            var hit = Gfx.PickResult(child);
-            if (hit == null)
-                return;
-            picked = true;
-            var sites = hit.Site.Split('\n');
-            var selves = hit.Self.Split('\n');
-            if (sites.Length != selves.Length || !sites[0].EndsWith("Child.cs:14") || selves[0] != left || selves[1] != "")
-                Fail("pick: site '" + hit.Site + "' self '" + hit.Self + "' (left " + left + ")");
-            else
-            {
-                Console.WriteLine("PASS");
-                App.Quit(0);
-            }
-        }
+        if (frame > 1000) Expect("the pick", "nothing came", "a hit");
+    }
+
+    static string Of(List<string> lines)
+    {
+        List<string> names = [];
+        if (lines.Contains("Child.cs:13")) names.Add("Draw");
+        if (lines.Contains("Child.cs:18")) names.Add("Spin");
+        if (lines.Contains("Child.cs:34")) names.Add("Frame");
+        return names.Join(", ");
+    }
+
+    static string IdOf(AppRef app, string path, string name)
+    {
+        foreach (var node in Sys.Inspect(app, path, 0, 10))
+            if (node.Name == name) return node.Id;
+        return $"no {name}";
+    }
+
+    void Expect(string what, string got, string want)
+    {
+        if (got == want) return;
+        failed = true;
+        Console.WriteLine($"FAIL {what}: {got}, not {want}");
+        App.Quit(1);
     }
 }

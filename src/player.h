@@ -55,10 +55,11 @@ struct Origin {
 };
 
 // The origin becomes the player's. The game is the class with the name `entry`,
-// with or without its namespace. "": the only one, or the one with the name
-// `name` when the program has several.
+// with or without its namespace. "": the only one, or with several the one that
+// is called as the file `module`. That is where the program is from, as whoever
+// opened it says it, and the log names it so.
 Player *player_new(App *app, Origin *origin, const char *entry,
-                   const char *name);
+                   const char *module);
 void player_free(Player *player);
 
 // Asks the origin. A game that has none of its own yet starts here, and one

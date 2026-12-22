@@ -227,6 +227,18 @@ static void sources(void) {
         "the sources of another project");
   project_free(project);
 
+  // What would make it another program on .NET
+  write_file("chosen/Chosen.csproj",
+             "<Project>\n  <Compile Remove=\"old/**\" />\n"
+             "  <Compile Update=\"A.cs\" DependentUpon=\"B.cs\" />\n"
+             "</Project>\n");
+  project = project_new(at("chosen/Chosen.csproj"));
+  change = project_change(project, true);
+  check(change.error_count == 1 && change.count == 0 &&
+            strstr(change.errors[0].text, "Compile Remove=\"old/**\""),
+        "a .csproj that chooses its sources");
+  project_free(project);
+
   // A project that is not there, until it is
   write_file("late/Late.csproj",
              "<Project><ProjectReference Include=\"../later/Later.csproj\" "

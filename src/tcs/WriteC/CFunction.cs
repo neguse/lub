@@ -11,7 +11,7 @@ class CFunction
     public required CTypes Types;
     public required int Number;
     public required Routine Function;
-    public required ListReads Reads;
+    public required Reads Reads;
     public required Values Values;
     List<string> lines = [];
     // What has to be known at the top once all lines are there.
@@ -27,7 +27,7 @@ class CFunction
     public static List<string> Lines(CUnit unit, int number)
     {
         var function = unit.FunctionOf(number);
-        var writer = new CFunction { Unit = unit, Types = unit.Types, Number = number, Function = function, Reads = ListReads.Of(unit, function), Values = Values.Of(unit.Types, function) };
+        var writer = new CFunction { Unit = unit, Types = unit.Types, Number = number, Function = function, Reads = Reads.Of(unit, function), Values = Values.Of(unit.Types, function) };
         writer.FindNew();
         writer.WriteLines();
         return [$"// {function.Name}", $"{unit.HeadOf(number)} {{", .. writer.Variables(), .. writer.lines, "}"];
@@ -47,20 +47,21 @@ class CFunction
     void WriteLines()
     {
         var targets = Registers.JumpsTo(Function.Instructions);
-        foreach (var list in Reads.AtStart) ReadAgain(list);
+        foreach (var holder in Reads.AtStart) ReadAgain(holder);
         for (var i = 0; i < Function.Instructions.Count; i++)
         {
             at = i;
             if (targets.ContainsKey(i)) lines.Add($"L{i}:;");
             Write(Function.Instructions[i]);
-            foreach (var list in Reads.Behind[i]) ReadAgain(list);
+            foreach (var holder in Reads.Behind[i]) ReadAgain(holder);
         }
     }
 
-    void ReadAgain(int list)
+    void ReadAgain(int holder)
     {
-        Say($"n{list} = {R(list)}->count;");
-        if (Reads.WithItems.Contains(list)) Say($"i{list} = r{list}->items;");
+        if (Reads.Funcs.Contains(holder)) Say($"c{holder} = (F{TypeOf(holder).Number})((TcsCode *)(void *){R(holder)})->code;");
+        if (Reads.Lists.Contains(holder)) Say($"n{holder} = {R(holder)}->count;");
+        if (Reads.WithItems.Contains(holder)) Say($"i{holder} = r{holder}->items;");
     }
 
     // What stands at the top: the values that a lambda keeps, and all variables. A variable that nothing reads says so.
@@ -84,6 +85,7 @@ class CFunction
             else if (Types.IsLarge(type) && !isElsewhere) all.Add($"  {Types.Name(type)} r{i} = *a{i};");
             if (!read.Contains(i)) all.Add($"  (void){(isElsewhere ? "a" : "r")}{i};");
         }
+        foreach (var func in Reads.Funcs.Items()) all.Add($"  F{TypeOf(func).Number} c{func};");
         foreach (var list in Reads.Lists.Items()) all.Add($"  int32_t n{list};");
         foreach (var list in Reads.WithItems.Items()) all.Add($"  {Types.Name(ItemOf(list))} *i{list};");
         return [.. all, .. funcs];
@@ -226,7 +228,7 @@ class CFunction
                 Call(CWriter.MethodName(method), ["h"], x.Into, [x.Object, .. x.Arguments]);
                 break;
             case CallFuncOp x:
-                Call($"((F{TypeOf(x.Func).Number})((TcsCode *)(void *){R(x.Func)})->code)", ["h", R(x.Func)], x.Into, x.Arguments);
+                Call($"c{x.Func}", ["h", R(x.Func)], x.Into, x.Arguments);
                 break;
             case JumpOp x: Say($"goto L{x.To};"); break;
             case JumpIfOp x: Say($"if ({(x.Wanted ? "" : "!")}{R(x.Condition)}) goto L{x.To};"); break;

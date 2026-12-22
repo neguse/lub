@@ -150,6 +150,8 @@ static LubHostStep step(void) {
   if (!run.controlled && what != LUB_HOST_END)
     player_update(run.player);
   if (what == LUB_HOST_FRAME) {
+    // A game that has to make room for the new code has its last frame now
+    app()->quitting = app()->quitting || app()->restart_requested;
     player_frame(run.player, dt);
     lub_host_frame_end(run.ctx);
   }
@@ -205,13 +207,13 @@ SDL_AppResult run_begin(const RunOptions *options, const RunKind *kind) {
                           control_unstarted};
   if (run.controlled && !control_start(run.ctx, &player))
     return SDL_APP_FAILURE;
-  const char *name = "";
-  Origin *origin = kind->open(options, &name);
+  const char *module = "";
+  Origin *origin = kind->open(options, &module);
   if (!origin)
     return SDL_APP_FAILURE;
   run.is_live = origin->is_live;
   run.player =
-      player_new(app(), origin, options->entry ? options->entry : "", name);
+      player_new(app(), origin, options->entry ? options->entry : "", module);
   if (!run.player)
     return SDL_APP_FAILURE;
   game_host_set(app(), &(GameHost){kind->debug, kind->apps, player_call_sites,
@@ -219,8 +221,10 @@ SDL_AppResult run_begin(const RunOptions *options, const RunKind *kind) {
   player_update(run.player);
   if (player_heap(run.player))
     return start() ? SDL_APP_CONTINUE : SDL_APP_FAILURE;
-  // Under --control a program without a game answers its commands
-  return run.is_live || run.controlled ? SDL_APP_CONTINUE : SDL_APP_FAILURE;
+  // Under --control a program without a game answers its commands. Without a
+  // window nobody is there who would mend the source
+  bool goes_on = run.controlled || (run.is_live && !options->host.headless);
+  return goes_on ? SDL_APP_CONTINUE : SDL_APP_FAILURE;
 }
 
 SDL_AppResult run_event(const SDL_Event *event) {
