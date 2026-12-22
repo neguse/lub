@@ -41,10 +41,10 @@ class A
         var n = ref c; //! there is no ref
         var o = delegate(int a) { }; //! there is no delegate
         var p = from a in c select a; //! there are no queries
-        var q = string.Format("a", c); //! there is nothing in string
-        var r = string.Empty; //! there is nothing in string
+        var q = string.Format("a", c); //! there is no string.Format
+        var r = string.Empty; //! there is no string.Empty
         var s = char.IsDigit(c); //! there is no char
-        var t = bool.Parse(c); //! there is nothing in bool
+        var t = bool.Parse(c); //! there is no bool.Parse
         var u = object.Equals(c, c); //! there is no object
         var v = int; //! expected a value
         var w = _ + 1; //! _ is no name
@@ -159,3 +159,5 @@ class A
     static bool Y(int c) => c is int?; //! expected
     static bool Z(int c) => c is; //! expected a type
 }
+//---- from is the beginning of a query
+class A { static Range B(Range from) => from with { C = 1 }; } //! write (from) with

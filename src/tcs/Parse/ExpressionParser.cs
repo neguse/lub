@@ -291,6 +291,7 @@ static class ExpressionParser
             case TokenKind.Name:
                 if (token.Text == "from" && tokens.Ahead(1) == TokenKind.Name && tokens.Ahead(2) == TokenKind.In)
                     tokens.Fail("there are no queries; write xs.Where(x => ...).Select(x => ...)");
+                if (token.Text == "from" && tokens.Ahead(1) == TokenKind.With) tokens.Refuse(tokens.Of(token), "C# reads from as the beginning of a query here; write (from) with { ... }");
                 _ = tokens.Next();
                 var types = ReadCallTypes(tokens);
                 return new ExpressionSyntax(tokens.Since(start), new NameSyntax(token.Text, types));
@@ -305,7 +306,7 @@ static class ExpressionParser
         }
     }
 
-    // '-'? integer | character | string | 'true' | 'false' | 'null' | name '.' name, in a pattern
+    // '-'? integer | character | string | 'true' | 'false' | 'null' | (name | number_type) '.' name, in a pattern
     public static ExpressionSyntax ReadConstant(Tokens tokens)
     {
         var start = tokens.Position();
@@ -314,7 +315,7 @@ static class ExpressionParser
             var number = ReadInteger(tokens, true);
             return new ExpressionSyntax(tokens.Since(start), new UnarySyntax(UnaryOperator.Minus, number));
         }
-        if (!tokens.Is(TokenKind.Name)) return ReadAtom(tokens);
+        if (tokens.Ahead(1) != TokenKind.Dot || !tokens.Is(TokenKind.Name) && !TypeParser.IsBuiltIn(tokens.Ahead(0))) return ReadAtom(tokens);
         var of = ReadAtom(tokens);
         tokens.Expect(TokenKind.Dot);
         var name = tokens.ExpectName("the name of a constant");
@@ -329,7 +330,7 @@ static class ExpressionParser
     {
         var token = tokens.Next();
         if (TypeParser.IsNumber(token.Kind)) return new ExpressionSyntax(tokens.Of(token), new NameSyntax(token.Text, []));
-        tokens.Refuse(tokens.Of(token), token.Kind == TokenKind.ForeignType ? Words.Advice(token.Text) : $"there is nothing in {token.Text}; a text is put together with $\"...\"");
+        tokens.Refuse(tokens.Of(token), token.Kind == TokenKind.ForeignType ? Words.Advice(token.Text) : $"there is no {token.Text}.{tokens.TextAhead(1)}; a text is put together with $\"...\"");
         return new ExpressionSyntax(tokens.Of(token), new NameSyntax("", []));
     }
 
@@ -480,7 +481,7 @@ static class ExpressionParser
     {
         var start = tokens.Position();
         List<Name> parameters = [];
-        if (!tokens.Take(TokenKind.OpenParen)) parameters.Add(tokens.ExpectName("the name of a parameter"));
+        if (!tokens.Take(TokenKind.OpenParen)) parameters.Add(tokens.NewName("the name of a parameter"));
         else
         {
             var hasTypes = false;
@@ -492,7 +493,7 @@ static class ExpressionParser
                     if (!hasTypes) tokens.Refuse(type.At, "the parameters of a lambda have no types; write only the names");
                     hasTypes = true;
                 }
-                parameters.Add(tokens.ExpectName("the name of a parameter"));
+                parameters.Add(tokens.NewName("the name of a parameter"));
                 if (!tokens.Take(TokenKind.Comma)) break;
             }
             tokens.Expect(TokenKind.CloseParen);

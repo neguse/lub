@@ -51,14 +51,14 @@ static class PatternParser
         if (!tokens.Is(TokenKind.CloseBrace)) tokens.Fail("between these { } stands nothing; the parts are read from the name behind them");
         tokens.Expect(TokenKind.CloseBrace);
         if (!tokens.Is(TokenKind.Name) && !Tokens.IsWord(tokens.Ahead(0))) tokens.Fail("behind { } stands a name; whether there is something is asked with x != null");
-        return new SomePattern(tokens.ExpectName("a name"));
+        return new SomePattern(tokens.NewName("a name"));
     }
 
     // name | '_'
     public static Name ReadDesignation(Tokens tokens)
     {
         var token = tokens.Now();
-        return tokens.Take(TokenKind.Underscore) ? new Name(tokens.Of(token), "_") : tokens.ExpectName("a name or _");
+        return tokens.Take(TokenKind.Underscore) ? new Name(tokens.Of(token), "_") : tokens.NewName("a name or _");
     }
 
     static CasePattern ReadCases(Tokens tokens)
@@ -68,7 +68,7 @@ static class PatternParser
         if (tokens.Is(TokenKind.Underscore)) tokens.Fail("a type alone asks the same; leave out the _");
         if (tokens.Is(TokenKind.Name))
         {
-            var name = tokens.ExpectName("a name");
+            var name = tokens.NewName("a name");
             if (tokens.Is(TokenKind.Or)) tokens.Fail(NoName);
             return new CasePattern(cases, name);
         }
@@ -136,7 +136,7 @@ static class PatternParser
         {
             if (tokens.Is(TokenKind.OpenParen)) tokens.Fail("each name has a var of its own: (var a, var b)");
             if (tokens.Is(TokenKind.Underscore)) tokens.Fail("what is not needed is _ alone, without var");
-            return new AnyPattern(tokens.ExpectName("a name"));
+            return new AnyPattern(tokens.NewName("a name"));
         }
         if (tokens.Is(TokenKind.OpenParen)) return ReadTuple(tokens);
         if (tokens.Is(TokenKind.OpenBrace))
@@ -146,10 +146,9 @@ static class PatternParser
         }
         if (tokens.Is(TokenKind.RealLiteral) || tokens.Is(TokenKind.Minus) && tokens.Ahead(1) == TokenKind.RealLiteral) tokens.Fail("a switch takes no float and no double; write if");
         if (tokens.Is(TokenKind.InterpolationStart)) tokens.Fail("a pattern is a constant; write \"...\"");
-        if (TypeParser.IsBuiltIn(tokens.Ahead(0)) && tokens.Ahead(1) == TokenKind.Dot) tokens.Fail($"give this constant of {tokens.Now().Text} a name of its own with const, and write that name");
         if (tokens.Is(TokenKind.Not)) tokens.Fail("there is no not in a switch; write _ behind all the others");
         RefuseCondition(tokens);
-        if (IsValue(tokens.Ahead(0)) || tokens.Is(TokenKind.Name) && tokens.Ahead(1) == TokenKind.Dot) return new ConstantPattern(ExpressionParser.ReadConstant(tokens));
+        if (IsValue(tokens.Ahead(0)) || tokens.Ahead(1) == TokenKind.Dot && (tokens.Is(TokenKind.Name) || TypeParser.IsBuiltIn(tokens.Ahead(0)))) return new ConstantPattern(ExpressionParser.ReadConstant(tokens));
         Question cases = ReadCases(tokens);
         return cases;
     }

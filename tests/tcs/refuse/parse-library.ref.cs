@@ -18,14 +18,22 @@ static class A
     public static partial int C();
 }
 //---- attributes
-[A, B] //! each attribute has its own [ ]
+[Native("a")] //! Native can not stand here
+class A
+{
+    [Initial(1)] int b = 1; //! Initial can not stand here
+    [Initial] int c = 1; //! the only attribute is [Initial]
+    [Initial, Other] static int D([Initial] int e) => e; //! can not stand here //! can not stand here
+    [Initial] [Initial] static int F<[Initial] T>() => 1; //! can not stand here //! can not stand here
+}
+[] //! the only attribute is [Initial]
 class C { }
-[assembly: D] //! expected ]
+[assembly: D] //! the only attribute is [Initial]
 class E { }
-[] //! expected the name of an attribute
-class I { }
-[F(G = 1)] //! an assignment is a statement
-class H { }
+[Initial] //
+enum G { [Initial] H, I } //! the only attribute is [Initial] //! can not stand here
+[Initial] record struct J(int K); //! the only attribute is [Initial]
+interface L { [Initial] void M(); } //! can not stand here
 //---- where
 static class A
 {
