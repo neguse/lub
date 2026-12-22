@@ -44,6 +44,8 @@ class UseSprites
         text.Ensure();
         board.Ensure();
         Check.That(!board.Changed(), "the board is on the GPU");
+        var area = new Rect(10, 20, 4, 2);
+        Check.That(area.Contains(new Vec2(10, 21.5f)) && !area.Contains(new Vec2(14, 21)) && !area.Contains(new Vec2(12, 19)), "what is in a Rect");
         board.SetPixels(Side, Side, Board((byte)(int)(155 + 100 * Math.Sin(time * 4))));
         Check.That(board.Changed(), "the new board is not yet");
         return text.Ready() && title.Ready() && picture.Ready() && picture.W > 0 && picture.Texture != null;

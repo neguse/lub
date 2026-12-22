@@ -26,7 +26,7 @@ void Move(float dt)
 }
 ```
 
-[`FixedStep`](03-lifecycle.md) の `Tick` の中では、キーとマウスの `Pressed` と `Released` を、`Input` ではなく `step.KeyPressed` のように `FixedStep` から読む。
+[`FixedStep`](03-lifecycle.md) の `Tick` の中では、キー、マウス、ゲームパッドの `Pressed` と `Released` を、`Input` ではなく `step.KeyPressed` のように `FixedStep` から読む。
 
 ## キーボード
 
@@ -67,24 +67,6 @@ void Look()
 - ボタンの名前は、書いてある文字ではなく位置を表す。`South` は 4 つのボタンの下、`East` は右である。
 - つながっていない番号では、軸は 0、ボタンは `false` になる。
 - Web では、どれかのボタンを押すまで、つながっていないように見える。
-
-`FixedStep` はゲームパッドを数えない。`Tick` の中で押した瞬間を使うときは、`Frame` でフィールドに覚えておき、`Tick` で使ったら消す。
-
-```csharp members
-FixedStep step = new FixedStep { };
-bool jumpPressed = false;
-
-public void Frame(float dt)
-{
-    if (Input.GamepadPressed(0, InputPadButton.South)) jumpPressed = true;
-    step.Add(dt);
-    while (step.Next())
-    {
-        if (jumpPressed) Console.WriteLine("jump");
-        jumpPressed = false;
-    }
-}
-```
 
 ## 起きた順に読む
 

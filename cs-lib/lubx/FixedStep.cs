@@ -67,18 +67,33 @@ class FixedStep
     /// 前の tick より後に、button を離したか。tick の中で読む。
     public bool MouseReleased(MouseButton button = MouseButton.Left) => current.ButtonsReleased.Contains(button);
 
+    /// 前の tick より後に、slot の gamepad の button を押したか。tick の中で読む。
+    public bool GamepadPressed(int slot, InputPadButton button) =>
+        current.PadsPressed.Contains(new FixedStepPad(slot, button));
+
+    /// 前の tick より後に、slot の gamepad の button を離したか。tick の中で読む。
+    public bool GamepadReleased(int slot, InputPadButton button) =>
+        current.PadsReleased.Contains(new FixedStepPad(slot, button));
+
     /// 最後の tick から次の tick までの、どこにいるか (0 から 1)。
     /// tick と tick の間をなめらかに描くのに使う。
     public float Alpha() => Math.Min(left / TickDt(), 1);
 }
 
+/// slot の gamepad の button。
+record struct FixedStepPad(int Slot, InputPadButton Button);
+
 /// `FixedStep` が覚えておく、押したものと離したもの。
 class FixedStepEdges
 {
+    const int Slots = 4;
+
     public HashSet<Key> KeysPressed = [];
     public HashSet<Key> KeysReleased = [];
     public HashSet<MouseButton> ButtonsPressed = [];
     public HashSet<MouseButton> ButtonsReleased = [];
+    public HashSet<FixedStepPad> PadsPressed = [];
+    public HashSet<FixedStepPad> PadsReleased = [];
 
     /// この frame に押したものと離したものを足す。
     public void Collect()
@@ -93,6 +108,15 @@ class FixedStepEdges
             if (Input.MousePressed(button)) ButtonsPressed.Add(button);
             if (Input.MouseReleased(button)) ButtonsReleased.Add(button);
         }
+        // Also of a pad that is gone: its buttons are released in that frame
+        for (var slot = 0; slot < Slots; slot++)
+        {
+            foreach (var button in Enum.GetValues<InputPadButton>())
+            {
+                if (Input.GamepadPressed(slot, button)) PadsPressed.Add(new FixedStepPad(slot, button));
+                if (Input.GamepadReleased(slot, button)) PadsReleased.Add(new FixedStepPad(slot, button));
+            }
+        }
     }
 
     public void Clear()
@@ -101,5 +125,7 @@ class FixedStepEdges
         KeysReleased.Clear();
         ButtonsPressed.Clear();
         ButtonsReleased.Clear();
+        PadsPressed.Clear();
+        PadsReleased.Clear();
     }
 }
