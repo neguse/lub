@@ -138,12 +138,8 @@ static partial class App
     /// この app に渡された引数。コマンドラインの `--` より後ろ (`lub Game.csproj --virtual -- a b` なら a と b)。
     /// lub はこの引数を読まず、そのまま渡す。`--` が無ければ空。
     /// `App.Use` で開いた app はいつも空。
+    /// ゲームを動かす process のまわりから届くのはこれだけで、環境変数などを読む関数は無い。
     public static partial List<string> Args();
-
-    /// 環境変数の値。
-    /// その名前の環境変数が無ければ null。
-    /// web には環境変数が無く、いつも null。
-    public static partial string? Env(string name);
 
     /// ゲームを作り直すよう求める。
     /// `Quitting` が true の frame を 1 回動かしてから VM を作り直し、`Init` から始める (hot reload が差分を当てられないときの作り直しと同じ)。
