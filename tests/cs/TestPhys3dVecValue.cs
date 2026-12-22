@@ -1,111 +1,103 @@
-// Vec3d and Quat3d are struct records.
-// Checks against the real box3d that arguments, results, record fields and nullable results carry their values, and that a copy is a separate value.
-using System;
+// Vec3 and Quat are values.
+// Checks against the real Box3D that arguments, results, fields of records and results that may be null carry their values, and that a copy is a separate value.
 using Lub;
 
-public static class TestPhys3dVecValue
+class TestPhys3dVecValue : IGame
 {
-    static int frame;
+    int frame = 0;
 
-    public static void OnInit()
+    public void Init()
     {
-        App.Config(new ConfigOpts { Width = 64, Height = 64 });
+        App.Config(new ConfigOptions { Width = 64, Height = 64 });
     }
 
-    static void Near(Vec3d got, float x, float y, float z, string label)
+    static void Near(Vec3 got, float x, float y, float z, string label)
     {
         var ok = Math.Abs(got.X - x) < 1e-4f && Math.Abs(got.Y - y) < 1e-4f && Math.Abs(got.Z - z) < 1e-4f;
-        Check.That(ok, label + ": got (" + got.X + ", " + got.Y + ", " + got.Z + ") expected (" + x + ", " + y + ", " + z + ")");
+        Check.That(ok, $"{label}: got ({got.X}, {got.Y}, {got.Z}) expected ({x}, {y}, {z})");
     }
 
-    static WorldRef3d? world;
-    static BodyRef3d? free;
-    static JointRef3d? spherical;
-    static JointRef3d? weld;
+    WorldRef3d? world = null;
+    BodyRef3d? free = null;
+    JointRef3d? spherical = null;
+    JointRef3d? weld = null;
 
-    static void Declare()
+    void Declare()
     {
         // No gravity, so a body moves only by the impulse this test adds
-        world = Phys3d.World("vec_value", new WorldOpts3d { Gravity = new Vec3d() });
-        Phys3d.Begin(world!);
-        free = Phys3d.Body(world!, "free", new BodyDesc3d
+        var worldNow = Phys3d.World("vec_value", new WorldOptions3d { Gravity = new Vec3(0, 0, 0) });
+        world = worldNow;
+        Phys3d.Begin(worldNow);
+        var f = Phys3d.Body(worldNow, "free", new BodyOptions3d
         {
-            Type = Phys3d.BodyType.Dynamic,
-            // The identity rotation as a nullable struct field
-            Initial = new InitialState3d { X = 1, Y = 2, Z = 3, Quat = new Quat3d { W = 1 } },
+            Type = Phys3dBodyType.Dynamic,
+            Position = new Vec3(1, 2, 3),
+            Rotation = new Quat(0, 0, 0, 1),
         });
-        // The shape offset (a nullable struct field) moves the center of mass
-        Phys3d.Sphere(free!, "ball", new SphereDesc3d { R = 0.25f, Offset = new Vec3d { X = 0.5f } });
+        free = f;
+        // The shape offset (Center) moves the center of mass
+        _ = Phys3d.Shape(f, "ball", new SphereShape3d { Radius = 0.25f, Center = new Vec3(0.5f, 0, 0) }, new ShapeOptions { });
 
-        var anchor = Phys3d.Body(world!, "anchor", new BodyDesc3d { Type = Phys3d.BodyType.Static, Initial = new InitialState3d { X = 10 } });
-        var hung = Phys3d.Body(world!, "hung", new BodyDesc3d { Type = Phys3d.BodyType.Dynamic, Initial = new InitialState3d { X = 10, Y = -1 } });
-        Phys3d.Sphere(hung!, "ball", new SphereDesc3d { R = 0.25f });
-        var fixedBody = Phys3d.Body(world!, "fixed", new BodyDesc3d { Type = Phys3d.BodyType.Dynamic, Initial = new InitialState3d { X = 10, Y = 1 } });
-        Phys3d.Sphere(fixedBody!, "ball", new SphereDesc3d { R = 0.25f });
-        spherical = Phys3d.Joint(world!, "spherical", new JointDesc3d
-        {
-            Type = Phys3d.JointType.Spherical,
+        var anchor = Phys3d.Body(worldNow, "anchor", new BodyOptions3d { Type = Phys3dBodyType.Static, Position = new Vec3(10, 0, 0) });
+        var hung = Phys3d.Body(worldNow, "hung", new BodyOptions3d { Type = Phys3dBodyType.Dynamic, Position = new Vec3(10, -1, 0) });
+        _ = Phys3d.Shape(hung, "ball", new SphereShape3d { Radius = 0.25f }, new ShapeOptions { });
+        var fixedBody = Phys3d.Body(worldNow, "fixed", new BodyOptions3d { Type = Phys3dBodyType.Dynamic, Position = new Vec3(10, 1, 0) });
+        _ = Phys3d.Shape(fixedBody, "ball", new SphereShape3d { Radius = 0.25f }, new ShapeOptions { });
+        spherical = Phys3d.Joint(worldNow, "spherical", new JointOptions3d {
             BodyA = anchor,
             BodyB = hung,
-            AnchorA = new Vec3d { X = 10 },
-            AnchorB = new Vec3d { X = 10 },
+            AnchorB = new Vec3(0, 1, 0),
+            Kind = new SphericalJoint3d { },
         });
-        weld = Phys3d.Joint(world!, "weld", new JointDesc3d
-        {
-            Type = Phys3d.JointType.Weld,
+        weld = Phys3d.Joint(worldNow, "weld", new JointOptions3d {
             BodyA = anchor,
             BodyB = fixedBody,
-            AnchorA = new Vec3d { X = 10, Y = 1 },
-            AnchorB = new Vec3d { X = 10, Y = 1 },
+            AnchorA = new Vec3(0, 1, 0),
+            Kind = new WeldJoint3d { },
         });
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
-        Check.Frame();
+        if (Check.Over()) return;
         Declare();
         if (frame == 1)
         {
             // A struct argument of a command
-            Phys3d.AddImpulseCenter(free!, new Vec3d { X = 2 });
+            Phys3d.AddImpulse(free ?? throw new Exception("no free"), new Vec3(2, 0, 0));
         }
-        Phys3d.Step(world!, 1.0f / 60.0f);
+        _ = Phys3d.Step(world ?? throw new Exception("no world"), 1.0f / 60.0f);
         if (frame == 0)
         {
             // A struct result
-            var center = Phys3d.Center(free!);
+            var f = free ?? throw new Exception("no free");
+            var center = Phys3d.Mass(f).Center;
             Near(center, 1.5f, 2, 3, "Center");
             // A struct argument and a struct result
-            var point = Phys3d.WorldPoint(free!, new Vec3d { X = 0.25f, Y = -0.5f, Z = 1 });
+            var point = Phys3d.WorldPoint(f, new Vec3(0.25f, -0.5f, 1));
             Near(point, 1.25f, 1.5f, 4, "WorldPoint");
-            Near(Phys3d.LocalPoint(free!, point), 0.25f, -0.5f, 1, "LocalPoint");
+            Near(Phys3d.LocalPoint(f, point), 0.25f, -0.5f, 1, "LocalPoint");
             // A copy is a separate value
-            var copy = center;
-            copy.X = 100;
-            Near(center, 1.5f, 2, 3, "Center after writing to its copy");
+            var copy = center with { X = 100 };
+            Near(copy, 100, 2, 3, "a changed copy of Center");
+            Near(center, 1.5f, 2, 3, "Center after its copy changed");
             // Struct fields of a record result
-            var mass = Phys3d.Mass(free!);
-            Check.That(mass != null, "Mass missing");
-            Near(mass!.Center, 1.5f, 2, 3, "MassData3d.Center");
-            Near(mass.LocalCenter, 0.5f, 0, 0, "MassData3d.LocalCenter");
+            var m = Phys3d.Mass(f);
+            Near(m.Center, 1.5f, 2, 3, "MassData3d.Center");
+            Near(m.LocalCenter, 0.5f, 0, 0, "MassData3d.LocalCenter");
             // A nullable struct result: a value for a spherical joint, null for the others
-            var torque = Phys3d.JointMotorTorqueVector(spherical!);
-            Check.That(torque != null, "JointMotorTorqueVector of a spherical joint is null");
-            if (torque != null)
-                Near(torque.Value, 0, 0, 0, "JointMotorTorqueVector of a spherical joint without a motor");
-            Check.That(Phys3d.JointMotorTorqueVector(weld!) == null, "JointMotorTorqueVector of a weld joint is not null");
+            var torqueOrNull = Phys3d.JointInfo(spherical ?? throw new Exception("no spherical")).MotorTorqueVector;
+            Check.That(torqueOrNull != null, "JointMotorTorqueVector of a spherical joint is null");
+            if (torqueOrNull is { } torque)
+                Near(torque, 0, 0, 0, "JointMotorTorqueVector of a spherical joint without a motor");
+            Check.That(Phys3d.JointInfo(weld ?? throw new Exception("no weld")).MotorTorqueVector == null, "JointMotorTorqueVector of a weld joint is not null");
         }
         else
         {
-            var v = Phys3d.Velocity(free!);
-            Check.That(v.X > 0.1f && Math.Abs(v.Y) < 1e-4f && Math.Abs(v.Z) < 1e-4f, "AddImpulseCenter: velocity is (" + v.X + ", " + v.Y + ", " + v.Z + ")");
+            var v = Phys3d.BodyState(free ?? throw new Exception("no free"));
+            Check.That(v.Velocity.X > 0.1f && Math.Abs(v.Velocity.Y) < 1e-4f && Math.Abs(v.Velocity.Z) < 1e-4f, $"AddImpulseCenter: velocity is ({v.Velocity.X}, {v.Velocity.Y}, {v.Velocity.Z})");
             Check.Pass();
         }
         frame++;
-    }
-
-    public static ErrorAction OnError(string message)
-    {
-        return Check.OnError(message);
     }
 }

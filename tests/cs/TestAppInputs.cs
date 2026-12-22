@@ -1,12 +1,16 @@
 // App.Inputs: collects the compile inputs from the game's .csproj (the same rules as when lub opens a .csproj), named as the game names files.
 // null on web, because it cannot read .csproj.
-using System;
 using Lub;
 
-public static class TestAppInputs
+class TestAppInputs : IGame
 {
-    public static void OnFrame(float dt)
+    public void Init()
     {
+    }
+
+    public void Frame(float dt)
+    {
+        if (Check.Over()) return;
         var inputs = App.Inputs("TestAppInputs.csproj");
         if (Sys.IsWeb())
         {
@@ -14,20 +18,22 @@ public static class TestAppInputs
             Check.Pass();
             return;
         }
-        Check.That(inputs != null, "test_app_inputs: no inputs for tests/cs/TestAppInputs.csproj");
-        Check.That(inputs!.Entry == "TestAppInputs", "test_app_inputs: entry " + inputs.Entry);
+        if (inputs is not { } project)
+        {
+            Check.Fail("test_app_inputs: no inputs for tests/cs/TestAppInputs.csproj");
+            return;
+        }
+        Check.That(project.Entry == "TestAppInputs", $"test_app_inputs: entry {project.Entry}");
         // The paths are the game's: the project's files from where the game named the .csproj (its directory), and cs-lib, the one embedded in lub, by its path in the game
-        Check.That(("\n" + inputs.Sources).Contains("\nTestAppInputs.cs\n"), "test_app_inputs: the test file is not a source");
-        Check.That(!("\n" + inputs.Sources).Contains("\n/") && !inputs.Sources.Contains(":"), "test_app_inputs: a source is named by its path on the machine");
-        Io.LoadText("TestAppInputs.cs", out var source, out _, out _, out _);
-        Check.That(source != null && source.Contains("public static class TestAppInputs"), "test_app_inputs: the source cannot be read by its name");
-        Check.That(inputs.Sources.Contains("\ncs-lib/lubx/") && !inputs.Sources.Contains("lub_stub.cs"),
-            "test_app_inputs: the sources should have cs-lib without the stub");
-        Check.That(inputs.Refs.Contains("cs-lib/lub_stub.cs\n"), "test_app_inputs: the stub is not a ref");
-        Check.That(inputs.Dirs == ".\n", "test_app_inputs: dirs " + inputs.Dirs);
+        Check.That(project.Sources.Contains("TestAppInputs.cs"), "test_app_inputs: the test file is not a source");
+        Check.That(!project.Sources.Any(path => path.StartsWith("/") || path.Contains(":")), "test_app_inputs: a source is named by its path on the machine");
+        var sourceOrNull = Io.LoadText("TestAppInputs.cs").Text;
+        Check.That(sourceOrNull is { } source && source.Contains("class TestAppInputs"), "test_app_inputs: the source cannot be read by its name");
+        Check.That(project.Sources.Any(path => path.StartsWith("cs-lib/lubx/")) && !project.Sources.Any(path => path.EndsWith(".ref.cs")),
+            "test_app_inputs: the sources should have cs-lib without its declarations");
+        Check.That(project.Refs.Contains("cs-lib/Lub.ref.cs"), "test_app_inputs: the declarations of the engine are not a ref");
+        Check.That(project.Dirs.Count == 1 && project.Dirs[0] == ".", $"test_app_inputs: dirs {project.Dirs.Join(" ")}");
         Check.That(App.Inputs("Missing.csproj") == null, "test_app_inputs: a missing .csproj has inputs");
         Check.Pass();
     }
-
-    public static ErrorAction OnError(string message) { return Check.OnError(message); }
 }

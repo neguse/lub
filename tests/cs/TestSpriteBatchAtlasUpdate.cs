@@ -1,70 +1,56 @@
 // If the pixels of an atlas change between Begin and Flush of a SpriteBatch, every Quad of that atlas draws with the changed pixels.
 // (Text adds glyphs to the atlas while drawing, so the added glyphs can be drawn even if glyphs were drawn earlier in the same batch)
-using System;
-using System.Collections.Generic;
 using Lub;
 using Lubx;
 
-public static class TestSpriteBatchAtlasUpdate
+class TestSpriteBatchAtlasUpdate : IGame
 {
-    static int frame;
-    static List<int> pixels = new List<int>();
-    static Atlas? atlas;
-    static SpriteBatch? batch;
-    static Readback? rb;
+    int frame = 0;
+    // A 2 x 1 transparent atlas
+    List<byte> pixels = Lists.Repeat((byte)0, 2 * 4);
+    Atlas? atlasMade = null;
+    SpriteBatch batch = new SpriteBatch { Key = "sb_update", LogicalW = 4, LogicalH = 2 };
 
-    public static void OnInit()
+    public void Init()
     {
-        App.Config(new ConfigOpts
-        {
+        App.Config(new ConfigOptions {
             Width = 320,
             Height = 180,
         });
-        // A 2 x 1 transparent atlas
-        for (int i = 0; i < 2 * 4; i++)
-            pixels.Add(0);
-        atlas = Atlas.FromPixels("sb_update_atlas", 2, 1, pixels);
-        batch = new SpriteBatch("sb_update", 4, 2);
-        rb = Gfx.Readback("sb_update_rb");
+        atlasMade = Atlas.FromPixels("sb_update_atlas", 2, 1, pixels);
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
+        if (Check.Over()) return;
+        if (atlasMade is not { } atlas) return;
         frame++;
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { 0, 0, 0, 1 } });
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();
-        var rt = Gfx.UseTexture("sb_update_rt", 4, 2, Gfx.PixelFormat.Rgba8, null, 1,
-            new TextureOpts { Target = true, Filter = Gfx.Filter.Nearest });
-        Check.That(rt != null, "UseTexture failed");
-        if (rt == null)
-            return;
-        int? id = null;
+        var rt = Gfx.UseTextureEmpty("sb_update_rt", 4, 2, GfxPixelFormat.Rgba8,
+            new TextureOptions { Target = true, Filter = GfxFilter.Nearest });
         if (frame == 1)
         {
             // After drawing the left pixel of the atlas (transparent) on the left, make the right pixel white and draw on the right
-            Gfx.BeginPass(new PassOpts { Target = rt, ClearColor = new float[] { 0, 0, 0, 1 } });
-            batch!.Begin();
-            batch.Quad(atlas!, new Rect(0, 0, 1, 1), 0, 0, 2, 2);
+            Gfx.BeginPass(new PassOptions { Target = rt, ClearColor = new Color(0, 0, 0) });
+            batch.Begin();
+            batch.Quad(atlas, new Rect(0, 0, 1, 1), 0, 0, 2, 2);
             for (int i = 4; i < 8; i++)
                 pixels[i] = 255;
-            atlas!.UpdatePixels(pixels);
+            atlas.UpdatePixels(pixels);
             batch.Quad(atlas, new Rect(1, 0, 1, 1), 2, 0, 2, 2);
             batch.Flush();
             Gfx.EndPass();
-            id = 1;
+            _ = Gfx.RequestRead("sb_update_rb", rt, 1);
         }
-        Gfx.ReadTexture(rb!, rt, id, out var st, out var bytes, out _, out _, out _, out var stride, out _, out _, out var err);
-        Check.That(st != Gfx.ReadbackStatus.Error, "readback failed: " + err);
-        if (st == Gfx.ReadbackStatus.Ready && bytes != null)
+        if (Gfx.TakeRead("sb_update_rb") is { } read)
         {
-            var at = 1 * stride + 3 * 4;
-            Check.That(bytes.Get(at) == 255 && bytes.Get(at + 1) == 255 && bytes.Get(at + 2) == 255,
-                "the quad drawn after UpdatePixels is " + bytes.Get(at) + "," + bytes.Get(at + 1) + "," + bytes.Get(at + 2) + ", want white");
+            var at = 1 * read.Stride + 3 * 4;
+            Check.That(read.Pixels.At(at) == 255 && read.Pixels.At(at + 1) == 255 && read.Pixels.At(at + 2) == 255,
+                $"the quad drawn after UpdatePixels is {read.Pixels.At(at)},{read.Pixels.At(at + 1)},{read.Pixels.At(at + 2)}, want white");
             Check.Pass();
             return;
         }
         Check.That(frame < 10, "the readback did not arrive");
     }
-
-    public static ErrorAction OnError(string message) { return Check.OnError(message); }
 }
