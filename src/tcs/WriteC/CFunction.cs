@@ -20,8 +20,6 @@ class CFunction
     // The registers that only ever hold an object or a list made by this call. The collector has not seen it, so a pointer can be put into it
     // without telling the heap.
     HashSet<int> isNew = [];
-    // The instructions that others jump to.
-    Dictionary<int, List<int>> targets = [];
     // The instruction that is being written.
     int at = 0;
 
@@ -47,7 +45,7 @@ class CFunction
 
     void WriteLines()
     {
-        targets = Registers.JumpsTo(Function.Instructions);
+        var targets = Registers.JumpsTo(Function.Instructions);
         foreach (var list in Reads.AtStart) ReadAgain(list);
         for (var i = 0; i < Function.Instructions.Count; i++)
         {
@@ -151,11 +149,6 @@ class CFunction
             case LoadCountOp x: Set(x.Into, $"n{x.List}"); break;
             case LoadCaseOp x: Set(x.Into, Content(x)); break;
             case AddItemOp x:
-                if (LoopThatOnlyAdds(x) is { } loop)
-                {
-                    AddAtOnce(x, loop);
-                    break;
-                }
                 Say($"tcs_room(h, {R(x.List)}, {Place()});");
                 Say($"(({Types.Name(ItemOf(x.List))} *)r{x.List}->items)[r{x.List}->count++] = {R(x.From)};");
                 TellHeap(x.List, TypeOf(x.From));
@@ -322,68 +315,6 @@ class CFunction
         Say($"r{x.Into}->count = {x.Items.Count};");
     }
 
-    // `for (…; i < end; i++) list.Add(item);`, how a program makes a list of a given length. Between the start of the loop and the jump back
-    // to it stand only this instruction, the counting, the test, and what sets a register to a constant.
-    Counting? LoopThatOnlyAdds(AddItemOp x)
-    {
-        var all = Function.Instructions;
-        var start = at;
-        while (start > 0 && !targets.ContainsKey(start) && IsConstant(all[start - 1])) start--;
-        // The whole numbers that registers hold at this point of a round.
-        Dictionary<int, int> numbers = [];
-        HashSet<int> isSet = [];
-        for (var i = start; i < at; i++) SetConstant(all[i], numbers, isSet);
-        var isSteady = isSet.Contains(x.From);
-        int? index = null;
-        for (var i = at + 1; i + 1 < all.Count; i++)
-        {
-            if (IsConstant(all[i])) SetConstant(all[i], numbers, isSet);
-            else if (index == null && IndexOrNull(all[i], numbers) is { } counted)
-            {
-                index = counted;
-                isSet.Add(counted);
-            }
-            else
-            {
-                if (index is not { } up || all[i] is not CompareOp test || all[i + 1] is not JumpIfOp jump) return null;
-                if (test.Relation != Relation.Less || test.Number != NumberKind.Int || !jump.Wanted || jump.To != start || jump.Condition != test.Into) return null;
-                if (test.Left != up || test.Right == up || up == x.From || numbers.ContainsKey(up)) return null;
-                if (!isSteady && (isSet.Contains(x.From) || test.Into == x.From)) return null;
-                return new Counting(up, numbers.GetOrNull(test.Right) is { } end ? CText.OfInt(end) : R(test.Right));
-            }
-        }
-        return null;
-    }
-
-    static bool IsConstant(Instruction instruction) => instruction is IntOp or LongOp or FloatOp or DoubleOp or StringOp;
-
-    static void SetConstant(Instruction constant, Dictionary<int, int> numbers, HashSet<int> isSet)
-    {
-        if (Registers.IntoOf(constant) is not { } into) return;
-        isSet.Add(into);
-        if (constant is IntOp number) numbers[into] = number.Value;
-        else numbers.Remove(into);
-    }
-
-    // The register that `i++` counts in.
-    static int? IndexOrNull(Instruction instruction, Dictionary<int, int> numbers) =>
-        instruction is ArithmeticOp add && add.Operator == ArithmeticOperator.Add && add.Number == NumberKind.Int && add.Left == add.Into && numbers.GetOrNull(add.Right) == 1
-            ? add.Into
-            : null;
-
-    // The last round of the loop is left to the loop.
-    void AddAtOnce(AddItemOp x, Counting loop)
-    {
-        var item = Types.Name(ItemOf(x.List));
-        Say($"{{ int32_t more = tcs_rounds({R(loop.Index)}, {loop.End});");
-        Say($"  tcs_room_for(h, {R(x.List)}, more, {Place()});");
-        Say($"  {item} *to = ({item} *)r{x.List}->items + r{x.List}->count;");
-        Say($"  for (int32_t i = 0; i < more; i++) to[i] = {R(x.From)};");
-        Say($"  r{x.List}->count += more;");
-        Say($"  {W(loop.Index)} += more - 1; }}");
-        TellHeap(x.List, TypeOf(x.From));
-    }
-
     void WriteString(NewStringOp x)
     {
         if (x.Pieces.Count == 0) Set(x.Into, Unit.StringOf(""));
@@ -463,6 +394,3 @@ class CFunction
         Say(isNone ? "}" : $"{W(x.Into)} = into; }}");
     }
 }
-
-// A loop that counts the register Index up to End, which is C.
-record struct Counting(int Index, string End);
