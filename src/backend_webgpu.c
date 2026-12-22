@@ -1129,6 +1129,7 @@ static BackendBuffer wg_make_buffer(SglBufferType type, const void *data,
     return 0;
   }
   gpu_stats_create(GPU_STAT_BUFFER, wb->bytes);
+  // WebGPU gives buffers and textures that hold 0.
   if (data && bytes > 0) {
     wgpuQueueWriteBuffer(g_queue, wb->buf, 0, data, bytes);
   }

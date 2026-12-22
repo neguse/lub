@@ -5,8 +5,8 @@
 // every shader for each target the players of the export OS use, so the
 // generation cache (cache/shader/) holds what a player without Slang needs.
 // The files the game reads and the bytecode it runs are copied to the same
-// relative paths. Resources get handles and nothing else; draws, dispatches,
-// captures and readbacks do nothing.
+// relative paths. Resources get handles and nothing else; draws, dispatches
+// and captures do nothing, and what a readback asks for does not come.
 #include "app.h"
 #include "backend.h"
 #include "shader_cache.h"
@@ -205,15 +205,15 @@ static bool ex_request_readback_image(Process *proc, BackendImage image, int w,
   (void)w;
   (void)h;
   (void)src_fmt;
-  (void)out;
-  return false;
+  *out = 1;
+  return true;
 }
 static ReadbackPollStatus ex_poll_readback(BackendReadback req, bool wait,
                                            ReadbackResult *out) {
   (void)req;
   (void)wait;
   (void)out;
-  return READBACK_POLL_ERROR;
+  return READBACK_POLL_PENDING;
 }
 static void ex_destroy_readback(BackendReadback req) { (void)req; }
 

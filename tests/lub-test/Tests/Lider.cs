@@ -26,16 +26,16 @@ public static class Lider
     /// <summary>lider's font, which lider reads as data/ of its project, so a project that runs lider's code has data/ next to its .csproj, as lider/src does.</summary>
     private static void LinkData(Run run, string dir) => Directory.CreateSymbolicLink(Path.Combine(dir, "data"), run.Site.Path_("lider", "src", "data"));
 
-    /// <summary>The kana-kanji conversion dictionary, which is not in the repository (lider/scripts/build-dict.sh makes it).
-    /// lub edit mounts lider/data next to the directory of lub as dict/, which is lider/data of the checkout for a build at its top.</summary>
+    /// <summary>The kana-kanji conversion dictionary, which is not in the repository (lider/scripts/build-dict.sh makes it).</summary>
     private static string Dict(Run run) => run.Site.Path_("lider", "data", "mozc.dict");
 
-    /// <summary>lub edit with dir as lider, and as work/ (where lider finds the game and the test's files), and a liderdata/ of the test's own.</summary>
-    private static string[] Edit(string dir)
+    /// <summary>lub edit with dir as lider, and as work/ (where lider finds the game and the test's files), a liderdata/ of the test's own, and the dictionary of the checkout, wherever lub is.</summary>
+    private static string[] Edit(Run run, string dir)
     {
         var data = Path.Combine(dir, "liderdata");
         Directory.CreateDirectory(data);
-        return ["edit", "--mount", "lider=" + dir, "--mount", "work=" + dir, "--mount", "liderdata=" + data];
+        string[] dictionary = File.Exists(Dict(run)) ? ["--mount", "dict=" + Path.GetDirectoryName(Dict(run))] : [];
+        return ["edit", "--mount", "lider=" + dir, "--mount", "work=" + dir, "--mount", "liderdata=" + data, .. dictionary];
     }
 
     /// <summary>The test in a directory of its own. The references of its projects (that of the test, and the csproj of the app that the test opens, one directory below) point to the checkout, and those projects get lider's data.</summary>
@@ -68,7 +68,7 @@ public static class Lider
         // as lider names them: under work/, the test's directory
         string[] game = File.Exists(Path.Combine(dir, "game", "Game.csproj")) ? [Path.Combine("game", "Game.csproj")] : [];
         var target = File.Exists(Path.Combine(dir, "game", "Target.cs")) ? "work/game/Target.cs" : "work/Target.cs";
-        var output = await run.Headless(run.Site.Lub, [.. Edit(dir), .. game, "--entry", Entry(dir), "--", "--root", "work", "--active", "--test-file", target],
+        var output = await run.Headless(run.Site.Lub, [.. Edit(run, dir), .. game, "--entry", Entry(dir), "--", "--root", "work", "--active", "--test-file", target],
             run.DirBackend(dir), cwd: dir, timeout: TimeSpan.FromMinutes(3));
         run.Check(output.Ok, "lub edit exited with " + output.ExitCode);
     }
@@ -77,7 +77,7 @@ public static class Lider
     {
         await Prepare.Lub(run);
         var dir = Copy(run, source);
-        var output = await run.Headless(run.Site.Lub, [.. Edit(dir), "--entry", Entry(dir)], cwd: dir, timeout: TimeSpan.FromMinutes(2));
+        var output = await run.Headless(run.Site.Lub, [.. Edit(run, dir), "--entry", Entry(dir)], cwd: dir, timeout: TimeSpan.FromMinutes(2));
         run.Check(output.Ok, "lub edit exited with " + output.ExitCode);
     }
 

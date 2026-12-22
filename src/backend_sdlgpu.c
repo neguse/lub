@@ -485,13 +485,16 @@ static BackendBuffer sg_make_buffer(SglBufferType type, const void *data,
     return 0;
   }
   gpu_stats_create(GPU_STAT_BUFFER, b->bytes);
-  if (data && bytes > 0) {
-    if (!sg_upload_to_buffer(b->gpu, data, bytes, false)) {
-      SDL_ReleaseGPUBuffer(g_device, b->gpu);
-      gpu_stats_destroy(GPU_STAT_BUFFER, b->bytes);
-      free(b);
-      return 0;
-    }
+  // SDL gives memory that can still hold what another buffer had.
+  void *zeros = data ? NULL : calloc(1, bytes);
+  bool filled = (data || zeros) &&
+                sg_upload_to_buffer(b->gpu, data ? data : zeros, bytes, false);
+  free(zeros);
+  if (!filled) {
+    SDL_ReleaseGPUBuffer(g_device, b->gpu);
+    gpu_stats_destroy(GPU_STAT_BUFFER, b->bytes);
+    free(b);
+    return 0;
   }
   return (uintptr_t)b;
 }
@@ -559,6 +562,33 @@ static Uint32 refl_storage_tex_count(const ShaderReflection *refl,
   return (Uint32)(max_slot + 1);
 }
 
+// SDL gives memory that can still hold what another texture had.
+static bool sg_clear_image(const SgImage *im) {
+  if (!sgl_is_depth_format(im->fmt)) {
+    size_t bytes = gpu_stats_image_bytes(im->fmt, im->w, im->h);
+    void *zeros = calloc(1, bytes);
+    bool ok =
+        zeros && sg_upload_to_image(im->tex, im->w, im->h, zeros, bytes, false);
+    free(zeros);
+    return ok;
+  }
+  SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(g_device);
+  if (!cmd) {
+    SDL_Log("sg_clear_image: cmd: %s", SDL_GetError());
+    return false;
+  }
+  SDL_EndGPURenderPass(
+      SDL_BeginGPURenderPass(cmd, NULL, 0,
+                             &(SDL_GPUDepthStencilTargetInfo){
+                                 .texture = im->tex,
+                                 .load_op = SDL_GPU_LOADOP_CLEAR,
+                                 .store_op = SDL_GPU_STOREOP_STORE,
+                                 .stencil_load_op = SDL_GPU_LOADOP_CLEAR,
+                                 .stencil_store_op = SDL_GPU_STOREOP_STORE,
+                             }));
+  return SDL_SubmitGPUCommandBuffer(cmd);
+}
+
 static BackendImage sg_make_image(const ImageDesc *d) {
   if (!g_device) {
     SDL_Log("sg_make_image: no GPU device");
@@ -599,15 +629,14 @@ static BackendImage sg_make_image(const ImageDesc *d) {
   }
   gpu_stats_create(GPU_STAT_TEXTURE, gpu_stats_image_bytes(d->fmt, d->w, d->h));
 
-  if (!d->render_target && d->data && d->data_bytes > 0) {
-    if (!sg_upload_to_image(im->tex, d->w, d->h, d->data, d->data_bytes,
-                            false)) {
-      SDL_ReleaseGPUTexture(g_device, im->tex);
-      gpu_stats_destroy(GPU_STAT_TEXTURE,
-                        gpu_stats_image_bytes(d->fmt, d->w, d->h));
-      free(im);
-      return 0;
-    }
+  if (!(d->data ? sg_upload_to_image(im->tex, d->w, d->h, d->data,
+                                     d->data_bytes, false)
+                : sg_clear_image(im))) {
+    SDL_ReleaseGPUTexture(g_device, im->tex);
+    gpu_stats_destroy(GPU_STAT_TEXTURE,
+                      gpu_stats_image_bytes(d->fmt, d->w, d->h));
+    free(im);
+    return 0;
   }
 
   SDL_GPUFilter sf = (d->filter == SGL_FILTER_NEAREST) ? SDL_GPU_FILTER_NEAREST
