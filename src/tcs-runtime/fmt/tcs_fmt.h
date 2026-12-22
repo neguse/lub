@@ -47,7 +47,7 @@ TCS_FMT_API size_t tcs_format_bool(int value, char out[TCS_FORMAT_BOOL_MAX]);
 
 /* A value stored in memory by its kind: an int32_t, a float, a bool of one
    byte, or a char held as an int32_t of 0 to 255 (the storage of a field or an
-   element, docs/tcs/object-model.md §5). Writes what string concatenation
+   element). Writes what string concatenation
    writes for it: a char is its one byte */
 enum {
   TCS_VALUE_I32 = 0,

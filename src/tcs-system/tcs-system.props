@@ -1,26 +1,19 @@
 <Project>
-  <!-- Imported by projects that reference TinySystem. Points Math / MathF in code
-       to TinySystem.Math so that, even when running on .NET, transcendental functions (Sin / Pow, etc.)
-       return the same results as tcs C and VM, bit for bit (TCS1004) -->
-  <ItemGroup>
-    <Using Include="TinySystem.Math" Alias="Math" />
-    <Using Include="TinySystem.Math" Alias="MathF" />
-  </ItemGroup>
-  <!-- TinySystem.Linq (LINQ for List<T>) is shipped as source. .NET also compiles the same file that tcs converts
-       into C / VM IL -->
-  <ItemGroup>
-    <Compile Include="$(MSBuildThisFileDirectory)Linq.cs" Link="TinySystem\Linq.cs" Visible="false" />
-  </ItemGroup>
-  <!-- Makes Dictionary / HashSet use the implementation of the tcs spec (enumeration in insertion order; support-matrix §18). Source types hide the BCL types of the same
-       name (CS0436 is suppressed) -->
-  <ItemGroup>
-    <Compile Include="$(MSBuildThisFileDirectory)Collections.cs" Link="TinySystem\Collections.cs" Visible="false" />
-  </ItemGroup>
+  <!-- For a .NET project whose source is TinyC#: the library and the names that the language knows become part of the same assembly.
+       C# accepts more than TinyC# does; `tcs check` says whether a program is TinyC#. -->
   <PropertyGroup>
-    <NoWarn>$(NoWarn);CS0436</NoWarn>
-  </PropertyGroup>
-  <!-- Makes the default string comparison (List.Sort / OrderBy / Min / Max) culture-independent ordinal, giving the same order as tcs C and VM -->
-  <PropertyGroup>
+    <LangVersion>15</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <!-- Text is compared by the numbers of its characters, and numbers are shown the same way everywhere, as tcs does -->
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- What C# only warns about and TinyC# allows: a required field that nothing sets yet (CS0649), a private one that nothing reads
+         (CS0169, CS0414), a local that nothing reads (CS0168, CS0219), statements that are never reached (CS0162). CS8524 asks for the enum
+         values that have no name, which TinyC# has none of; CS8509, a name that a switch leaves out, stays an error -->
+    <NoWarn>$(NoWarn);CS0649;CS0169;CS0414;CS0168;CS0219;CS0162;CS8524</NoWarn>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)*.cs" Link="TinySystem/%(Filename)%(Extension)" Visible="false" />
+    <Compile Include="$(MSBuildThisFileDirectory)dotnet/*.cs" Link="TinySystem/dotnet/%(Filename)%(Extension)" Visible="false" />
+  </ItemGroup>
 </Project>

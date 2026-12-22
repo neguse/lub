@@ -1,10 +1,6 @@
 {
   "version": 1,
   "dependencies": {
-    "net11.0": {
-      "tcs-system": {
-        "type": "Project"
-      }
-    }
+    "net11.0": {}
   }
 }
