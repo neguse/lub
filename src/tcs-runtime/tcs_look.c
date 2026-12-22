@@ -1648,6 +1648,8 @@ bool tcs_write_json(TcsHeap *heap, const char *text, int32_t depth,
   put(into, "{", 1);
   for (int32_t i = 0; i < heap->program->static_count; i++) {
     const TcsStatic *one = &heap->program->statics[i];
+    if (!one->name[0])
+      continue;
     put_member(&json, &is_first, one->name);
     put_json(&json, (Place){one->type, heap->statics + one->offset, NULL},
              depth - 1);
