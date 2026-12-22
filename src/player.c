@@ -112,8 +112,9 @@ static const char *running_what;
 
 static void put_caller(void *context, const TcsCaller *caller, uint32_t self) {
   (void)self;
-  add_text((Text *)context, "\n  at %s (%s:%d)", caller->function,
-           caller->at.path, (int)caller->at.line);
+  if (caller->at.line > 0) // not the call into the game itself
+    add_text((Text *)context, "\n  at %s (%s:%d)", caller->function,
+             caller->at.path, (int)caller->at.line);
 }
 
 // Behind a call that gave false: the bug goes to the log, to App.TakeError and

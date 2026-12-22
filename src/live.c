@@ -29,7 +29,8 @@ typedef struct Live {
   ReloadEnd trouble; // errors that wait until nothing has changed for a while
   BuildError *errors;
   int32_t error_count;
-  char changed[256]; // the names of the files since the last program
+  // The names of the files that have changed since the last program
+  char changed[256];
   int32_t changed_count;
 } Live;
 
@@ -59,27 +60,31 @@ static void keep_error(Live *live, ReloadEnd end, const char *text) {
   keep_errors(live, end, &(BuildError){"", 0, 0, text}, 1);
 }
 
-// Names for the line in the log: Game.cs, World.cs and 18 more.
+// Names for the line in the log: Game.cs, World.cs and 18 more. A file that
+// had errors in between has changed twice.
 static void name_changed(Live *live, const ProjectChange *change) {
   static const int32_t most = 3;
-  for (int32_t i = 0; i < change->count; i++) {
-    if (live->changed_count++ >= most)
-      continue;
-    const char *path = change->files[i].path;
-    const char *slash = strrchr(path, '/');
-    SDL_strlcat(live->changed, live->changed_count > 1 ? ", " : "",
-                sizeof live->changed);
-    SDL_strlcat(live->changed, slash ? slash + 1 : path, sizeof live->changed);
-  }
-  if (live->changed_count <= most)
-    return;
   char *more = strstr(live->changed, " and ");
   if (more)
     *more = 0;
-  char text[32];
-  SDL_snprintf(text, sizeof text, " and %d more",
-               (int)(live->changed_count - most));
-  SDL_strlcat(live->changed, text, sizeof live->changed);
+  for (int32_t i = 0; i < change->count; i++) {
+    const char *slash = strrchr(change->files[i].path, '/');
+    const char *name = slash ? slash + 1 : change->files[i].path;
+    const char *was = strstr(live->changed, name);
+    if (was && (was == live->changed || was[-1] == ' '))
+      continue;
+    if (live->changed_count++ >= most)
+      continue;
+    SDL_strlcat(live->changed, live->changed_count > 1 ? ", " : "",
+                sizeof live->changed);
+    SDL_strlcat(live->changed, name, sizeof live->changed);
+  }
+  if (live->changed_count > most) {
+    char text[32];
+    SDL_snprintf(text, sizeof text, " and %d more",
+                 (int)(live->changed_count - most));
+    SDL_strlcat(live->changed, text, sizeof live->changed);
+  }
 }
 
 static bool is_known(const Live *live, const ProjectChange *change) {
@@ -108,11 +113,11 @@ static TcsProgram *next_program(Live *live, const Build *build, char **why) {
   int32_t count;
   const SourceText *sources = project_sources(live->project, &count);
   for (int32_t i = 0; i < count; i++) {
-    const char *path = sources[i].path;
-    size_t size = strlen(path);
+    const char *file = project_file(live->project, i);
+    size_t size = file ? strlen(file) : 0;
     if (!sources[i].is_library && sources[i].text && size > 7 &&
-        strcmp(path + size - 7, ".ref.cs") == 0)
-      externals_add_beside(&live->externals, path);
+        strcmp(file + size - 7, ".ref.cs") == 0)
+      externals_add_beside(&live->externals, file);
   }
   return tcs_vm_load(build->bytes, build->size, live->externals.items,
                      live->externals.count, why);

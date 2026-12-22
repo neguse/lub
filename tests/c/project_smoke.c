@@ -84,8 +84,6 @@ static const char *change_of(Project *project) {
       SDL_Log("  %s: %s", change.errors[k].path, change.errors[k].text);
     for (int32_t k = 0; k < change.count; k++) {
       const char *name = change.files[k].path;
-      if (strncmp(name, root, strlen(root)) == 0)
-        name += strlen(root) + 1;
       char *mine = NULL;
       SDL_asprintf(&mine, "%s%s", change.files[k].text ? "" : "-", name);
       names[count++] = mine;
@@ -108,10 +106,9 @@ static const char *change_of(Project *project) {
   return text;
 }
 
-static const SourceText *source_of(Project *project, const char *name) {
+static const SourceText *source_of(Project *project, const char *path) {
   int32_t count;
   const SourceText *sources = project_sources(project, &count);
-  const char *path = path = at(name);
   for (int32_t i = 0; i < count; i++)
     if (strcmp(sources[i].path, path) == 0)
       return &sources[i];
@@ -196,14 +193,16 @@ static void sources(void) {
   check(project_may_have_changed(project), "a project begins with a look");
   ProjectChange change = project_change(project, true);
   check(change.error_count == 0, "a program without mistakes");
-  check(count_of(&change, "/lib/Lib.cs") == 1, "a file in two ways is one");
+  check(count_of(&change, "lib/Lib.cs") == 1, "a file in two ways is one");
   int own = 0, engine = 0, standard = 0;
   for (int32_t i = 0; i < change.count; i++) {
     const SourceText *file = &change.files[i];
-    bool is_own = strncmp(file->path, root, strlen(root)) == 0;
+    bool is_engine = strncmp(file->path, "cs-lib/", 7) == 0,
+         is_standard = strncmp(file->path, "tcs-system/", 11) == 0,
+         is_own = !is_engine && !is_standard;
     own += is_own;
-    engine += strncmp(file->path, "cs-lib/", 7) == 0;
-    standard += strncmp(file->path, "tcs-system/", 11) == 0;
+    engine += is_engine;
+    standard += is_standard;
     check(file->is_library == !is_own, "what lub carries is a library");
   }
   check(own == 3, "Game.cs, lib/Lib.cs and deep/down/Down.cs");
@@ -211,7 +210,7 @@ static void sources(void) {
   check(count_of(&change, "tcs-system/tcs/Primitives.ref.cs") == 1 &&
             count_of(&change, "cs-lib/Lub.ref.cs") == 1,
         "files that lub carries, by their names");
-  expect_text("the text", source_of(project, "game/Game.cs")->text,
+  expect_text("the text", source_of(project, "Game.cs")->text,
               "class Game { }");
   project_free(project);
 
@@ -224,7 +223,7 @@ static void sources(void) {
   write_file("A&B/AB.cs", "");
   project = project_new(at("other/Other.csproj"));
   change = project_change(project, true);
-  check(change.error_count == 0 && count_of(&change, "/A&B/AB.cs") == 1,
+  check(change.error_count == 0 && count_of(&change, "../A&B/AB.cs") == 1,
         "the sources of another project");
   project_free(project);
 
@@ -236,13 +235,13 @@ static void sources(void) {
   project = project_new(at("late/Late.csproj"));
   change = project_change(project, true);
   check(change.error_count == 1 && change.count == 0 &&
-            strstr(change.errors[0].path, "Late.csproj") &&
+            strcmp(change.errors[0].path, "Late.csproj") == 0 &&
             strstr(change.errors[0].text, "later/Later.csproj"),
         "a reference to nothing is a mistake of the .csproj");
   write_file("later/Later.cs", "");
   write_file("later/Later.csproj", "<Project />");
   const char *names = change_of(project);
-  check(strstr(names, "later/Later.cs") && strstr(names, "late/Late.cs"),
+  check(strstr(names, "../later/Later.cs") && strstr(names, "Late.cs"),
         "a project that came later");
   project_free(project);
 }
@@ -261,46 +260,44 @@ static void changes(void) {
     project_change(project, false);
 
   write_file("edit/A.cs", "2");
-  expect_text("in place", change_of(project), "edit/A.cs");
-  expect_text("in place, the text", source_of(project, "edit/A.cs")->text, "2");
+  expect_text("in place", change_of(project), "A.cs");
+  expect_text("in place, the text", source_of(project, "A.cs")->text, "2");
   // The same size in the same moment
   write_file("edit/A.cs", "3");
-  expect_text("at once again", change_of(project), "edit/A.cs");
-  expect_text("the text again", source_of(project, "edit/A.cs")->text, "3");
+  expect_text("at once again", change_of(project), "A.cs");
+  expect_text("the text again", source_of(project, "A.cs")->text, "3");
 
   write_file("edit/A.cs~", "4");
   check(SDL_RenamePath(at("edit/A.cs~"), at("edit/A.cs")), "a rename");
-  expect_text("by rename", change_of(project), "edit/A.cs");
-  expect_text("by rename, the text", source_of(project, "edit/A.cs")->text,
-              "4");
+  expect_text("by rename", change_of(project), "A.cs");
+  expect_text("by rename, the text", source_of(project, "A.cs")->text, "4");
   write_file("edit/A.cs", "5");
-  expect_text("in place after a rename", change_of(project), "edit/A.cs");
+  expect_text("in place after a rename", change_of(project), "A.cs");
 
   write_file("edit/sub/C.cs", "1");
-  expect_text("a new file", change_of(project), "edit/sub/C.cs");
+  expect_text("a new file", change_of(project), "sub/C.cs");
   SDL_RemovePath(at("edit/sub/C.cs"));
-  expect_text("a file less", change_of(project), "-edit/sub/C.cs");
+  expect_text("a file less", change_of(project), "-sub/C.cs");
   SDL_RenamePath(at("edit/sub/B.cs"), at("edit/sub/D.cs"));
-  expect_text("another name", change_of(project),
-              "-edit/sub/B.cs edit/sub/D.cs");
+  expect_text("another name", change_of(project), "-sub/B.cs sub/D.cs");
 
   // Directories: what was in one before it was watched, and what comes after
   write_file("edit/new/deep/E.cs", "1");
-  expect_text("a new directory", change_of(project), "edit/new/deep/E.cs");
+  expect_text("a new directory", change_of(project), "new/deep/E.cs");
   write_file("edit/new/deep/F.cs", "1");
   write_file("edit/new/G.cs", "1");
   expect_text("files in a new directory", change_of(project),
-              "edit/new/G.cs edit/new/deep/F.cs");
+              "new/G.cs new/deep/F.cs");
   SDL_RenamePath(at("edit/new"), at("edit/moved"));
   expect_text("a directory that moves", change_of(project),
-              "-edit/new/G.cs -edit/new/deep/E.cs -edit/new/deep/F.cs "
-              "edit/moved/G.cs edit/moved/deep/E.cs edit/moved/deep/F.cs");
+              "-new/G.cs -new/deep/E.cs -new/deep/F.cs "
+              "moved/G.cs moved/deep/E.cs moved/deep/F.cs");
   write_file("edit/moved/deep/E.cs", "2");
   expect_text("a file in a directory that moved", change_of(project),
-              "edit/moved/deep/E.cs");
+              "moved/deep/E.cs");
   remove_tree(at("edit/moved"));
   expect_text("a directory less", change_of(project),
-              "-edit/moved/G.cs -edit/moved/deep/E.cs -edit/moved/deep/F.cs");
+              "-moved/G.cs -moved/deep/E.cs -moved/deep/F.cs");
 
   // Writing the same, and files of no program
   write_file("edit/A.cs", "5");
@@ -309,28 +306,29 @@ static void changes(void) {
   expect_text("nothing to say", change_of(project), "");
 
   // An editor's text stands in front of the disk
-  project_edit(project, at("edit/A.cs"), "draft");
-  expect_text("a draft", change_of(project), "edit/A.cs");
-  expect_text("its text", source_of(project, "edit/A.cs")->text, "draft");
+  project_edit(project, "A.cs", "draft");
+  expect_text("a draft", change_of(project), "A.cs");
+  expect_text("its text", source_of(project, "A.cs")->text, "draft");
   write_file("edit/A.cs", "6");
   expect_text("the disk behind a draft", change_of(project), "");
-  project_edit(project, at("edit/A.cs"), NULL);
-  expect_text("no draft", change_of(project), "edit/A.cs");
-  expect_text("the disk again", source_of(project, "edit/A.cs")->text, "6");
-  project_edit(project, at("edit/New.cs"), "new");
+  project_edit(project, "A.cs", NULL);
+  expect_text("no draft", change_of(project), "A.cs");
+  expect_text("the disk again", source_of(project, "A.cs")->text, "6");
+  project_edit(project, "New.cs", "new");
   expect_text("a draft of a file that is not there", change_of(project),
-              "edit/New.cs");
-  project_edit(project, at("edit/New.cs"), NULL);
-  expect_text("and without it", change_of(project), "-edit/New.cs");
+              "New.cs");
+  project_edit(project, "New.cs", NULL);
+  expect_text("and without it", change_of(project), "-New.cs");
 
   write_file("more/More.csproj", "<Project />");
   write_file("more/More.cs", "1");
   write_file("edit/Edit.csproj",
              "<Project><ProjectReference Include=\"../more/More.csproj\" "
              "Lub=\"Source\" /></Project>");
-  expect_text("a reference more", change_of(project), "more/More.cs");
+  expect_text("a reference more", change_of(project), "../more/More.cs");
   write_file("more/More.cs", "2");
-  expect_text("a file of another project", change_of(project), "more/More.cs");
+  expect_text("a file of another project", change_of(project),
+              "../more/More.cs");
 
   // Nothing happens now, and asking costs next to nothing
   while (project_may_have_changed(project))
@@ -388,13 +386,13 @@ static void checkout(void) {
       continue;
     ProjectChange change = project_change(project, false);
     changed += change.count;
-    has_old = has_old || (count_of(&change, "/Old.cs") == 1 &&
-                          source_of(project, "tree/Old.cs")->text);
+    has_old = has_old || (count_of(&change, "Old.cs") == 1 &&
+                          source_of(project, "Old.cs")->text);
     has_new = has_new || (count_of(&change, "/New.cs") == 1 &&
-                          !source_of(project, "tree/fresh/New.cs")->text);
+                          !source_of(project, "fresh/New.cs")->text);
   }
   check(changed == 22 && has_old && has_new, "22 files by git checkout");
-  expect_text("the text", source_of(project, "tree/dir3/F19.cs")->text, "1");
+  expect_text("the text", source_of(project, "dir3/F19.cs")->text, "1");
   project_free(project);
 }
 
