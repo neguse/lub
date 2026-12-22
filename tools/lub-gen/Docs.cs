@@ -6,60 +6,47 @@ using Syntax;
 namespace LubGen;
 
 // web/gen/lub-api-docs.json: every declaration with its text, which web/scripts/gen-api-docs.mjs makes into the pages of the site.
-// A static class is a page. A type belongs to the first page whose functions reach it, the rest to the page of the game itself.
+// A static class is a page. A type of a declaration file belongs to the page of the static class that stands next behind it; an interface, and what cs-lib/lub adds,
+// to the page of the game itself.
 sealed class Docs
 {
-    sealed record Entry(string Kind, string Path, string Name, string Module, string File, string Doc, List<Member> Members, bool? IsEnum);
+    sealed record Entry(string Kind, string Path, string Name, string Module, string File, string Doc, List<Member> Members);
     sealed record Member(string Name, string Kind, string Signature, string Doc);
     sealed record Module(string Name, string File, List<Entry> Types);
 
     readonly Api api;
     readonly byte[][] texts; // a Place counts bytes
-    readonly Dictionary<string, (Declaration Declaration, int File)> declared = [];
 
     Docs(Api api, byte[][] texts)
     {
         this.api = api;
         this.texts = texts;
-        for (var i = 0; i < api.Files.Count; i++)
-            foreach (var type in api.Files[i].Syntax.Types) declared[Head(type).Name.Text] = (type, i);
     }
 
     public static string Write(Api api, byte[][] texts) => new Docs(api, texts).Write();
 
     string Write()
     {
-        var pages = declared.Values.Where(one => one.Declaration is ClassDeclaration { IsStatic: true }).ToList();
+        var game = new List<Entry>();
         var modules = new List<Module>();
-        var taken = new HashSet<string>();
-        foreach (var (page, file) in pages)
+        foreach (var (file, i) in api.Files.Select((file, i) => (file, i)))
         {
-            var name = Head(page).Name.Text;
-            var module = $"{api.Files[file].Syntax.Namespace?.Text}.{name}";
-            taken.Add(name);
-            modules.Add(new Module(name, Where(page, file), [Of(page, file, module)]));
-        }
-        var all = new List<(string Name, string Module)>();
-        foreach (var (page, i) in pages.Select((page, i) => (page, i)))
-        {
-            var module = modules[i].Types[0].Module;
-            var waiting = new Queue<string>(Reached(page.Declaration));
-            while (waiting.TryDequeue(out var name))
+            var waiting = new List<Declaration>();
+            foreach (var type in file.Syntax.Types)
             {
-                if (!declared.TryGetValue(name, out var found) || !taken.Add(name)) continue;
-                modules[i].Types.Add(Of(found.Declaration, found.File, module));
-                foreach (var next in Reached(found.Declaration)) waiting.Enqueue(next);
+                if (type is ClassDeclaration { IsStatic: true })
+                {
+                    var name = Head(type).Name.Text;
+                    var module = $"{file.Syntax.Namespace?.Text}.{name}";
+                    modules.Add(new Module(name, Where(type, i), [Of(type, i, module), .. waiting.Select(one => Of(one, i, module))]));
+                    waiting.Clear();
+                }
+                else if (type is InterfaceDeclaration || !file.Path.EndsWith(".ref.cs")) game.Add(Of(type, i, "Lub"));
+                else waiting.Add(type);
             }
+            game.AddRange(waiting.Select(one => Of(one, i, "Lub")));
         }
-        var rest = declared.Where(one => !taken.Contains(one.Key)).Select(one => Of(one.Value.Declaration, one.Value.File, "Lub")).ToList();
-        modules.Insert(0, new Module("Lub", rest[0].File, rest));
-        foreach (var module in modules)
-        {
-            // In the order in which they are declared, behind the page itself
-            var order = declared.Keys.Select((name, i) => (name, i)).ToDictionary(one => one.name, one => one.i);
-            var first = module.Name == "Lub" ? 0 : 1;
-            module.Types.Sort(first, module.Types.Count - first, Comparer<Entry>.Create((a, b) => order[a.Name].CompareTo(order[b.Name])));
-        }
+        modules.Insert(0, new Module("Lub", game[0].File, game));
         var json = new
         {
             source = api.Files[0].Path,
@@ -127,7 +114,7 @@ sealed class Docs
         }
         var space = api.Files[file].Syntax.Namespace?.Text;
         return new Entry(kind, declaration is ClassDeclaration { IsStatic: true } ? $"{space}.{head.Name.Text}" : head.Name.Text, head.Name.Text, module, Where(declaration, file), head.Doc,
-            members, declaration is EnumDeclaration ? true : null);
+            members);
     }
 
     void Rest(List<Member> members, TinySystem.List<FieldDeclaration> fields, TinySystem.List<MethodDeclaration> methods)
@@ -172,42 +159,5 @@ sealed class Docs
                 return $"({string.Join(", ", elements)})";
             default: throw new Mistake("this is not a type");
         }
-    }
-
-    // The names of the types that a declaration speaks of.
-    static IEnumerable<string> Reached(Declaration declaration)
-    {
-        var types = new List<TypeSyntax>();
-        void Fields(TinySystem.List<FieldDeclaration> fields) { foreach (var one in fields) types.Add(one.Type); }
-        void Parameters(TinySystem.List<ParameterSyntax> parameters) { foreach (var one in parameters) types.Add(one.Type); }
-        void Methods(TinySystem.List<MethodDeclaration> methods)
-        {
-            foreach (var one in methods)
-            {
-                Parameters(one.Signature.Parameters);
-                if (one.Signature.Result is { } result) types.Add(result);
-            }
-        }
-        switch (declaration)
-        {
-            case ClassDeclaration x: Fields(x.Fields); Methods(x.Methods); break;
-            case ValueDeclaration x: Parameters(x.Parts); Methods(x.Methods); break;
-            case UnionDeclaration x: foreach (var one in x.Cases) types.Add(one); break;
-        }
-        var names = new List<string>();
-        void Add(TypeSyntax type)
-        {
-            switch (type.Form)
-            {
-                case MaybeType x: Add(x.Of); break;
-                case TupleType x: foreach (var one in x.Elements) Add(one.Type); break;
-                case NamedType x:
-                    names.Add(x.Name);
-                    foreach (var one in x.Arguments) Add(one);
-                    break;
-            }
-        }
-        foreach (var type in types) Add(type);
-        return names;
     }
 }
