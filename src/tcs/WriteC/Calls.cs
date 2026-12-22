@@ -92,9 +92,11 @@ class Calls
             open.RemoveAt(open.Count - 1);
             if (reached.Contains(next)) continue;
             reached.Add(next);
-            foreach (var one in called[next]) open.Add(one);
+            // A Func that is called here was made somewhere, and only what is reached itself can have made it.
             foreach (var instruction in Module.Functions[next].Instructions)
                 if (instruction is NewFuncOp made) open.Add(made.Function);
+                else if (instruction is not (CallFuncOp or CallExternalOp))
+                    foreach (var one in CalledBy(Module.Functions[next], instruction)) open.Add(one);
         }
     }
 

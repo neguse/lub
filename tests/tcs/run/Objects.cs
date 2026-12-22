@@ -247,4 +247,6 @@ class Folder
         return x * By;
     }
     public string All(List<int> xs) => $"{xs.Sum(x => One(x))} {calls}";
+    // Nobody calls it, and yet others call a Func that is like its lambda.
+    public int Uncalled(List<int> xs) => xs.Sum(x => x + By) + xs.Sum(x => x * 2);
 }
