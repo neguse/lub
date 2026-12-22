@@ -111,6 +111,7 @@ sealed class CSharpOutline
                     o.In(() =>
                     {
                         Doc(member);
+                        Each(member.AttributeLists, Unknown);
                         if (member.EqualsValue is { } number) Expression(number.Value);
                     });
                 }));
@@ -152,16 +153,8 @@ sealed class CSharpOutline
 
     void Attributes(SyntaxList<AttributeListSyntax> lists) => Each(lists, list =>
     {
-        if (list.Target != null || list.Attributes is not [{ Name: IdentifierNameSyntax name } attribute]) Unknown(list);
-        else
-        {
-            Name("attribute", name.Identifier);
-            o.In(() => Each(attribute.ArgumentList?.Arguments ?? [], argument =>
-            {
-                if (argument.NameEquals == null && argument.NameColon == null) Expression(argument.Expression);
-                else Unknown(argument);
-            }));
-        }
+        if (list is { Target: null, Attributes: [{ Name: IdentifierNameSyntax { Identifier.ValueText: "Initial" }, ArgumentList: null }] }) o.Line("for initial values");
+        else Unknown(list);
     });
 
     void TypeParameters(TypeParameterListSyntax? parameters, SyntaxList<TypeParameterConstraintClauseSyntax> clauses) => Each(parameters?.Parameters ?? [], parameter =>
@@ -195,7 +188,7 @@ sealed class CSharpOutline
         o.In(() =>
         {
             Doc(field);
-            Attributes(field.AttributeLists);
+            Each(field.AttributeLists, Unknown);
             Type(field.Declaration.Type);
             if (variable.Initializer is { } initial) Expression(initial.Value);
             else o.Line(Has(field.Modifiers, SyntaxKind.RequiredKeyword) ? "required" : "C# nothing");
@@ -243,7 +236,7 @@ sealed class CSharpOutline
         Name("parameter", parameter.Identifier);
         o.In(() =>
         {
-            Attributes(parameter.AttributeLists);
+            Each(parameter.AttributeLists, Unknown);
             Type(parameter.Type!);
             if (parameter.Default is { } value) Expression(value.Value);
             if (parameter.Modifiers.Any(modifier => !modifier.IsKind(SyntaxKind.ThisKeyword))) Unknown(parameter);

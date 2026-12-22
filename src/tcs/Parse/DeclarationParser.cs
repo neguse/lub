@@ -9,7 +9,7 @@ record struct Holder(HolderKind Kind, string Name, bool IsPartial);
 
 // The words in front of a declaration, and what else stands there. IsWhole: none of the words was wrong.
 record struct Front(
-    Access Access, bool IsStatic, bool IsConst, bool IsRequired, bool IsReadonly, bool IsPartial, bool IsWhole, List<AttributeSyntax> Attributes, string Doc);
+    Access Access, bool IsStatic, bool IsConst, bool IsRequired, bool IsReadonly, bool IsPartial, bool IsForInitial, bool IsWhole, string Doc);
 
 record struct Members(List<FieldDeclaration> Fields, List<MethodDeclaration> Methods);
 
@@ -84,8 +84,8 @@ static class DeclarationParser
     // 'public'? 'static'? and so on, in one order. In a library file also attributes, `internal` and `partial`.
     static Front ReadFront(Tokens tokens, bool isMember)
     {
-        var front = new Front(Access.Private, false, false, false, false, false, true, [], tokens.Doc());
-        front = front with { Attributes = ReadAttributes(tokens) };
+        var front = new Front(Access.Private, false, false, false, false, false, false, true, tokens.Doc());
+        front = front with { IsForInitial = ReadInitial(tokens) };
         var before = 0;
         while (Rank(tokens) is { } rank)
         {
@@ -139,33 +139,27 @@ static class DeclarationParser
         _ => front with { IsPartial = true },
     };
 
-    // ('[' name ('(' expression (',' expression)* ')')? ']')*
-    static List<AttributeSyntax> ReadAttributes(Tokens tokens)
+    // ('[' 'Initial' ']')?, in a library file
+    static bool ReadInitial(Tokens tokens)
     {
-        List<AttributeSyntax> attributes = [];
+        var isInitial = tokens.IsLibrary && tokens.Is(TokenKind.OpenBracket) && tokens.TextAhead(1) == "Initial" && tokens.Ahead(2) == TokenKind.CloseBracket;
+        if (isInitial) tokens.SkipBrackets();
+        RefuseAttributes(tokens);
+        return isInitial;
+    }
+
+    static void RefuseAttributes(Tokens tokens)
+    {
         while (tokens.Is(TokenKind.OpenBracket))
         {
-            if (!tokens.IsLibrary)
-            {
-                tokens.Refuse(tokens.Of(tokens.Now()), "there are no attributes");
-                tokens.SkipBrackets();
-                continue;
-            }
-            tokens.Expect(TokenKind.OpenBracket);
-            var name = tokens.ExpectName("the name of an attribute");
-            List<ExpressionSyntax> arguments = [];
-            if (tokens.Take(TokenKind.OpenParen))
-            {
-                arguments.Add(ExpressionParser.ReadExpression(tokens));
-                while (tokens.Take(TokenKind.Comma)) arguments.Add(ExpressionParser.ReadExpression(tokens));
-                tokens.Expect(TokenKind.CloseParen);
-            }
-            if (tokens.Is(TokenKind.Comma)) tokens.Fail("each attribute has its own [ ]");
-            tokens.Expect(TokenKind.CloseBracket);
-            attributes.Add(new AttributeSyntax(name, arguments));
+            tokens.Refuse(tokens.Of(tokens.Now()), !tokens.IsLibrary ? "there are no attributes"
+                : tokens.Ahead(1) == TokenKind.Name ? $"{tokens.TextAhead(1)} can not stand here; {InitialPlace}"
+                : InitialPlace);
+            tokens.SkipBrackets();
         }
-        return attributes;
     }
+
+    const string InitialPlace = "the only attribute is [Initial], in front of a class or a method";
 
     // ---- Types
 
@@ -173,6 +167,7 @@ static class DeclarationParser
     {
         var token = tokens.Now();
         if (front.IsStatic && !tokens.Is(TokenKind.Class) && IsTypeWord(tokens.Ahead(0))) tokens.Refuse(tokens.Of(token), "only a class can be static");
+        if (front.IsForInitial && !tokens.Is(TokenKind.Class)) tokens.Refuse(tokens.Of(token), InitialPlace);
         switch (tokens.Ahead(0))
         {
             case TokenKind.Class: types.Add(ReadClass(tokens, front)); break;
@@ -208,6 +203,7 @@ static class DeclarationParser
         List<TypeParameter> parameters = [];
         if (!tokens.Take(TokenKind.Less)) return parameters;
         if (tokens.Is(TokenKind.In)) tokens.Fail("a type parameter has nothing in front; List<Bat> is no List<IActor>");
+        RefuseAttributes(tokens);
         parameters.Add(new TypeParameter(tokens.ExpectName("the name of a type parameter"), Constraint.None));
         while (tokens.Take(TokenKind.Comma)) parameters.Add(new TypeParameter(tokens.ExpectName("the name of a type parameter"), Constraint.None));
         tokens.Expect(TokenKind.Greater);
@@ -238,7 +234,7 @@ static class DeclarationParser
     }
 
     static Heading Head(Front front, Name name, List<TypeParameter> parameters) =>
-        new Heading(name, front.Access == Access.Internal, parameters, front.Attributes, front.Doc);
+        new Heading(name, front.Access == Access.Internal, front.IsForInitial, parameters, front.Doc);
 
     // 'class' name type_parameters? (':' named_type (',' named_type)*)? '{' member* '}'
     static ClassDeclaration ReadClass(Tokens tokens, Front front)
@@ -331,7 +327,7 @@ static class DeclarationParser
         while (!tokens.Is(TokenKind.CloseBrace) || members.Count == 0)
         {
             var doc = tokens.Doc();
-            _ = ReadAttributes(tokens);
+            RefuseAttributes(tokens);
             var member = tokens.ExpectName("a name");
             var equal = tokens.Now();
             ExpressionSyntax? number = null;
@@ -371,7 +367,7 @@ static class DeclarationParser
     static Signature? ReadSignature(Tokens tokens)
     {
         var doc = tokens.Doc();
-        var attributes = ReadAttributes(tokens);
+        RefuseAttributes(tokens);
         if (Rank(tokens) != null)
         {
             tokens.Refuse(tokens.Of(tokens.Now()), "a method of an interface has no word in front; everybody can call it");
@@ -385,8 +381,7 @@ static class DeclarationParser
             return null;
         }
         if (tokens.Is(TokenKind.Equal) || tokens.Is(TokenKind.Semicolon)) tokens.Fail("an interface holds only methods");
-        var front = new Front(Access.Private, false, false, false, false, false, true, attributes, doc);
-        var signature = ReadMethodHead(tokens, front, result, name, false);
+        var signature = ReadMethodHead(tokens, false, doc, result, name, false);
         if (tokens.Is(TokenKind.OpenBrace) || tokens.Is(TokenKind.Arrow))
         {
             tokens.Refuse(name.At, "a method of an interface has no body");
@@ -517,13 +512,14 @@ static class DeclarationParser
         else if (!front.IsRequired && tokens.Is(TokenKind.Semicolon)) tokens.Refuse(name.At, "a field has an initial value, or it is public required");
         if (tokens.Is(TokenKind.Comma)) tokens.Fail("a declaration makes one field; write another one for the next");
         tokens.EndStatement();
-        return new FieldDeclaration(name, type ?? new TypeSyntax(name.At, new NamedType("", [])), front.Access, kind, initial, front.Attributes, front.Doc);
+        return new FieldDeclaration(name, type ?? new TypeSyntax(name.At, new NamedType("", [])), front.Access, kind, initial, front.Doc);
     }
 
     static string? WrongField(Holder holder, Front front, TypeSyntax? type, bool isConstant)
     {
         if (type == null) return "void is no type; it stands only in front of a method";
         if (front.IsPartial) return "a field is not partial";
+        if (front.IsForInitial) return InitialPlace;
         if (front.IsReadonly && !front.IsStatic) return "readonly stands only behind static";
         if (front.IsRequired && front.Access == Access.Private) return "a required field is public; new has to see it";
         if (isConstant || holder.Kind == HolderKind.Class || holder.Kind == HolderKind.StaticClass) return null;
@@ -536,7 +532,7 @@ static class DeclarationParser
         if (front.IsConst || front.IsRequired || front.IsReadonly) tokens.Refuse(name.At, "in front of a method stand only public and static");
         var isExtension = IsExtension(tokens);
         if (isExtension && !(front.IsStatic && holder.Kind == HolderKind.StaticClass)) tokens.Refuse(name.At, "a method with this in front of its first parameter is static and stands in a static class");
-        var signature = ReadMethodHead(tokens, front, result, name, isExtension);
+        var signature = ReadMethodHead(tokens, front.IsForInitial, front.Doc, result, name, isExtension);
         var kind = isExtension ? MethodKind.Extension : front.IsStatic ? MethodKind.Static : MethodKind.Instance;
         return new MethodDeclaration(signature, front.Access, kind, ReadMethodBody(tokens, front, name));
     }
@@ -564,12 +560,12 @@ static class DeclarationParser
     }
 
     // type_parameters? '(' parameters? ')' and the constraints of a library file. The name has been read.
-    static Signature ReadMethodHead(Tokens tokens, Front front, TypeSyntax? result, Name name, bool isExtension)
+    static Signature ReadMethodHead(Tokens tokens, bool isForInitial, string doc, TypeSyntax? result, Name name, bool isExtension)
     {
         var types = ReadTypeParameters(tokens);
         var parameters = ReadParameters(tokens, isExtension);
         types = ReadConstraints(tokens, types);
-        return new Signature(name, types, parameters, result, front.Attributes, front.Doc);
+        return new Signature(name, types, parameters, result, isForInitial, doc);
     }
 
     // Whether the parameters that follow begin with this.
@@ -600,7 +596,7 @@ static class DeclarationParser
     // type name ('=' expression)?
     static ParameterSyntax ReadParameter(Tokens tokens)
     {
-        var attributes = ReadAttributes(tokens);
+        RefuseAttributes(tokens);
         var word = tokens.Now();
         if (tokens.Take(TokenKind.In)) tokens.Refuse(tokens.Of(word), "there is no in; a value is handed over as it is");
         else if (tokens.Is(TokenKind.This)) tokens.Fail("this stands only in front of the first parameter of a static method");
@@ -610,7 +606,7 @@ static class DeclarationParser
         var name = tokens.ExpectName("the name of a parameter");
         ExpressionSyntax? value = null;
         if (tokens.Take(TokenKind.Equal)) value = ExpressionParser.ReadExpression(tokens);
-        return new ParameterSyntax(type, name, value, attributes);
+        return new ParameterSyntax(type, name, value);
     }
 
     // 'public' 'static' type 'operator' ('+' | '-' | '*' | '/' | '%') '(' parameters ')' body. The type has been read.
@@ -631,7 +627,7 @@ static class DeclarationParser
         var parameters = ReadParameters(tokens, false);
         if (parameters.Count != 2 && !(parameters.Count == 1 && text == "-"))
             tokens.Refuse(tokens.Since(start), "an operator has two parameters; only - can stand in front of one");
-        var signature = new Signature(name, [], parameters, result, front.Attributes, front.Doc);
+        var signature = new Signature(name, [], parameters, result, front.IsForInitial, front.Doc);
         return new MethodDeclaration(signature, front.Access, MethodKind.Operator, ReadBody(tokens));
     }
 

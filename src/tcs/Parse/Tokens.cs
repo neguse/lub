@@ -26,6 +26,7 @@ class Tokens
     public Token Now() => Source.Tokens[at];
     public TokenKind KindAt(int number) => failed || number >= Source.Tokens.Count ? TokenKind.End : Source.Tokens[number].Kind;
     public TokenKind Ahead(int count) => KindAt(at + count);
+    public string TextAhead(int count) => Ahead(count) == TokenKind.End ? "" : Source.Tokens[at + count].Text;
     public bool Is(TokenKind kind) => KindAt(at) == kind;
     public bool Failed() => failed;
     // Whether nothing stands between the token `count` steps ahead and the one before it.
