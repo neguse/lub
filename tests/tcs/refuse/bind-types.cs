@@ -213,3 +213,31 @@ static class Texts
     static int H(byte? one) => one ?? 'a'; //! character
     static byte I(bool isOpen, byte one) => isOpen ? one : 'a'; //! character
 }
+//---- types that C# does not tell apart
+interface IBox<T> { T Open(); }
+class Bat : IBox<string>, IBox<string?> { public string Open() => ""; } //! twice
+union A(List<Bat>, List<Bat?>); //! already
+union C<X, Y>(X, Y);
+record struct D(int X)
+{
+    public static D operator +(D a, Bat bat) => a;
+    public static D operator +(D a, Bat? bat) => a; //! already
+}
+//---- a union that gets types which C# does not tell apart
+class Bat { }
+union C<X, Y>(X, Y);
+class E { public C<List<Bat>, List<Bat?>>? A = null; } //! twice
+//---- extension methods of an object and of one that may be missing
+class Bat { }
+static class One { public static int Of(this Bat bat) => 1; public static int Near(this Bat bat) => 1; public static int Far(this Bat? bat) => 1; }
+static class Two { public static int Of(this Bat? bat) => 2; public static int All(this List<Bat?> all) => 2; }
+static class Use
+{
+    static int A(Bat bat) => bat.Of(); //! One or of Two
+    static int B(Bat? bat) => bat.Of(); //! One or of Two
+    static int C(Bat? bat) => bat.Near(); //! may be null
+    static int D(Bat? bat) => bat.Far();
+    static int E(Bat bat) => bat.Far();
+    static int F(List<Bat> all) => all.All(); //! List<Bat?>
+    static int G(int? n) => n.Far(); //! may be null
+}
