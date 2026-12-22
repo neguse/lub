@@ -17,7 +17,7 @@
 //   --no-hints         do not show the hints of the operations (the load tag stays)
 //   --no-profile       do not count the load of each line (LoadProfile)
 //   --ime-log          write the steps of the kana-kanji conversion to standard output (Ime)
-//   --caret-log        write where the cursor is to standard output (Lider.CaretViewport)
+//   --caret-log        write where the cursor is to standard output (RecordingLog.Caret)
 //   --test-file FILE   the file a test of lider (lider/tests) opens and edits; lider itself does nothing with it
 // An argument lider does not know, an option without its value, a value lider cannot read, or a second GAME is an error, and lider ends (Lider.Init).
 namespace LiderCore;

@@ -1,4 +1,4 @@
-// If the saved version has a compile error, the game build's diagnostics (Lider.GameBuildFailed) attach the error to the panel's file and line, and it disappears when the reload of the fixed version is applied.
+// If the saved version has a compile error, the game build's diagnostics attach the error to the panel's file and line, and it disappears when the reload of the fixed version is applied.
 // The panel rewrites and saves game/Target.cs (part of the build of the game lider opens), so it goes through lub's watch and tcs.
 // The rewrite happens after the game starts running.
 using Lub;
