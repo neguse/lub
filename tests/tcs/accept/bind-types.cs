@@ -156,3 +156,15 @@ static class Characters
         return Turn('a') + (s.IndexOrNull("a") ?? Turn(98));
     }
 }
+
+// C# knows that a Bat? is there and takes the T for a Bat. It is the same List.
+static class Known
+{
+    static List<T> One<T>(T it) => [it];
+    static List<Bat?> A(List<int> all)
+    {
+        Bat? one = new Bat { };
+        List<Bat?> found = all.Select(n => one);
+        return found.Count > 2 ? found : One(one);
+    }
+}

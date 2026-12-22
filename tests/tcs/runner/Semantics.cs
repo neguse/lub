@@ -185,7 +185,7 @@ sealed class Semantics
             if (symbol.IsImplicitlyDeclared) return;
             var their = $"{NameOf(holder)}.{Operator(definition)}{InBrackets(definition.TypeArguments)}";
             var ours = calls.GetValueOrDefault(at);
-            if (ours == null || !ours.Contains(their)) Differs(node, $"calls {(ours == null ? "nothing" : string.Join(" and ", ours))}, in C# {their}");
+            if (ours == null || !ours.Any(our => IsKnownBetter(our, their))) Differs(node, $"calls {(ours == null ? "nothing" : string.Join(" and ", ours))}, in C# {their}");
         }
 
         static string Operator(IMethodSymbol method) => method.MethodKind != MethodKind.UserDefinedOperator ? method.Name : $"{SyntaxFacts.GetText(SyntaxFacts.GetOperatorKind(method.Name))}";
@@ -198,8 +198,22 @@ sealed class Semantics
         }
 
         // C# says of an object whether it may be null here; tcs what was declared. The compiler warns where the two do not go together.
-        static bool Same(string? our, string? their, ITypeSymbol? type) =>
-            our == their || our != null && their != null && type is { IsValueType: false } && our.TrimEnd('?') == their.TrimEnd('?');
+        static bool Same(string? our, string? their, ITypeSymbol? type)
+        {
+            if (our == null || their == null) return our == their;
+            if (type is { IsValueType: false }) (our, their) = (our.TrimEnd('?'), their.TrimEnd('?'));
+            return our.EndsWith('?') == their.EndsWith('?') && IsKnownBetter(our, their);
+        }
+
+        // Whether it is the same name when some of the ? are left out: C# makes a List<Bat> of a Bat? of which it knows that the Bat is there.
+        static bool IsKnownBetter(string our, string their)
+        {
+            var at = 0;
+            foreach (var letter in our)
+                if (at < their.Length && their[at] == letter) at++;
+                else if (letter != '?') return false;
+            return at == their.Length;
+        }
 
         // ---- Names of types, the same from both
 

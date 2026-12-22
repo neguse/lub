@@ -16,10 +16,10 @@
          (CS0665), an empty statement or switch (CS0642, CS1522), 10l (CS0078), a Main that is not `static void Main()` (CS0028), and type names
          in small letters (CS8981) -->
     <WarningsAsErrors>$(WarningsAsErrors);nullable;CS0472;CS8073;CS0464;CS0458;CS0183;CS0184;CS0665;CS0642;CS1522;CS0078;CS0028;CS8981</WarningsAsErrors>
-    <!-- A switch that leaves a case (CS8509) or null (CS8655) out is an error in TinyC#, which `tcs check` finds. In an editor the warning is the
-         first sign of it, but it stays one: C# gives it also to a switch over all names of an enum with a ?, and to a case that is a type
-         parameter -->
-    <WarningsNotAsErrors>$(WarningsNotAsErrors);CS8509;CS8655</WarningsNotAsErrors>
+    <!-- A switch that leaves a case (CS8509) or null (CS8655) out and a List<Bat?> where a List<Bat> belongs (CS8619, CS8620) are errors in TinyC#,
+         which `tcs check` finds. In an editor the warning is the first sign of them, but it stays one: C# gives it also to a switch over all names
+         of an enum with a ?, to a case that is a type parameter, and to a T that it takes for Bat, because it knows that the Bat? is there -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);CS8509;CS8655;CS8619;CS8620</WarningsNotAsErrors>
     <!-- For tcs-system.globalconfig -->
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
   </PropertyGroup>
