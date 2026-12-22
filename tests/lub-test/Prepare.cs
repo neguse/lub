@@ -35,22 +35,6 @@ public static class Prepare
         return [.. sources.Select(f => Path.GetRelativePath(site.Root, f).Replace('\\', '/'))];
     }
 
-    /// <summary>lub-gen on .NET (tools/lub-gen built once into build-lub-gen/).</summary>
-    public static async Task<Output> LubGen(Run run, IEnumerable<string> args)
-    {
-        var site = run.Site;
-        await site.Need("lub-gen", () => run.Must("dotnet", ["build", site.Path_("tools", "lub-gen"), "-c", "Release", "-nologo", "-v", "q", "-o", site.Path_("build-lub-gen")],
-            timeout: TimeSpan.FromMinutes(20)));
-        return await run.Exec("dotnet", [site.Path_("build-lub-gen", "lub-gen.dll"), .. args], timeout: TimeSpan.FromMinutes(10));
-    }
-
-    public static async Task<Output> MustLubGen(Run run, IEnumerable<string> args)
-    {
-        var output = await LubGen(run, args);
-        if (!output.Ok) run.Fail("lub-gen exited with " + output.ExitCode);
-        return output;
-    }
-
     /// <summary>The tcs VM as a library (src/tcs-vm built once into build-tcs-vm/): the compiler arguments that include and link it.</summary>
     public static async Task<string[]> TcsVm(Run run)
     {

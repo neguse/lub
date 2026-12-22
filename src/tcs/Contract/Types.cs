@@ -38,6 +38,7 @@ static class Types
         NewCase x => x.Type,
         NewObject x => x.Type,
         NewList x => x.Type,
+        NewFilled x => x.Type,
         NewFunc x => x.Type,
         AsInterface x => x.Type,
         Call x => x.Type,

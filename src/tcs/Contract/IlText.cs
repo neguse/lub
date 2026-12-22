@@ -127,6 +127,7 @@ class IlText
         NewCase x => $"new {NameOf(x.Type)}({Case(x.Type, x.Case)} {Text(x.Of)})",
         NewObject x => $"new {NameOf(x.Type)} {{{x.Fields.Select(field => $" {Field(x.Type, field.Field)} = {Text(field.Value)}").Join(",")} }}",
         NewList x => $"new {NameOf(x.Type)} [{Texts(x.Items)}]",
+        NewFilled x => $"new {NameOf(x.Type)} [{Text(x.Item)} times {Text(x.Count)}]",
         NewString x => $"string({Texts(x.Pieces)})",
         NewFunc x => $"{Program.Functions[x.Function].Name} keeping ({Texts(x.Keeps)})",
         IsCase x => $"({Text(x.Union)} is {Case(Types.Of(x.Union), x.Case)})",

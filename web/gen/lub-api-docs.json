@@ -6940,7 +6940,7 @@
               "name": "DistanceJoint2d",
               "module": "Lub.Phys2d",
               "file": "cs-lib/Lub.ref.cs#L1425",
-              "doc": "2 つの取り付け位置の間を Length に保つ。\nSpring があれば、ばねで寄せる。\nLimit は長さの範囲、Motor は伸び縮みの速さで、どちらも Spring があるときだけ効く (ばねが要らなければ Hertz を 0 にする)。",
+              "doc": "2 つの取り付け位置の間の長さを決める。\nSpring は Length に寄せるばね、Limit は長さの範囲、Motor は伸び縮みの速さ。\nどれも無ければ、Length のままの棒になる。",
               "members": [
                 {
                   "name": "Length",
@@ -9247,7 +9247,7 @@
               "name": "DistanceJoint3d",
               "module": "Lub.Phys3d",
               "file": "cs-lib/Lub.ref.cs#L1998",
-              "doc": "2 つの取り付け位置の間を Length に保つ。\nSpring があれば、ばねで寄せる。\nLimit は長さの範囲、Motor は伸び縮みの速さで、どちらも Spring があるときだけ効く (ばねが要らなければ Hertz を 0 にする)。",
+              "doc": "2 つの取り付け位置の間の長さを決める。\nSpring は Length に寄せるばね、Limit は長さの範囲、Motor は伸び縮みの速さ。\nどれも無ければ、Length のままの棒になる。",
               "members": [
                 {
                   "name": "Length",

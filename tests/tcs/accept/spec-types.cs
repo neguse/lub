@@ -150,8 +150,8 @@ static class Use
     static Attack Swing(Random random) => random.Next(2) == 0 ? new Miss() : new Hit(3, Element.Fire, "sword");
 
     // What is left out has the value behind the =
-    static Hit Cast(int power, Element element = Element.Fire, Element? weak = Element.Water, string? by = null, Event? before = null) =>
-        new Hit(before == null ? power : power + 1, weak ?? element, by);
+    static Hit Cast(int power, Element element = Element.Fire, Element foe = Element.Wind, Element? weak = Element.Water, string? by = null, Event? before = null) =>
+        new Hit(before == null || element == foe ? power : power + 1, weak ?? element, by);
 
     static void Play()
     {

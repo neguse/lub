@@ -190,7 +190,7 @@ static const char *const forms[INSTRUCTION_KINDS] = {
     // AddItemOp to NotOp
     "ii", "ii", "iii", "ii", "i", "iiiii", "iii", "iiii", "iiiii", "iii", "ii",
     // NewValueOp to AsInterfaceOp
-    "i*", "iii", "i", "i*", "i*", "ii*", "iii", "ii", "ii",
+    "i*", "iii", "i", "i*", "iii", "i*", "ii*", "iii", "ii", "ii",
     // CallOp to StopOp
     "ii*", "ii*", "iii*", "ii*", "i", "ibi", "iti", "i", "i"};
 

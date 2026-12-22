@@ -363,6 +363,10 @@ class Sound
             case NewList x:
                 foreach (var item in x.Items) AskType(item, ItemOf(x.Type), "an item");
                 break;
+            case NewFilled x:
+                AskType(x.Item, ItemOf(x.Type), "an item");
+                AskType(x.Count, Types.Int, "how many items there are");
+                break;
             case NewString x:
                 foreach (var piece in x.Pieces) AskType(piece, Types.String, "a piece of a string");
                 break;
