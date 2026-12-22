@@ -13,7 +13,7 @@ Tests the standard library of TinyC#:
   - .NET and C give the same bits, with every C compiler of gcc and clang that
     is there, under the address and undefined behaviour sanitizers
   - tests/tcs/run/lib-*.cs print on .NET what stands next to them, one of them
-    also trimmed and compiled ahead of time
+    also trimmed and compiled ahead of time, and in C the same as on .NET
   - tcs-system.props makes the C# compiler refuse what TinyC# refuses
 
 --count N       about N calls of each function of one float (default 2000000)
@@ -97,14 +97,21 @@ write_project() { # <directory> <source file>
 EOT
 }
 
-for program in tests/tcs/run/lib-*.cs; do
-  name="$(basename "$program" .cs)"
-  write_project "$out/run/$name" "$program"
+for expected in tests/tcs/run/lib-*.txt; do
+  name="$(basename "$expected" .txt)"
+  write_project "$out/run/$name" "tests/tcs/run/$name.cs"
   quietly dotnet build "$out/run/$name" -c Release -nologo
   "$out/run/$name/bin/Release/net11.0/$name" >"$out/run/$name/output.txt"
-  diff -u "${program%.cs}.txt" "$out/run/$name/output.txt"
+  diff -u "$expected" "$out/run/$name/output.txt"
   echo "$name: as expected"
 done
+
+# The same programs, and the wrong uses of the library, through C.
+names=()
+for program in tests/tcs/run/lib-*.cs; do names+=("$(basename "$program" .cs)"); done
+variants=()
+for compiler in gcc clang; do ! command -v "$compiler" >/dev/null || variants+=("$compiler-check"); done
+OUT="$out/run-c" VARIANTS="${variants[*]}" tests/tcs/run/run.sh "${names[@]}"
 
 # As a game is handed out: trimmed, and compiled ahead of time.
 quietly dotnet publish "$out/run/lib-rest" -c Release -nologo --use-current-runtime --self-contained -p:PublishTrimmed=true \
