@@ -50,7 +50,7 @@ record struct Vec2(float X, float Y)
 
     public Vec2 Max(Vec2 b) => new Vec2(Math.Max(X, b.X), Math.Max(Y, b.Y));
 
-    public Vec2 Clamp(Vec2 low, Vec2 high) => Max(low).Min(high);
+    public Vec2 Clamp(Vec2 low, Vec2 high) => Min(high).Max(low);
 
     /// +X から +Y の向きへ 90 度回したもの。
     public Vec2 Perp() => new Vec2(-Y, X);
@@ -115,7 +115,7 @@ record struct Vec3(float X, float Y, float Z)
 
     public Vec3 Max(Vec3 b) => new Vec3(Math.Max(X, b.X), Math.Max(Y, b.Y), Math.Max(Z, b.Z));
 
-    public Vec3 Clamp(Vec3 low, Vec3 high) => Max(low).Min(high);
+    public Vec3 Clamp(Vec3 low, Vec3 high) => Min(high).Max(low);
 
     /// normal の面で跳ね返した向き。normal は長さ 1。
     public Vec3 Reflect(Vec3 normal) => this - normal * (2 * Dot(normal));
@@ -392,6 +392,17 @@ record struct Mat4(
     /// 眼が eye にあり、回転と平行移動だけでできた view 行列の逆行列。
     public Mat4 RigidInverse(Vec3 eye) =>
         new Mat4(M00, M10, M20, eye.X, M01, M11, M21, eye.Y, M02, M12, M22, eye.Z, 0, 0, 0, 1);
+
+    /// offset から 16 個を、行ごとに並んだ行列として読む。
+    public static Mat4 FromList(List<float> values, int offset) => new Mat4(
+        values[offset], values[offset + 1], values[offset + 2], values[offset + 3],
+        values[offset + 4], values[offset + 5], values[offset + 6], values[offset + 7],
+        values[offset + 8], values[offset + 9], values[offset + 10], values[offset + 11],
+        values[offset + 12], values[offset + 13], values[offset + 14], values[offset + 15]);
+
+    /// 行ごとに並べた 16 個。
+    public List<float> ToList() =>
+        [M00, M01, M02, M03, M10, M11, M12, M13, M20, M21, M22, M23, M30, M31, M32, M33];
 
     public static Mat4 Translate(Vec3 v) => new Mat4(1, 0, 0, v.X, 0, 1, 0, v.Y, 0, 0, 1, v.Z, 0, 0, 0, 1);
 
