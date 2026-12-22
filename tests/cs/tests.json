@@ -60,6 +60,7 @@
     "TestSpriteBatchLimit",
     "TestDupBinding",
     "TestTextureRecordingOrder",
+    "TestEmptyContents",
     "TestManyDraws",
     "TestBufferRecordingOrder",
     "TestBufferInts",
