@@ -4,12 +4,12 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 
 | 一覧 | 中身 |
 | --- | --- |
-| [言語機能](#言語機能) | C# のコンパイラが「版 N から使える」と言うときの単位 (`MessageID`)。版の列は、入った C# の版 |
-| [構文](#構文) | 書いた形の種類 (`SyntaxKind`) |
-| [変換](#変換) | 値を別の型にするやり方の種類 (`ConversionKind`) |
-| [意味](#意味) | 書いた形をコンパイラがどう受け取ったかの種類 (`BoundKind`) |
+| [`MessageID`](#messageid) | 言語機能。C# のコンパイラが「版 N から使える」と言うときの単位。版の列は、入った C# の版 |
+| [`SyntaxKind`](#syntaxkind) | 書いた形の種類 |
+| [`ConversionKind`](#conversionkind) | 値を別の型にするやり方の種類 |
+| [`BoundKind`](#boundkind) | 書いた形をコンパイラがどう受け取ったかの種類 |
 
-## 言語機能
+## MessageID
 
 ### C# 1 から 6
 
@@ -251,7 +251,7 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 | --- | --- | --- | --- |
 | `UnsafeEvolution` | preview | 入らない | ポインターはない |
 
-## 構文
+## SyntaxKind
 
 ### 記号
 
@@ -894,7 +894,7 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 | `WhenClause` | 入らない | `if` か `? :` [13](language.md#13-パターンと-switch) |
 | `InterpolationAlignmentClause` | 入らない | 文字数でそろえるメソッド [20](language.md#20-c-から無くしたものとその代わり) |
 
-## 変換
+## ConversionKind
 
 ### 自動で変わるもの
 
@@ -959,7 +959,7 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 | `StackAllocToSpanType` | 対象外 | `stackalloc` は変換ではなく、値の種類として記される |
 | `PinnedObjectToPointer` | 対象外 | `fixed` を書き直した後だけにある |
 
-## 意味
+## BoundKind
 
 ### 値と計算
 
