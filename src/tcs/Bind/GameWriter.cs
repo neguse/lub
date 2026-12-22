@@ -16,7 +16,7 @@ class GameWriter
     public void Write(TypeNumber number, string name)
     {
         var entry = To.Entry;
-        var functions = To.To.Functions;
+        var functions = To.Entries.Functions;
         var table = To.Contents.Table;
         var type = table.MakeDeclared(number, []);
         var game = To.Type(type, Nowhere);

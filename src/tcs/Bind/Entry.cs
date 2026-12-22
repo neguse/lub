@@ -32,9 +32,9 @@ class Entry
     public List<Entry> Reads = [];
     public int Place = 0;
     public bool IsOrdered = false;
-    public bool IsWritten = false; // in Gatherer.written
+    public bool IsWritten = false; // in Changes.written
     public bool IsKept = false; // in Gatherer.Kept
-    public int Walk = 0; // the last one that came here
+    public int Walk = 0; // the last one that came here, see Walk
     public Entry? From = null; // and through which it came; null where it began
     public int Noted = 0; // the last one that took it into its Needs, see EntryWriter
 }

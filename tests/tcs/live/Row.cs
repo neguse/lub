@@ -146,8 +146,8 @@ static class Kept
         var most = steps.Names.Types.Count + known.Names.Types.Count;
         while (steps.Names.Types.Count < most) steps.Names.Types.Add(null);
         foreach (var entry in known.Gatherer.Kept)
-            if (entry.Source is TypeSource type) steps.Gatherer.Kept.Add(steps.Gatherer.EntryOfType(Moved(from, steps.Table, type.Type)));
-            else if (entry.Source is InitialSource { Field: var field } && StaticIn(steps, from.WholeNameOf(field.In), field.Syntax.Name.Text) is { } there) steps.Gatherer.Kept.Add(steps.Gatherer.EntryOfStatic(there));
+            if (entry.Source is TypeSource type) steps.Gatherer.Kept.Add(steps.Gatherer.Entries.EntryOfType(Moved(from, steps.Table, type.Type)));
+            else if (entry.Source is InitialSource { Field: var field } && StaticIn(steps, from.WholeNameOf(field.In), field.Syntax.Name.Text) is { } there) steps.Gatherer.Kept.Add(steps.Gatherer.Entries.EntryOfStatic(there));
         steps.Declared.HasOtherNames = true;
         return fresh.Bind(files);
     }
