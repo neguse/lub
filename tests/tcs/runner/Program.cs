@@ -5,7 +5,7 @@ using System.Xml.Linq;
 
 namespace TcsTests;
 
-// tcs-tests <root of the repository> [part of a name]
+// tcs-tests <root of the repository> [part of a name] [n: the edits below try one in n of the exchanged words, instead of one in 16]
 //
 //   accept/*.cs   tcs and the C# compiler take the file, and both read the same tree, with the same types, constants and methods in it
 //   refuse/*.cs   cases, each behind a line `//---- title`. A line that ends in `//! text` gives one error with that text in it, one that ends in
@@ -18,7 +18,11 @@ namespace TcsTests;
 //                 every folder that its .csproj refers to with Lub="Source" (src/project.c). One that does not compile says which error it
 //                 gives, as docs/manual does
 //   edits         accept/parse-*.cs with one token taken out, doubled or moved: never a crash, few errors for one mistake, and what tcs still
-//                 takes, the C# compiler reads as the same tree
+//                 reads, the C# compiler reads as the same tree. The cases of refuse/ and standard/ with such an edit, or with a word exchanged
+//                 for another of its kind: what tcs still takes, the C# compiler takes too, with the same meaning
+//   the grammar   the rules in chapters 2, 3 and 18 of docs/tcs/language.md derive all of the above that tcs takes. Files that are made up from
+//                 the rules, tcs reads, but for what the document says in words (Sentences). The lexer cuts the tokens of parse-tokens.cs and
+//                 06-lexical.cs, with one character edited, as chapter 3 has it
 //   pack          made-up programs with every kind of instruction and type: what Pack writes is read back as the same
 //   names         a game with a type for each name that stands in the library, the engine and lubx: they mean what they meant, to tcs and to C#
 //   docs/manual   the C# in the pages, as a part of a game, is taken like a file of accept/, but for the lines that say which error they give (Block)
@@ -32,8 +36,14 @@ static class Program
     // So many that every case of every union comes up.
     const int MadeUp = 100;
 
+    // So many files are written by the grammar.
+    const int Written = 4000;
+
+    // Longer cases of refuse/ and standard/ are not edited.
+    const int MostTokens = 150;
+
     const int MostShown = 200;
-    const int Threads = 4;
+    static readonly int Threads = Math.Max(4, Environment.ProcessorCount / 2);
 
     // Where TinyC# stands in the repository besides tcs and its library, each folder without those in it.
     static readonly string[] Engine = ["cs-lib", "cs-lib/lub", "cs-lib/lubx"];
@@ -48,6 +58,7 @@ static class Program
     {
         var root = arguments[0];
         var part = arguments.ElementAtOrDefault(1) ?? "";
+        var every = int.Parse(arguments.ElementAtOrDefault(2) ?? "16");
         var tests = Path.Combine(root, "tests", "tcs");
         var system = Path.Combine(root, "src", "tcs-system");
         var library = Files(system, "").Concat(Files(Path.Combine(system, "tcs"), "")).Select(file => file with { IsLibrary = true }).ToArray();
@@ -61,29 +72,63 @@ static class Program
         foreach (var file in repo) Tcs.Read(file.Text, file.IsLibrary);
         var reading = watch.ElapsedMilliseconds;
 
+        var language = File.ReadAllText(Path.Combine(root, "docs", "tcs", "language.md"));
+        var grammar = new Sentences(language);
         var tcs = new Tcs(library);
         var csharp = new Lazy<CSharp>(() => new CSharp(system));
         var accept = Files(Path.Combine(tests, "accept"), "");
         var all = new List<(string Name, Action<string> Run)>();
         // The longest one first, so that the others run beside it.
         all.Add(("src/tcs", name => Accept(name, self, Files(Path.Combine(root, "src", "tcs", "dotnet"), "").ToArray(), tcs, csharp.Value)));
-        foreach (var file in repo) all.Add((file.NameIn(root), name => Same(name, file)));
+        foreach (var file in repo) all.Add((file.NameIn(root), name => Same(name, file, grammar)));
         // Each of the programs that run is taken like a file of accept/, with the small engine that they share.
         var toy = Files(Path.Combine(tests, "run"), "").Where(file => file.IsLibrary).ToArray();
         var toyInNet = Files(Path.Combine(tests, "run", "dotnet"), "").Where(file => Path.GetFileName(file.Path) == "Engine.cs").ToArray();
         foreach (var file in Files(Path.Combine(tests, "run"), "").Where(file => !file.IsLibrary))
             all.Add(($"{file.NameIn(tests)} as a program", name => Accept(name, [.. toy, file], toyInNet, tcs, csharp.Value)));
-        foreach (var file in accept) all.Add((file.NameIn(tests), name => Accept(name, file, tcs, csharp.Value)));
-        foreach (var file in Files(Path.Combine(tests, "refuse"), ""))
-            foreach (var one in Case.Split(file)) all.Add(($"{file.NameIn(tests)}: {one.Title}", name => Refuse(name, one, tcs)));
-        foreach (var file in Files(Path.Combine(tests, "standard"), ""))
+        foreach (var file in accept) all.Add((file.NameIn(tests), name => Accept(name, file, tcs, csharp.Value, grammar)));
+        var small = new List<(string Name, SourceText File)>();
+        foreach (var file in Files(Path.Combine(tests, "refuse"), "").Concat(Files(Path.Combine(tests, "standard"), "")))
             foreach (var one in Case.Split(file))
-                all.Add(($"{file.NameIn(tests)}: {one.Title}", one.Expected.Count > 0
-                    ? name => Refuse(name, one, tcs)
-                    : name => Accept(name, [file with { Text = one.Text }], [], tcs, csharp.Value)));
+            {
+                var alone = file with { Text = one.Text };
+                var title = $"{file.NameIn(tests)}: {one.Title}";
+                if (one.Expected.Count > 0 || file.IsIn("refuse")) all.Add((title, name => Refuse(name, one, tcs)));
+                else all.Add((title, name =>
+                {
+                    Same(name, alone, grammar);
+                    Accept(name, [alone], [], tcs, csharp.Value);
+                }
+                    ));
+                if (!Path.GetFileName(file.Path).StartsWith("parse-") && Tcs.TokensOf(one.Text).Count < MostTokens) small.Add((title, alone));
+            }
         // A part of the edits of one file is one test, so that a long file does not hold up the others.
         foreach (var file in accept.Where(file => file.NameIn(tests).StartsWith("accept/parse-")))
-            foreach (var edits in EditsOf(file).Chunk(100)) all.Add(($"edits of {file.NameIn(tests)}", name => Array.ForEach(edits, edit => Edited(name, file, edit))));
+            foreach (var edits in Edits.Of(file).Chunk(100)) all.Add(($"edits of {file.NameIn(tests)}", name => Array.ForEach(edits, edit => Edited(name, file, edit))));
+        var tcsOfEdits = new Tcs(library, goesOn: true);
+        foreach (var some in small.Chunk(10))
+            all.Add(($"edits of {some[0].Name} and on", name =>
+            {
+                foreach (var (title, file) in some)
+                    foreach (var edit in Edits.Of(file).Concat(Edits.Exchanges(file).Where((_, i) => i % every == 0))) Changed(title, file, edit, tcsOfEdits, csharp.Value, grammar);
+            }
+            ));
+        foreach (var seeds in Enumerable.Range(0, Written).Chunk(500))
+            all.Add(($"written by the grammar with {seeds[0]} and on", name =>
+            {
+                foreach (var seed in seeds) Read(name, grammar.Write(seed), grammar);
+            }
+            ));
+        var tokens = Files(tests, "*").Where(file => file.IsIn("accept") && file.NameIn(tests).Contains("parse-tokens") || file.NameIn(tests) == "standard/06-lexical.cs")
+            .SelectMany(file => Tcs.TokensOf(file.Text).Select(token => Edits.TextAt(file, token))).Where(token => token.Length < 24).Distinct().ToArray();
+        // Most of them are names, and those are alike.
+        foreach (var some in tokens.Where(token => !char.IsLetter(token[0])).Concat(tokens.Where(token => char.IsLetter(token[0])).Take(20)).Concat(Sentences.Keywords).Chunk(20))
+            all.Add(($"edits of the token {some[0]} and on", name =>
+            {
+                foreach (var text in some.SelectMany(Edits.OfToken).Distinct())
+                    if (grammar.DifferentToken(text) is { } difference) Fail($"{name}: {text}", difference);
+            }
+            ));
         for (var i = 0; i < MadeUp; i++)
         {
             var seed = i;
@@ -120,11 +165,18 @@ static class Program
                 ));
         }
         foreach (var page in Files(Path.Combine(root, "docs", "manual"), "", "*.md"))
-            foreach (var block in Block.Split(page)) all.Add(($"{page.NameIn(root)} {block.Title}", name => Play(name, block.Files, block.Expected, tcsWithEngine, csharpWithEngine.Value)));
+            foreach (var block in Block.Split(page))
+                all.Add(($"{page.NameIn(root)} {block.Title}", name =>
+                {
+                    if (block.Expected.Count == 0)
+                        foreach (var file in block.Files) Same(name, file, grammar);
+                    Play(name, block.Files, block.Expected, tcsWithEngine, csharpWithEngine.Value);
+                }
+                ));
         SourceText[] inNet = [.. Files(Path.Combine(system, "dotnet"), ""), .. engineInNet];
         all.Add(("names of a game", name => AnyNames(name, library, engine, inNet, tcs, csharp.Value)));
 
-        all.Add(("names of .NET in docs/tcs/language.md", name => Habits(name, File.ReadAllText(Path.Combine(root, "docs", "tcs", "language.md")))));
+        all.Add(("names of .NET in docs/tcs/language.md", name => Habits(name, language)));
 
         var chosen = all.Where(test => test.Name.Contains(part)).ToArray();
         Parallel.ForEach(chosen, new ParallelOptions { MaxDegreeOfParallelism = Threads }, test =>
@@ -183,29 +235,35 @@ static class Program
     static string Close(char left, char right) => IsSign(left) == IsSign(right) ? " " : "";
     static bool IsSign(char c) => !char.IsLetterOrDigit(c) && c is not ('_' or '"' or '\'' or '$');
 
-    static void Same(string name, SourceText file)
+    static void Same(string name, SourceText file, Sentences grammar)
     {
         var parsed = Tcs.Read(file.Text, file.IsLibrary);
         if (parsed.Errors.Count > 0) Fail(name, Show(Tcs.Misread(parsed)));
         else if (Tcs.Difference(file.Text, parsed, CSharp.Read(file.Text)) is { } difference) Fail(name, difference);
+        else if (grammar.Strange(file) is { } strange) Fail(name, strange);
     }
 
-    static void Accept(string name, SourceText file, Tcs tcs, CSharp csharp)
+    static void Accept(string name, SourceText file, Tcs tcs, CSharp csharp, Sentences grammar)
     {
-        Same(name, file);
-        Same($"{name} with CR LF", Windows(file));
-        Same($"{name} on one line", Joined(file, (_, _) => " "));
-        Same($"{name} without spaces", Joined(file, Close));
+        Same(name, file, grammar);
+        Same($"{name} with CR LF", Windows(file), grammar);
+        Same($"{name} on one line", Joined(file, (_, _) => " "), grammar);
+        Same($"{name} without spaces", Joined(file, Close), grammar);
         Accept(name, [file], [], tcs, csharp);
     }
 
     // The files as one program. `beside` is what only the C# compiler needs of it.
     static void Accept(string name, SourceText[] files, SourceText[] beside, Tcs tcs, CSharp csharp)
     {
-        var trees = files.Select(file => CSharp.Read(file.Text, file.Path)).ToArray();
-        var program = csharp.With([.. trees, .. beside.Select(file => CSharp.Read(file.Text, file.Path))]);
-        var mistakes = tcs.Look(tcs.With(files), known =>
+        if (Compare(name, files, beside, tcs, csharp) is { Count: > 0 } mistakes) Fail(name, Show(mistakes));
+    }
+
+    // What tcs says of the program. When it takes it, the C# compiler has to take it too, and to mean the same.
+    static IReadOnlyList<Mistake> Compare(string name, SourceText[] files, SourceText[] beside, Tcs tcs, CSharp csharp) =>
+        tcs.Look(tcs.With(files), known =>
         {
+            var trees = files.Select(file => CSharp.Read(file.Text, file.Path)).ToArray();
+            var program = csharp.With([.. trees, .. beside.Select(file => CSharp.Read(file.Text, file.Path))]);
             var meaning = new Semantics(known, program);
             Parallel.For(0, files.Length, new ParallelOptions { MaxDegreeOfParallelism = Threads }, i =>
             {
@@ -217,8 +275,6 @@ static class Program
                     Fail(own, $"{differences.Count} differences to C#\n  {string.Join("\n  ", differences.Take(MostShown))}");
             });
         });
-        if (mistakes.Count > 0) Fail(name, Show(mistakes));
-    }
 
     // `inNet` holds the files that only the C# compiler reads, those of the library among them.
     static void AnyNames(string name, SourceText[] system, SourceText[] engine, SourceText[] inNet, Tcs tcs, CSharp csharp)
@@ -279,26 +335,26 @@ static class Program
 
     static string Show(IEnumerable<Mistake> mistakes) => string.Join("\n  ", mistakes.Select(mistake => $"line {mistake.Line}: {mistake.Text}"));
 
-    static IEnumerable<Edit> EditsOf(SourceText file)
+    // What tcs takes of a small program after an edit is what the grammar derives, and C# with the same meaning.
+    static void Changed(string name, SourceText file, Edit edit, Tcs tcs, CSharp csharp, Sentences grammar)
     {
-        var bytes = Encoding.UTF8.GetBytes(file.Text);
-        var tokens = Tcs.TokensOf(file.Text);
-        for (var i = 0; i < tokens.Count; i++)
-        {
-            var token = tokens[i];
-            var word = bytes[token.Start..token.End];
-            yield return new("without", token, []);
-            yield return new("twice", token, [.. word, (byte)' ', .. word]);
-            if (i + 1 == tokens.Count) continue;
-            var next = tokens[i + 1];
-            yield return new("behind the next", new(token.Start, next.End), [.. bytes[next.Start..next.End], .. bytes[token.End..next.Start], .. word]);
-        }
+        var edited = edit.In(file);
+        if (Tcs.Read(edited.Text, edited.IsLibrary).Errors.Count > 0) return;
+        var own = $"{name}: {edit.Of(file)}";
+        if (Compare(own, [edited], [], tcs, csharp).Count > 0) return;
+        if (grammar.Strange(edited) is { } strange) Fail(own, strange);
+    }
+
+    // What the grammar derives, Parse takes, or the document says why not.
+    static void Read(string name, SourceText written, Sentences grammar)
+    {
+        foreach (var mistake in Tcs.Misread(Tcs.Read(written.Text, written.IsLibrary)))
+            if (!grammar.IsSaid(mistake.Text)) Fail($"{name}: {written.Path}", $"{mistake.Text}\n  {written.Text}");
     }
 
     static void Edited(string name, SourceText file, Edit edit)
     {
-        var bytes = Encoding.UTF8.GetBytes(file.Text);
-        var text = Encoding.UTF8.GetString([.. bytes.AsSpan(0, edit.At.Start), .. edit.Instead, .. bytes.AsSpan(edit.At.End)]);
+        var text = edit.In(file).Text;
         var parsed = Tcs.Read(text, file.IsLibrary);
         if (parsed.Errors.Count == 0)
         {
@@ -312,12 +368,9 @@ static class Program
             if (parsed.Errors.Count > MostErrors) Fail(What(), Show(Tcs.Misread(parsed)));
         }
 
-        string What() => $"{name}: line {bytes.Take(edit.At.Start).Count(b => b == '\n') + 1}, {Encoding.UTF8.GetString(bytes[edit.At.Start..edit.At.End])} {edit.What}";
+        string What() => $"{name}: {edit.Of(file)}";
     }
 }
-
-// The bytes At of a file become Instead.
-record Edit(string What, Span At, byte[] Instead);
 
 // One case of a file in refuse/. Its lines keep the numbers they have in the file.
 record Case(string Title, string Text, bool IsLibrary, IReadOnlyList<Mistake> Expected)

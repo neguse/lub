@@ -238,6 +238,7 @@ static class DeclarationParser
                 while (!tokens.Is(TokenKind.OpenBrace) && !tokens.Is(TokenKind.Arrow) && !tokens.Is(TokenKind.Semicolon) && !tokens.Is(TokenKind.Where) && !tokens.Is(TokenKind.End)) _ = tokens.Next();
             }
             if (!parameters.Any(parameter => parameter.Name.Text == name.Text)) tokens.Refuse(name.At, $"there is no type parameter {name.Text}");
+            else if (constraints.ContainsKey(name.Text)) tokens.Refuse(name.At, $"{name.Text} has a where already");
             constraints[name.Text] = constraint;
         }
         return parameters.Select(parameter => parameter with { Constraint = constraints.GetOrNull(parameter.Name.Text) ?? Constraint.None });

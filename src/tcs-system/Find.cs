@@ -33,8 +33,8 @@ static class FindValue
     /// キーがなければ `null`。
     public static V? GetOrNull<K, V>(this Dictionary<K, V> map, K key) where V : struct
     {
-        var at = map.Find(key);
-        return at < 0 ? null : map.At(at);
+        var at = Dictionary<K, V>.Find(map, key);
+        return at < 0 ? null : Dictionary<K, V>.At(map, at);
     }
 }
 
@@ -57,7 +57,7 @@ static class FindThing
 
     public static V? GetOrNull<K, V>(this Dictionary<K, V> map, K key) where V : class
     {
-        var at = map.Find(key);
-        return at < 0 ? null : map.At(at);
+        var at = Dictionary<K, V>.Find(map, key);
+        return at < 0 ? null : Dictionary<K, V>.At(map, at);
     }
 }

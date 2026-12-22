@@ -114,7 +114,7 @@ sealed class Compiler
             for (var i = 0; i < count; i++) all.Add(i);
             return all;
         }
-        return Packer.Pack(new Code.Patch
+        return TinySystem.List<byte>.Storage(Packer.Pack(new Code.Patch
         {
             Module = module,
             Files = All(module.Files.Count),
@@ -123,7 +123,7 @@ sealed class Compiler
             Functions = All(module.Functions.Count),
             Homes = All(module.Homes.Count),
             Externals = All(module.Externals.Count),
-        }).Storage().ToArray();
+        })).ToArray();
     }
 
     public static string COf(Code.Module module) => CWriter.Write(module);

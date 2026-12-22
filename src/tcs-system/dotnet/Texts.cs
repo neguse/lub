@@ -18,7 +18,7 @@ static partial class Texts
     public static partial List<byte> Utf8(this string text) => List<byte>.Of(Encoding.UTF8.GetBytes(text));
 
     public static partial string? ToTextOrNull(this List<byte> utf8) =>
-        System.Text.Unicode.Utf8.IsValid(utf8.Storage()) ? Encoding.UTF8.GetString(utf8.Storage()) : null;
+        System.Text.Unicode.Utf8.IsValid(List<byte>.Storage(utf8)) ? Encoding.UTF8.GetString(List<byte>.Storage(utf8)) : null;
 
     // These four are never called, because `string` has them itself.
     public static partial bool Contains(this string text, string part) => text.Contains(part);
@@ -45,7 +45,7 @@ static partial class Texts
         return at < 0 ? null : (text[..at], text[(at + mark.Length)..]);
     }
 
-    public static partial string Join(this List<string> parts, string between) => string.Join(between, (System.ReadOnlySpan<string>)parts.Storage());
+    public static partial string Join(this List<string> parts, string between) => string.Join(between, (System.ReadOnlySpan<string>)List<string>.Storage(parts));
 
     // .NET lets a number end in characters of the number 0, and reads NaN and Infinity in any case and between spaces. TinyC# does not.
     public static partial int? ToIntOrNull(this string text) =>

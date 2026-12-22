@@ -95,18 +95,19 @@ class DeclarationChecks
 
     // ---- Where a program begins
 
-    // `static void Main()`; an error when there are two, or when one looks like it and is not.
-    public DeclaredMethod? FindMain(List<Error> errors)
+    // `static void Main()`; an error when there are two, when one looks like it and is not, and in a game, which begins otherwise.
+    public DeclaredMethod? FindMain(bool isGame, List<Error> errors)
     {
         DeclaredMethod? found = null;
         foreach (var one in Declared.Mains.Where(one => one.IsThere).OrderBy(one => one.Syntax.Signature.Name.At.Start).OrderBy(one => one.Syntax.Signature.Name.At.File))
         {
-            if (Declared.Names.Types[one.In.Number] is not { } type || type.Head is not { } head || head.IsLibrary || one.Method is not { } method) continue;
+            if (Declared.Names.Types[one.In.Number] is not { } type || type.Head is not { } head || one.Method is not { } method) continue;
             var at = one.Syntax.Signature.Name.At;
-            if (method.Kind != MethodKind.Static || head.Kind != TypeKind.Class)
+            if (method.Kind != MethodKind.Static || head.Kind != TypeKind.Class || head.IsLibrary)
                 errors.Add(new Error(at, "Main is where a program begins: `static void Main()` in a class; give this method another name"));
             else if (method.Variables.Count > 0 || method.Parameters.Count > 0 || method.Result != Types.None)
                 errors.Add(new Error(at, "a program begins with `static void Main()`: it takes nothing, gives nothing and has no type parameters"));
+            else if (isGame) errors.Add(new Error(at, "a game begins with its class : IGame, which the engine makes; it has no Main"));
             else if (found != null) errors.Add(new Error(at, "there is already a Main, and a program begins in one place"));
             else found = one;
         }

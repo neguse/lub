@@ -13,7 +13,7 @@ static partial class Host
 
     public static partial bool Write(string path, List<byte> bytes)
     {
-        try { System.IO.File.WriteAllBytes(path, bytes.Storage()); return true; }
+        try { System.IO.File.WriteAllBytes(path, List<byte>.Storage(bytes)); return true; }
         catch (System.Exception e) when (e is System.IO.IOException or System.UnauthorizedAccessException) { return false; }
     }
 

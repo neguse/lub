@@ -97,8 +97,8 @@ class Steps
         List<Error> errors = [];
         AddDeclarations(errors);
         Checks.AddErrors(errors);
-        var main = Checks.FindMain(errors);
         var games = Checks.FindGames(errors);
+        var main = Checks.FindMain(games.Count > 0, errors);
         AddValues(errors);
         var isDeclared = errors.Count == 0;
         if (Declared.Backlog.WrongPieces > 0)

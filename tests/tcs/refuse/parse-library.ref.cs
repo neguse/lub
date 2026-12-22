@@ -40,6 +40,7 @@ static class A
 {
     public static void B<T>(T a) where T : IC { } //! stands struct or class
     public static void D<T>(T a) where E : struct { } //! there is no type parameter E
+    public static void F<T, U>(T a, U b) where T : struct where U : class where T : class { } //! T has a where already
 }
 //---- what a library has not either
 class A

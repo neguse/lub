@@ -383,7 +383,7 @@ C# 規格 (`third_party/csharpstandard`) の見出し全部に、TinyC# に入�
 | 12.6.4.2 Applicable function member | 一部 | 引数が自動で変わるもの [7.4](language.md#74-演算子) |
 | 12.6.4.3 Better function member | 一部 | ライブラリの数のメソッドだけ。渡した数が全部入る、最も狭い種類 [18](language.md#18-ライブラリのファイルだけに書けるもの) |
 | 12.6.4.4 Better parameter-passing mode | 入らない | `in` と `ref` はない |
-| 12.6.4.5 Better conversion from expression | 入らない | よりよい変換を選ぶ所はない。型を書く |
+| 12.6.4.5 Better conversion from expression | 一部 | ライブラリの数のメソッドだけ。`1` は `byte` に入っても `int` に決まるので、`byte` のものは並べて書けない [18](language.md#18-ライブラリのファイルだけに書けるもの) |
 | 12.6.4.6 Exactly matching expression | 入らない | よりよい変換を選ぶ所はない。型を書く |
 | 12.6.4.7 Better conversion target | 一部 | 数の種類の狭い順だけ [18](language.md#18-ライブラリのファイルだけに書けるもの) |
 | 12.6.4.8 Overloading in generic classes | 入らない | 同じ名前のメソッドはない |

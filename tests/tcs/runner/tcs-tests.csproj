@@ -10,9 +10,12 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <!-- The run is short, and most of it would be over before the loops of tcs are compiled a second time -->
     <TieredCompilation>false</TieredCompilation>
+    <!-- The tests beside each other would wait for one heap -->
+    <ServerGarbageCollection>true</ServerGarbageCollection>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.HeapCount" Value="8" />
     <ProjectReference Include="../../../src/tcs/tcs.csproj" />
     <Reference Include="Microsoft.CodeAnalysis" HintPath="$(MSBuildToolsPath)/Roslyn/bincore/Microsoft.CodeAnalysis.dll" />
     <Reference Include="Microsoft.CodeAnalysis.CSharp" HintPath="$(MSBuildToolsPath)/Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll" />

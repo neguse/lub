@@ -171,6 +171,20 @@ static class Bats
     static void Hurt(this Bat bat, int hit) { }
     static void Show(Bat bat) { bat.Hurt(3); } //! string
 }
+//---- 12.5.1, 12.8.10.3: what nobody outside of the library can see does not stand in the way
+static class Bags
+{
+    static int? Find(this Dictionary<string, int> costs, string name) => costs.GetOrNull(name);
+    static int Size(this HashSet<int> bag) => bag.Count;
+    static int Get(this Grid<int> cave, int at) => cave[at, 0];
+    static int Show(Dictionary<string, int> costs, HashSet<int> bag, Grid<int> cave) => (costs.Find("gold") ?? 0) + bag.Size() + cave.Get(3);
+}
+//---- 12.5.1, 12.8.10.3: Count without ( ) is no method
+static class Bags
+{
+    static int Count(this Dictionary<string, int> costs, int most) => costs.Pairs().Count(cost => cost.Value < most) + costs.Count;
+    static int Show(Dictionary<string, int> costs) => costs.Count(3) + costs.Count;
+}
 //---- 12.8.12.1, 12.8.12.4: an item of a List, a Dictionary and a Grid
 static class Bags
 {

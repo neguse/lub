@@ -39,6 +39,17 @@ static class Bags
     static int Count() => Bag.count; //! count
     static Bag Make() => new Bag { size = 4 }; //! size
 }
+//---- what the library has for itself is not there for a game
+static class Bags
+{
+    static int Weigh(Dictionary<string, int> counts) => counts.Find("gold"); //! has no method Find
+    static int Depth(Dictionary<string, int> counts) => counts.links.Count; //! has no links
+    static void Fill(Dictionary<string, int> counts)
+    {
+        counts.values = []; //! has no values
+        counts.Set("gold", 3); //! has no method Set
+    }
+}
 //---- a parameter hides the type parameter
 static class Bags { static int Count<T>(List<T> T) => 3; } //! T
 //---- a local hides the type parameter

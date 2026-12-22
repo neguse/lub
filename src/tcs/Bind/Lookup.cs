@@ -27,6 +27,24 @@ static class Lookup
         Access.Internal => body.Where().Scope.IsLibrary,
     };
 
+    // What the name means behind a value of the type, or behind the type itself. What a library has for itself is not there for a game, which can
+    // not know its name.
+    public static Member? MemberIn(BodyReader body, TypeId type, string name)
+    {
+        if (body.Table().Of(type) is not Declared declared || body.Contents.MemberOf(declared.Type, name) is not { } member) return null;
+        if (CanSee(body, AccessOf(member), declared.Type)) return member;
+        return !body.Where().Scope.IsLibrary && body.Contents.HeadOf(declared.Type) is { } head && head.IsLibrary ? null : member;
+    }
+
+    static Access AccessOf(Member member) => member switch
+    {
+        FieldMember x => x.Access,
+        StaticMember x => x.Access,
+        ConstMember x => x.Access,
+        MethodMember x => x.Methods[0].Access,
+        PartMember or EnumNameMember => Access.Public,
+    };
+
     // What the name means as a type here.
     public static TypeByName TypeNamed(BodyReader body, string name) => body.Contents.TypeNamed(body.Where().Scope, name);
 
@@ -141,7 +159,7 @@ static class Lookup
             case EnumOwner: return body.Fail(name.At, "Enum has only Enum.GetValues<E>()");
             case EitherOwner x:
                 // The member decides: one of the type itself, or one of the value.
-                var isOfType = body.Contents.MemberIn(x.Type, name.Text) is { } member && member is StaticMember or ConstMember or EnumNameMember;
+                var isOfType = MemberIn(body, x.Type, name.Text) is { } member && member is StaticMember or ConstMember or EnumNameMember;
                 if (isOfType) return ReadStaticMember(body, at, x.Type, name);
                 return Expressions.Read(body, x.Value).Form is Typed held ? ReadMember(body, at, held, name) : Operands.Fail(at);
         }
@@ -162,7 +180,7 @@ static class Lookup
         if (name.Text == "Count" && contents.ContainerOf(owner.Type) != ContainerKind.None) return ReadCount(body, at, owner, name);
         if (table.Of(owner.Type) is not Declared declared)
             return body.Fail(name.At, $"{body.A(owner.Type)} has no {name.Text}{Habits.Instead(name.Text)}");
-        if (contents.MemberOf(declared.Type, name.Text) is not { } member) return body.Fail(name.At, $"{body.Show(owner.Type)} has no {name.Text}{Habits.Instead(name.Text)}");
+        if (MemberIn(body, owner.Type, name.Text) is not { } member) return body.Fail(name.At, $"{body.Show(owner.Type)} has no {name.Text}{Habits.Instead(name.Text)}");
         switch (member)
         {
             case MethodMember: return body.Fail(name.At, $"{name.Text} is a method; it is called with ( )");
@@ -172,7 +190,7 @@ static class Lookup
                 return Operands.Of(at, part, new LoadPart(owner.Code, x.Part, part));
             case FieldMember x:
                 if (body.Purpose == Purpose.Initial) return body.Fail(name.At, "an initial value does not look into an object");
-                if (!CanSee(body, x.Access, declared.Type)) return body.Fail(name.At, WhyHidden(body, name.Text, declared.Type));
+                if (!CanSee(body, x.Access, declared.Type)) return body.Fail(name.At, WhyHidden(name.Text, declared.Type));
                 var type = table.Fill(x.Type, declared.Arguments);
                 return Operands.Of(at, type, new LoadField(owner.Code, x.Field, type));
         }
@@ -188,10 +206,7 @@ static class Lookup
 
     public static string WhyMaybe(BodyReader body, TypeId inside) => $"this may be null; take the {body.Show(inside)} out with `is {{ }} x` or ??";
 
-    public static string WhyHidden(BodyReader body, string name, TypeNumber type) =>
-        body.Contents.HeadOf(type) is { } head && head.IsLibrary
-            ? $"the {name} of {Words.Name(type)} is only for the library itself{Habits.Instead(name)}"
-            : $"only {Words.Name(type)} itself sees {name}; write public in front of it there";
+    public static string WhyHidden(string name, TypeNumber type) => $"only {Words.Name(type)} itself sees {name}; write public in front of it there";
 
     static Operand ReadCount(BodyReader body, Place at, Typed owner, Name name)
     {
@@ -207,14 +222,14 @@ static class Lookup
     {
         if (Numbers.KindOf(type) is { } kind)
             return LimitOf(kind, name.Text) is { } limit ? Operands.Known(at, type, limit) : body.Fail(name.At, $"{body.Show(type)} has no {name.Text}");
-        if (body.Table().Of(type) is not Declared declared || body.Contents.MemberOf(declared.Type, name.Text) is not { } member) return body.Fail(name.At, $"{body.Show(type)} has no {name.Text}{Habits.Instead(name.Text)}");
+        if (body.Table().Of(type) is not Declared declared || MemberIn(body, type, name.Text) is not { } member) return body.Fail(name.At, $"{body.Show(type)} has no {name.Text}{Habits.Instead(name.Text)}");
         switch (member)
         {
             case EnumNameMember x: return Operands.Known(at, type, new EnumConstant(x.Number, type));
             case StaticMember x:
-                return CanSee(body, x.Access, declared.Type) ? ReadStatic(body, at, name.Text, declared.Type, x) : body.Fail(name.At, WhyHidden(body, name.Text, declared.Type));
+                return CanSee(body, x.Access, declared.Type) ? ReadStatic(body, at, name.Text, declared.Type, x) : body.Fail(name.At, WhyHidden(name.Text, declared.Type));
             case ConstMember x:
-                return CanSee(body, x.Access, declared.Type) ? ReadConst(body, at, name.Text, x) : body.Fail(name.At, WhyHidden(body, name.Text, declared.Type));
+                return CanSee(body, x.Access, declared.Type) ? ReadConst(body, at, name.Text, x) : body.Fail(name.At, WhyHidden(name.Text, declared.Type));
             case MethodMember: return body.Fail(name.At, $"{name.Text} is a method; it is called with ( )");
             case FieldMember or PartMember: return body.Fail(name.At, NotOfType(body, type, name.Text));
         }

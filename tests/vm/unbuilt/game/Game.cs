@@ -37,3 +37,8 @@ class Game : IGame
         n21, // error: there is no n21 here
     ];
 }
+
+static class Start
+{
+    static void Main() { } // error: a game begins with its class : IGame, which the engine makes; it has no Main
+}
