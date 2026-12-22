@@ -27,22 +27,26 @@ class SearchItem
     public string Command = "";
 }
 
-// A command that can be looked up: its name, and what it does
-record struct ListedCommand(string Name, string Label);
+// A command by its name. Label says what it does (shown in the search; empty for the commands of the editor, which it does not list).
+// Repeats: it runs again while its key is held. OverField: it also works while an input field of the editor is shown
+record struct CommandInfo(string Name, string Label, bool Repeats = false, bool OverField = false);
 
 // What the field asks for other than a place to go to
 enum AskedName
 {
-    // The command that gets a key
-    KeyedCommand,
+    // The command whose key is to change
+    Command,
     Arrangement,
     State,
 }
 
+// The key for a command. The field takes no text: lider takes the next key that is pressed
+record struct AskedKey(string Command);
+
 // A new value for what is at Path
 record struct AskedValue(string Path);
 
-union Question(AskedName, AskedValue);
+union Question(AskedName, AskedKey, AskedValue);
 
 // A command was chosen, to be run
 record struct ChosenCommand(string Name);
@@ -77,7 +81,7 @@ class Search
     Question? question = null;
     Answer? answer = null;
     // The commands to look up (Lider sets them)
-    public List<ListedCommand> Commands = [];
+    public List<CommandInfo> Commands = [];
 
     // Shows the field as a prompt for the question. A command is chosen from the list, anything else is typed
     public void Ask(Workspace w, string prompt, Question asked)
@@ -88,7 +92,10 @@ class Search
         Filter(w);
     }
 
-    static bool IsChosen(Question asked) => asked is AskedName name && name == AskedName.KeyedCommand;
+    static bool IsChosen(Question asked) => asked is AskedName name && name == AskedName.Command;
+
+    // The command that waits for its key (null if none does)
+    public string? KeyFor() => Shown && question is AskedKey key ? key.Command : null;
 
     // What was chosen or typed since the last call (null if nothing)
     public Answer? TakeAnswer()
