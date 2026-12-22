@@ -6,8 +6,8 @@ namespace LubTest.Tests;
 
 /// <summary>`lub Game.csproj --virtual` (docs/manual/11-export-and-run.md): a run that a program drives by commands, that shows nothing, draws with the CPU device of the OS
 /// and keeps nothing. Each switch it names also works alone and wins over it. Runs of the same source directory at once share nothing and write nothing into it:
-/// the build and the saves go into the state directory (--state-dir, or a temporary one that goes when lub ends).
-/// A hook of the game that does not return ends lub with a failed answer, unless --debug, and --headless connects to no D-Bus.
+/// the saves go into the state directory (--state-dir, or a temporary one that goes when lub ends).
+/// A call into the game that does not return ends lub with a failed answer, unless --debug, and --headless connects to no D-Bus.
 /// The platform's user data directory and the temporary directory point into the test's own, so a failure cannot write into the real ones.</summary>
 public static class Virtual
 {
@@ -76,24 +76,20 @@ public static class Virtual
         Directory.CreateDirectory(dir);
         File.WriteAllText(Path.Combine(dir, "Probe.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />\n");
         File.WriteAllText(Path.Combine(dir, "Probe.cs"), """
-            using System;
             using Lub;
 
-            public static class Probe
+            class Probe : IGame
             {
-                public static void OnFrame(float dt)
+                const string Saved = "save/lub-virtual/key.txt";
+
+                public void Init() { }
+
+                public void Frame(float dt)
                 {
-                    if (Input.KeyPressed("a"))
-                        Io.SaveText("save/lub-virtual/key.txt", "a");
-                    if (Input.KeyPressed("b"))
-                        Io.SaveText("save/lub-virtual/key.txt", "b");
-                    if (Input.KeyPressed("r"))
-                    {
-                        Io.LoadText("save/lub-virtual/key.txt", out var text, out _, out _, out _);
-                        Console.WriteLine("read " + text);
-                    }
-                    if (Input.KeyDown("h"))
-                        while (true) { }
+                    if (Input.KeyPressed(Key.A)) _ = Io.SaveText(Saved, "a");
+                    if (Input.KeyPressed(Key.B)) _ = Io.SaveText(Saved, "b");
+                    if (Input.KeyPressed(Key.R)) Console.WriteLine($"read {Io.LoadText(Saved).Text ?? "nothing"}");
+                    while (Input.KeyDown(Key.H)) { }
                 }
             }
 
@@ -179,14 +175,12 @@ public static class Virtual
             run.Check(vulkan.Contains("backend selected: vulkan", StringComparison.Ordinal), "--backend vulkan:lavapipe did not win over --virtual");
         }
 
-        // A state directory that is named is kept, with the build in it, and no temporary one is made
-        var state = Path.Combine(run.Temp, "state");
-        await Once(["--state-dir", state], running: () =>
+        // With a state directory that is named no temporary one is made
+        await Once(["--state-dir", Path.Combine(run.Temp, "state")], running: () =>
         {
             Empty(run, scratch.Tmp, "the temporary directory while lub runs with --state-dir");
             return Task.CompletedTask;
         });
-        run.Check(Directory.GetFiles(Path.Combine(state, "build"), "Game.tcsb", SearchOption.AllDirectories).Length == 1, "the build is not in the state directory that was named");
 
         // Both --headless and --window are refused, in either order
         foreach (var both in new[] { new[] { "--headless", "--window" }, ["--window", "--headless"] })
@@ -250,7 +244,7 @@ public static class Virtual
         Empty(run, scratch.Data, "the user's data directory");
     }
 
-    /// <summary>Two runs of the same game at once, each with a state directory of its own: each saves and reads back its own key, keeps the file and its build there,
+    /// <summary>Two runs of the same game at once, each with a state directory of its own: each saves and reads back its own key and keeps the file there,
     /// and neither writes into the project or the user's data directory.</summary>
     private static async Task StateDirs(Run run)
     {
@@ -280,14 +274,13 @@ public static class Virtual
             }
             var saved = Path.Combine(state, "save", "lub-virtual", "key.txt");
             run.Check(File.Exists(saved) && File.ReadAllText(saved) == key, $"run {key}: {saved} does not hold {key}");
-            run.Check(Directory.GetFiles(Path.Combine(state, "build"), "Probe.tcsb", SearchOption.AllDirectories).Length == 1, $"run {key}: no build in {state}");
         }));
         Unchanged(run, dir, before, "the project");
         Empty(run, scratch.Data, "the user's data directory");
         Empty(run, scratch.Tmp, "the temporary directory");
     }
 
-    /// <summary>A frame that never ends: lub answers the run with a failure that names the hook, ends with 1 within the 10 seconds and a little,
+    /// <summary>A frame that never ends: lub answers the run with a failure that names the call, ends with 1 within the 10 seconds and a little,
     /// and removes its temporary state directory.</summary>
     private static async Task Hang(Run run)
     {
@@ -304,10 +297,10 @@ public static class Virtual
             var code = await lub.Exit(TimeSpan.FromSeconds(30));
             run.Log($"answered after {answered.TotalSeconds:F3} s, ended after {took.Elapsed.TotalSeconds:F3} s");
             run.Check(answer["ok"]!.GetValue<bool>() == false && Control.Frame(answer) == 2
-                && answer["error"]!.GetValue<string>() == "OnFrame has not returned in 10 seconds, so lub ends (exit code 1)", "the answer: " + answer.ToJsonString());
+                && answer["error"]!.GetValue<string>() == "Frame has not returned in 10 seconds, so lub ends (exit code 1)", "the answer: " + answer.ToJsonString());
             run.Check(answered >= TimeSpan.FromSeconds(10) && took.Elapsed < TimeSpan.FromSeconds(15), $"answered after {answered}, ended after {took.Elapsed}");
             run.Check(code == 1, "lub exited with " + code);
-            run.Check(lub.Stderr.Contains("lub: OnFrame has not returned in 10 seconds", StringComparison.Ordinal), "no line on stderr names the hook");
+            run.Check(lub.Stderr.Contains("lub: Frame has not returned in 10 seconds", StringComparison.Ordinal), "no line on stderr names the call");
             Empty(run, scratch.Tmp, "the temporary directory after lub ended");
         }
         finally
@@ -316,7 +309,7 @@ public static class Virtual
         }
     }
 
-    /// <summary>With --debug a hook may take as long as it takes: the frame that never ends is not answered, and lub still runs, past the 10 seconds.</summary>
+    /// <summary>With --debug a call may take as long as it takes: the frame that never ends is not answered, and lub still runs, past the 10 seconds.</summary>
     private static async Task HangDebug(Run run)
     {
         var scratch = await Prepare_(run);
@@ -364,7 +357,7 @@ public static class Virtual
         }
     }
 
-    /// <summary>A game whose first build passes only after the 10 seconds: waiting for it is not a hook, so the game starts then and answers.
+    /// <summary>A game whose first build passes only after the 10 seconds: waiting for it is no call into the game, so the game starts then and answers.
     /// The first build has errors, and the fix is saved 12 seconds after lub started.</summary>
     private static async Task SlowFirstBuild(Run run)
     {
@@ -372,7 +365,7 @@ public static class Virtual
         var dir = Probe(run, "probe");
         var source = Path.Combine(dir, "Probe.cs");
         var good = File.ReadAllText(source);
-        File.WriteAllText(source, good + "\npublic static class Broken { static int x = ; }\n");
+        File.WriteAllText(source, good + "\nstatic class Broken { static int x = ; }\n");
         var lub = run.Control(run.Site.Lub, ["Probe.csproj"], scratch.Env, dir);
         try
         {

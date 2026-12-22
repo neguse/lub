@@ -306,7 +306,7 @@ add_custom_command(OUTPUT "${CS_LIB_PACK_C}"
 list(APPEND LUB_SOURCES src/files.c "${CS_LIB_PACK_C}")
 # --control (src/controller.h): every player that takes it runs the commands with the same code
 list(APPEND LUB_SOURCES src/control.c src/controller.c)
-# The command line of the players (the tcs VM player and a game made with tcs c), the place a run writes (--state-dir), and the watchdog of the game's hooks
+# The command line of the players, the place a run writes (--state-dir), and the watchdog of the calls into the game
 list(APPEND LUB_SOURCES src/player_args.c src/state_dir.c src/watchdog.c)
 if(NOT LUB_WASM)
   list(APPEND LUB_SOURCES src/backend_sdlgpu.c)
@@ -345,9 +345,6 @@ if(LUB_HAS_OPENXR)
   target_compile_definitions(lub_objs PUBLIC LUB_HAS_OPENXR=1)
   target_link_libraries(lub_objs PUBLIC OpenXR::openxr_loader)
 endif()
-# The programs that run a game. Without them only the shared library is built, which .NET execution uses and which needs no tcs.
-option(LUB_PLAYERS "Build the programs that run a game beside the shared library" OFF)
-if(LUB_PLAYERS)
 # A program that runs (src/player.h), the loop that runs it (src/run.h), and the functions of the engine that it calls
 set(LUB_PLAYER_SOURCES src/player.c src/run.c src/gen/lub_glue.c)
 # lub is a game made with `tcs c` when it gets the C of one, and else the player of lub, with the VM
@@ -440,8 +437,7 @@ endif()
 # lub_editor carries it: a pack (cmake/Pack.cmake) of its module, which tcs on .NET makes as it makes the C of tcs above, its project (the mounts it declares)
 # and its font; and jamo, the kana-kanji conversion it calls (Rust, built with cargo; src/jamo_extension.c).
 # Its dictionary is not in the pack: jamo maps it from a file, and it is made from mozc, outside this build (lider/scripts/build-dict.sh).
-option(LUB_LIDER "Put lider into the players that compile" OFF)
-if(LUB_LIDER AND LUB_HAS_COMPILER AND NOT LUB_GAME_C)
+if(LUB_HAS_COMPILER AND NOT LUB_GAME_C)
   set(JAMO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/jamo")
   if(NOT EXISTS "${JAMO_ROOT}/Cargo.toml")
     message(FATAL_ERROR "third_party/jamo is missing. Run: git submodule update --init")
@@ -539,7 +535,6 @@ elseif(NOT LUB_GAME_C)
   if(TARGET lub_editor)
     target_link_libraries(lub PRIVATE lub_editor)
   endif()
-endif()
 endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "iOS" AND TARGET lub)
   # The iOS player is an app bundle.
@@ -854,7 +849,6 @@ if(LUB_HAS_SLANG)
   endif()
 endif()
 
-if(LUB_PLAYERS)
 # Write out the build tree targets so that outside projects can use the player library (lub::lub_vm_player) via find_package(lub).
 # Users pass this build directory as lub_DIR (example: tests/cmake/player).
 # lubConfig.cmake searches for the third-party libraries in <build>/deps/.
@@ -864,4 +858,3 @@ if(TARGET lub_compiler)
 endif()
 export(TARGETS ${LUB_EXPORT_TARGETS} NAMESPACE lub:: FILE "${CMAKE_CURRENT_BINARY_DIR}/lubTargets.cmake")
 configure_file(cmake/lubConfig.cmake.in "${CMAKE_CURRENT_BINARY_DIR}/lubConfig.cmake" @ONLY)
-endif()
