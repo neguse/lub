@@ -212,8 +212,6 @@ static class Calls
 
     static List<Slot> SlotsOf(Method method) => method.Parameters.Select(parameter => new Slot(parameter.Name, parameter.Type, parameter.Default));
 
-    // What is wrong in a lambda can not be said, because its parameters have no types.
-
     static List<TypeId>? FillVariables(BodyReader body, Place at, Callee callee, Method method, List<TypeSyntax> written, List<TypeId> parameters, List<CallArgument> arguments)
     {
         List<TypeId> types = [];
