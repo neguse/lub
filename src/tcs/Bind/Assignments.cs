@@ -172,9 +172,9 @@ static class Assignments
         if (body.Table().InMaybe(type) is { } inside) return Wrong(body, syntax.Of.At, Lookup.WhyMaybe(body, inside));
         if (body.Table().Of(type) is Tuple) return Wrong(body, at, "a part of a tuple never changes");
         if (name.Text == "Count" && body.Contents.ContainerOf(type) != ContainerKind.None) return Wrong(body, at, "Count is only read; Add and Remove change it");
-        if (body.Table().Of(type) is not Declared declared || body.Contents.MemberOf(declared.Type, name.Text) is not { } member)
+        if (body.Table().Of(type) is not Declared declared || Lookup.MemberIn(body, type, name.Text) is not { } member)
             return Wrong(body, name.At, $"{body.Show(type)} has no {name.Text}{Habits.Instead(name.Text)}");
-        if (AccessOf(member) is { } access && !Lookup.CanSee(body, access, declared.Type)) return Wrong(body, name.At, Lookup.WhyHidden(body, name.Text, declared.Type));
+        if (AccessOf(member) is { } access && !Lookup.CanSee(body, access, declared.Type)) return Wrong(body, name.At, Lookup.WhyHidden(name.Text, declared.Type));
         if (member is StaticMember && owner is Operand) return Wrong(body, name.At, $"{name.Text} belongs to the type; write {Words.Name(declared.Type)}.{name.Text}");
         if (member is not FieldMember field) return ToMember(body, at, member, name.Text, null);
         if (owner is TypeOwner) return Wrong(body, name.At, Lookup.NotOfType(body, type, name.Text));

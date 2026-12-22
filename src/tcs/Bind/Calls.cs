@@ -78,7 +78,7 @@ static class Calls
             case TypeOwner x: return ReadOnType(body, at, syntax, x.Type, arguments);
             case EnumOwner: return ReadGetValues(body, at, syntax, arguments);
             case EitherOwner x:
-                var isOfType = body.Contents.MemberIn(x.Type, name) is { } member && member is MethodMember methods && methods.Methods[0].Kind != MethodKind.Instance;
+                var isOfType = Lookup.MemberIn(body, x.Type, name) is { } member && member is MethodMember methods && methods.Methods[0].Kind != MethodKind.Instance;
                 if (isOfType) return ReadOnType(body, at, syntax, x.Type, arguments);
                 return Expressions.Read(body, x.Value).Form is Typed held ? ReadOnValue(body, at, syntax, new Receiver(syntax.Of.At, held.Type, held.Code), arguments) : Lost(body, at, arguments);
         }
@@ -89,12 +89,12 @@ static class Calls
     {
         var name = syntax.Name;
         if (Numbers.KindOf(type) is { } kind) return ReadNumberTest(body, at, name, type, kind, arguments);
-        if (body.Table().Of(type) is not Declared declared || body.Contents.MemberOf(declared.Type, name.Text) is not { } member)
+        if (body.Table().Of(type) is not Declared declared || Lookup.MemberIn(body, type, name.Text) is not { } member)
             return Wrong(body, name.At, NoMethod(body, type, name.Text), arguments);
         if (member is not MethodMember methods) return Wrong(body, name.At, $"{name.Text} is no method", arguments);
         var method = methods.Methods[0];
         if (method.Kind == MethodKind.Instance) return Wrong(body, name.At, $"{name.Text} is called on a value of the type {body.Show(type)}, not on the type", arguments);
-        if (!Lookup.CanSee(body, method.Access, declared.Type)) return Wrong(body, name.At, Lookup.WhyHidden(body, name.Text, declared.Type), arguments);
+        if (!Lookup.CanSee(body, method.Access, declared.Type)) return Wrong(body, name.At, Lookup.WhyHidden(name.Text, declared.Type), arguments);
         return Finish(body, at, new Callee(name.Text, name.At, methods.Methods, declared.Arguments, null, false), syntax.TypeArguments, arguments);
     }
 
@@ -140,13 +140,13 @@ static class Calls
         var name = syntax.Name;
         var type = receiver.Type;
         var inside = body.Table().InMaybe(type);
-        if (inside is { } held && body.Contents.MemberIn(held, name.Text) != null) return Wrong(body, syntax.Of.At, Lookup.WhyMaybe(body, held), arguments);
-        if (body.Table().Of(type) is Declared declared && body.Contents.MemberOf(declared.Type, name.Text) is { } member)
+        if (inside is { } held && Lookup.MemberIn(body, held, name.Text) != null) return Wrong(body, syntax.Of.At, Lookup.WhyMaybe(body, held), arguments);
+        if (body.Table().Of(type) is Declared declared && Lookup.MemberIn(body, type, name.Text) is { } member)
         {
             if (member is not MethodMember methods) return Wrong(body, name.At, $"{name.Text} is no method; without the ( ) it is a value", arguments);
             var method = methods.Methods[0];
             if (method.Kind != MethodKind.Instance) return Wrong(body, name.At, $"{name.Text} belongs to the type; write {Words.Name(declared.Type)}.{name.Text}(...)", arguments);
-            if (!Lookup.CanSee(body, method.Access, declared.Type)) return Wrong(body, name.At, Lookup.WhyHidden(body, name.Text, declared.Type), arguments);
+            if (!Lookup.CanSee(body, method.Access, declared.Type)) return Wrong(body, name.At, Lookup.WhyHidden(name.Text, declared.Type), arguments);
             return Finish(body, at, new Callee(name.Text, name.At, methods.Methods, declared.Arguments, receiver, false), syntax.TypeArguments, arguments);
         }
         switch (FindExtension(body, receiver.Type, name.Text))

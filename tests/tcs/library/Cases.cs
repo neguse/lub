@@ -95,7 +95,7 @@ static class Cases
         to.Each("TinySystem_Texts_ToUpperAscii", AllTexts(), text => text.ToUpperAscii());
         to.Each("TinySystem_Texts_OfCode", Enumerable.Range(0, 0x110000).Where(Rune.IsValid), Texts.OfCode);
         to.Each("TinySystem_Texts_ToTextOrNull", inputs.Bytes(many).Select(List<byte>.Of), bytes => new MaybeText(bytes.ToTextOrNull()));
-        to.Each("TinySystem_Outside_Scrub", inputs.Bytes(many).Select(List<byte>.Of), bytes => Encoding.UTF8.GetString(bytes.Storage()));
+        to.Each("TinySystem_Outside_Scrub", inputs.Bytes(many).Select(List<byte>.Of), bytes => Encoding.UTF8.GetString(List<byte>.Storage(bytes)));
         to.Each("TinyInside_Primitives_HashString", texts, Hash);
 
         // The two long ones make a list of every answer, so they take their turn with few others.

@@ -16,13 +16,13 @@ partial class Dictionary<K, V> : IRehash
     int removed = 0;
 
     /// キーがあるか。
-    public bool ContainsKey(K key) => Find(key) >= 0;
+    public bool ContainsKey(K key) => Find(this, key) >= 0;
 
     /// キーと値を取り除く。
     /// なければ何もしない。
     public void Remove(K key)
     {
-        var at = Find(key);
+        var at = Find(this, key);
         if (at < 0) return;
         var link = links[at];
         var head = link.Hash & (heads.Count - 1);
@@ -62,23 +62,25 @@ partial class Dictionary<K, V> : IRehash
         return pairs;
     }
 
-    internal List<K> AllKeys()
+    // What is for the library itself is static, and takes the dictionary. On .NET a game stands in the same assembly, and there C# would take a
+    // method of the dictionary before an extension method of the game that has its name.
+    internal static List<K> AllKeys(Dictionary<K, V> map)
     {
         List<K> all = [];
-        for (var i = 0; i < links.Count; i++)
-            if (links[i].Next >= 0) all.Add(keys[i]);
+        for (var i = 0; i < map.links.Count; i++)
+            if (map.links[i].Next >= 0) all.Add(map.keys[i]);
         return all;
     }
 
     // The number of the entry that holds the key, good until the next change. -1 without one.
-    internal int Find(K key) => Search(key, Keys.Hash(key));
+    internal static int Find(Dictionary<K, V> map, K key) => map.Search(key, Keys.Hash(key));
 
-    internal V At(int entry) => values[entry];
+    internal static V At(Dictionary<K, V> map, int entry) => map.values[entry];
 
     // map[key], map[key] = value and map.Count. [(key, value), ...] is one Set for each pair.
     V Get(K key)
     {
-        var at = Find(key);
+        var at = Find(this, key);
         return at >= 0 ? values[at] : throw new Exception("the dictionary has no such key");
     }
 

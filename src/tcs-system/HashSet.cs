@@ -25,7 +25,7 @@ partial class HashSet<T>
 
     /// 足した順に並べたもの。
     /// 新しい `List` なので、回している間に元を変えてよい。
-    public List<T> Items() => items.AllKeys();
+    public List<T> Items() => Dictionary<T, bool>.AllKeys(items);
 
     int Size() => items.Count;
 }

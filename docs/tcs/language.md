@@ -536,7 +536,7 @@ keyword と記号は次のものだけを使う。
 | `enum` | `CompareTo` `GetTypeCode` `HasFlag` |
 | 数、`bool`、`enum`、`record struct`、`union` の `T?` | `GetValueOrDefault` |
 | `Func` | `BeginInvoke` `Clone` `DynamicInvoke` `EndInvoke` `GetInvocationList` `GetObjectData` `Invoke` |
-| 標準ライブラリの型 | `GetEnumerator` `Storage`、`Dictionary` には `Add` も |
+| 標準ライブラリの型 | `GetEnumerator`、`Dictionary` には `Add` も |
 
 ### 7.4 演算子
 

@@ -55,9 +55,9 @@ static class Making
             var value = Expressions.Read(body, setting.Value);
             if (!isRight || name == "" || body.Table().Of(type) is not Declared declared) continue;
             if (given.Contains(name)) body.Wrong(setting.Name.At, $"{name} is set twice");
-            else if (body.Contents.MemberOf(declared.Type, name) is not { } member) body.Wrong(setting.Name.At, $"{body.Show(type)} has no field {name}");
+            else if (Lookup.MemberIn(body, type, name) is not { } member) body.Wrong(setting.Name.At, $"{body.Show(type)} has no field {name}");
             else if (member is not FieldMember field) body.Wrong(setting.Name.At, $"{name} is no field of an object");
-            else if (!Lookup.CanSee(body, field.Access, declared.Type)) body.Wrong(setting.Name.At, Lookup.WhyHidden(body, name, declared.Type));
+            else if (!Lookup.CanSee(body, field.Access, declared.Type)) body.Wrong(setting.Name.At, Lookup.WhyHidden(name, declared.Type));
             else values.Add(new FieldValue(field.Field, Conversions.To(body, value, body.Table().Fill(field.Type, declared.Arguments))));
             given.Add(name);
         }

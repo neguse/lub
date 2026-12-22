@@ -91,7 +91,7 @@ class Members
         return field.Number;
     }
 
-    // ---- Methods. In the library several can have one name, when only the kinds of numbers differ
+    // ---- Methods. In the library several can have one name, when they need no object and only a kind of number differs
 
     void AddMethod(DeclaredMethod declared, Method method)
     {
@@ -109,7 +109,7 @@ class Members
             ByName[method.Name] = new MethodMember(MethodsOf(before));
             return;
         }
-        if (before.Count > 0 && ByName.GetOrNull(method.Name) is MethodMember && AreForNumbers(before[0], declared) && !before.Any(other => HasSameTypes(other, declared)))
+        if (Head.IsLibrary && before.Count > 0 && ByName.GetOrNull(method.Name) is MethodMember && before.All(other => other.Method is { } made && AreForNumbers(made, method)))
         {
             Insert(before, declared, method);
             ByName[method.Name] = new MethodMember(MethodsOf(before));
@@ -129,44 +129,52 @@ class Members
 
     static bool HasSameTypes(DeclaredMethod one, DeclaredMethod other) => Alike.Types(one.BareTypes, other.BareTypes);
 
-    bool AreForNumbers(DeclaredMethod one, DeclaredMethod other) =>
-        Head.IsLibrary && one.Method is { } a && other.Method is { } b && a.Kind == b.Kind && a.OwnVariables == b.OwnVariables
-        && Alike.All(a.Parameters, b.Parameters, (x, y) => AreAlike(x.Type, y.Type));
-
-    bool AreAlike(TypeId one, TypeId other)
+    // Whether the second is the first with one kind of number in the place of another. Then the first of them that takes the arguments is the one
+    // that C# takes too, whatever the call: with two kinds that change in different ways, neither would be the narrower one.
+    bool AreForNumbers(Method one, Method other)
     {
-        if (one == other || Numbers.KindOf(one) != null && Numbers.KindOf(other) != null) return true;
-        return Table.Of(one) switch
+        if (one.Kind == MethodKind.Instance || one.Kind != other.Kind || one.Access != other.Access) return false;
+        if (one.OwnVariables != other.OwnVariables || one.Parameters.Count != other.Parameters.Count) return false;
+        NumberKind? kind = null;
+        NumberKind? otherKind = null;
+        for (var i = 0; i < one.Parameters.Count; i++)
         {
-            Declared a => Table.Of(other) is Declared b && a.Type == b.Type && AreAllAlike(a.Arguments, b.Arguments),
-            Maybe a => Table.Of(other) is Maybe b && AreAlike(a.Of, b.Of),
-            Callable a => Table.Of(other) is Callable b && AreAlike(a.Result, b.Result) && AreAllAlike(a.Parameters, b.Parameters),
-            _ => false,
-        };
+            var a = one.Parameters[i];
+            var b = other.Parameters[i];
+            if (a.Name != b.Name || (a.Default == null) != (b.Default == null)) return false;
+            if (a.Type == b.Type) continue;
+            // What stands in front of the point does not change into another kind.
+            if (one.Kind == MethodKind.Extension && i == 0) return false;
+            if (KindOf(a.Type) is not { } x || KindOf(b.Type) is not { } y || !HasSameBesides(a.Type, b.Type)) return false;
+            if (kind is { } before && before != x || otherKind is { } otherBefore && otherBefore != y) return false;
+            kind = x;
+            otherKind = y;
+        }
+        return kind != null;
     }
 
-    bool AreAllAlike(List<TypeId> ones, List<TypeId> others) => Alike.All(ones, others, (one, other) => AreAlike(one, other));
+    // The kind of number that a parameter takes, or that its Func gives. Not byte: C# reads the 1 of F(1) as an int also where a byte would do.
+    NumberKind? KindOf(TypeId type)
+    {
+        var number = Table.Of(type) is Callable func ? func.Result : type;
+        return Numbers.KindOf(number) is { } kind && kind != NumberKind.Byte ? kind : null;
+    }
 
-    // The narrower kinds of numbers come first, so that the first method that takes the arguments is the right one.
+    bool HasSameBesides(TypeId one, TypeId other) =>
+        Table.Of(one) is Callable a ? Table.Of(other) is Callable b && Alike.Types(a.Parameters, b.Parameters) : Table.Of(other) is not Callable;
+
+    // The narrower kinds come first.
     void Insert(List<DeclaredMethod> before, DeclaredMethod declared, Method method)
     {
-        var width = WidthOf(method);
         var at = 0;
-        while (at < before.Count && before[at].Method is { } other && WidthOf(other) <= width) at++;
+        while (at < before.Count && before[at].Method is { } other && IsWider(method, other)) at++;
         before.Insert(at, declared);
     }
 
-    int WidthOf(Method method) => method.Parameters.Sum(parameter => WidthIn(parameter.Type));
-
-    int WidthIn(TypeId type)
+    bool IsWider(Method one, Method other)
     {
-        if (Numbers.KindOf(type) is { } kind) return kind switch { NumberKind.Byte => 1, NumberKind.Int => 2, NumberKind.Long => 3, NumberKind.Float => 4, NumberKind.Double => 5 };
-        return Table.Of(type) switch
-        {
-            Declared x => x.Arguments.Sum(argument => WidthIn(argument)),
-            Maybe x => WidthIn(x.Of),
-            Callable x => WidthIn(x.Result) + x.Parameters.Sum(parameter => WidthIn(parameter)),
-            _ => 0,
-        };
+        for (var i = 0; i < one.Parameters.Count; i++)
+            if (KindOf(one.Parameters[i].Type) is { } kind && KindOf(other.Parameters[i].Type) is { } otherKind && kind != otherKind) return kind > otherKind;
+        return false;
     }
 }

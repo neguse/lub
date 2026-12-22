@@ -6,6 +6,10 @@ enum Channel { Left = 2147483647, Right } //! highest number
 namespace Sound;
 
 enum Channel { Left = 1, Right, Both = 0x10, None = -1 }
+//---- 20.4: two names for one number
+namespace Sound;
+
+enum Channel { Left = 1, Right = 1, Both } //! Left has the number 1 already
 //---- 20.4: a number that is worked out
 namespace Sound;
 

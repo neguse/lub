@@ -88,7 +88,7 @@ sealed class CaseWriter(System.IO.Stream to)
             case double x: BinaryPrimitives.WriteDoubleLittleEndian(number, x); block.Write(number); break;
             case string x: Bytes(Encoding.UTF8.GetBytes(x)); break;
             case byte[] x: Bytes(x); break;
-            case TinySystem.List<byte> x: Bytes(x.Storage()); break;
+            case TinySystem.List<byte> x: Bytes(TinySystem.List<byte>.Storage(x)); break;
             case TinySystem.List<string> x:
                 Put(x.Count);
                 foreach (var one in x) Put(one);

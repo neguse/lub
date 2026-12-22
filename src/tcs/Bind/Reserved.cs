@@ -44,7 +44,7 @@ static class Reserved
             Maybe => name == "GetValueOrDefault",
             Plain => name == "CompareTo" || name == "GetTypeCode" || name == "TryFormat",
             Callable => OfFunc.Contains(name),
-            Declared => kind != ContainerKind.None && (name == "GetEnumerator" || name == "Storage" || name == "Add" && kind == ContainerKind.Dictionary),
+            Declared => kind != ContainerKind.None && (name == "GetEnumerator" || name == "Add" && kind == ContainerKind.Dictionary),
             Tuple or Variable or Missing => false,
         };
     }

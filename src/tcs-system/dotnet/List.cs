@@ -16,7 +16,8 @@ sealed partial class List<T> : System.Collections.Generic.IEnumerable<T>
 
     public int Count => count;
 
-    internal System.Span<T> Storage() => new System.Span<T>(items, 0, count);
+    // Static, because C# would take a method of the list before an extension method of a game.
+    internal static System.Span<T> Storage(List<T> list) => new System.Span<T>(list.items, 0, list.count);
 
     // For the glue of the engine: the items as they lie in memory, to be pinned and handed to C without a copy. What lies behind Count is unused.
     internal T[] Items => items;
