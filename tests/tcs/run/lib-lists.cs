@@ -30,6 +30,8 @@ static class Program
         Console.WriteLine($"select {Row(numbers.Select(n => n * 2))}");
         Console.WriteLine($"any {numbers.Any(n => n > 8)} {numbers.Any(n => n > 9)}, all {numbers.All(n => n > 0)} {numbers.All(n => n > 1)}");
         Console.WriteLine($"count {numbers.Count} {numbers.Count(n => n == 1)}, sum {numbers.Sum(n => n)}");
+        List<int> edges = [int.MinValue, 0, int.MaxValue, 1, int.MaxValue, -1];
+        Console.WriteLine($"sum to the edges {edges.Sum(n => n)} {edges.Take(2).Sum(n => n)} {edges.Sum(n => n == 0 ? long.MinValue : n > 1 ? long.MaxValue : n == 1 ? 1L : 0L)}");
         Console.WriteLine($"contains {numbers.Contains(9)} {numbers.Contains(7)}");
         Console.WriteLine($"take [{Row(numbers.Take(3))}] [{Row(numbers.Take(0))}] [{Row(numbers.Take(-1))}] [{Row(numbers.Take(99))}]");
         Console.WriteLine($"skip [{Row(numbers.Skip(6))}] [{Row(numbers.Skip(99))}] [{Row(numbers.Skip(-1))}]");

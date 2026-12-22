@@ -1,4 +1,4 @@
-// Runs 30 times.
+// Runs 34 times.
 namespace LibStops;
 
 // Every wrong use of the library, one in each run. What the library held stays as it was.
@@ -19,6 +19,7 @@ static class Program
         var text = "a\u3042b";
         var grid = Grid<int>.Make(3, 2, 7);
         List<int> none = [];
+        List<int> large = [int.MaxValue, 1, less];
         switch (run)
         {
             case 1: Console.WriteLine(map[2]); break;
@@ -51,6 +52,10 @@ static class Program
             case 28: Console.WriteLine(Texts.CharOf(0x110000)); break;
             case 29: Console.WriteLine($"{new Random { Seed = 1 }.Next(less)}"); break;
             case 30: Console.WriteLine($"{new Random { Seed = 1 }.Pick(none)}"); break;
+            case 31: Console.WriteLine($"{large.Sum(x => x)}"); break;
+            case 32: Console.WriteLine($"{large.Sum(x => less - x)}"); break;
+            case 33: Console.WriteLine($"{large.Sum(x => x == 1 ? 1L : long.MaxValue)}"); break;
+            case 34: Console.WriteLine($"{large.Sum(x => x == 1 ? less : long.MinValue)}"); break;
             default: break;
         }
         Console.WriteLine("went on");

@@ -2,6 +2,7 @@ where 4 5 9 6
 select 6 2 8 2 10 18 4 12
 any True False, all True False
 count 8 2, sum 31
+sum to the edges 2147483646 -2147483648 9223372036854775807
 contains True False
 take [3 1 4] [] [] [3 1 4 1 5 9 2 6]
 skip [2 6] [] [3 1 4 1 5 9 2 6]

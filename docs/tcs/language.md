@@ -791,6 +791,13 @@ enum_member    : name ('=' expression)? ;
 
 宣言は `src/tcs-system` にある。`FirstOrNull` `MinByOrNull` `MaxByOrNull` `GetOrNull` は、値のための `FindValue` と、オブジェクトのための `FindThing` に 1 つずつある。`Dictionary` の `Rehash` は、reload でキーの部品が変わったときに VM が呼ぶもので、ゲームが呼ぶ必要はない。ライブラリの中だけで使う型は、名前空間 `TinyInside` にあるので、ゲームの型と同じ名前でもぶつからない。
 
+.NET の同じ名前のものと、設定や型によって答えが変わるものは、次のとおりに決まっている。
+
+- 文字列の `StartsWith` `EndsWith` は、`==` や並べ替えと同じく、文字の番号で比べる。.NET はふつう、国と言語の決まりで比べる。`src/tcs-system/tcs-system.props` は、それを番号で比べる設定 (`InvariantGlobalization`) にする。
+- `Math` の `float` のメソッドと `Math.PI` は、.NET の `MathF` のものである。.NET の `Math.Sqrt(2)`、`Math.PI`、`Math.Pow(x, y)`、`Math.Sin(x)` は `double` になる。
+- `Sum` は、合計が `int` か `long` に入らなくなれば bug である。`+` のようには折り返さない。
+- `Where` `Select` などのラムダ式が、いま回している `List` の要素の数を変えれば、`foreach` と同じく bug である。
+
 | 型 | メソッド |
 | --- | --- |
 | `List<T>` | `Add` `Insert` `RemoveAt` `Clear` |

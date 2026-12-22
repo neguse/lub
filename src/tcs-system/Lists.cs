@@ -108,17 +108,27 @@ static partial class Lists
     public static List<T> OrderByDescending<T, K>(this List<T> list, Func<T, K> key) => Merge.Sort(list, list.Select(key), -1);
 
     /// `number` の合計。
+    /// `int` か `long` に入らなければ bug である。
     public static int Sum<T>(this List<T> list, Func<T, int> number)
     {
-        var sum = 0;
-        foreach (var item in list) sum += number(item);
-        return sum;
+        var sum = 0L;
+        foreach (var item in list)
+        {
+            sum += number(item);
+            if (sum > int.MaxValue || sum < int.MinValue) throw new Exception("the sum does not fit into an int");
+        }
+        return (int)sum;
     }
 
     public static long Sum<T>(this List<T> list, Func<T, long> number)
     {
         var sum = 0L;
-        foreach (var item in list) sum += number(item);
+        foreach (var item in list)
+        {
+            var one = number(item);
+            if (one > 0 ? sum > long.MaxValue - one : sum < long.MinValue - one) throw new Exception("the sum does not fit into a long");
+            sum += one;
+        }
         return sum;
     }
 
