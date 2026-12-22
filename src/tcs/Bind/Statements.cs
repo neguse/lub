@@ -230,13 +230,7 @@ static class Statements
             body.Wrong(at, Lookup.WhyMaybe(body, inside));
             return TypeTable.Unknown;
         }
-        var hint = body.Contents.ContainerOf(type) switch
-        {
-            ContainerKind.Dictionary => "; write .Pairs() behind it",
-            ContainerKind.HashSet or ContainerKind.Queue => "; write .Items() behind it",
-            _ => type == Types.String ? "; s.Chars() gives its characters" : "",
-        };
-        body.Wrong(at, $"foreach walks a List, not {body.A(type)}{hint}");
+        body.Wrong(at, $"foreach walks a List, not {body.A(type)}{Listing.HintFor(body, type)}");
         return TypeTable.Unknown;
     }
 

@@ -25,6 +25,8 @@ class Gatherer
     Dictionary<StaticNumber, int> statics = [];
     Dictionary<FunctionKey, int> externals = [];
     HashSet<TypeId> asked = [];
+    // Types that can not be. What would go wrong in their methods follows from that, and is not said again.
+    HashSet<TypeId> bad = [];
     Queue<Job> jobs = [];
 
     public static Gatherer Start(Declarations declarations, Pieces pieces, List<Error> errors)
@@ -72,6 +74,7 @@ class Gatherer
         types[type] = number;
         // A type can lead back to itself, so it has its number before its shape.
         Types.Add(new TypeInfo(Table.Whole(type), Plain.None));
+        if (bad.Contains(type)) return number;
         Types[number.Number] = Types[number.Number] with { Shape = ShapeOf(type, at) };
         return number;
     }
@@ -83,11 +86,24 @@ class Gatherer
         asked.Add(type);
         var kind = Contents.ContainerOf(type);
         if (kind == ContainerKind.Dictionary || kind == ContainerKind.HashSet)
-            if (Contents.NoAnswer(Ability.Same, Contents.ArgumentsOf(type)[0]) is { } why) Wrong(at, $"no {Table.Show(type)}: {why}");
+            if (Contents.NoAnswer(Ability.Same, Contents.ArgumentsOf(type)[0]) is { } why)
+                WrongType(type, at, why);
         if (Contents.CasesOf(type) is not { } cases) return;
         for (var i = 0; i < cases.Count; i++)
-            if (DeclarationReader.NoCase(Declarations, Table, cases[i]) is { } bad) Wrong(at, $"no {Table.Show(type)}: {bad}");
-            else if (cases.Take(i).Contains(cases[i])) Wrong(at, $"no {Table.Show(type)}: {Table.Show(cases[i])} would be a case twice");
+            if (DeclarationReader.NoCase(Declarations, Table, cases[i]) is { } none) WrongType(type, at, none);
+            else if (cases.Take(i).Contains(cases[i])) WrongType(type, at, $"{Table.Show(cases[i])} would be a case twice");
+    }
+
+    void WrongType(TypeId type, Place at, string why)
+    {
+        Wrong(at, $"no {Table.Show(type)}: {why}");
+        bad.Add(type);
+    }
+
+    bool IsInBadType(MethodNumber number, List<TypeId> arguments)
+    {
+        var method = Declarations.Methods[number.Number];
+        return bad.Count > 0 && arguments.Count > method.OwnVariables && bad.Contains(Table.MakeDeclared(method.In, arguments.Take(arguments.Count - method.OwnVariables)));
     }
 
     Shape ShapeOf(TypeId type, Place at)
@@ -191,6 +207,7 @@ class Gatherer
         var key = new FunctionKey(new MethodSource(number), Table.Row(arguments));
         if (functions.GetOrNull(key) is { } known) return known;
         if (Pieces.Methods[number.Number] is not { } written) throw new Exception($"{Declarations.Methods[number.Number].Name.Text} has no body");
+        if (IsInBadType(number, arguments)) return AddFunction(Empty());
         return AddPiece(key, written, NameOf(number, arguments), arguments, arguments.Count == 0 ? null : from ?? at);
     }
 

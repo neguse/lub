@@ -277,11 +277,7 @@ static class Calls
             body.Wrong(argument.At, $"{body.A(type)} stands here, not a lambda");
             return Writer.Broken;
         }
-        if (func.Parameters.Count != lambda.Syntax.Parameters.Count)
-        {
-            body.Wrong(argument.At, $"this lambda is handed {Words.Counted(func.Parameters.Count, "value")}, not {lambda.Syntax.Parameters.Count}");
-            return Writer.Broken;
-        }
+        if (!Lambdas.TakesAll(body, lambda.Syntax, func)) return Writer.Broken;
         return Lambdas.Finish(body, argument.At, argument.Read ?? Lambdas.Read(body, lambda, func.Parameters), func, type);
     }
 

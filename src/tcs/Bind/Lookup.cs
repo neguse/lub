@@ -51,7 +51,7 @@ static class Lookup
         return read == TypeTable.Unknown ? Operands.Fail(syntax.At) : new TypeOwner(read);
     }
 
-    static bool IsVariable(BodyReader body, string name) => body.Where().Variables.Any(variable => body.Show(variable) == name);
+    public static bool IsVariable(BodyReader body, string name) => body.Where().Variables.Any(variable => body.Show(variable) == name);
 
     static TypeId TypeOf(Operand operand) => operand.Form is Typed typed ? typed.Type : TypeTable.Unknown;
 

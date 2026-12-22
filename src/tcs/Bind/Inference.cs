@@ -19,7 +19,10 @@ class Inference
     {
         var inference = new Inference { Body = body, Fixed = Known(method, ofType), Bounds = NoBounds(method), Parameters = parameters };
         for (var i = 0; i < arguments.Count; i++)
+        {
             if (arguments[i].Value is { } value) inference.FromOperand(value, parameters[i]);
+            if (arguments[i].Lambda is { } lambda && inference.FuncOf(parameters[i]) is { } wanted && !Lambdas.TakesAll(body, lambda.Syntax, wanted)) return null;
+        }
         while (inference.Fixed.Any(type => type == null))
         {
             if (!inference.FixSome(arguments) && !inference.ReadSome(arguments)) return inference.Fail(at, method);
@@ -253,11 +256,6 @@ class Inference
             var argument = arguments[i];
             if (argument.Lambda is not { } lambda || argument.Read != null || FuncOf(Parameters[i]) is not { } func) continue;
             if (func.Parameters.Any(parameter => In(parameter).Any(number => Fixed[number] == null))) continue;
-            if (func.Parameters.Count != lambda.Syntax.Parameters.Count)
-            {
-                Lose(func.Result);
-                continue;
-            }
             var read = Lambdas.Read(Body, lambda, func.Parameters.Select(parameter => FillKnown(parameter)));
             argument.Read = read;
             hasRead = true;

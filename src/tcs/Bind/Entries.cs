@@ -15,8 +15,10 @@ static class Entries
         for (var i = 0; i < declarations.Methods.Count; i++)
         {
             var method = declarations.Methods[i];
-            if (method.Name.Text != "Main" || method.Kind != MethodKind.Static || declarations.Names.Types[method.In.Number].IsLibrary) continue;
-            if (method.Variables.Count > 0 || method.Parameters.Count > 0 || method.Result != Types.None)
+            if (method.Name.Text != "Main" || declarations.Names.Types[method.In.Number].IsLibrary) continue;
+            if (method.Kind != MethodKind.Static || declarations.Members[method.In.Number].Content is not ClassContent)
+                errors.Add(new Error(method.Name.At, "Main is where a program begins: `static void Main()` in a class; give this method another name"));
+            else if (method.Variables.Count > 0 || method.Parameters.Count > 0 || method.Result != Types.None)
                 errors.Add(new Error(method.Name.At, "a program begins with `static void Main()`: it takes nothing, gives nothing and has no type parameters"));
             else if (found != null) errors.Add(new Error(method.Name.At, "there is already a Main, and a program begins in one place"));
             else found = new MethodNumber(i);

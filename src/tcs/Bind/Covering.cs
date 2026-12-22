@@ -153,7 +153,7 @@ class Covering
         if (head.Value is { } value) return NameOfConstant(value);
         return Contents.Table.Of(type) switch
         {
-            Maybe => head.Case == 0 ? "null" : inside[0] == "_" ? "{ }" : inside[0],
+            Maybe => head.Case == 0 ? "null" : inside[0] == "_" ? "{ } x" : inside[0],
             Tuple => $"({inside.Join(", ")})",
             _ => Contents.CasesOf(type) is { } cases ? Contents.Table.Show(cases[head.Case]) : "_",
         };
