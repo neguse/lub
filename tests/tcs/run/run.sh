@@ -3,7 +3,8 @@
 #
 # It runs in every way that VARIANTS names, and a warning of the C compiler counts as a failure:
 #   gcc clang                -O2
-#   gcc-check clang-check    -O1 with the address and the undefined behavior sanitizer; the memory ends at one place after the other as well
+#   gcc-check clang-check    with the address and the undefined behavior sanitizer; the memory ends at one place after the other as well.
+#                            gcc has -O1. clang has -O0, which leaves in everything that the C says
 #   cl                       -O2, with MSVC (tests/tcs/cl.sh)
 #   emcc                     -O2, and node runs it
 #   vm vm-check vm-cl        the tcs VM, built like gcc, like gcc-check and like cl
@@ -20,15 +21,15 @@ for file in "$src"/tcs-system/*.cs "$src"/tcs-system/tcs/*.cs "$here"/*.ref.cs; 
 
 flags="-std=c17 -Wall -Wextra -Werror -ffp-contract=off -I $runtime"
 emcc_link="-sALLOW_MEMORY_GROWTH -sEXIT_RUNTIME"
-checks="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
+checks="-g -fsanitize=address,undefined -fno-sanitize-recover=all"
 compile() { # variant, C files
   local variant=$1
   shift
   case $variant in
     gcc | vm) gcc $flags -O2 "$@" ;;
     clang) clang $flags -O2 "$@" ;;
-    gcc-check | vm-check) gcc $flags $checks "$@" ;;
-    clang-check) clang $flags $checks "$@" ;;
+    gcc-check | vm-check) gcc $flags -O1 $checks "$@" ;;
+    clang-check) clang $flags -O0 $checks "$@" ;;
     cl | vm-cl) "$here/../cl.sh" $flags -O2 "$@" ;;
     emcc) emcc $flags -O2 "$@" ;;
     *) echo "no such variant: $variant" && return 1 ;;

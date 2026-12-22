@@ -16,6 +16,8 @@ public static class Tcs
         yield return Programs("emcc", onRequest: true);
         // The rest compiles the C of tcs with gcc or clang and their sanitizers
         if (!site.Linux) yield break;
+        // Always the same programs. Others are for whoever works on tcs
+        yield return One("random", "tests/tcs/random/random.sh", arguments: ["--count", "100", "--ways", "vm,gcc-O0", "--in-c", "5"]);
         yield return One("library", "scripts/tcs-lib-test.sh");
         yield return One("runtime", "tests/tcs/c/c.sh");
         yield return One("reload", "tests/tcs/vm/reload.sh");
@@ -24,8 +26,8 @@ public static class Tcs
         foreach (var variant in new[] { "clang", "gcc-check", "clang-check", "vm-check" }) yield return Programs(variant);
     }
 
-    private static Test One(string name, string script, IDictionary<string, string?>? env = null, bool native = false, bool onRequest = false) =>
-        new("tcs." + name, native ? ["tcs", "tcs-native"] : ["tcs"], run => run.Script(script, env: env, timeout: TimeSpan.FromHours(1)))
+    private static Test One(string name, string script, IDictionary<string, string?>? env = null, bool native = false, bool onRequest = false, string[]? arguments = null) =>
+        new("tcs." + name, native ? ["tcs", "tcs-native"] : ["tcs"], run => run.Script(script, arguments, env: env, timeout: TimeSpan.FromHours(1)))
         { Alone = true, OnRequest = onRequest, Timeout = TimeSpan.FromHours(1) };
 
     /// <summary>The programs of tests/tcs/run on .NET and in one more way, which have to say the same.</summary>

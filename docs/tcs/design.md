@@ -188,6 +188,7 @@ C の関数は、ライブラリのファイルに `partial` のメソッドと�
 | `tests/tcs/accept` | 受け入れるプログラム。C# のコンパイラも tcs も通し、同じ木に読む。`parse-*.cs` は、トークンを 1 つ抜く、2 度書く、次と入れ替えることも全部試し、抜いたときの error が 3 つまでであることを確かめる |
 | `tests/tcs/refuse` | error にするプログラム。`//---- 題` で 1 つずつ分け、error の出る行の終わりに `//! 文の一部` と書く。1 行に 2 つ出るなら 2 つ並べる。`//!` だけの行は、次の行のことを言う |
 | `tests/tcs/run` | 動かすプログラムと、その出力。VM、C、.NET の 3 つで比べる。`tests/tcs/run/run.sh` が、gcc、clang、MSVC、emcc のうち言われたもので C をビルドして動かす |
+| `tests/tcs/random/random.sh` | でたらめなプログラム。型と文法から書くので、ほとんどが tcs にも C# にも通る。番号 1 つがプログラム 1 つを決める。.NET、VM、C で動かし、出力と、bug で止まった行を比べる。VM は、命令をつなげたときとつなげないときの両方を見る。tcs と C# の片方だけが受け入れたプログラムも、違いに数える。違えば、同じ違いの出る小さいプログラムにして出す。ランナーが動かすのは、いつも同じ番号の少しだけである。tcs を直したら、ほかの番号で多く動かす |
 | `tests/tcs/library` | 標準ライブラリの試験。C で書いた関数を .NET と C の両方で呼び、結果が 1 ビットも違わないことを確かめる。言語仕様の 19 章の名前が宣言と同じことも調べる。`scripts/tcs-lib-test.sh` が動かす |
 | `tests/tcs/c` | `src/tcs-runtime` の C を、C から直接呼ぶ試験。`tests/tcs/c/c.sh` が、誤ったメモリの使い方を見つける sanitizer を付けて動かす |
 | `tests/tcs/self` | tcs 自身の source。.NET の tcs、C にした tcs、tcs VM の上の tcs の 3 つが、同じ C と同じ module を書くことを確かめる。`tests/tcs/self/self.sh` が動かす |
