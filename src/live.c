@@ -230,11 +230,14 @@ static void update(Origin *origin, Player *player) {
   if (project_may_have_changed(live->project)) {
     uint64_t began = SDL_GetTicksNS();
     Program *program = build(live);
-    if (program) {
+    char *why = NULL;
+    if (program && player_take(player, program, live->changed, began, &why)) {
       forget_errors(live);
-      player_take(player, program, live->changed, began);
       live->changed[0] = 0;
       live->changed_count = 0;
+    } else if (program) {
+      keep_error(live, RELOAD_FAILED, why ? why : "out of memory");
+      free(why);
     }
   }
   // The first time nobody is in the middle of writing

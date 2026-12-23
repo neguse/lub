@@ -53,13 +53,11 @@ static void update(Origin *origin, Player *player) {
   char *why = NULL;
   TcsProgram *tcs = read_module(m, &why);
   Program *program = tcs ? program_of_vm(tcs) : NULL;
-  if (program)
-    player_take(player, program, m->name, began);
-  else
-    player_refuse(
-        player, RELOAD_FAILED,
-        &(BuildError){m->name, 0, 0, why ? why : "there is no memory for it"},
-        1);
+  if (!program || !player_take(player, program, m->name, began, &why))
+    player_refuse(player, RELOAD_FAILED,
+                  &(BuildError){program ? "" : m->name, 0, 0,
+                                why ? why : "there is no memory for it"},
+                  1);
   program_drop(program);
   free(why);
   free(m->path);

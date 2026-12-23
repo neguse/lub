@@ -12,8 +12,12 @@ static void update(Origin *origin, Player *player) {
   if (player_program(player))
     return;
   Program *program = program_new(&tcs_program, NULL);
-  if (program)
-    player_take(player, program, "the game", SDL_GetTicksNS());
+  char *why = NULL;
+  if (program &&
+      !player_take(player, program, "the game", SDL_GetTicksNS(), &why))
+    player_refuse(player, RELOAD_FAILED,
+                  &(BuildError){"", 0, 0, why ? why : "out of memory"}, 1);
+  free(why);
   program_drop(program);
 }
 

@@ -76,9 +76,10 @@ void player_restart(Player *player);
 
 // The program to run from now on. `changed` names the files that are new in it
 // and `began` is when the work on them began (SDL_GetTicksNS), for the line in
-// the log.
-void player_take(Player *player, Program *program, const char *changed,
-                 uint64_t began);
+// the log. False when the player has no game in this program and stays with
+// what it has: *why, which is given back with free, is for player_refuse.
+bool player_take(Player *player, Program *program, const char *changed,
+                 uint64_t began, char **why);
 // There is no program because of these errors, or for a reason that no file has
 // (`end` is RELOAD_FAILED). The game goes on as it is.
 void player_refuse(Player *player, ReloadEnd end, const BuildError *errors,

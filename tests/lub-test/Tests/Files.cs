@@ -164,8 +164,8 @@ public static class Files
         }
     }
 
-    /// <summary>A save made of two writes (the file is emptied, then its text is written, as most editors and File.WriteAllText do)
-    /// reloads as the saved text every time: lub never builds the empty file it could read between the two.
+    /// <summary>A save made of two writes (the file is emptied or put aside, then its text is written, as most editors and File.WriteAllText do)
+    /// reloads as the saved text every time: lub says nothing of the empty file, or of none, that it could find between the two.
     /// The saves come at random moments, so that they do not line up with the moments lub looks at the file.</summary>
     private static async Task TwoWrites(Run run)
     {
@@ -174,21 +174,34 @@ public static class Files
         var source = Path.Combine(game, "Game.cs");
         var original = File.ReadAllText(source);
         var random = new Random(1);
+        string[] ways = ["emptied", "emptied and closed", "put aside"];
         var lub = run.Control(run.Site.Lub, [Path.Combine(game, "Game.csproj")]);
         try
         {
             await lub.Must("""{"cmd":"run","frames":2}""", TimeSpan.FromMinutes(5));
-            for (var save = 0; save < 20; save++)
+            for (var save = 0; save < 30; save++)
             {
+                var text = original + "\n// save " + save + "\n";
+                var way = ways[save % ways.Length];
+                // It looks at the files only while it does a command
+                var waiting = lub.Must("""{"cmd":"wait","for":"reload","timeout":120}""", TimeSpan.FromMinutes(3));
                 await Task.Delay(random.Next(120));
-                using (var file = new FileStream(source, FileMode.Create, FileAccess.Write, FileShare.ReadWrite))
+                if (way == "emptied")
                 {
+                    using var file = new FileStream(source, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
                     file.Flush();
                     await Task.Delay(30);
-                    file.Write(System.Text.Encoding.UTF8.GetBytes(original + "\n// save " + save + "\n"));
+                    file.Write(System.Text.Encoding.UTF8.GetBytes(text));
                 }
-                var reload = await lub.Must("""{"cmd":"wait","for":"reload","timeout":120}""", TimeSpan.FromMinutes(3));
-                run.Check(reload["reload"]?.GetValue<string>() == "applied", $"save {save} did not reload as its text: " + reload.ToJsonString());
+                else
+                {
+                    if (way == "emptied and closed") File.WriteAllText(source, "");
+                    else File.Move(source, source + "~", overwrite: true);
+                    await Task.Delay(30);
+                    File.WriteAllText(source, text);
+                }
+                var reload = await waiting;
+                run.Check(reload["reload"]?.GetValue<string>() == "applied", $"save {save} ({way}) did not reload as its text: " + reload.ToJsonString());
                 await lub.Must("""{"cmd":"run","frames":1}""");
             }
             await Quit(run, lub);

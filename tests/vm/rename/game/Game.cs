@@ -27,6 +27,8 @@ class Game : IGame
             case 4: App.Edit(child, File, text.Replace("class Child", "class Kid")); break;
             // There is no game
             case 8: App.Edit(child, File, text.Replace("class Child : IGame", "class Kid")); break;
+            // That is told once nothing else has changed for a while
+            case 11: Wait(0.2f); break;
             // It is one again
             case 12: App.Edit(child, File, text.Replace("class Child", "class Kid")); break;
             // There is another one too, which has the name of the project
@@ -63,6 +65,12 @@ class Game : IGame
             foreach (var node in Sys.Inspect(app, $"game({name})", 0, 10))
                 if (node.Name == "frames") return $"{name} {node.Text}";
         return "nothing";
+    }
+
+    static void Wait(float seconds)
+    {
+        var end = Sys.Seconds() + seconds;
+        while (Sys.Seconds() < end) { }
     }
 
     void Expect(string got, string want)

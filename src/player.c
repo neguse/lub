@@ -276,41 +276,33 @@ static void keep_notes(Player *p) {
                   SDL_strdup(notes[i].declared), SDL_strdup(notes[i].text)};
 }
 
-static void refuse_for(Player *p, const char *format, ...) {
-  char text[1024];
-  va_list values;
-  va_start(values, format);
-  vsnprintf(text, sizeof text, format, values);
-  va_end(values);
-  player_refuse(p, RELOAD_FAILED, &(BuildError){"", 0, 0, text}, 1);
-}
-
-static void refuse_games(Player *p, const TcsProgram *program) {
+// Why find_game finds none. NULL without memory.
+static char *why_no_game(const Player *p, const TcsProgram *program) {
   int32_t count;
   const TcsGame *games = tcs_games(program, &count);
-  Text names = {0};
-  for (int32_t i = 0; i < count; i++)
-    add_text(&names, "%s%s", i ? ", " : "", games[i].name);
+  Text why = {0};
   if (!count)
-    refuse_for(p, "there is no game in the program, a class : IGame");
+    add_text(&why, "there is no game in the program, a class : IGame");
   else if (p->entry[0])
-    refuse_for(p, "there is no class %s : IGame. The games of the program: %s",
-               p->entry, text_of(&names));
+    add_text(&why, "there is no class %s : IGame. The games of the program: ",
+             p->entry);
   else
-    refuse_for(p,
-               "the program has several games, and none is called %s: --entry "
-               "says which one to run: %s",
-               p->name, text_of(&names));
-  free(names.text);
+    add_text(&why,
+             "the program has several games, and none is called %s: --entry "
+             "says which one to run: ",
+             p->name);
+  for (int32_t i = 0; i < count; i++)
+    add_text(&why, "%s%s", i ? ", " : "", games[i].name);
+  return why.text;
 }
 
-void player_take(Player *p, Program *program, const char *changed,
-                 uint64_t began) {
+bool player_take(Player *p, Program *program, const char *changed,
+                 uint64_t began, char **why) {
   TcsGame game;
   if (!find_running(p, program->tcs, &game) &&
       !find_game(p, program->tcs, &game)) {
-    refuse_games(p, program->tcs);
-    return;
+    *why = why_no_game(p, program->tcs);
+    return false;
   }
   forget_errors(p);
   program_drop(p->newest);
@@ -318,14 +310,14 @@ void player_take(Player *p, Program *program, const char *changed,
   if (!p->is_running) {
     p->restart_for = began;
     player_restart(p);
-    return;
+    return true;
   }
   if (!program->ops->reload(p->heap, program->tcs)) {
     SDL_Log("lub: %s: %s starts again, because its state can not go on: %s",
             changed, p->title, tcs_why(p->heap));
     p->app->restart_requested = true;
     p->restart_for = began;
-    return;
+    return true;
   }
   program_drop(p->program);
   p->program = program_keep(program);
@@ -340,6 +332,7 @@ void player_take(Player *p, Program *program, const char *changed,
   SDL_Log("lub: reloaded %s (%.1f ms)%s", changed,
           (double)(SDL_GetTicksNS() - began) / 1e6, text_of(&lines));
   free(lines.text);
+  return true;
 }
 
 // ---- player.h
@@ -387,7 +380,10 @@ void player_restart(Player *p) {
     return;
   TcsGame game;
   if (!find_game(p, p->newest->tcs, &game)) {
-    refuse_games(p, p->newest->tcs);
+    char *why = why_no_game(p, p->newest->tcs);
+    player_refuse(p, RELOAD_FAILED,
+                  &(BuildError){"", 0, 0, why ? why : "out of memory"}, 1);
+    free(why);
     p->restart_for = 0;
     return;
   }
