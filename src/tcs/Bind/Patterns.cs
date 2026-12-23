@@ -65,7 +65,7 @@ static class Patterns
             int? local = pattern.Gets is { } gets ? body.Declare(gets, type, new LocalRule(HasValue.InPattern, false)) : null;
             fits.Add(new OneFit(Fits.Case(number), [new AnyFit(local)]));
         }
-        var fit = fits.Count == 1 ? fits[0] : new EitherFit(fits);
+        var fit = Fits.Either(fits);
         return on == inside ? fit : new OneFit(Fits.Case(1), [fit]);
     }
 
@@ -98,7 +98,7 @@ static class Patterns
             if (ReadConstant(body, new ExpressionSyntax(syntax.At, new NameSyntax(name, [])), on) is not { } fit) return null;
             fits.Add(fit);
         }
-        return fits.Count == 1 ? fits[0] : new EitherFit(fits);
+        return Fits.Either(fits);
     }
 
     static string WhyNoCases(BodyReader body, TypeId on) => $"{body.A(on)} does not hold one of several types; only a union does";
@@ -133,7 +133,7 @@ static class Patterns
             if (Fits.IsEverything(known)) return Wrong(body, way.At, "this takes everything, so nothing stands beside it");
             fits.Add(known);
         }
-        return new EitherFit(fits);
+        return Fits.Either(fits);
     }
 
     static void AddWays(List<PatternSyntax> ways, PatternSyntax pattern)

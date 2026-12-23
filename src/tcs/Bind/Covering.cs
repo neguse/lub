@@ -157,14 +157,10 @@ class Covering
     {
         if (!rows.Any(row => row.First is EitherFit)) return rows;
         List<Row> spread = [];
-        foreach (var row in rows) SpreadInto(spread, row);
+        foreach (var row in rows)
+            if (row.First is EitherFit either) foreach (var way in either.Ways) spread.Add(new Row { First = way, Rest = row.Rest });
+            else spread.Add(row);
         return spread;
-    }
-
-    static void SpreadInto(List<Row> rows, Row row)
-    {
-        if (row.First is EitherFit either) foreach (var way in either.Ways) SpreadInto(rows, new Row { First = way, Rest = row.Rest });
-        else rows.Add(row);
     }
 
     // ---- What heads there are

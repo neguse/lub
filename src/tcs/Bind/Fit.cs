@@ -9,7 +9,7 @@ namespace Bind;
 union Fit(AnyFit, OneFit, EitherFit);
 record struct AnyFit(int? Gets); // everything; the local that takes it
 record struct OneFit(Head Head, List<Fit> Inside);
-record struct EitherFit(List<Fit> Ways);
+record struct EitherFit(List<OneFit> Ways); // two or more
 record struct Head(int Case, Constant? Value);
 
 // What a switch looks at. The code can be read again and again: it is steady, or a tuple of what is steady.
@@ -19,6 +19,22 @@ static class Fits
 {
     public static Head Known(Constant value) => new Head(0, value);
     public static Head Case(int number) => new Head(number, null);
+
+    // One fit for all sides of an `or`. A side that is an `or` itself gives its own.
+    public static Fit Either(List<Fit> sides)
+    {
+        List<OneFit> ways = [];
+        foreach (var side in sides)
+            switch (side)
+            {
+                case AnyFit: return side;
+                case OneFit one: ways.Add(one); break;
+                case EitherFit either:
+                    foreach (var way in either.Ways) ways.Add(way);
+                    break;
+            }
+        return ways.Count == 1 ? ways[0] : new EitherFit(ways);
+    }
 
     // Whether every value fits, whatever stands above. Only a tuple has more than one thing behind its head.
     public static bool IsEverything(Fit fit) => fit switch
