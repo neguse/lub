@@ -781,6 +781,7 @@ static partial class Io
     public static partial LoadedBytes LoadBytes(string path);
 
     /// glTF (.gltf、.glb) を読む。
+    /// 読むのは三角形の POSITION、NORMAL、TEXCOORD_0、TANGENT と index で、圧縮した頂点 (Draco、meshopt) は error になる。
     /// 呼ぶたびに全部の頂点を写すので、GPU に載せた後は `Stat` の Version と `Gfx.KeepBuffer` で、変わったときだけ呼ぶ。
     /// 読み直しと Version は .gltf と .glb の本体の file だけで決まり、.gltf が参照する外部の .bin だけを書き換えても読み直さない (書き出すツールはふつう .gltf と .bin を一緒に書く)。
     public static partial LoadedGltf LoadGltf(string path);
