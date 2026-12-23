@@ -356,13 +356,16 @@ typedef struct TcsWalk {
 
 // Finds every thing once, the ones nearest to a static first, no further away
 // than `depth` and among the first `items` of a list. Strings only when they
-// are asked for. Until tcs_walk_end, the number of a thing plus 1 stands in its
-// block (TCS_NUMBER). False without memory; then nothing is to be ended.
+// are asked for. What only a container of the library still holds on to, though
+// it was taken out, is not found. Until tcs_walk_end, the number of a thing
+// plus 1 stands in its block (TCS_NUMBER). False without memory; then nothing
+// is to be ended.
 bool tcs_walk(TcsHeap *heap, TcsWalk *walk, int32_t depth, int32_t items,
               bool strings);
 void tcs_walk_end(TcsWalk *walk);
 // A container of the library can hold on to what was taken out of it for a
-// while. This gives that up. Nobody who uses the container sees a difference.
+// while. This gives that up. Nobody who uses the container sees a difference,
+// but a method of it that is under way does.
 void tcs_tidy(void *object);
 // The path of a place in `holder`, behind what `into` holds. It ends with a NUL
 // that `size` does not count. A value and its first part lie at the same

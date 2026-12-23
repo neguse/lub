@@ -3,7 +3,8 @@
 // the lines that begin with "> ", does what they say, and writes the transcript
 // anew. -s: everything that can move does so after each call.
 //
-//   watch [lines] [costs] [kept]   the file of the program; `unwatch` ends it
+//   watch [lines] [costs] [kept]   the file of the program; `watch all`: the
+//                                  library too; `unwatch` ends it
 //   only <path>                    leaves out other objects than this one
 //   break <line>, unbreak <line>   with the line that it came to
 //   pause, interrupt               before the next call
@@ -245,7 +246,7 @@ static void show_notes(void) {
 }
 
 static void watch(const char *what) {
-  static const char *const paths[] = {"Cave.cs"};
+  const char *paths[] = {strstr(what, "all") ? "" : "Cave.cs"};
   int32_t watches = (strstr(what, "lines") ? TCS_LINES : 0) |
                     (strstr(what, "costs") ? TCS_COSTS : 0) |
                     (strstr(what, "kept") ? TCS_KEPT : 0);

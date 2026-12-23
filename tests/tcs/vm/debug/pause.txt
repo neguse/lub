@@ -432,6 +432,40 @@ Cave.Game.score = 1 (int)
 0:next = 5 (int)
 > go
 done
+==== a look at all objects changes nothing under a method of a Dictionary that has paused
+namespace Cave;
+static class Game
+{
+    static Dictionary<string, Hero> heroes = [("Ann", new Hero { }), ("Bob", new Hero { }), ("Cyd", new Hero { }), ("Dan", new Hero { }), ("Eve", new Hero { })];
+    static void Main()
+    {
+
+        heroes.Remove("Ann");
+        heroes.Remove("Cyd");
+        Console.WriteLine(heroes.Pairs().Select(pair => pair.Key).Join(" "));
+    }
+}
+class Hero { }
+----
+> watch all
+> break 9
+line 9
+> main
+paused at 0 Cave.Game.Main 9:9
+> into
+paused at 0 TinySystem.Dictionary<string, Cave.Hero>.Remove 27:9 of 1
+1 Cave.Game.Main 9:9
+> over
+paused at 0 TinySystem.Dictionary<string, Cave.Hero>.Remove 28:9 of 1
+1 Cave.Game.Main 9:9
+> objects 5
+Cave.Game.heroes["Bob"] (Cave.Hero) id 2
+Cave.Game.heroes["Cyd"] (Cave.Hero) id 3
+Cave.Game.heroes["Dan"] (Cave.Hero) id 4
+Cave.Game.heroes["Eve"] (Cave.Hero) id 5
+> go
+Bob Dan Eve
+done
 ==== nothing pauses that is not watched
 namespace Cave;
 static class Game

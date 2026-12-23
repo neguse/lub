@@ -1105,6 +1105,33 @@ static void meet_all(Walker *walker, const TcsType *type, const char *at) {
   }
 }
 
+// The first `items` of the list number `number`. What was taken out of the
+// container that it is a part of can still stand in it.
+static void meet_items(Walker *walker, int32_t number, int32_t items) {
+  const TcsFound *all = walker->walk->found, *found = &all[number];
+  const TcsList *list = (const TcsList *)(const void *)(found->block + 1),
+                *links = NULL;
+  const TcsType *of = found->block->of.type->of;
+  int32_t at = 0;
+  if (!of->has_pointers)
+    return;
+  if (found->holder >= 0) {
+    const char *object = (const char *)(all[found->holder].block + 1);
+    Container container = container_in(object);
+    if (container == QUEUE)
+      at = int_in(object, "first");
+    if (container == DICTIONARY && int_in(object, "removed") > 0)
+      links = list_in(object, "links");
+  }
+  walker->start = list->items;
+  for (; at < list->count && items > 0; at++) {
+    if (links && !is_entry(links, at))
+      continue;
+    meet_all(walker, of, walker->start + (size_t)at * of->size);
+    items--;
+  }
+}
+
 bool tcs_walk(TcsHeap *heap, TcsWalk *walk, int32_t depth, int32_t items,
               bool strings) {
   const TcsProgram *program = heap->program;
@@ -1124,20 +1151,14 @@ bool tcs_walk(TcsHeap *heap, TcsWalk *walk, int32_t depth, int32_t items,
       break;
     if (type->kind == TCS_STRING)
       continue;
-    tcs_tidy(block + 1);
     walker.start = (const char *)(block + 1);
-    if (type->kind == TCS_CLASS) {
-      for (int32_t k = 0; k < type->member_count; k++)
-        meet_all(&walker, type->members[k].type,
-                 walker.start + type->members[k].offset);
-    } else if (type->kind != TCS_LIST) {
+    if (type->kind == TCS_LIST)
+      meet_items(&walker, i, items);
+    else if (type->kind != TCS_CLASS)
       meet_all(&walker, type, walker.start);
-    } else if (type->of->has_pointers) {
-      const TcsList *list = (const TcsList *)(const void *)walker.start;
-      walker.start = list->items;
-      for (int32_t k = 0; k < list->count && k < items; k++)
-        meet_all(&walker, type->of, walker.start + (size_t)k * type->of->size);
-    }
+    for (int32_t k = 0; type->kind == TCS_CLASS && k < type->member_count; k++)
+      meet_all(&walker, type->members[k].type,
+               walker.start + type->members[k].offset);
   }
   if (walker.is_full)
     tcs_walk_end(walk);
