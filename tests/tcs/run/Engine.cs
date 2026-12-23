@@ -88,11 +88,22 @@ static class Program
         List<Point> made = [new Point(0, 0, false), new Point(1, 1, false)];
         Engine.Run(null, made);
         Engine.Run(() => new Point(9, by, true), made);
+        // In another order: what is written first runs first, and a function stays an argument.
+        Engine.Run(into: Counted(made), make: () => new Point(8, by, false));
+        Engine.Run(into: Counted(made), make: null);
+        RunOn(into: made, make: () => new Point(6, by, false));
+        Console.WriteLine($"{Engine.Apply(times: Counted(made).Count, one: n => n + by)}");
         Console.WriteLine($"{made.Select(p => $"{p}").Join(" ")}");
         // The engine calls the program, which calls the engine.
         Console.WriteLine($"{Engine.Apply(n => Engine.Apply(m => m + n, 2), 3)}");
     }
 
+    static List<Point> Counted(List<Point> all)
+    {
+        Console.WriteLine($"{all.Count}");
+        return all;
+    }
+    static void RunOn(Func<Point> make, List<Point> into) => Engine.Run(into: Counted(into), make: make);
     static int Fail(int n) => n > 20 ? throw new Exception($"{n} is too many") : n + 5;
 
     static void Main()
