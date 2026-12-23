@@ -1,5 +1,7 @@
-// Runs 34 times.
+// Runs 53 times.
 namespace LibStops;
+
+class Hero { public required int Level; }
 
 // Every wrong use of the library, one in each run. What the library held stays as it was.
 static class Program
@@ -10,6 +12,22 @@ static class Program
     static Queue<int> queue = [];
     static HashSet<int> set = [];
     static List<string> steps = [];
+    static List<int> numbers = [];
+    static List<Hero> heroes = [];
+
+    // What the lambdas do to the list that they are asked about.
+    static bool Shrunk(bool answer)
+    {
+        if (numbers.Count > 1) numbers.RemoveAt(0);
+        if (heroes.Count > 1) heroes.RemoveAt(0);
+        return answer;
+    }
+    static int Grown(int n)
+    {
+        numbers.Add(n);
+        heroes.Add(new Hero { Level = n });
+        return n;
+    }
 
     static void Main()
     {
@@ -20,6 +38,8 @@ static class Program
         var grid = Grid<int>.Make(3, 2, 7);
         List<int> none = [];
         List<int> large = [int.MaxValue, 1, less];
+        numbers = [3, 1, 2];
+        heroes = [new Hero { Level = 3 }, new Hero { Level = 1 }, new Hero { Level = 2 }];
         switch (run)
         {
             case 1: Console.WriteLine(map[2]); break;
@@ -56,6 +76,29 @@ static class Program
             case 32: Console.WriteLine($"{large.Sum(x => less - x)}"); break;
             case 33: Console.WriteLine($"{large.Sum(x => x == 1 ? 1L : long.MaxValue)}"); break;
             case 34: Console.WriteLine($"{large.Sum(x => x == 1 ? less : long.MinValue)}"); break;
+            case 35: none = numbers.Where(n => Shrunk(true)); break;
+            case 36: none = numbers.Select(n => Grown(n)); break;
+            case 37: _ = numbers.Any(n => Shrunk(false)); break;
+            case 38: _ = numbers.All(n => Shrunk(true)); break;
+            case 39: _ = numbers.Count(n => Shrunk(true)); break;
+            case 40: _ = numbers.IndexOrNull(n => Shrunk(false)); break;
+            case 41: _ = numbers.FirstOrNull(n => Shrunk(false)); break;
+            case 42: _ = heroes.FirstOrNull(hero => Shrunk(false)); break;
+            case 43: _ = numbers.MinByOrNull(n => Grown(n)); break;
+            case 44: _ = numbers.MaxByOrNull(n => Shrunk(true)); break;
+            case 45: _ = heroes.MinByOrNull(hero => Shrunk(true)); break;
+            case 46: _ = heroes.MaxByOrNull(hero => Grown(hero.Level)); break;
+            case 47: none = numbers.OrderBy(n => Grown(n)); break;
+            case 48: none = numbers.OrderByDescending(n => Shrunk(true)); break;
+            case 49: _ = numbers.Sum(n => Grown(n)); break;
+            case 50: _ = numbers.Sum(n => Grown(n) + 0L); break;
+            case 51: _ = numbers.Sum(n => Grown(n) + 0f); break;
+            case 52: _ = numbers.Sum(n => Grown(n) + 0.0); break;
+            // Behind the last item it is still a step.
+            case 53:
+                numbers = [1];
+                _ = numbers.MinByOrNull(n => Grown(n));
+                break;
             default: break;
         }
         Console.WriteLine("went on");

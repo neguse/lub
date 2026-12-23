@@ -8,26 +8,22 @@ static class FindValue
 {
     /// `test` に合う最初の要素。
     /// なければ `null`。
-    public static T? FirstOrNull<T>(this List<T> list, Func<T, bool> test) where T : struct =>
-        list.IndexOrNull(test) is { } at ? list[at] : null;
+    public static T? FirstOrNull<T>(this List<T> list, Func<T, bool> test) where T : struct
+    {
+        foreach (var item in list)
+            if (test(item)) return item;
+        return null;
+    }
 
     /// `key` が最も小さい要素。
     /// いくつもあれば最初のもの。
     /// 空の並びなら `null`。
-    public static T? MinByOrNull<T, K>(this List<T> list, Func<T, K> key) where T : struct
-    {
-        var at = Merge.First(list, key, 1);
-        return at < 0 ? null : list[at];
-    }
+    public static T? MinByOrNull<T, K>(this List<T> list, Func<T, K> key) where T : struct => list.Count == 0 ? null : Merge.First(list, key, 1);
 
     /// `key` が最も大きい要素。
     /// いくつもあれば最初のもの。
     /// 空の並びなら `null`。
-    public static T? MaxByOrNull<T, K>(this List<T> list, Func<T, K> key) where T : struct
-    {
-        var at = Merge.First(list, key, -1);
-        return at < 0 ? null : list[at];
-    }
+    public static T? MaxByOrNull<T, K>(this List<T> list, Func<T, K> key) where T : struct => list.Count == 0 ? null : Merge.First(list, key, -1);
 
     /// キーの値。
     /// キーがなければ `null`。
@@ -40,20 +36,16 @@ static class FindValue
 
 static class FindThing
 {
-    public static T? FirstOrNull<T>(this List<T> list, Func<T, bool> test) where T : class =>
-        list.IndexOrNull(test) is { } at ? list[at] : null;
-
-    public static T? MinByOrNull<T, K>(this List<T> list, Func<T, K> key) where T : class
+    public static T? FirstOrNull<T>(this List<T> list, Func<T, bool> test) where T : class
     {
-        var at = Merge.First(list, key, 1);
-        return at < 0 ? null : list[at];
+        foreach (var item in list)
+            if (test(item)) return item;
+        return null;
     }
 
-    public static T? MaxByOrNull<T, K>(this List<T> list, Func<T, K> key) where T : class
-    {
-        var at = Merge.First(list, key, -1);
-        return at < 0 ? null : list[at];
-    }
+    public static T? MinByOrNull<T, K>(this List<T> list, Func<T, K> key) where T : class => list.Count == 0 ? null : Merge.First(list, key, 1);
+
+    public static T? MaxByOrNull<T, K>(this List<T> list, Func<T, K> key) where T : class => list.Count == 0 ? null : Merge.First(list, key, -1);
 
     public static V? GetOrNull<K, V>(this Dictionary<K, V> map, K key) where V : class
     {

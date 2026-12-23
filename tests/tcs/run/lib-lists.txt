@@ -12,6 +12,17 @@ sum of tenths 1
 spread 0 3 1 8
 asked True False 4 2: 3 1 4 0 3 1 0 3 1 4 0 3 1 4
 asked 9 14 6 1 5: 3 1 4 1 5 3 1 4 1 5 3 1 4 1 5 0 3 1 4 1 5 0 3 1 4 1 5 3 1 4 1 5 0 3 1 4 1 5 3 1 4 1 5
+given True 2 0 1
+given 3 2 2
+given False 1 2
+given 1 7 9 8
+given 3 7 9 8
+given 1 2 3, 7 9 8
+given 3 2 1, 7 9 8
+given 3 2, 7 9 8
+given Ann 1
+given Bob not Ann not Bob
+given Ann not Ann not Bob
 remove bca
 insert xzcay
 reals True True 1 -0 NaN

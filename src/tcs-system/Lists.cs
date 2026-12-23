@@ -36,7 +36,12 @@ static partial class Lists
     }
 
     /// `test` に合うものがあるか。
-    public static bool Any<T>(this List<T> list, Func<T, bool> test) => list.IndexOrNull(test) != null;
+    public static bool Any<T>(this List<T> list, Func<T, bool> test)
+    {
+        foreach (var item in list)
+            if (test(item)) return true;
+        return false;
+    }
 
     /// 全部が `test` に合うか。
     /// 空の並びなら `true`。
@@ -60,8 +65,12 @@ static partial class Lists
     /// なければ `null`。
     public static int? IndexOrNull<T>(this List<T> list, Func<T, bool> test)
     {
-        for (var i = 0; i < list.Count; i++)
-            if (test(list[i])) return i;
+        var at = 0;
+        foreach (var item in list)
+        {
+            if (test(item)) return at;
+            at++;
+        }
         return null;
     }
 
@@ -106,10 +115,10 @@ static partial class Lists
 
     /// `key` の小さい順に並べたもの。
     /// `key` が等しいものは、元の順のまま並ぶ。
-    public static List<T> OrderBy<T, K>(this List<T> list, Func<T, K> key) => Merge.Sort(list, list.Select(key), 1);
+    public static List<T> OrderBy<T, K>(this List<T> list, Func<T, K> key) => Merge.Sort(list, key, 1);
     /// `key` の大きい順に並べたもの。
     /// `key` が等しいものは、元の順のまま並ぶ。
-    public static List<T> OrderByDescending<T, K>(this List<T> list, Func<T, K> key) => Merge.Sort(list, list.Select(key), -1);
+    public static List<T> OrderByDescending<T, K>(this List<T> list, Func<T, K> key) => Merge.Sort(list, key, -1);
 
     /// `number` の合計。
     /// 空の並びなら 0。

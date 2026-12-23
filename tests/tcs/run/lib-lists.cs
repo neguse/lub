@@ -18,6 +18,7 @@ static class Program
     {
         Look();
         Ask();
+        Given();
         Change();
         Maybe();
         Sort();
@@ -82,6 +83,61 @@ static class Program
         var sorted = numbers.OrderBy(n => Of(n, asked))[0] + numbers.OrderByDescending(n => Of(n, asked))[0];
         asked.Add(0);
         Console.WriteLine($"asked {count} {sum} {sorted} {Shown(numbers.MinByOrNull(n => Of(n, asked)))} {Shown(numbers.MaxByOrNull(n => Of(n, asked)))}: {Row(asked)}");
+    }
+
+    // What comes out is what the function was asked about, whatever it does to the list.
+    static List<int> numbers = [];
+    static List<Hero> heroes = [];
+
+    static void Given()
+    {
+        numbers = [3, 1, 2];
+        Console.WriteLine($"given {numbers.Any(n => Removed(true))} {numbers.Count} {Shown(numbers.IndexOrNull(n => Removed(true)))} {numbers.Count}");
+        numbers = [3, 1, 2];
+        Console.WriteLine($"given {Shown(numbers.FirstOrNull(n => Removed(true)))} {Shown(numbers.FirstOrNull(n => n == 2 && Removed(true)))} {Row(numbers)}");
+        numbers = [3, 1, 2];
+        Console.WriteLine($"given {numbers.All(n => !Removed(true))} {Row(numbers)}");
+        numbers = [3, 1, 2];
+        Console.WriteLine($"given {Shown(numbers.MinByOrNull(n => Replaced(n)))} {Row(numbers)}");
+        numbers = [3, 1, 2];
+        Console.WriteLine($"given {Shown(numbers.MaxByOrNull(n => Replaced(n)))} {Row(numbers)}");
+        numbers = [3, 1, 2];
+        Console.WriteLine($"given {Row(numbers.OrderBy(n => Replaced(n)))}, {Row(numbers)}");
+        numbers = [3, 1, 2];
+        Console.WriteLine($"given {Row(numbers.OrderByDescending(n => Replaced(n)))}, {Row(numbers)}");
+        numbers = [3, 1, 2];
+        Console.WriteLine($"given {Row(numbers.Where(n => Replaced(n) > 1))}, {Row(numbers)}");
+        heroes = [new Hero { Name = "Ann", Level = 2 }, new Hero { Name = "Bob" }];
+        Console.WriteLine($"given {Name(heroes.FirstOrNull(hero => Dismissed()))} {heroes.Count}");
+        heroes = [new Hero { Name = "Ann", Level = 2 }, new Hero { Name = "Bob" }];
+        Console.WriteLine($"given {Name(heroes.MinByOrNull(hero => Renamed(hero)))} {heroes.Select(hero => hero.Name).Join(" ")}");
+        heroes = [new Hero { Name = "Ann", Level = 2 }, new Hero { Name = "Bob" }];
+        Console.WriteLine($"given {Name(heroes.MaxByOrNull(hero => Renamed(hero)))} {heroes.Select(hero => hero.Name).Join(" ")}");
+    }
+
+    static bool Removed(bool answer)
+    {
+        numbers.RemoveAt(0);
+        return answer;
+    }
+
+    // Another item stands in the place of the one that is asked about, and it has another key.
+    static int Replaced(int n)
+    {
+        if (numbers.IndexOrNull(other => other == n) is { } at) numbers[at] = 10 - n;
+        return n;
+    }
+
+    static bool Dismissed()
+    {
+        heroes.RemoveAt(0);
+        return true;
+    }
+
+    static int Renamed(Hero hero)
+    {
+        if (heroes.IndexOrNull(other => other == hero) is { } at) heroes[at] = new Hero { Name = $"not {hero.Name}" };
+        return hero.Level;
     }
 
     static void Change()

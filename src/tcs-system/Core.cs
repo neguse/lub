@@ -15,23 +15,52 @@ internal static partial class Keys
     public static partial int Order<T>(T a, T b);
 }
 
-// Sorting by keys, keys[i] belonging to list[i]. Items with equal keys stay as they stood.
+// Sorting by keys. Items with equal keys stay as they stood.
 internal static class Merge
 {
     // Sorts the places of the items, so that an item moves only once.
-    public static List<T> Sort<T, K>(List<T> list, List<K> keys, int sign)
+    public static List<T> Sort<T, K>(List<T> list, Func<T, K> key, int sign)
     {
-        List<int> places = [];
-        for (var i = 0; i < list.Count; i++) places.Add(i);
-        var into = Lists.Repeat(0, list.Count);
-        for (var run = 1; run < list.Count; run *= 2)
+        // Those that the keys are of: `key` may put others into the list.
+        List<T> items = [.. list];
+        List<K> keys = [];
+        foreach (var item in items)
         {
-            for (var from = 0; from < list.Count; from += run * 2) Join(places, into, keys, sign, from, run);
+            keys.Add(key(item));
+            if (list.Count != items.Count) throw new Exception("the list grew or shrank while foreach walks it");
+        }
+        var places = Lists.Repeat(0, items.Count);
+        for (var i = 0; i < items.Count; i++) places[i] = i;
+        var into = Lists.Repeat(0, items.Count);
+        for (var run = 1; run < items.Count; run *= 2)
+        {
+            for (var from = 0; from < items.Count; from += run * 2) Join(places, into, keys, sign, from, run);
             var was = places;
             places = into;
             into = was;
         }
-        return places.Select(place => list[place]);
+        Arrange(items, places);
+        return items;
+    }
+
+    // Puts items[places[i]] at i, for each i, along the circles that the places make. All places are used up.
+    static void Arrange<T>(List<T> items, List<int> places)
+    {
+        for (var i = 0; i < places.Count; i++)
+        {
+            if (places[i] == i) continue;
+            var first = items[i];
+            var at = i;
+            while (places[at] != i)
+            {
+                var from = places[at];
+                items[at] = items[from];
+                places[at] = at;
+                at = from;
+            }
+            items[at] = first;
+            places[at] = at;
+        }
     }
 
     // Two runs that are in order, places[from ..] and places[from + run ..], become one at the same place of `into`.
@@ -81,20 +110,27 @@ internal static class Merge
         }
     }
 
-    // The place of the item with the first key in the order, -1 in an empty list. Of equal ones the one that stands first.
-    public static int First<T, K>(List<T> list, Func<T, K> key, int sign)
+    // The item with the first key in the order, of a list that has one. Of equal ones the one that stands first.
+    public static T First<T, K>(List<T> list, Func<T, K> key, int sign)
     {
-        if (list.Count == 0) return -1;
-        var best = 0;
-        var bestKey = key(list[0]);
-        for (var i = 1; i < list.Count; i++)
+        var count = list.Count;
+        var best = list[0];
+        var bestKey = key(best);
+        var at = 1;
+        // The steps of a foreach, which has no place for a first item of its own.
+        while (true)
         {
-            var other = key(list[i]);
-            if (Keys.Order(other, bestKey) * sign >= 0) continue;
-            best = i;
-            bestKey = other;
+            if (list.Count != count) throw new Exception("the list grew or shrank while foreach walks it");
+            if (at == count) return best;
+            var item = list[at];
+            var itemKey = key(item);
+            if (Keys.Order(itemKey, bestKey) * sign < 0)
+            {
+                best = item;
+                bestKey = itemKey;
+            }
+            at++;
         }
-        return best;
     }
 }
 

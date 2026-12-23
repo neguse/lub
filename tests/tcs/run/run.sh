@@ -1,6 +1,6 @@
 #!/bin/bash
 # tests/tcs/run/run.sh [names ...]: each program here (or those named) on .NET, through C and on the tcs VM, which have to say the same. Where
-# there is a .txt beside the program, it is what .NET has to say.
+# there is a .txt beside the program, it is what .NET has to say: in one run, or in all of them where the program says how many it needs.
 #
 # It runs in every way that VARIANTS names, and a warning of the C compiler counts as a failure:
 #   gcc clang                -O2
@@ -71,12 +71,13 @@ names=("$@")
 [ $# -gt 0 ] || for file in "$here"/*.cs; do [[ $file == *.ref.cs ]] || names+=("$(basename "$file" .cs)"); done
 for name in "${names[@]}"; do
   times=$(sed -n 's,^// Runs \([0-9]*\) times\.$,\1,p' "$here/$name.cs")
-  times=${times:-3}
+  # Runs that the program does not count are all the same.
+  if [ -n "$times" ]; then alike=1; else times=3 alike=3; fi
   space=$(sed -n 's,^namespace \([A-Za-z]*\);.*,\1,p' "$here/$name.cs")
   dotnet "$out/dotnet/run.dll" "$space" "$times" >"$out/$name.expected" 2>"$out/$name.expected-stops"
   end=$?
   if [ -f "$here/$name.txt" ]; then
-    for ((i = 0; i < times; i++)); do cat "$here/$name.txt"; done | same - "$out/$name.expected" >"$out/$name.log" || {
+    for ((i = 0; i < alike; i++)); do cat "$here/$name.txt"; done | same - "$out/$name.expected" >"$out/$name.log" || {
       fail "$name: .NET says something else than $name.txt" && head -10 "$out/$name.log"
     }
   fi
