@@ -63,8 +63,8 @@ static class CWriter
                 if (unit.Types.IsLarge(form.Result)) parameters.Add($"{unit.Types.Name(form.Result)} *");
                 foreach (var parameter in form.Parameters) parameters.Add(unit.Types.Handed(parameter));
                 lines.Add($"typedef {unit.Types.Result(form.Result)} (*F{i})({parameters.Join(", ")}); // {unit.Types.InfoOf(type).Name}");
-                foreach (var lambda in unit.Calls.LambdasOf(type))
-                    if (unit.Calls.IsReached(lambda)) lines = [.. lines, .. Func(unit, lambda, type, form)];
+                foreach (var lambda in unit.Calls.LambdasOf(type).Where(lambda => unit.Calls.IsReached(lambda)))
+                    foreach (var line in Func(unit, lambda, type, form)) lines.Add(line);
             }
         }
         return lines;

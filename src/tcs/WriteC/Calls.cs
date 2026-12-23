@@ -43,14 +43,16 @@ class Calls
                     if (!implementers.ContainsKey(one.Interface)) implementers[one.Interface] = [];
                     implementers[one.Interface].Add(new Implementer(new TypeId(i), one.Functions));
                 }
+        Dictionary<TypeId, HashSet<int>> made = [];
         foreach (var function in Module.Functions)
             foreach (var instruction in function.Instructions)
-                if (instruction is NewFuncOp made)
+                if (instruction is NewFuncOp one)
                 {
-                    var type = function.Registers[made.Into].Type;
-                    if (!lambdas.ContainsKey(type)) lambdas[type] = [];
-                    if (!lambdas[type].Contains(made.Function)) lambdas[type].Add(made.Function);
+                    var type = function.Registers[one.Into].Type;
+                    if (!made.ContainsKey(type)) made[type] = [];
+                    made[type].Add(one.Function);
                 }
+        foreach (var (type, functions) in made.Pairs()) lambdas[type] = functions.Items();
     }
 
     List<int> CalledFrom(Routine function)

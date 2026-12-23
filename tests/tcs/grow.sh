@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# tests/tcs/grow.sh [part of a name]: whether a program of twice the size costs tcs and the VM twice the work, for each way in which a program gets big.
+# tests/tcs/grow.sh [part of a name]: whether a program of twice the size costs tcs twice the work, once with a module for the VM and once with C at its
+# end, and the VM that takes the module, for each way in which a program gets big.
 # What takes the square of it is too slow just where a game has much data.
 #
 # Counts the blocks of C that run, so what else runs on the machine makes no difference. The smallest program is so big that the VM leaves out what
@@ -52,15 +53,17 @@ shape() {
       printf '%s\nstatic class Program { static void Main() { Console.WriteLine($"{%s}"); } }\n' "$after" "$prints"
     } >"$out/$name.cs"
     counts+=("$(blocks "$out/tcs" vm "$out/$name.tcsb" "${library[@]}" "$out/$name.cs")" "$(blocks "$out/vm" "$out/$name.tcsb")")
+    counts+=("$(blocks "$out/tcs" c "$out/$name.c" "${library[@]}" "$out/$name.cs")")
   done
   # From 2000 to 4000 it is twice what it is from 1000 to 2000; the square would make it four times.
   # Less than 20 million blocks take some milliseconds: so it is with the walks of the VM over a function, which have a limit (MOST_BITS)
   awk -v name="$name" -v counts="${counts[*]}" 'BEGIN {
     split(counts, n, " ")
-    for (i = 1; i <= 2; i++) {
-      first = n[2 + i] - n[i]; second = n[4 + i] - n[2 + i]; by = second / (first > 0 ? first : 1)
+    split("tcs vm|the VM|tcs c", what, "|")
+    for (i = 1; i <= 3; i++) {
+      first = n[3 + i] - n[i]; second = n[6 + i] - n[3 + i]; by = second / (first > 0 ? first : 1)
       bad = by > 2.6 && second > 20000000
-      printf "%-18s %-4s %11d blocks for the last 2000, %4.2f times as many as for the 1000 before%s\n", name, i == 1 ? "tcs" : "VM", second, by, bad ? "  <-- too many" : ""
+      printf "%-18s %-6s %11d blocks for the last 2000, %4.2f times as many as for the 1000 before%s\n", name, what[i], second, by, bad ? "  <-- too many" : ""
       any = any || bad
     }
     exit any }' || failed=1

@@ -88,7 +88,12 @@ class CUnit
         var bytes = text.Utf8();
         var head = $"static const struct {{ TcsBlock block; int32_t count; char bytes[{bytes.Count + 1}]; }} t{number} = {{TCS_CONSTANT_BLOCK, {bytes.Count},";
         if (bytes.Count <= CText.MostInQuotes) StringLines.Add($"{head} {CText.Quoted(text)}}};");
-        else StringLines = [.. StringLines, $"{head} {{", .. CText.EachByte(bytes), "}};"];
+        else
+        {
+            StringLines.Add($"{head} {{");
+            foreach (var line in CText.EachByte(bytes)) StringLines.Add(line);
+            StringLines.Add("}};");
+        }
         return $"TCS_CONSTANT_STRING(t{number})";
     }
 
