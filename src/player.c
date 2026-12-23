@@ -35,10 +35,11 @@ struct Player {
   TcsGame game;
   int32_t reloads, restarts;
   uint64_t restart_for; // when the change came that asks for a restart, or 0
+  char *restart_why;    // why the state can not go on with it, or NULL
   BuildError *errors;
   int32_t error_count;
   Text error_text;
-  TcsNote *notes; // of the last reload
+  TcsNote *notes; // of the last reload or restart
   int32_t note_count;
   ReloadEnd end;     // of the last update or restart
   ReloadEnd trouble; // why there is no newer program, or RELOAD_NONE
@@ -271,16 +272,19 @@ static void forget_notes(Player *p) {
   p->note_count = 0;
 }
 
-// They are the heap's, which has others after an App.Load.
-static void keep_notes(Player *p) {
+static void keep_notes(Player *p, const TcsNote *notes, int32_t count) {
   forget_notes(p);
-  int32_t count;
-  const TcsNote *notes = p->program->ops->notes(p->heap, &count);
   p->notes = (TcsNote *)calloc((size_t)count + 1, sizeof(TcsNote));
   for (int32_t i = 0; p->notes && i < count; i++)
     p->notes[p->note_count++] =
         (TcsNote){SDL_strdup(notes[i].path), notes[i].more,
                   SDL_strdup(notes[i].declared), SDL_strdup(notes[i].text)};
+}
+
+static void forget_restart(Player *p) {
+  p->restart_for = 0;
+  SDL_free(p->restart_why);
+  p->restart_why = NULL;
 }
 
 // Why find_game finds none. NULL without memory.
@@ -323,7 +327,9 @@ bool player_take(Player *p, Program *program, const char *changed,
     SDL_Log("lub: %s: %s starts again, because its state can not go on: %s",
             changed, p->title, tcs_why(p->heap));
     p->app->restart_requested = true;
+    forget_restart(p);
     p->restart_for = began;
+    p->restart_why = SDL_strdup(tcs_why(p->heap));
     return true;
   }
   program_drop(p->program);
@@ -332,7 +338,10 @@ bool player_take(Player *p, Program *program, const char *changed,
   p->reloads++;
   p->end = RELOAD_APPLIED;
   game_host_reloaded(p->app);
-  keep_notes(p);
+  // They are the heap's, which has others after an App.Load
+  int32_t count;
+  const TcsNote *notes = program->ops->notes(p->heap, &count);
+  keep_notes(p, notes, count);
   Text lines = {0};
   for (int32_t i = 0; i < p->note_count; i++)
     add_text(&lines, "\n%s", p->notes[i].text);
@@ -369,6 +378,7 @@ void player_free(Player *p) {
   forget_errors(p);
   free(p->error_text.text);
   forget_notes(p);
+  forget_restart(p);
   free(p);
 }
 
@@ -391,11 +401,13 @@ void player_restart(Player *p) {
     player_refuse(p, RELOAD_FAILED,
                   &(BuildError){"", 0, 0, why ? why : "out of memory"}, 1);
     free(why);
-    p->restart_for = 0;
+    forget_restart(p);
     return;
   }
   bool is_first = !p->heap;
   p->end = start(p, game) ? RELOAD_RESTARTED : RELOAD_FAILED;
+  keep_notes(p, &(TcsNote){.path = "", .declared = "", .text = p->restart_why},
+             p->restart_why != NULL);
   if (!is_first && p->end == RELOAD_RESTARTED) {
     p->restarts++;
     if (p->restart_for)
@@ -404,7 +416,7 @@ void player_restart(Player *p) {
     else
       SDL_Log("lub: restarted");
   }
-  p->restart_for = 0;
+  forget_restart(p);
 }
 
 TcsHeap *player_heap(const Player *p) { return p->is_running ? p->heap : NULL; }

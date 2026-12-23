@@ -16,3 +16,5 @@ class ReloadNotesTarget
 enum Mood { Calm, Angry }
 
 class Hat { public int Size = 1; }
+
+static class Rules { public static bool IsOver = false; }

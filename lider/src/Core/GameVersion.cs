@@ -28,8 +28,6 @@ class GameVersion
     public bool Running = false;
     int reloads = 0;
     int restarts = 0;
-    // Whether it is to start over because the user wants it (Restart)
-    bool restartAsked = false;
     List<BuildError> errors = [];
 
     // Declares its app and its picture of w x h pixels for this frame (without a project, only the picture)
@@ -97,13 +95,11 @@ class GameVersion
         var status = Status();
         var change = new Change { Started = status.Running && !Running, Restarted = status.Restarts != restarts };
         change.Reloaded = change.Restarted || status.Reloads != reloads;
-        if (change.Reloaded && !change.Restarted)
+        if (change.Reloaded)
             change.Notes = status.ReloadNotes;
-        // Out of a running game, and not asked for: the state could not go on with what was saved. Only the log has the reason
-        if (change.Restarted && Running && !restartAsked)
-            change.Notes = [new ReloadNote("", 0, "", "状態を引き継げない変更なので、ゲームは最初からやり直しました (理由は log にあります)")];
+        // There is one only when the state could not go on with what was saved
         if (change.Restarted)
-            restartAsked = false;
+            change.Notes = [.. change.Notes.Select(note => note with { Text = $"ゲームは最初からやり直しました: {note.Text}" })];
         if (!Same(status.BuildErrors, errors))
             change.Errors = status.BuildErrors;
         // The frames from before the start are another run
@@ -129,10 +125,8 @@ class GameVersion
     // Starts the game over (from Init, with the next Step)
     public void Restart()
     {
-        if (Ref is not { } app)
-            return;
-        App.Restart(app);
-        restartAsked = true;
+        if (Ref is { } app)
+            App.Restart(app);
     }
 
     // Writes text to the value at path (Inspect's Path). null if done, else why not, and the value stays.

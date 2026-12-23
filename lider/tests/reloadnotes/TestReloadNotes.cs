@@ -1,7 +1,7 @@
 // What a reload did to values appears at the bottom edge of the window that shows their declaration.
 //   - The changed initial value of a field, which the objects do not take: "Shift+F5 で作り直すと入る"
 //   - The values that the game could not keep, in the words of lub (AppStatus.ReloadNotes). While no window shows the declaration, the focused one tells them, with the file
-//   - That the game started over, because its state could not go on. Not when the user made it start over (Shift+F5)
+//   - Why the game started over with what was saved. Not when the user (Shift+F5) or the game itself made it start over
 // They disappear when the next reload is applied.
 // The window rewrites and saves game/Target.cs (part of the game build lider opens), so this goes through lub's watch and tcs.
 // The rewrite happens after the game starts running.
@@ -103,7 +103,7 @@ class TestReloadNotes : IGame
         else if (stage == 6)
         {
             Test.Check(lider.Restarts() == 1, $"the game started over {lider.Restarts()} times");
-            Test.Check(shown.Count == 1 && shown[0].Contains("最初からやり直しました"), $"a game that started over: the window shows {shown.Join(", ")}");
+            Test.Check(shown.Count == 1 && shown[0].Contains("最初からやり直しました: ") && shown[0].Contains("Hat.Height is new"), $"a game that started over: the window shows {shown.Join(", ")}");
             reloads = lider.Reloads();
             lider.Press(Key.F5, KeyMods.Shift);
             stage++;
@@ -112,6 +112,11 @@ class TestReloadNotes : IGame
         else if (stage == 7)
         {
             Test.Check(lider.Restarts() == 2 && shown.Count == 0, $"started over {lider.Restarts()} times, by Shift+F5: the window shows {shown.Join(", ")}");
+            Save("bool IsOver", "false", "true");
+        }
+        else if (stage == 8 && lider.Restarts() > 2)
+        {
+            Test.Check(shown.Count == 0, $"started over by itself: the window shows {shown.Join(", ")}");
             Test.Pass();
         }
     }

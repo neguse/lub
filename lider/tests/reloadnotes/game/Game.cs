@@ -13,5 +13,7 @@ class Game : IGame
     public void Frame(float dt)
     {
         Twice = Target.Twice();
+        if (Rules.IsOver)
+            App.Restart(App.Self);
     }
 }
