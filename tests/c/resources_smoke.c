@@ -2,6 +2,7 @@
 // entries and shrinks on sweep. A handle stays the same for the lifetime of its
 // entry, becomes stale after sweep, and wraps back to 1 past the int32 limit,
 // skipping live values.
+// The table of what version numbers stand for (src/versions.c).
 #include "backend.h"
 #include "resources.h"
 #include <stdint.h>
@@ -42,7 +43,8 @@ static ResEntry *declare(ResTable *t, const char *fmt, int a, int b,
 static void test_churn(void) {
   ResTable t;
   int32_t counter = 0;
-  res_table_init(&t, &counter);
+  Versions versions = {0};
+  res_table_init(&t, &counter, &versions);
   ResEntry *keep[KEEP];
   int32_t keep_handle[KEEP];
   int32_t first_round[PER_ROUND];
@@ -84,7 +86,8 @@ static void test_partial_sweep(void) {
   enum { N = 5000 };
   ResTable t;
   int32_t counter = 0;
-  res_table_init(&t, &counter);
+  Versions versions = {0};
+  res_table_init(&t, &counter, &versions);
   ResEntry *entries[N];
   int32_t handles[N];
   for (int i = 0; i < N; ++i) {
@@ -120,7 +123,8 @@ static void test_partial_sweep(void) {
 static void test_wrap(void) {
   ResTable t;
   int32_t counter = 0;
-  res_table_init(&t, &counter);
+  Versions versions = {0};
+  res_table_init(&t, &counter, &versions);
   ResEntry *a = declare(&t, "wrap_%d%d", 0, 0, 0);
   ResEntry *b = declare(&t, "wrap_%d%d", 1, 0, 0);
   CHECK(a->handle == 1 && b->handle == 2);
@@ -142,8 +146,9 @@ static void test_wrap(void) {
 static void test_shared_counter(void) {
   ResTable a, b;
   int32_t counter = 0;
-  res_table_init(&a, &counter);
-  res_table_init(&b, &counter);
+  Versions versions = {0};
+  res_table_init(&a, &counter, &versions);
+  res_table_init(&b, &counter, &versions);
   ResEntry *x = declare(&a, "shared_%d%d", 0, 0, 0);
   ResEntry *y = declare(&b, "shared_%d%d", 0, 0, 0);
   ResEntry *z = declare(&a, "shared_%d%d", 1, 0, 0);
@@ -155,7 +160,105 @@ static void test_shared_counter(void) {
   res_table_shutdown(&b);
 }
 
+static uint32_t next_random(uint32_t below) {
+  static uint32_t seed = 1;
+  seed = seed * 1664525u + 1013904223u;
+  return (seed >> 8) % below;
+}
+
+// What the test knows of one key: the contents that are there, whether a number
+// that is not of a file was given, and the last one of those with the contents
+// it stands for (0: none), now and in each copy.
+#define COPIES 3
+typedef struct Known {
+  uint64_t held;
+  bool stands;
+  struct {
+    int64_t number;
+    uint64_t contents;
+  } means[1 + COPIES];
+} Known;
+
+static uint64_t known_meaning(const Known *k, int64_t number) {
+  if (number < 0 && number != VERSION_EMPTY)
+    return UINT64_MAX + (uint64_t)number; // as many as there are files
+  return k->means[0].number == number ? k->means[0].contents : 0;
+}
+
+// Numbers are given, dropped, copied and set back at random. The table tells
+// the same of them as a list with a place for every key, and does not grow
+// beyond what the live ones need.
+static void test_versions(void) {
+  enum { KEYS = 400, STEPS = 400000 };
+  static Known known[KEYS];
+  static Version version[KEYS];
+  Versions all = {0}, copies[COPIES] = {{0}};
+  uint64_t last = 0;
+  for (int step = 0; step < STEPS; ++step) {
+    // Few keys at first, then all of them
+    int i = (int)next_random(step < STEPS / 2 ? 20 : KEYS);
+    Known *k = &known[i];
+    if (version[i].key == 0) {
+      char key[32];
+      snprintf(key, sizeof key, "%d", i);
+      version[i].key = version_key(VERSION_RESOURCE, key);
+    }
+    uint32_t number = next_random(8);
+    int64_t given = number == 0   ? VERSION_EMPTY
+                    : number <= 2 ? -(int64_t)number
+                                  : (int64_t)number - 3;
+    uint32_t what = next_random(1000);
+    int copy = (int)next_random(COPIES);
+    if (what < 700) {
+      uint64_t meaning = known_meaning(k, given);
+      bool there = k->held != 0 && k->held == meaning;
+      CHECK(version_is(&all, &version[i], given) == there);
+      if (!there) {
+        version_give(&all, &version[i], given);
+        CHECK(version_is(&all, &version[i], given));
+        if (meaning == 0) {
+          meaning = ++last;
+          k->stands = true;
+          k->means[0].number = given;
+          k->means[0].contents = meaning;
+        }
+        k->held = meaning;
+      }
+    } else if (what < 980) {
+      version_drop(&all, &version[i]);
+      version[i] = (Version){0};
+      k->held = 0;
+      k->stands = false;
+      k->means[0].contents = 0;
+    } else if (what < 990) {
+      versions_copy(&copies[copy], &all);
+      for (int n = 0; n < KEYS; ++n)
+        known[n].means[1 + copy] = known[n].means[0];
+    } else {
+      bool begins = what == 990;
+      versions_set_back(&all, begins ? &(Versions){0} : &copies[copy]);
+      for (int n = 0; n < KEYS; ++n) {
+        if (!known[n].stands)
+          continue;
+        known[n].means[0] = known[n].means[1 + copy];
+        if (begins)
+          known[n].means[0].contents = 0;
+      }
+    }
+  }
+  CHECK(all.space <= KEYS * 4);
+  for (int i = 0; i < KEYS; ++i)
+    version_drop(&all, &version[i]);
+  CHECK(all.count == 0);
+  for (uint32_t i = 0; i < all.space; ++i)
+    CHECK(all.all[i].key == 0);
+  versions_free(&all);
+  for (int i = 0; i < COPIES; ++i)
+    versions_free(&copies[i]);
+}
+
 int main(void) {
+  test_versions();
   test_churn();
   test_partial_sweep();
   test_wrap();

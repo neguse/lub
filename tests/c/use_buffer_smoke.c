@@ -131,7 +131,7 @@ int main(void) {
   app.resource_frame = 1;
   app.declare_epoch = 1;
   int32_t handle_counter = 0;
-  res_table_init(&app.res, &handle_counter);
+  res_table_init(&app.res, &handle_counter, &app.versions);
 
   const RenderBackend *saved_backend = g_backend;
   g_backend = &fake_backend;

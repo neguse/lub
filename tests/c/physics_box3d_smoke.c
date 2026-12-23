@@ -1893,7 +1893,7 @@ static float on_mix_that_steps_an_app(void *user, LubMaterialValue a,
 
 static void test_app_in_app(void) {
   LubContext *outer = ctx;
-  phys3d_state_init(&g_other.phys3);
+  phys3d_state_init(&g_other.phys3, &g_other.versions);
   ctx = lub_api_ctx(&g_other);
   Asked inner = {.world = new_world(v3(0, -10, 0)), .value = 0.5f};
   ctx = outer;
@@ -2261,7 +2261,7 @@ int main(void) {
       {"mistakes", test_mistakes},
       {"digest", test_digest},
   };
-  phys3d_state_init(&g_app.phys3);
+  phys3d_state_init(&g_app.phys3, &g_app.versions);
   ctx = lub_api_ctx(&g_app);
   for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); ++i) {
     g_test = tests[i].name;

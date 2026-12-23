@@ -299,6 +299,7 @@ set(LUB_SOURCES
   src/gpu_stats.c
   src/gpu_time.c
   src/resources.c
+  src/versions.c
   src/physics_box2d.c
   src/physics_box3d.c
   src/shader.cpp
@@ -776,6 +777,7 @@ if(NOT LUB_WASM)
   add_executable(lub_physics_box2d_smoke
     tests/c/physics_box2d_smoke.c
     src/physics_box2d.c
+    src/versions.c
     src/api_core.c
     src/digest.c
   )
@@ -791,6 +793,7 @@ if(NOT LUB_WASM)
   add_executable(lub_physics_box3d_smoke
     tests/c/physics_box3d_smoke.c
     src/physics_box3d.c
+    src/versions.c
     src/api_core.c
     src/digest.c
   )
@@ -825,6 +828,7 @@ if(NOT LUB_WASM)
   add_executable(lub_resources_smoke
     tests/c/resources_smoke.c
     src/resources.c
+    src/versions.c
   )
   target_include_directories(lub_resources_smoke PRIVATE src include)
 

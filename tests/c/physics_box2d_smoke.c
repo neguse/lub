@@ -2274,7 +2274,7 @@ static float steps_an_app(void *user, LubMaterialValue a, LubMaterialValue b) {
 
 static void test_app_in_app(void) {
   section = "an app that is stepped from a function of Step";
-  phys2d_state_init(&other.phys);
+  phys2d_state_init(&other.phys, &other.versions);
   Asked inner = {.friction_answer = 1};
   LubBodyRef2d a = {0}, b = {0};
   for (int frame = 0; frame < 30; ++frame) {
@@ -2495,7 +2495,7 @@ static void test_mistakes(void) {
 
 int main(void) {
   ctx = lub_api_ctx(&app);
-  phys2d_state_init(&app.phys);
+  phys2d_state_init(&app.phys, &app.versions);
   test_fall_and_rest();
   test_body_remake();
   test_applied_body_values();

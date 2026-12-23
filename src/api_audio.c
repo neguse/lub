@@ -18,8 +18,7 @@ static AudioState *audio_lazy(App *app) {
 typedef struct AudioSndEntry {
   char key[AUDIO_KEY_MAX];
   int32_t snd;
-  // As those of ResEntry
-  int64_t version, given_epoch;
+  Version version;
   int64_t last_seen_frame;
 } AudioSndEntry;
 
@@ -58,13 +57,6 @@ static void snd_release(App *app, struct AudioSnds *s, int32_t snd) {
     audio_snd_retire(app->audio, snd);
 }
 
-void api_audio_forget_versions(App *app, int64_t after) {
-  struct AudioSnds *s = app->audio_snds;
-  for (int i = 0; s && i < s->n; ++i)
-    if (s->e[i].given_epoch > after && res_version_is_counted(s->e[i].version))
-      s->e[i].version = RES_VERSION_NONE;
-}
-
 LubStatus lub_audio_keep_sound(LubContext *ctx, LubStr key, int32_t version,
                                LubSoundRef *out) {
   App *app = lub_api_app(ctx);
@@ -73,7 +65,7 @@ LubStatus lub_audio_keep_sound(LubContext *ctx, LubStr key, int32_t version,
     return LUB_ERROR;
   struct AudioSnds *s = snds_lazy(app);
   AudioSndEntry *e = s ? snd_entry_find(s, key) : NULL;
-  if (!e || e->version != version)
+  if (!e || !version_is(&app->versions, &e->version, version))
     return LUB_NONE;
   e->last_seen_frame = app->resource_frame;
   out->id = e->snd;
@@ -127,15 +119,15 @@ LubStatus lub_audio_use_sound(LubContext *ctx, LubStr key,
                              "number of channels or rate)");
   if (!e) {
     e = &s->e[s->n++];
+    *e = (AudioSndEntry){.snd = id};
     memcpy(e->key, kbuf, sizeof(kbuf));
-    e->snd = id;
+    e->version.key = version_key(VERSION_SOUND, kbuf);
   } else if (e->snd != id) {
     int32_t old = e->snd;
     e->snd = id;
     snd_release(app, s, old);
   }
-  e->version = version;
-  e->given_epoch = (int64_t)app->declare_epoch;
+  version_give(&app->versions, &e->version, version);
   e->last_seen_frame = app->resource_frame;
   out->id = id;
   return LUB_OK;
@@ -150,6 +142,7 @@ void api_audio_frame_end(App *app) {
   for (int i = 0; i < s->n;) {
     if (cf - s->e[i].last_seen_frame > thr) {
       int32_t snd = s->e[i].snd;
+      version_drop(&app->versions, &s->e[i].version);
       s->e[i] = s->e[s->n - 1];
       s->n--;
       snd_release(app, s, snd);

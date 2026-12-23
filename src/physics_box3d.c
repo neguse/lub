@@ -53,10 +53,7 @@ typedef struct Phys3dShape {
   // Box3D sorts the triangles of a mesh and the parts of a compound. For the
   // number of one there, this is its number in the list of the game.
   int32_t *places;
-  // The App.declare_epoch in which the game gave the list that it is made of
-  // under a version that it counts, 0 for one of Io and for a form without a
-  // list (see app_forget_versions)
-  int64_t counted_epoch;
+  Version version; // of the list that it is made of
 } Phys3dShape;
 
 typedef struct Phys3dBody {
@@ -673,6 +670,7 @@ static void destroy_shape(Phys3dEntry **at) {
   Phys3dShape *s = (Phys3dShape *)*at;
   Phys3dState *state = s->body->world->state;
   unmake_shape(s);
+  version_drop(state->versions, &s->version);
   text_free(s->options.tag);
   text_free(s->options.material_name);
   entry_free(state, at);
@@ -742,9 +740,10 @@ static void world_free(Phys3dEntry **at) {
   entry_free(w->state, at);
 }
 
-void phys3d_state_init(Phys3dState *state) {
+void phys3d_state_init(Phys3dState *state, Versions *versions) {
   memset(state, 0, sizeof(*state));
   phys_handles_init(&state->handles);
+  state->versions = versions;
 }
 
 void phys3d_state_shutdown(Phys3dState *state) {
@@ -756,21 +755,6 @@ void phys3d_state_shutdown(Phys3dState *state) {
   }
   phys_handles_free(&state->handles);
   memset(state, 0, sizeof(*state));
-}
-
-static void forget_versions(Phys3dBody *b, int64_t after) {
-  for (uint32_t i = 0; i < SHAPE_BUCKETS; ++i)
-    for (Phys3dEntry *e = b->shapes[i]; e; e = e->next)
-      if (((Phys3dShape *)e)->counted_epoch > after)
-        e->made = 0;
-}
-
-void phys3d_state_forget_versions(Phys3dState *state, int64_t after) {
-  for (uint32_t i = 0; i < PHYS3D_WORLD_BUCKETS; ++i)
-    for (Phys3dEntry *w = state->worlds[i]; w; w = w->next)
-      for (uint32_t k = 0; k < BODY_BUCKETS; ++k)
-        for (Phys3dEntry *b = ((Phys3dWorld *)w)->bodies[k]; b; b = b->next)
-          forget_versions((Phys3dBody *)b, after);
 }
 
 // ------------------------------------------------------------------ refs
@@ -1082,7 +1066,8 @@ static uint64_t hash_shape(const LubShape3d *form, const LubShapeOptions *o) {
   return h;
 }
 
-// Whether the form has a list, of which hash_shape takes only the Version.
+// Whether the form is made of a list, of which hash_shape takes only the
+// Version.
 static bool has_list(const LubShape3d *form) {
   return form->which == LUB_SHAPE3D_HULL_SHAPE3D ||
          form->which == LUB_SHAPE3D_MESH_SHAPE3D ||
@@ -1440,13 +1425,17 @@ LubStatus lub_phys3d_shape(LubContext *ctx, LubBodyRef3d body, LubStr key,
 
   Phys3dShape *s = entry_find(b->shapes, SHAPE_BUCKETS, name);
   uint64_t made = hash_shape(form, options);
-  if (!s || s->entry.made != made) {
+  if (!s || s->entry.made != made ||
+      (has_list(form) &&
+       !version_is(&app->versions, &s->version, options->version))) {
     if (s) {
       unmake_shape(s);
     } else {
       s = entry_add(b->world->state, b->shapes, SHAPE_BUCKETS, name, sizeof(*s),
                     PHYS_HANDLE_SHAPE);
       s->body = b;
+      uint64_t of = version_key(VERSION_PHYS3D, b->world->entry.key);
+      s->version.key = version_key(version_key(of, b->entry.key), name);
     }
     wrong = make_shape(s, form, options);
     if (wrong) {
@@ -1454,10 +1443,8 @@ LubStatus lub_phys3d_shape(LubContext *ctx, LubBodyRef3d body, LubStr key,
       return fail_key(app, fn, name, wrong);
     }
     s->entry.made = made;
-    s->counted_epoch =
-        has_list(form) && res_version_is_counted(options->version)
-            ? (int64_t)app->declare_epoch
-            : 0;
+    if (has_list(form))
+      version_give(&app->versions, &s->version, options->version);
   } else {
     apply_shape(s, options);
   }

@@ -1,6 +1,6 @@
 // The numbers that a game counts go back with its variables: App.Restart begins them anew, and App.Load sets them to those of the saved state.
 // The same number comes again for other contents then, and what the game draws has to be what it declares, not what the GPU got under that number before.
-// What stays is what was given before the state was saved, and what has a number of Io, which is made from the contents.
+// What stays is what the number stood for when the state was saved, if it is still there, and what has a number of Io, which is made from the contents.
 // TestAppVersionsChild is asked for a picture by the mouse. It draws what its resources hold and which of them were still there (Keep*), and the opener reads that back.
 // The physics compares only the Version of a form that is made of a list, so the child also looks where its floors are, whose height is the number of the picture.
 using Lub;
@@ -151,7 +151,7 @@ class TestAppVersionsChild : IGame
 }
 
 // Before is what the opener does with the app before the Step, Ask says whether to fill the empty resources and which pair of them ("late" is the one that
-// comes into use after the state is saved), and Held names what has to be there: "filled", and the numbers of which it kept all three.
+// comes into use after the state is saved), and Held names what has to be there: "filled", and the numbers under which it kept all three.
 record struct TestAppVersionsStep(string App, string Before, int Picture, string Ask, string Held);
 
 class TestAppVersions : IGame
@@ -168,14 +168,25 @@ class TestAppVersions : IGame
         new TestAppVersionsStep("a", "save", 3, "", "steady file"),
         // Number 2 comes again, for another picture
         new TestAppVersionsStep("a", "load", 4, "", "steady file"),
+        new TestAppVersionsStep("a", "", 4, "fill", "filled counted steady file"),
         new TestAppVersionsStep("a", "", 4, "fill late", "filled counted steady file"),
         // What the game draws and writes itself is no part of a state
-        new TestAppVersionsStep("a", "load", 2, "late", "filled steady file"),
+        new TestAppVersionsStep("a", "load", 2, "", "filled steady file"),
+        // The same state again and again, as a game that is stopped has it: nothing has to be given a second time
+        new TestAppVersionsStep("a", "load", 2, "", "filled counted steady file"),
+        // The game of the state has never had these
+        new TestAppVersionsStep("a", "load", 2, "late", "counted steady file"),
         new TestAppVersionsStep("b", "", 5, "", ""),
         new TestAppVersionsStep("b", "", 5, "", "counted steady file"),
         // Both have a picture 1, and only the state of a counts now
         new TestAppVersionsStep("b", "load", 2, "", "file"),
-        new TestAppVersionsStep("b", "", 2, "", "counted steady file"),
+        new TestAppVersionsStep("b", "load", 2, "", "counted steady file"),
+        // A state of the game before the restart
+        new TestAppVersionsStep("b", "save", 3, "", "steady file"),
+        new TestAppVersionsStep("b", "restart", 3, "", "counted steady file"),
+        new TestAppVersionsStep("b", "", 6, "", "file"),
+        new TestAppVersionsStep("b", "load", 2, "", "file"),
+        new TestAppVersionsStep("b", "load", 2, "", "counted steady file"),
     ];
 
     int frame = 0;

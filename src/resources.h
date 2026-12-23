@@ -1,6 +1,7 @@
 #pragma once
 #include "enums.h"
 #include "shader.h"
+#include "versions.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -8,18 +9,6 @@
 typedef enum { RES_NONE = 0, RES_BUFFER, RES_TEXTURE, RES_SHADER } ResKind;
 
 #define RES_BUCKETS 256
-
-// The version of contents is the number that the game gave them, an int32, or
-// one of these: nothing has a number, and Use*Empty made them.
-#define RES_VERSION_NONE INT64_MIN
-#define RES_VERSION_EMPTY (INT64_MIN + 1)
-
-// The numbers below 0 are the ones that Io makes from the contents of a file:
-// one of them stands for the same contents always. The others are counted by
-// the game, in variables that a restart and App.Load set back.
-static inline bool res_version_is_counted(int64_t version) {
-  return version >= 0 || version < INT32_MIN;
-}
 
 typedef struct ResEntry {
   char *key; // strdup'd
@@ -29,14 +18,10 @@ typedef struct ResEntry {
   // entry is removed by sweep. A 1-based serial number; when it reaches the
   // int32 maximum, it wraps back to 1, skipping live values.
   int32_t handle;
-  int64_t version;
-  // The App.declare_epoch in which the game gave the contents, 0 when it gave
-  // none (Use*Empty)
-  int64_t given_epoch;
+  Version version; // none of a shader: its text says what it is
   int64_t last_seen_frame;
-  // The App.declare_epoch of the last declaration, and the version at that
-  // time, which differs from version when the declaration failed. A shader has
-  // no version: its text says what it is.
+  // The App.declare_epoch of the last declaration, and the number that it was
+  // given, for a second one in the same frame.
   uint64_t declared_epoch;
   int64_t declared_version;
   union {
@@ -100,6 +85,7 @@ typedef struct ResTable {
   int32_t handle_count;
   // Location of the last issued handle (the counter of res_table_init)
   int32_t *next_handle;
+  Versions *versions;
   ResSwept swept[RES_SWEPT_KEEP];
   int32_t swept_next;
 } ResTable;
@@ -107,7 +93,8 @@ typedef struct ResTable {
 // Handle serial numbers come from counter (counter must outlive the table).
 // Tables that share a counter never have overlapping handles, so passing a
 // handle of another table never points to a different entry.
-void res_table_init(ResTable *t, int32_t *counter);
+// versions has what the numbers of the entries stand for.
+void res_table_init(ResTable *t, int32_t *counter, Versions *versions);
 void res_table_shutdown(ResTable *t);
 
 ResEntry *res_table_get(ResTable *t, const char *key);
@@ -116,8 +103,6 @@ ResEntry *res_table_get_by_handle(ResTable *t, int32_t handle);
 const ResSwept *res_table_find_swept(const ResTable *t, int32_t handle);
 ResEntry *res_table_get_or_create(ResTable *t, const char *key, ResKind kind);
 void res_table_touch(ResEntry *e, int64_t frame_index);
-// See app_forget_versions
-void res_table_forget_versions(ResTable *t, int64_t after);
 
 // Callback invoked just before a RES_SHADER entry is destroyed, so the caller
 // (typically app.c) can invalidate pipelines that hold the now-stale handle.

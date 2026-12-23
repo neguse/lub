@@ -16,12 +16,13 @@ static uint32_t hash_str(const char *s) {
   return h;
 }
 
-void res_table_init(ResTable *t, int32_t *counter) {
+void res_table_init(ResTable *t, int32_t *counter, Versions *versions) {
   memset(t, 0, sizeof(*t));
   t->next_handle = counter;
+  t->versions = versions;
 }
 
-static void res_entry_release(ResEntry *e) {
+static void res_entry_release(ResTable *t, ResEntry *e) {
   switch (e->kind) {
   case RES_BUFFER:
     if (e->u.buf.h)
@@ -43,6 +44,7 @@ static void res_entry_release(ResEntry *e) {
   default:
     break;
   }
+  version_drop(t->versions, &e->version);
   free(e->key);
   free(e);
 }
@@ -77,7 +79,7 @@ void res_table_shutdown(ResTable *t) {
     ResEntry *e = t->buckets[i];
     while (e) {
       ResEntry *n = e->next;
-      res_entry_release(e);
+      res_entry_release(t, e);
       e = n;
     }
     t->buckets[i] = NULL;
@@ -209,7 +211,7 @@ ResEntry *res_table_get_or_create(ResTable *t, const char *key, ResKind kind) {
     return NULL;
   }
   e->kind = kind;
-  e->version = RES_VERSION_NONE;
+  e->version.key = version_key(VERSION_RESOURCE, key);
   e->last_seen_frame = -1;
   if (!res_table_assign_handle(t, e)) {
     free(e->key);
@@ -223,13 +225,6 @@ ResEntry *res_table_get_or_create(ResTable *t, const char *key, ResKind kind) {
 
 void res_table_touch(ResEntry *e, int64_t frame_index) {
   e->last_seen_frame = frame_index;
-}
-
-void res_table_forget_versions(ResTable *t, int64_t after) {
-  for (int i = 0; i < RES_BUCKETS; ++i)
-    for (ResEntry *e = t->buckets[i]; e; e = e->next)
-      if (e->given_epoch > after && res_version_is_counted(e->version))
-        e->version = RES_VERSION_NONE;
 }
 
 void res_table_sweep(ResTable *t, int64_t current_frame,
@@ -254,7 +249,7 @@ void res_table_sweep(ResTable *t, int64_t current_frame,
         *prev = next;
         res_table_note_swept(t, e, current_frame - e->last_seen_frame);
         handle_remove(t, e);
-        res_entry_release(e);
+        res_entry_release(t, e);
       } else {
         prev = &e->next;
       }

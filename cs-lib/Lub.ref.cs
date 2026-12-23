@@ -220,7 +220,8 @@ static partial class App
     /// 控えを書いた後にコードを変えた app にも、同じゲームを開いた別の app にも読み込める。
     /// 型や変数が変わっていれば、hot reload と同じ決まりで値を引き継ぐ。
     /// 物理の world、音、file は読み込む前のまま。
-    /// ゲームが数える version で宣言した資源と音と、列で渡す物理の形は、次に宣言したときに中身を渡し直す。控えを書いた app に読み込んだときは、控えを書いた後に宣言したものだけ。
+    /// ゲームが数える version は、控えを書いたときの中身をまた指す。その中身がもう残っていない資源と音と、列で渡す物理の形は、次に宣言したときに中身を渡し直す。
+    /// 控えを書いたときに無かった空の資源 (`UseTextureEmpty` など) は、次に宣言したときに中身 0 で作り直す。
     /// 資源の ref は控えを書いた app のもので、別の app に読み込むと、宣言し直すまで使えない。
     /// まだ `Step` していない app は、build して `Init` を呼んでから読み込む。
     /// 読み込めたら null。読み込めなければ理由で、app の状態は変わらない。
@@ -421,8 +422,9 @@ record struct PickHit(int Draw, List<PickCaller> Callers);
 /// 資源は毎 frame key で宣言し、宣言が途切れると破棄される (`ConfigOptions.ResourceSweepAfterFrames`)。
 /// buffer と texture の version は中身の番号で、同じ番号は同じ中身という約束。
 /// 前と同じ version なら data を読まず、違えば作り直す。
-/// ゲームが数える version は、0 から上にする。`App.Restart` と `App.Load` は変数を前に戻し、同じ番号がまたほかの中身に付くので、lub は前の番号を忘れ、次の宣言で data を読む。
-/// `Io` と `Png` の Version は中身から決まる負の番号で、忘れない。
+/// ゲームが数える version は、0 から上にする。
+/// どの番号がどの中身を指すかは、変数と一緒に戻る。`App.Restart` の後はどの番号も新しい中身を指し、`App.Load` の後は控えを書いたときの中身を指す。その中身が残っていなければ、次の宣言で data を読む。
+/// `Io` と `Png` の Version は中身から決まる負の番号で、いつも同じ中身を指す。
 /// shader に番号は無く、ソースが前と違えば作り直す。
 /// data を作るのが重いときは、`KeepBuffer` と `KeepTexture` で前のものが残っているかを先に見る。
 /// 同じ key の buffer を同じ frame に違う version で、または shader を違うソースで宣言すると error。

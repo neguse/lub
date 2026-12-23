@@ -46,9 +46,7 @@ typedef struct PhysShape {
   b2ChainId chain;
   bool point_materials; // chain: made with a material for each point
   bool sensor_events;   // chain: what its segments have
-  // chain: the App.declare_epoch in which the game gave the points under a
-  // version that it counts, 0 for one of Io (see app_forget_versions)
-  int64_t counted_epoch;
+  Version version;      // chain: of the points
   char *tag;
   char *material_name;
 } PhysShape;
@@ -325,9 +323,11 @@ static void clear_events(PhysWorld *w) {
 
 // Only the entry: what it stood for in Box2D is gone already.
 static void shape_free(PhysShape *s) {
+  PhysState *state = s->body->world->state;
+  version_drop(state->versions, &s->version);
   SDL_free(s->tag);
   SDL_free(s->material_name);
-  entry_free(s->body->world->state, &s->entry);
+  entry_free(state, &s->entry);
 }
 
 static void unmake_shape(PhysShape *s) {
@@ -426,9 +426,10 @@ static void world_free(PhysWorld *w) {
   entry_free(w->state, &w->entry);
 }
 
-void phys2d_state_init(PhysState *state) {
+void phys2d_state_init(PhysState *state, Versions *versions) {
   memset(state, 0, sizeof(*state));
   phys_handles_init(&state->handles);
+  state->versions = versions;
 }
 
 void phys2d_state_shutdown(PhysState *state) {
@@ -441,21 +442,6 @@ void phys2d_state_shutdown(PhysState *state) {
   }
   phys_handles_free(&state->handles);
   memset(state, 0, sizeof(*state));
-}
-
-static void forget_versions(PhysBody *b, int64_t after) {
-  for (uint32_t i = 0; i < CHAIN_BUCKETS; ++i)
-    for (PhysEntry *e = b->chains[i]; e; e = e->next)
-      if (((PhysShape *)e)->counted_epoch > after)
-        e->made = 0;
-}
-
-void phys2d_state_forget_versions(PhysState *state, int64_t after) {
-  for (uint32_t i = 0; i < PHYS2D_WORLD_BUCKETS; ++i)
-    for (PhysEntry *w = state->worlds[i]; w; w = w->next)
-      for (uint32_t k = 0; k < BODY_BUCKETS; ++k)
-        for (PhysEntry *b = ((PhysWorld *)w)->bodies[k]; b; b = b->next)
-          forget_versions((PhysBody *)b, after);
 }
 
 // ---------------------------------------------------------------- checks
@@ -1112,7 +1098,8 @@ LubStatus lub_phys2d_chain(LubContext *ctx, LubBodyRef2d body, LubStr key,
 
   PhysShape *c = entry_find(b->chains, CHAIN_BUCKETS, name);
   uint64_t made = hash_chain(options);
-  if (!c || c->entry.made != made) {
+  if (!c || c->entry.made != made ||
+      !version_is(&app->versions, &c->version, options->version)) {
     b2Vec2 *own_points;
     b2SurfaceMaterial *materials;
     if (!read_chain(app, fn, points, points_count, options, &own_points,
@@ -1124,12 +1111,12 @@ LubStatus lub_phys2d_chain(LubContext *ctx, LubBodyRef2d body, LubStr key,
       c = entry_add(b->world->state, b->chains, CHAIN_BUCKETS, name,
                     sizeof(PhysShape), PHYS_HANDLE_CHAIN);
       c->body = b;
+      uint64_t of = version_key(VERSION_PHYS2D, b->world->entry.key);
+      c->version.key = version_key(version_key(of, b->entry.key), name);
     }
     make_chain(c, own_points, points_count, materials, options);
     c->entry.made = made;
-    c->counted_epoch = res_version_is_counted(options->version)
-                           ? (int64_t)app->declare_epoch
-                           : 0;
+    version_give(&app->versions, &c->version, options->version);
   }
   apply_chain(c, options);
   c->entry.seen = b->world->generation;

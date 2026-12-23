@@ -145,7 +145,7 @@ bool app_init(App *app, Process *proc) {
   pass_state_init(&app->pass);
   pass_state_set_app(&app->pass, app);
   profile_state_init(&app->profile);
-  res_table_init(&app->res, &proc->res_next_handle);
+  res_table_init(&app->res, &proc->res_next_handle, &app->versions);
   pipeline_cache_init(&app->pip_cache);
   app->declare_epoch = 1;
   app_begin(app);
@@ -160,9 +160,9 @@ void app_begin(App *app) {
   app->resource_sweep_after_frames = 120;
   app->readback_fixed_latency = app->proc->readback_fixed_latency;
   phys2d_state_shutdown(&app->phys);
-  phys2d_state_init(&app->phys);
+  phys2d_state_init(&app->phys, &app->versions);
   phys3d_state_shutdown(&app->phys3);
-  phys3d_state_init(&app->phys3);
+  phys3d_state_init(&app->phys3, &app->versions);
   api_app_shutdown(app);
   // Answers to questions of the game that was here before
   api_gfx_drop_reads(app);
@@ -172,14 +172,7 @@ void app_begin(App *app) {
   if (app->audio)
     audio_master_volume(app->audio, 1.0f);
   api_input_release_mouse(app);
-  app_forget_versions(app, -1);
-}
-
-void app_forget_versions(App *app, int64_t after) {
-  res_table_forget_versions(&app->res, after);
-  api_audio_forget_versions(app, after);
-  phys2d_state_forget_versions(&app->phys, after);
-  phys3d_state_forget_versions(&app->phys3, after);
+  versions_set_back(&app->versions, &(Versions){0});
 }
 
 bool app_backend_init(App *app) {
@@ -426,4 +419,5 @@ void app_shutdown(App *app) {
   phys3d_state_shutdown(&app->phys3);
   phys2d_state_shutdown(&app->phys);
   res_table_shutdown(&app->res);
+  versions_free(&app->versions);
 }

@@ -40,10 +40,9 @@ typedef struct OpenApp {
 typedef struct StateSlot {
   int32_t slot;
   // What App.Save has written, of the player of the opener (NULL if none), and
-  // of which app (OpenApp.id) behind which of its frames (App.declare_epoch)
+  // what the version numbers of the app stood for then
   void *state;
-  int32_t saved_id;
-  int64_t saved_epoch;
+  Versions versions;
   // Input written by StepInput.Keep (NULL if none)
   InputState *input;
   LubInputEvent *events;
@@ -292,6 +291,7 @@ static StateSlot *state_get(struct OpenApps *s, int32_t slot) {
 static void state_free(App *app, StateSlot *st) {
   if (st->state)
     app->host.apps->drop(st->state);
+  versions_free(&st->versions);
   free(st->input);
   free(st->events);
 }
@@ -487,8 +487,7 @@ LubStatus lub_app_save(LubContext *ctx, LubAppRef ref, int32_t slot,
       if (st->state)
         app->host.apps->drop(st->state);
       st->state = state;
-      st->saved_id = o->id;
-      st->saved_epoch = (int64_t)o->app->declare_epoch;
+      versions_copy(&st->versions, &o->app->versions);
       return LUB_NONE;
     }
   }
@@ -509,7 +508,7 @@ LubStatus lub_app_load(LubContext *ctx, LubAppRef ref, int32_t slot,
   } else {
     open_app_update(app, o);
     if (app->host.apps->load(o->player, st->state, error, sizeof(error))) {
-      app_forget_versions(o->app, st->saved_id == o->id ? st->saved_epoch : 0);
+      versions_set_back(&o->app->versions, &st->versions);
       return LUB_NONE;
     }
   }
