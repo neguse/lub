@@ -174,6 +174,42 @@ class TestPhysicsBox2dPhase2 : IGame
             Check.Fail("queued velocity command applied before step");
             return;
         }
+        if (sawSensor && sawBodyMove && checkedQueries)
+        {
+            var before = Named(mover, "capsule");
+            Phys2d.Shape(mover, "capsule", new CapsuleShape2d(new Vec2(-0.15f, 0), new Vec2(0.15f, 0), 0.1f), new ShapeOptions
+            {
+                Density = 1.25f,
+                Friction = 0.25f,
+                Restitution = 0.4f,
+                MaterialName = "runtime",
+                MaterialId = 11,
+                Filter = new CollisionFilter(0x20, 0x20),
+            });
+            Check.That(Named(mover, "capsule") == before, "other options made another shape");
+            var runtimeInfo = Phys2d.ShapeInfo(before);
+            if (runtimeInfo.View.MaterialName != "runtime"
+                || runtimeInfo.View.MaterialId != 11
+                || !Near(runtimeInfo.Friction, 0.25f)
+                || !Near(runtimeInfo.Restitution, 0.4f)
+                || !Near(runtimeInfo.Density, 1.25f))
+            {
+                Check.Fail("the new material options of a shape did not round-trip");
+                return;
+            }
+            if (runtimeInfo.Filter != new CollisionFilter(0x20, 0x20))
+            {
+                Check.Fail("the new filter options of a shape did not round-trip");
+                return;
+            }
+            if (runtimeInfo.ContactEvents || runtimeInfo.HitEvents || runtimeInfo.SensorEvents || runtimeInfo.PreSolve)
+            {
+                Check.Fail("the new event options of a shape did not round-trip");
+                return;
+            }
+            Check.Pass();
+            return;
+        }
         Phys2d.Step(world, 1.0f / 60.0f);
         var floorShape = Named(ground, "floor");
         var sensorShape = Named(sensor, "zone");
@@ -357,42 +393,6 @@ class TestPhysicsBox2dPhase2 : IGame
 
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.02f, 0.02f, 0.025f) });
         Gfx.EndPass();
-
-        if (sawSensor && sawBodyMove && checkedQueries)
-        {
-            Phys2d.Shape(mover, "capsule", new CapsuleShape2d(new Vec2(-0.15f, 0), new Vec2(0.15f, 0), 0.1f), new ShapeOptions
-            {
-                Density = 1.25f,
-                Friction = 0.25f,
-                Restitution = 0.4f,
-                MaterialName = "runtime",
-                MaterialId = 11,
-                Filter = new CollisionFilter(0x20, 0x20),
-            });
-            Check.That(Named(mover, "capsule") == moverShape, "other options made another shape");
-            var runtimeInfo = Phys2d.ShapeInfo(moverShape);
-            if (runtimeInfo.View.MaterialName != "runtime"
-                || runtimeInfo.View.MaterialId != 11
-                || !Near(runtimeInfo.Friction, 0.25f)
-                || !Near(runtimeInfo.Restitution, 0.4f)
-                || !Near(runtimeInfo.Density, 1.25f))
-            {
-                Check.Fail("the new material options of a shape did not round-trip");
-                return;
-            }
-            if (runtimeInfo.Filter != new CollisionFilter(0x20, 0x20))
-            {
-                Check.Fail("the new filter options of a shape did not round-trip");
-                return;
-            }
-            if (runtimeInfo.ContactEvents || runtimeInfo.HitEvents || runtimeInfo.SensorEvents || runtimeInfo.PreSolve)
-            {
-                Check.Fail("the new event options of a shape did not round-trip");
-                return;
-            }
-            Check.Pass();
-            return;
-        }
 
         if (frame > 120)
         {

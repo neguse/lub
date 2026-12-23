@@ -1368,7 +1368,7 @@ class WorldOptions2d
     public bool Sleep = true;
     /// 速い body が薄い static の shape をすり抜けないようにする。
     public bool Continuous = true;
-    /// Hit の event を出す、ぶつかる速さ (m/s)。
+    /// Hit の event を出す、ぶつかる速さ (m/s、0 以上)。
     public float HitEventThreshold = 1;
 }
 
@@ -1458,7 +1458,7 @@ class ChainOptions2d
 }
 
 /// 2 つの取り付け位置の間の長さを決める。
-/// Spring は Length に寄せるばね、Limit は長さの範囲、Motor は伸び縮みの速さ。
+/// Spring は Length に寄せるばね、Limit は長さの範囲 (0 以上)、Motor は伸び縮みの速さ。
 /// どれも無ければ、Length のままの棒になる。
 class DistanceJoint2d
 {
@@ -1502,7 +1502,7 @@ class PrismaticJoint2d
 
 /// 取り付け位置のまわりに回る。
 /// 角度は RestAngle からのラジアン。
-/// Spring は TargetAngle へ寄せるばね、Limit は回れる範囲。
+/// Spring は TargetAngle へ寄せるばね、Limit は回れる範囲。どの角度も -π から π。
 class RevoluteJoint2d
 {
     public JointSpring? Spring = null;
@@ -1668,10 +1668,10 @@ static partial class Phys2d
     /// body を宣言する。
     public static partial BodyRef2d Body(WorldRef2d world, string key, BodyOptions2d options);
 
-    /// body に shape を付ける。
+    /// body に shape を付ける。毎 frame、body の後に宣言する。
     public static partial void Shape(BodyRef2d body, string key, Shape2d form, ShapeOptions options);
 
-    /// body に、点をつないだ片面の線を付ける。
+    /// body に、点をつないだ片面の線を付ける。毎 frame、body の後に宣言する。
     /// 点は 4 つ以上で、進む向きの右側が表になる。
     public static partial void Chain(BodyRef2d body, string key, List<Vec2> points, ChainOptions2d options);
 
@@ -1897,7 +1897,7 @@ class WorldOptions3d
     public bool Sleep = true;
     /// 速い body が薄い static の shape をすり抜けないようにする。
     public bool Continuous = true;
-    /// Hit の event を出す、ぶつかる速さ (m/s)。
+    /// Hit の event を出す、ぶつかる速さ (m/s、0 以上)。
     public float HitEventThreshold = 1;
 }
 
@@ -2038,7 +2038,7 @@ union Shape3d(SphereShape3d, BoxShape3d, CapsuleShape3d, CylinderShape3d, ConeSh
     HeightFieldShape3d, CompoundShape3d);
 
 /// 2 つの取り付け位置の間の長さを決める。
-/// Spring は Length に寄せるばね、Limit は長さの範囲、Motor は伸び縮みの速さ。
+/// Spring は Length に寄せるばね、Limit は長さの範囲 (0 以上)、Motor は伸び縮みの速さ。
 /// どれも無ければ、Length のままの棒になる。
 class DistanceJoint3d
 {
@@ -2091,7 +2091,7 @@ class PrismaticJoint3d
 
 /// Axis のまわりに回る。
 /// 角度は RestRotation からのラジアン。
-/// Spring は TargetAngle へ寄せるばね、Limit は回れる範囲。
+/// Spring は TargetAngle へ寄せるばね、Limit は回れる範囲。どの角度も -π から π。
 class RevoluteJoint3d
 {
     /// A から見た向き。
@@ -2114,7 +2114,7 @@ class SphericalJoint3d
     /// 軸が傾ける角度の上限 (ラジアン)。
     /// null なら、いくらでも傾く。
     public float? ConeLimit = null;
-    /// 軸のまわりにねじれる範囲 (ラジアン)。
+    /// 軸のまわりにねじれる範囲 (ラジアン、-π から π)。
     public JointLimit? TwistLimit = null;
     /// 保つ回る速さ。A から見た軸での値。
     public Vec3 MotorVelocity = new Vec3(0, 0, 0);
@@ -2288,7 +2288,7 @@ static partial class Phys3d
     /// body を宣言する。
     public static partial BodyRef3d Body(WorldRef3d world, string key, BodyOptions3d options);
 
-    /// body に shape を付ける。
+    /// body に shape を付ける。毎 frame、body の後に宣言する。
     public static partial void Shape(BodyRef3d body, string key, Shape3d form, ShapeOptions options);
 
     /// 2 つの body をつなぐ。

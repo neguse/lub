@@ -5666,13 +5666,13 @@
                   "name": "Shape",
                   "kind": "method",
                   "signature": "static void Shape(BodyRef2d body, string key, Shape2d form, ShapeOptions options)",
-                  "doc": "body に shape を付ける。"
+                  "doc": "body に shape を付ける。毎 frame、body の後に宣言する。"
                 },
                 {
                   "name": "Chain",
                   "kind": "method",
                   "signature": "static void Chain(BodyRef2d body, string key, List<Vec2> points, ChainOptions2d options)",
-                  "doc": "body に、点をつないだ片面の線を付ける。\n点は 4 つ以上で、進む向きの右側が表になる。"
+                  "doc": "body に、点をつないだ片面の線を付ける。毎 frame、body の後に宣言する。\n点は 4 つ以上で、進む向きの右側が表になる。"
                 },
                 {
                   "name": "Joint",
@@ -6772,7 +6772,7 @@
                   "name": "HitEventThreshold",
                   "kind": "field",
                   "signature": "float HitEventThreshold = 1",
-                  "doc": "Hit の event を出す、ぶつかる速さ (m/s)。"
+                  "doc": "Hit の event を出す、ぶつかる速さ (m/s、0 以上)。"
                 }
               ]
             },
@@ -7114,7 +7114,7 @@
               "name": "DistanceJoint2d",
               "module": "Lub.Phys2d",
               "file": "cs-lib/Lub.ref.cs#L1463",
-              "doc": "2 つの取り付け位置の間の長さを決める。\nSpring は Length に寄せるばね、Limit は長さの範囲、Motor は伸び縮みの速さ。\nどれも無ければ、Length のままの棒になる。",
+              "doc": "2 つの取り付け位置の間の長さを決める。\nSpring は Length に寄せるばね、Limit は長さの範囲 (0 以上)、Motor は伸び縮みの速さ。\nどれも無ければ、Length のままの棒になる。",
               "members": [
                 {
                   "name": "Length",
@@ -7255,7 +7255,7 @@
               "name": "RevoluteJoint2d",
               "module": "Lub.Phys2d",
               "file": "cs-lib/Lub.ref.cs#L1506",
-              "doc": "取り付け位置のまわりに回る。\n角度は RestAngle からのラジアン。\nSpring は TargetAngle へ寄せるばね、Limit は回れる範囲。",
+              "doc": "取り付け位置のまわりに回る。\n角度は RestAngle からのラジアン。\nSpring は TargetAngle へ寄せるばね、Limit は回れる範囲。どの角度も -π から π。",
               "members": [
                 {
                   "name": "Spring",
@@ -8351,7 +8351,7 @@
                   "name": "Shape",
                   "kind": "method",
                   "signature": "static void Shape(BodyRef3d body, string key, Shape3d form, ShapeOptions options)",
-                  "doc": "body に shape を付ける。"
+                  "doc": "body に shape を付ける。毎 frame、body の後に宣言する。"
                 },
                 {
                   "name": "Joint",
@@ -8915,7 +8915,7 @@
                   "name": "HitEventThreshold",
                   "kind": "field",
                   "signature": "float HitEventThreshold = 1",
-                  "doc": "Hit の event を出す、ぶつかる速さ (m/s)。"
+                  "doc": "Hit の event を出す、ぶつかる速さ (m/s、0 以上)。"
                 }
               ]
             },
@@ -9427,7 +9427,7 @@
               "name": "DistanceJoint3d",
               "module": "Lub.Phys3d",
               "file": "cs-lib/Lub.ref.cs#L2043",
-              "doc": "2 つの取り付け位置の間の長さを決める。\nSpring は Length に寄せるばね、Limit は長さの範囲、Motor は伸び縮みの速さ。\nどれも無ければ、Length のままの棒になる。",
+              "doc": "2 つの取り付け位置の間の長さを決める。\nSpring は Length に寄せるばね、Limit は長さの範囲 (0 以上)、Motor は伸び縮みの速さ。\nどれも無ければ、Length のままの棒になる。",
               "members": [
                 {
                   "name": "Length",
@@ -9596,7 +9596,7 @@
               "name": "RevoluteJoint3d",
               "module": "Lub.Phys3d",
               "file": "cs-lib/Lub.ref.cs#L2095",
-              "doc": "Axis のまわりに回る。\n角度は RestRotation からのラジアン。\nSpring は TargetAngle へ寄せるばね、Limit は回れる範囲。",
+              "doc": "Axis のまわりに回る。\n角度は RestRotation からのラジアン。\nSpring は TargetAngle へ寄せるばね、Limit は回れる範囲。どの角度も -π から π。",
               "members": [
                 {
                   "name": "Axis",
@@ -9666,7 +9666,7 @@
                   "name": "TwistLimit",
                   "kind": "field",
                   "signature": "JointLimit? TwistLimit = null",
-                  "doc": "軸のまわりにねじれる範囲 (ラジアン)。"
+                  "doc": "軸のまわりにねじれる範囲 (ラジアン、-π から π)。"
                 },
                 {
                   "name": "MotorVelocity",
