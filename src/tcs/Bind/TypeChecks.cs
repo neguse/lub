@@ -98,7 +98,7 @@ class TypeChecks
     static string? Ask(Contents contents, TypeId type)
     {
         var table = contents.Table;
-        if (table.IsTooLong(type)) return $"no {table.Show(type)}: it would have more than {TypeTable.MostInName} types in its name, or types more than {TypeTable.DeepestInName} deep in each other";
+        if (table.IsTooLong(type)) return table.WhyTooLong(type);
         var kind = contents.ContainerOf(type);
         if (kind == ContainerKind.Dictionary || kind == ContainerKind.HashSet)
             if (contents.NoAnswer(Ability.Same, contents.ArgumentsOf(type)[0]) is { } why) return $"no {table.Show(type)}: {why}";

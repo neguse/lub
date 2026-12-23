@@ -365,6 +365,24 @@ interface IStep<T> { void Go(IStep<List<T>> next); } //! end
 class Step<T> : IStep<T> { public void Go(IStep<List<T>> next) { } }
 interface IWay<T> { void Go(List<IWay<Pair<T>>> all); } //! end
 record struct Pair<T>(T One, int Two);
+//---- the same in steps that are each too long for a name
+class Eight<A, B, C, D, E, F, G, H> { }
+static class Deep
+{
+    static Eight<T, T, T, T, T, T, T, T> Up<T>(T one) => new Eight<T, T, T, T, T, T, T, T> { };
+    public static Eight<Eight<T, T, T, T, T, T, T, T>, T, T, T, T, T, T, T> Far<T>(T one) => Deep.Turn(Up(Up(Up(Up(one)))), one);
+    static Eight<Eight<T, T, T, T, T, T, T, T>, T, T, T, T, T, T, T> Turn<A, T>(A far, T one) => new Eight<Eight<T, T, T, T, T, T, T, T>, T, T, T, T, T, T, T> { };
+    static int Count<T>(T one, int depth) => depth == 0 ? 0 : Count(Up(Up(Up(Up(one)))), depth - 1); //! end
+    static int First<T>(T one, int depth) => Second(Up(Up(Up(Up((one, one))))), depth); //! end
+    static int Second<T>(T one, int depth) => depth == 0 ? 0 : First(one, depth - 1);
+    public static Step<Eight<T, T, T, T, T, T, T, T>> Next<T>(T one) => new Step<Eight<T, T, T, T, T, T, T, T>> { One = Up(one) }; //! end
+}
+interface IStep { void Go(); }
+class Step<T> : IStep
+{
+    public required T One;
+    public void Go() { _ = Deep.Next(Deep.Far(Deep.Far(Deep.Far(Deep.Far(One))))); } //! end //! end
+}
 //---- types with names of eight times the length in each step, and too long in the last
 class Eight<A, B, C, D, E, F, G, H> { }
 class C1<T> { public C2<Eight<T, T, T, T, T, T, T, T>>? Next = null; }
@@ -401,6 +419,63 @@ static class Pairs
     static int F3<T>(int x) => F4<(T A, T B, T C, T D, T E, T F, T G, T H)>(x);
     static int F4<T>(int x) => F5<(T A, T B, T C, T D, T E, T F, T G, T H)>(x);
     static int F5<T>(int x) => x;
+}
+//---- the longest name there may be, in a list. A HashSet has a Dictionary<T, bool> in it, with one more
+class P<A, B> { }
+static class Steps
+{
+    static int Good(int x) => D1<int>(x);
+    static int D1<T>(int x) => D2<P<P<P<T, T>, P<T, T>>, P<P<T, T>, P<T, T>>>>(x);
+    static int D2<T>(int x) => D3<P<P<P<T, T>, P<T, T>>, P<P<T, T>, P<T, T>>>>(x);
+    static int D3<T>(int x) => D4<P<P<P<T, T>, P<T, T>>, P<P<T, T>, P<T, T>>>>(x);
+    static int D4<T>(int x) => D5<P<P<T, T>, P<T, T>>>(x);
+    static int D5<T>(int x)
+    {
+        List<T> all = [];
+        return all.Count;
+    }
+}
+static class Sets
+{
+    static int Bad(int x) => D1<int>(x); //! no Dictionary<...>: it would have more than 4096 types in its name
+    static int D1<T>(int x) => D2<P<P<P<T, T>, P<T, T>>, P<P<T, T>, P<T, T>>>>(x);
+    static int D2<T>(int x) => D3<P<P<P<T, T>, P<T, T>>, P<P<T, T>, P<T, T>>>>(x);
+    static int D3<T>(int x) => D4<P<P<P<T, T>, P<T, T>>, P<P<T, T>, P<T, T>>>>(x);
+    static int D4<T>(int x) => D5<P<P<T, T>, P<T, T>>>(x);
+    static int D5<T>(int x)
+    {
+        HashSet<T> all = [];
+        return x;
+    }
+}
+//---- a type with too long a name becomes no other type, also in a method that nobody calls
+class Eight<A, B, C, D, E, F, G, H> { }
+interface IShape { }
+union Either(int, string);
+static class Steps
+{
+    static Eight<T, T, T, T, T, T, T, T> Up<T>(T one) => new Eight<T, T, T, T, T, T, T, T> { };
+    static int Take(int number) => number;
+    static int Get<T>(T one, bool isLate, List<int> numbers)
+    {
+        var long4 = Up(Up(Up(Up(one))));
+        var long5 = Up(long4);
+        long5 = isLate ? Up(long4) : long5;
+        long5 = long4; //! no Eight<...>: it would have more than 4096 types in its name
+        int number = long5; //! this is an Eight<...>, not an int
+        string? name = long5; //! this is an Eight<...>, not a string?
+        IShape shape = long5; //! this is an Eight<...>, not an IShape
+        Either either = long5; //! this is an Eight<...>, not an Either
+        if (long5) return 1; //! this is an Eight<...>, not a bool
+        long5 = 1; //! this is an int, not an Eight<...>
+        numbers.Add(long5); //! this is an Eight<...>, not an int
+        numbers = [long5]; //! this is an Eight<...>, not an int
+        var found = Take(long5); //! this is an Eight<...>, not an int
+        var pair = (1L, long5);
+        pair = (2, long5);
+        (long A, int B) other = pair; //! no (...): it would have more than 4096 types in its name
+        return long5; //! this is an Eight<...>, not an int
+    }
 }
 //---- types as deep in a name as in a file, and one deeper. A ? is no type of its own there
 static class Steps

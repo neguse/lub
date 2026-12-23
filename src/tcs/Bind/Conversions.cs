@@ -12,16 +12,17 @@ static class Conversions
     public static bool CanChange(Contents contents, TypeId from, TypeId to)
     {
         var table = contents.Table;
-        if (from == to || IsWrong(table, from) || IsWrong(table, to)) return true;
+        // What is wrong with an unknown one is said elsewhere, and nothing about what it becomes.
+        if (from == to || from == TypeTable.Unknown || to == TypeTable.Unknown) return true;
         if (Numbers.KindOf(from) is { } narrow && Numbers.KindOf(to) is { } wide) return narrow < wide;
         if (table.InMaybe(to) is { } inside) return CanChange(contents, from, inside);
-        if (table.Of(to) is Tuple wanted) return table.Of(from) is Tuple given && CanChangeAll(contents, given.Types, wanted.Types);
+        if (table.Of(to) is Tuple wanted) return table.Of(from) is Tuple given && !AreTooLong(table, from, to) && CanChangeAll(contents, given.Types, wanted.Types);
         if (contents.CasesOf(to) is { } cases) return cases.Contains(from);
         return contents.IsInterface(to) && contents.InterfacesOf(from) is { } interfaces && interfaces.Contains(to);
     }
 
-    // What is wrong with it is said elsewhere, and nothing about what it becomes.
-    static bool IsWrong(TypeTable table, TypeId type) => type == TypeTable.Unknown || table.IsTooLong(type);
+    // Going through them part by part would have no end.
+    static bool AreTooLong(TypeTable table, TypeId one, TypeId other) => table.IsTooLong(one) || table.IsTooLong(other);
 
     static bool CanChangeAll(Contents contents, List<TypeId> from, List<TypeId> to)
     {
@@ -35,7 +36,7 @@ static class Conversions
     public static Expression Change(BodyReader body, Place at, Expression code, TypeId from, TypeId to)
     {
         var contents = body.Contents;
-        if (from == to || IsWrong(contents.Table, from) || IsWrong(contents.Table, to)) return code;
+        if (from == to || from == TypeTable.Unknown || to == TypeTable.Unknown) return code;
         if (Numbers.KindOf(from) is { } narrow && Numbers.KindOf(to) is { } wide) return new Convert(narrow, wide, code);
         if (contents.Table.InMaybe(to) is { } inside) return new NewCase(1, Change(body, at, code, from, inside), to);
         if (contents.Table.Of(to) is Tuple wanted && contents.Table.Of(from) is Tuple given) return ChangeTuple(body, at, code, given.Types, wanted.Types, to);
@@ -158,6 +159,8 @@ static class Conversions
         var table = body.Table();
         var given = table.Show(from);
         var wanted = table.Show(to);
+        // Of the name of such a type too little is shown to say what is different.
+        if (AreTooLong(table, from, to) && (given == wanted || table.Of(from) is Tuple && table.Of(to) is Tuple)) return table.WhyTooLong(table.IsTooLong(from) ? from : to);
         if (table.InMaybe(from) is { } inside && CanChange(body.Contents, inside, to)) return $"this is {Words.A(given)} and may be null; take the {table.Show(inside)} out with `is {{ }} x` or ??";
         if (Numbers.KindOf(from) != null && Numbers.KindOf(to) != null) return $"{Words.A(given)} does not become {Words.A(wanted)} by itself; write ({wanted}) in front";
         if (table.InList(from) is { } some && table.InList(to) is { } other && CanChange(body.Contents, some, other)) return $"{Words.A(given)} is no {wanted}; write [.. xs] for a new list of these items";

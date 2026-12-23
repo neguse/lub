@@ -30,7 +30,7 @@ class TypeTable
     public const int DeepestInName = 200;
 
     List<Structure> structures = [];
-    List<bool> opens = [];
+    List<List<int>> variables = []; // see VariablesIn
     List<NameSize> sizes = [];
     Dictionary<TypeKey, TypeId> numbers = [];
     // Lists of types as numbers, so that a key needs no list in it.
@@ -74,11 +74,13 @@ class TypeTable
 
     public Structure Of(TypeId type) => structures[type.Number];
 
-    // Whether a T stands in it.
-    public bool IsOpen(TypeId type) => opens[type.Number];
+    // The T's that stand in it, each once, by their Index.
+    public List<int> VariablesIn(TypeId type) => variables[type.Number];
+    public bool IsOpen(TypeId type) => VariablesIn(type).Count > 0;
 
     // Whether its name is too long for a type, which TypeChecks says where one is used. Whoever goes through all that stands in a type asks this first.
     public bool IsTooLong(TypeId type) => sizes[type.Number].Count > MostInName || sizes[type.Number].Depth > DeepestInName;
+    public string WhyTooLong(TypeId type) => $"no {Show(type)}: it would have more than {MostInName} types in its name, or types more than {DeepestInName} deep in each other";
 
     // How many there are. Their numbers are those below it.
     public int Count() => structures.Count;
@@ -141,23 +143,24 @@ class TypeTable
 
     TypeId Add(Structure structure)
     {
-        var isOpen = structure is Variable;
+        List<int> open = structure is Variable own ? [own.Index] : [];
         var count = 0;
         var depth = 0;
-        foreach (var part in PartsOf(structure))
+        foreach (var part in NamedIn(structure))
         {
-            isOpen = isOpen || IsOpen(part);
+            open = open.Count == 0 ? VariablesIn(part) : [.. open, .. VariablesIn(part).Where(variable => !open.Contains(variable))];
             count = Math.Min(count + sizes[part.Number].Count, MostInName);
             depth = Math.Max(depth, sizes[part.Number].Depth);
         }
         structures.Add(structure);
-        opens.Add(isOpen);
+        variables.Add(open);
         // A ? is no type of its own.
         sizes.Add(structure is Maybe x ? sizes[x.Of.Number] : new NameSize(count + 1, depth + 1));
         return new TypeId(structures.Count - 1);
     }
 
-    static List<TypeId> PartsOf(Structure structure) => structure switch
+    // The types that stand in the name of one.
+    public static List<TypeId> NamedIn(Structure structure) => structure switch
     {
         Declared x => x.Arguments,
         Maybe x => [x.Of],

@@ -40,10 +40,10 @@ class Growth
         var from = firstOfType[type.Number.Number];
         var at = Names.HeadingOf(Declared.Names.DeclarationOf(type.Sources[0])).Name.At;
         if (type.Maker is { } maker) AddPiece(from, maker, at);
-        foreach (var held in TypesIn(type.Content)) AddTypes(from, held, at);
+        AddTypes(from, TypesIn(type.Content), at);
         // What a class does for an interface may run as soon as there is an object.
         if (type.Interfaces.Count == 0) return;
-        foreach (var one in type.Interfaces) AddTypes(from, one, at);
+        AddTypes(from, type.Interfaces, at);
         foreach (var method in type.Methods)
             for (var i = 0; i < head.Variables.Count; i++) edges[from + i].Add(firstOfMethod[method.Number.Number] + i);
     }
@@ -75,65 +75,31 @@ class Growth
         foreach (var use in written.Uses)
             if (use.Target is Method method)
                 for (var i = 0; i < use.Arguments.Count; i++) AddInto(from, use.Arguments[i], firstOfMethod[method.Number.Number] + i, reading.Placed(use.At));
-        foreach (var type in OpenTypes.In(Declared.Table, written)) AddTypes(from, type, name);
+        AddTypes(from, OpenTypes.In(Declared.Table, written), name);
     }
 
-    // For every type with arguments in here.
-    void AddTypes(int from, TypeId type, Place at)
+    // For every type with arguments in the names of these. Each is looked at once: there can be far fewer of them than places where they stand.
+    void AddTypes(int from, List<TypeId> types, Place at)
     {
-        var table = Declared.Table;
-        if (!table.IsOpen(type) || table.IsTooLong(type)) return;
-        switch (table.Of(type))
+        HashSet<TypeId> seen = [];
+        List<TypeId> all = [.. types];
+        for (var i = 0; i < all.Count; i++)
         {
-            case Declared x:
-                for (var i = 0; i < x.Arguments.Count; i++)
-                {
-                    AddInto(from, x.Arguments[i], firstOfType[x.Type.Number] + i, at);
-                    AddTypes(from, x.Arguments[i], at);
-                }
-                break;
-            case Maybe x: AddTypes(from, x.Of, at); break;
-            case Tuple x:
-                foreach (var part in x.Types) AddTypes(from, part, at);
-                break;
-            case Callable x:
-                foreach (var parameter in x.Parameters) AddTypes(from, parameter, at);
-                AddTypes(from, x.Result, at);
-                break;
-            case Variable or Plain or Missing: break;
+            if (!Declared.Table.IsOpen(all[i]) || seen.Contains(all[i])) continue;
+            seen.Add(all[i]);
+            var structure = Declared.Table.Of(all[i]);
+            foreach (var named in TypeTable.NamedIn(structure)) all.Add(named);
+            if (structure is Declared x)
+                for (var j = 0; j < x.Arguments.Count; j++) AddInto(from, x.Arguments[j], firstOfType[x.Type.Number] + j, at);
         }
     }
 
     void AddInto(int from, TypeId type, int to, Place at)
     {
-        List<int> found = [];
-        AddVariables(found, type);
-        foreach (var variable in found)
+        foreach (var variable in Declared.Table.VariablesIn(type))
         {
             edges[from + variable].Add(to);
             if (Declared.Table.Of(type) is not Variable) growing.Add(new GrowingEdge(from + variable, to, at));
-        }
-    }
-
-    void AddVariables(List<int> found, TypeId type)
-    {
-        var table = Declared.Table;
-        if (!table.IsOpen(type) || table.IsTooLong(type)) return;
-        switch (table.Of(type))
-        {
-            case Variable x: found.Add(x.Index); break;
-            case Declared x:
-                foreach (var argument in x.Arguments) AddVariables(found, argument);
-                break;
-            case Maybe x: AddVariables(found, x.Of); break;
-            case Tuple x:
-                foreach (var part in x.Types) AddVariables(found, part);
-                break;
-            case Callable x:
-                foreach (var parameter in x.Parameters) AddVariables(found, parameter);
-                AddVariables(found, x.Result);
-                break;
-            case Plain or Missing: break;
         }
     }
 

@@ -62,7 +62,7 @@ class Inference
         var to = method.Parameters[0].Type;
         var inference = new Inference { Body = body, Fixed = Known(method, []), Bounds = NoBounds(method), Parameters = [to] };
         inference.Lower(type, to);
-        foreach (var number in inference.In(to)) inference.Fixed[number] = inference.Best(inference.Bounds[number]);
+        foreach (var number in body.Table().VariablesIn(to)) inference.Fixed[number] = inference.Best(inference.Bounds[number]);
         var filled = inference.FillKnown(to);
         if (filled == TypeTable.Unknown) return false;
         if (filled != type && body.Contents.Bare(filled) != body.Contents.Bare(type) && !(body.Contents.IsInterface(filled) && Conversions.CanChange(body.Contents, type, filled))) return false;
@@ -167,7 +167,7 @@ class Inference
 
     void Miss(Operand operand, TypeId to)
     {
-        foreach (var number in In(to)) Bounds[number].Untyped = operand;
+        foreach (var number in Table().VariablesIn(to)) Bounds[number].Untyped = operand;
     }
 
     TypeTable Table() => Body.Table();
@@ -178,7 +178,7 @@ class Inference
 
     void Lose(TypeId to)
     {
-        foreach (var number in In(to)) Bounds[number].IsLost = true;
+        foreach (var number in Table().VariablesIn(to)) Bounds[number].IsLost = true;
     }
 
     // `from` becomes `to` by itself.
@@ -282,16 +282,16 @@ class Inference
     bool IsWaiting(int number, List<CallArgument> arguments)
     {
         for (var i = 0; i < arguments.Count; i++)
-            if (arguments[i].Lambda != null && FuncOf(Parameters[i]) is { } func && In(func.Result).Contains(number)
-                && func.Parameters.Any(parameter => In(parameter).Any(other => Fixed[other] == null))) return true;
+            if (arguments[i].Lambda != null && FuncOf(Parameters[i]) is { } func && Table().VariablesIn(func.Result).Contains(number)
+                && func.Parameters.Any(parameter => Table().VariablesIn(parameter).Any(other => Fixed[other] == null))) return true;
         return false;
     }
 
     bool IsAwaited(int number, List<CallArgument> arguments)
     {
         for (var i = 0; i < arguments.Count; i++)
-            if (arguments[i].Lambda != null && FuncOf(Parameters[i]) is { } func && func.Parameters.Any(parameter => In(parameter).Contains(number))
-                && In(func.Result).Any(other => Fixed[other] == null)) return true;
+            if (arguments[i].Lambda != null && FuncOf(Parameters[i]) is { } func && func.Parameters.Any(parameter => Table().VariablesIn(parameter).Contains(number))
+                && Table().VariablesIn(func.Result).Any(other => Fixed[other] == null)) return true;
         return false;
     }
 
@@ -305,7 +305,7 @@ class Inference
         {
             var argument = arguments[i];
             if (argument.Lambda is not { } lambda || argument.Read != null || FuncOf(Parameters[i]) is not { } func) continue;
-            if (func.Parameters.Any(parameter => In(parameter).Any(number => Fixed[number] == null))) continue;
+            if (func.Parameters.Any(parameter => Table().VariablesIn(parameter).Any(number => Fixed[number] == null))) continue;
             var read = Lambdas.Read(Body, lambda, func.Parameters.Select(parameter => FillKnown(parameter)));
             argument.Read = read;
             FromResult(read.Value, func.Result);
@@ -313,36 +313,6 @@ class Inference
     }
 
     TypeId FillKnown(TypeId type) => Table().Fill(type, Fixed.Select(one => one ?? TypeTable.Unknown));
-
-    // The T's that stand in the type and are not known.
-    List<int> In(TypeId type)
-    {
-        List<int> found = [];
-        AddIn(found, type);
-        return found;
-    }
-
-    void AddIn(List<int> found, TypeId type)
-    {
-        if (!Table().IsOpen(type)) return;
-        switch (Table().Of(type))
-        {
-            case Variable x: found.Add(x.Index); break;
-            case Declared x: AddAll(found, x.Arguments); break;
-            case Maybe x: AddIn(found, x.Of); break;
-            case Tuple x: AddAll(found, x.Types); break;
-            case Callable x:
-                AddAll(found, x.Parameters);
-                AddIn(found, x.Result);
-                break;
-            case Plain or Missing: break;
-        }
-    }
-
-    void AddAll(List<int> found, List<TypeId> types)
-    {
-        foreach (var type in types) AddIn(found, type);
-    }
 
     // The one type that all others become and that itself fits every bound.
     TypeId? Best(Bounds bounds)
