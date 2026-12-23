@@ -9,7 +9,8 @@ class TypeChecks
 {
     public required DeclarationReader Declared;
     List<TypeCheck?> checks = []; // by TypeId; null where nobody has asked
-    int wrong = 0;
+    // Whether one that is written somewhere may be wrong. What is wrong stays in `checks` when nobody writes it any more.
+    bool hasWrong = false;
 
     // Asks for the types that are written in what has been read since the last time, and again where a fact is another one.
     public void Update()
@@ -22,20 +23,23 @@ class TypeChecks
         Declared.Backlog.Read = [];
         foreach (var reading in readings)
             if (!reading.IsGone)
-                foreach (var mention in reading.Mentions ?? []) _ = WhyNot(mention.Type);
+                foreach (var mention in reading.Mentions ?? [])
+                    if (WhyNot(mention.Type) != null) hasWrong = true;
     }
 
     static bool IsStale(TypeCheck check) => check.Reading is not { } reading || reading.IsStale;
 
-    public bool HasWrong() => wrong > 0;
+    public bool HasWrong() => hasWrong;
 
-    // The types that can not be, wherever they are written. `said` gets them.
+    // The types that can not be, wherever they are written in all that has been read. `said` gets them.
     public void AddErrors(List<Reading> readings, List<Error> errors, HashSet<TypeId> said)
     {
+        hasWrong = false;
         foreach (var reading in readings)
             foreach (var mention in reading.Mentions ?? [])
                 if (WhyNot(mention.Type) is { } why)
                 {
+                    hasWrong = true;
                     said.Add(mention.Type);
                     errors.Add(new Error(reading.Placed(mention.At), why));
                 }
@@ -62,9 +66,8 @@ class TypeChecks
         var reading = Declared.Backlog.Begin(check, 0);
         check.Reading = reading;
         var before = check.Why;
-        if (check.Why != null) wrong--;
         check.Why = Ask(new Contents { Table = Declared.Table, Facts = Declared.Facts, For = reading }, check.Type);
-        if (check.Why != null) wrong++;
+        if (check.Why != null) hasWrong = true;
         if (before != check.Why) Declared.HasOtherNames = true;
     }
 

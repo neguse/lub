@@ -45,7 +45,7 @@ class Constants
         var start = value.Name.At.Start;
         var reading = Declared.Backlog.Begin(value, start);
         value.Reading = reading;
-        Declared.Backlog.MovedValues.Add(value);
+        Declared.Backlog.Moved(value);
         value.Fact.SetPlace(new Span(syntax.At.Start - start, syntax.At.End - start));
         var contents = new Contents { Table = Declared.Table, Facts = Declared.Facts, For = reading };
         var body = BodyReader.Start(contents, site, value.Name.At, Purpose.Constant, value.Type, false);

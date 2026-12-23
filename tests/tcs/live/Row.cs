@@ -56,6 +56,7 @@ sealed class Life
         {
             return $"it stops: {exception}";
         }
+        if (Repeated(binder) is { } repeated) return repeated;
         switch (own, fresh)
         {
             case (Refused a, Refused b):
@@ -66,7 +67,7 @@ sealed class Life
             case (Il.Program, Refused b): return $"it takes what a new one refuses\n    {Show(files, b)}";
             case (Il.Program a, Il.Program b):
                 Right++;
-                var why = Same.Difference(a, b) ?? Unsound(a) ?? Changed(a) ?? Renumbered(a);
+                var why = Same.Difference(a, b) ?? Unsound(a) ?? Changed(a) ?? Renumbered(a) ?? Unsettled(binder);
                 last = a;
                 return why;
         }
@@ -80,6 +81,14 @@ sealed class Life
     }));
 
     static string? Unsound(Il.Program program) => Sound.Check(program) is { Count: > 0 } wrong ? $"the program is not sound: {string.Join("; ", wrong.Take(5))}" : null;
+
+    // However long the program stays wrong, what waits for a right one waits once.
+    static string? Repeated(Binder binder) => binder.Kept is not { } steps ? null : Twice("piece", steps.Declared.Backlog.MovedPieces) ?? Twice("value", steps.Declared.Backlog.MovedValues);
+
+    static string? Twice<T>(string what, TinySystem.List<T> all) => all.Distinct().Count() is var count && count != all.Count ? $"{all.Count} times a {what} waits to be moved, and they are {count}" : null;
+
+    // What has once been wrong costs nothing any more after a right program.
+    static string? Unsettled(Binder binder) => binder.Kept!.Types.HasWrong() ? "it still looks for types that can not be, and there are none" : null;
 
     // What is as it was has to be the very same object.
     string? Changed(Il.Program now)

@@ -32,8 +32,7 @@ class Reading
     {
         if (Shift == start - Start) return;
         Shift = start - Start;
-        if (Work is Piece piece) Backlog.MovedPieces.Add(piece);
-        if (Work is KnownValue value) Backlog.MovedValues.Add(value);
+        Backlog.Moved(Work);
     }
 
     public void Wrong(Place at, string text)
@@ -82,7 +81,7 @@ class Backlog
     // Pieces that have come or gone since the last walk through the program.
     public List<Piece> Came = [];
     public List<Piece> Gone = [];
-    // What says the same, but stands elsewhere now.
+    // What says the same, but stands elsewhere now: each once, however often it moves before there is a program.
     public List<Piece> MovedPieces = [];
     public List<KnownValue> MovedValues = [];
     public List<Reading> Read = []; // what TypeChecks has not seen yet
@@ -106,6 +105,29 @@ class Backlog
             case TypeCheck x: Checks.Add(x); break;
             case Entry x: Entries.Add(x); break;
         }
+    }
+
+    public void Moved(Work work)
+    {
+        if (work is Piece piece && !piece.HasMoved)
+        {
+            piece.HasMoved = true;
+            MovedPieces.Add(piece);
+        }
+        if (work is KnownValue value && !value.HasMoved)
+        {
+            value.HasMoved = true;
+            MovedValues.Add(value);
+        }
+    }
+
+    // The program says where they stand now.
+    public void ForgetMoved()
+    {
+        foreach (var piece in MovedPieces) piece.HasMoved = false;
+        foreach (var value in MovedValues) value.HasMoved = false;
+        MovedPieces = [];
+        MovedValues = [];
     }
 
     public Reading Begin(Work work, int start)

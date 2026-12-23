@@ -96,6 +96,7 @@ class KnownValue
     public Reading? Reading = null;
     public FixedValue Found = new NoConstant(); // what the reading says
     public bool IsCircle = false; // it needs its own value
+    public bool HasMoved = false; // it is in the Backlog for that
     public List<Entry> Entries = []; // the types that have it for a part
 }
 
@@ -108,6 +109,7 @@ class Piece
 {
     public required PieceOf Of;
     public bool IsThere = false;
+    public bool HasMoved = false; // it is in the Backlog for that
     public Reading? Reading = null;
     public Written? Written = null;
     public List<Entry> Entries = []; // all that have ever been made of it
