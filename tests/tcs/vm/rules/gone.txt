@@ -524,3 +524,41 @@ static class Game
 Cave.Game.first.….Next.Next.Next.Next.Next.Next.Next.Next.Next.Next.Next.Next.Next.Next.Next.Mark: Cave.Leaf is no Cave.Mark any more, so it has its initial value again
 ----
 200001
+==== a type that is gone counts no more when the others are laid out anew
+record struct Nothing(bool Is);
+class Hero
+{
+    public int Life = 1;
+}
+static class Game
+{
+    static Hero hero = new Hero { };
+    static void Main() => Console.WriteLine($"{hero.Life} {new Nothing(true).Is}");
+}
+----
+class Hero
+{
+    public int Life = 1;
+}
+static class Game
+{
+    static Hero hero = new Hero { };
+    static void Main() => Console.WriteLine($"{hero.Life}");
+}
+----
+----
+1
+----
+class Hero
+{
+    public int Life = 1;
+    public int Lives = 3;
+}
+static class Game
+{
+    static Hero hero = new Hero { };
+    static void Main() => Console.WriteLine($"{hero.Life} {hero.Lives}");
+}
+----
+----
+1 3

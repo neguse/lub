@@ -41,12 +41,17 @@ static class Steps
 
     // A file has cases. Each begins with a line `==== <what it shows>`, and lines `----` divide it into the program, what the edit makes of it,
     // what the writer is told, and what Main prints when it is called after the edit (a game has Init before the edit, and Frame after it). An edit with which the state can not go on is told as
-    // `again: <why>`.
+    // `again: <why>`. The next edit can follow, with what it makes of the program and the same two behind it.
     static int Rules(string root, string folder)
     {
         var system = Library(root, [Path.Combine(root, "tests", "tcs", "run", "Toy.ref.cs")]);
         return Cases(system, Path.Combine(root, "tests", "tcs", "vm", "rules"), folder, parts =>
-            parts.Length == 4 ? ([.. parts[..2].Select(text => $"using Lub; namespace Cave;\n{text}")], parts[2] + parts[3]) : null);
+        {
+            bool IsProgram(int i) => i == 0 || i % 3 == 1;
+            return parts.Length > 1 && IsProgram(parts.Length)
+                ? ([.. parts.Where((_, i) => IsProgram(i)).Select(text => $"using Lub; namespace Cave;\n{text}")], string.Concat(parts.Where((_, i) => !IsProgram(i))))
+                : null;
+        });
     }
 
     // The same with debug/*.txt, but `----` stands between the programs, each an edit of the one before, and in front of what debug.c is to do and

@@ -2852,8 +2852,10 @@ static int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
 // of its members.
 static bool has_same_layout(const Program *was, const Program *now, int32_t i) {
   const TcsType *one = &was->base.types[i], *other = &now->base.types[i];
-  if (was->shapes[i] != now->shapes[i] || one->size != other->size ||
-      one->align != other->align || one->object_size != other->object_size ||
+  // One that is gone can still be here as it was before that (lay_out).
+  if (was->shapes[i] != now->shapes[i] || one->kind != other->kind ||
+      one->size != other->size || one->align != other->align ||
+      one->object_size != other->object_size ||
       was->types->first_method[i] != now->types->first_method[i])
     return false;
   for (int32_t k = 0; k < one->member_count && one->kind != TCS_INTERFACE; k++)
