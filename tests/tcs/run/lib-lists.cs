@@ -8,6 +8,9 @@ class Hero
     public required string Name;
     public int Level = 1;
 }
+union Prize(int, string, Card);
+union Reward(Prize, Hero);
+record struct Chest(Prize? Prize, int Coins);
 
 static class Program
 {
@@ -16,6 +19,7 @@ static class Program
         Look();
         Ask();
         Change();
+        Maybe();
         Sort();
         SortMuch();
         Find();
@@ -107,6 +111,32 @@ static class Program
         List<Card> cards = [new Card(Suit.Heart, 3), new Card(Suit.Club, 3)];
         cards.Remove(new Card(Suit.Heart, 3));
         Console.WriteLine($"cards {cards.Count} {cards[0].Suit == Suit.Club}");
+    }
+
+    // A union that can be missing, alone, in another one and as a part.
+    static void Maybe()
+    {
+        Prize five = 5;
+        Prize rope = "rope";
+        Prize club = new Card(Suit.Club, 1);
+        List<Prize?> prizes = [five, rope, club];
+        Console.WriteLine($"maybe {prizes.Contains(null)} {prizes.Contains(five)} {prizes.Contains("rope")} {prizes.Contains(new Card(Suit.Club, 1))} {prizes.Contains(6)} {prizes.Contains("5")}");
+        prizes.Remove(null);
+        prizes.Remove("sword");
+        prizes.Add(null);
+        prizes.Add(null);
+        Console.WriteLine($"maybe {prizes.Count} {prizes.Contains(null)}");
+        prizes.Remove(null);
+        prizes.Remove("rope");
+        Console.WriteLine($"maybe {prizes.Count} {prizes[0] == null} {prizes[1] == null} {prizes[2] == null} {prizes.Contains(null)} {prizes.Contains("rope")}");
+        Reward first = five;
+        Reward second = new Hero { Name = "Ann" };
+        List<Reward?> rewards = [first, second];
+        Console.WriteLine($"maybe {rewards.Contains(null)} {rewards.Contains(first)} {rewards.Contains(second)}");
+        rewards = [null, second];
+        Console.WriteLine($"maybe {rewards.Contains(null)} {rewards.Contains(first)} {rewards.Contains(second)}");
+        List<Chest> chests = [new Chest(five, 1), new Chest(null, 2)];
+        Console.WriteLine($"maybe {chests.Contains(new Chest(null, 1))} {chests.Contains(new Chest(5, 1))} {chests.Contains(new Chest(5, 2))} {chests.Contains(new Chest(null, 2))} {chests[0] == chests[1]} {chests[1] == chests[0]}");
     }
 
     static void Sort()

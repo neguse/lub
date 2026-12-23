@@ -18,6 +18,12 @@ reals True True 1 -0 NaN
 clear n 1
 heroes 1 True False
 cards 1 True
+maybe False True True True False False
+maybe 5 True
+maybe 3 False False True True False
+maybe False True True
+maybe True False True
+maybe False True False True False False
 by rank C2 H2 S2 S9 H9
 by rank down S9 H9 C2 H2 S2
 by suit, then rank S2 S9 H2 H9 C2

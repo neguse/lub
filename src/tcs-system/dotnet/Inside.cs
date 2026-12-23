@@ -14,8 +14,8 @@ internal static partial class Keys
     public static partial bool Same<T>(T a, T b)
     {
         if (!typeof(T).IsValueType) return ReferenceEquals(a, b) || a is string x && b is string y && string.Equals(x, y);
-        // The cast is written out because only this way .NET does not put the union on the heap first.
-        if (a is IUnion) return Equals(((IUnion)a!).Value, ((IUnion)b!).Value);
+        // A `union?` without a value is none. The cast is written out because only this way .NET does not put the union on the heap first.
+        if (a is IUnion) return b is IUnion && Equals(((IUnion)a!).Value, ((IUnion)b!).Value);
         return System.Collections.Generic.EqualityComparer<T>.Default.Equals(a, b);
     }
 

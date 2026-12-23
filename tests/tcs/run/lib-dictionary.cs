@@ -70,6 +70,13 @@ static class Program
         targets["door"] = 2;
         targets[new Gone()] = 3;
         Console.WriteLine($"targets {Shown(targets.GetOrNull(new Card(Suit.Heart, 3)))} {Shown(targets.GetOrNull("door"))} {Shown(targets.GetOrNull(new Gone()))} {Shown(targets.GetOrNull("wall"))} {Shown(targets.GetOrNull(new Card(Suit.Heart, 4)))}");
+        Target door = "door";
+        Dictionary<Target?, int> some = [(door, 1), (null, 2), (new Gone(), 3)];
+        Console.WriteLine($"some {some.Count} {Shown(some.GetOrNull("door"))} {Shown(some.GetOrNull(null))} {Shown(some.GetOrNull(new Gone()))} {Shown(some.GetOrNull("wall"))}");
+        some.Remove(null);
+        Console.WriteLine($"some {some.Count} {Shown(some.GetOrNull(null))} {some.ContainsKey("door")}");
+        HashSet<Target?> any = [null, door, null, "door"];
+        Console.WriteLine($"any {any.Count} {any.Contains(null)} {any.Contains("door")} {any.Contains("wall")}");
         var ann = new Hero { Name = "Ann" };
         var other = new Hero { Name = "Ann" };
         Dictionary<Hero, int> heroes = [(ann, 1)];

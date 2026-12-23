@@ -10,6 +10,9 @@ suits 2 none
 places 2 3 none
 spots 1 1 2 none
 targets 1 2 3 none none
+some 3 1 2 3 none
+some 2 none True
+any 2 True True False
 heroes 1 none
 reals 1 2 3 none
 longs 2 3 none
