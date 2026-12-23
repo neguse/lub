@@ -1,10 +1,10 @@
-// Buffer layout smoke: StructuredBuffer<T> element structs must have the same
-// layout on every target, so shader_compile rejects a struct whose std430
-// layout differs from tight packing and accepts one that is already aligned.
-// Runs on the SDL_GPU (SPIR-V) target, where std430 applies, and on the Metal
-// target, which must give the same verdicts and declare the elements with the
-// packed vector types that make the MSL layout tight. It also checks that
-// separately declared textures and samplers pair up, and that shapes lub
+// Buffer layout smoke: the elements of a StructuredBuffer<T> must have the same
+// layout on every target, so shader_compile rejects a T whose std430 layout
+// differs from tight packing and accepts one that is already aligned. The
+// SDL_GPU (SPIR-V), WGSL and Metal targets must give the same verdicts, and
+// Metal must declare the elements with the packed vector types that make the
+// MSL layout tight. (shader_d3d12_smoke.c does this for DXIL.) It also checks
+// that separately declared textures and samplers pair up, and that shapes lub
 // can't bind fail the compile instead of reaching the GPU. The WGSL target
 // (what the web player runs) checks the pairing and the bind groups the
 // webgpu backend expects. Shaders that share a stage come out as they do
@@ -42,10 +42,8 @@ static const char *vs_with(const char *members, char *buf, size_t cap) {
 
 static ShaderTargetBackend g_target = SHADER_TARGET_SDLGPU;
 
-static void expect(const char *label, const char *members, int should_pass,
-                   int stride, const char *err_needle) {
-  char vs[1024];
-  vs_with(members, vs, sizeof(vs));
+static void expect_vs(const char *label, const char *vs, int should_pass,
+                      int stride, const char *err_needle) {
   ShaderBlob vsb = {0}, fsb = {0};
   ShaderReflection refl;
   char err[1024] = {0};
@@ -58,7 +56,7 @@ static void expect(const char *label, const char *members, int should_pass,
             refl.storage_buf_count);
       CHECK(refl.storage_bufs[0].elem_stride == stride, "%s: stride %d != %d",
             label, refl.storage_bufs[0].elem_stride, stride);
-      if (g_target == SHADER_TARGET_METAL && strstr(members, "float3"))
+      if (g_target == SHADER_TARGET_METAL && strstr(vs, "float3 pos"))
         CHECK(strstr((const char *)vsb.spirv, "packed_float3 pos") != NULL,
               "%s: MSL does not pack float3", label);
     }
@@ -77,6 +75,28 @@ static void expect(const char *label, const char *members, int should_pass,
          ok ? "" : " -> ", ok ? "" : err);
 }
 
+// The buffer holds structs of these members.
+static void expect(const char *label, const char *members, int should_pass,
+                   int stride, const char *err_needle) {
+  char vs[1024];
+  vs_with(members, vs, sizeof(vs));
+  expect_vs(label, vs, should_pass, stride, err_needle);
+}
+
+// The buffer holds this type itself.
+static void expect_alone(const char *type, int should_pass, int stride,
+                         const char *err_needle) {
+  char vs[1024];
+  snprintf(vs, sizeof(vs),
+           "StructuredBuffer<%s> verts;\n"
+           "struct VSOut { float4 pos : SV_Position; };\n"
+           "[shader(\"vertex\")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {\n"
+           "  %s v = verts[vid];\n"
+           "  VSOut o; o.pos = float4(0.0, 0.0, 0.0, 1.0); return o; }\n",
+           type, type);
+  expect_vs(type, vs, should_pass, stride, err_needle);
+}
+
 static void run_target(ShaderTargetBackend target) {
   g_target = target;
   expect("float2 pair", "float2 pos; float2 uv;", 1, 16, NULL);
@@ -86,6 +106,18 @@ static void run_target(ShaderTargetBackend target) {
   expect("size not multiple of 16", "float3 pos; float pad; float2 uv;", 0, 0,
          "multiple of 16");
   expect("float3 array", "float3 p[2]; float2 pos;", 0, 0, "stride");
+  expect("float4x4 and int4", "float4 pos; float4x4 bind; int4 joints;", 1, 96,
+         NULL);
+  expect("rows of 3", "float4x3 bind; float4 pos;", 0, 0, "stride");
+  expect("struct in a struct", "float4 pos; struct { float2 a; uint b; } in;",
+         0, 0, "in");
+  expect("bool", "float2 pos; bool on; int n;", 0, 0, "verts.on");
+  expect("half", "float2 pos; half2 uv; int n;", 0, 0, "verts.uv");
+  expect_alone("float", 1, 4, NULL);
+  expect_alone("uint2", 1, 8, NULL);
+  expect_alone("float4x4", 1, 64, NULL);
+  expect_alone("float3", 0, 0, "stride");
+  expect_alone("bool", 0, 0, "verts");
 }
 
 // Texture/sampler pairing and the SPIR-V descriptor layout check.
@@ -170,7 +202,7 @@ static void run_msl_packing(void) {
       "struct Bone { float3 tip; float w; };\n"
       "struct Limb { Bone root; Bone rest[2]; float4x4 bind; };\n"
       "StructuredBuffer<Limb> src;\n"
-      "StructuredBuffer<float3> loose;\n"
+      "StructuredBuffer<float4> loose;\n"
       "RWStructuredBuffer<Limb> dst;\n"
       "[shader(\"compute\")][numthreads(1, 1, 1)]\n"
       "void cs_main(uint3 id : SV_DispatchThreadID) {\n"
@@ -178,7 +210,7 @@ static void run_msl_packing(void) {
       "  l.rest[1].tip = mul(l.bind, float4(src[id.y].root.tip, 1)).xyz;\n"
       "  dst[id.x] = l;\n"
       "  dst[id.x].rest[0].tip.y += loose[id.x].y; }\n";
-  const char *want[] = {"packed_float3 tip", "packed_float3 device*",
+  const char *want[] = {"packed_float3 tip", "packed_float4 device*",
                         "packed_float4, int(4)>"};
   const char *label = "msl packing";
   ShaderBlob b = {0};
@@ -665,6 +697,7 @@ int main(void) {
   run_target(SHADER_TARGET_SDLGPU);
   run_texture_target(SHADER_TARGET_SDLGPU);
   run_spirv_version();
+  run_target(SHADER_TARGET_WGSL);
   run_texture_target(SHADER_TARGET_WGSL);
   run_wgsl_groups();
   run_storage_format_target(SHADER_TARGET_SDLGPU);

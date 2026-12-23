@@ -255,12 +255,54 @@ static void test_cross_stage_names(void) {
   printf("PASS: cross-stage names\n");
 }
 
+// DXIL reads the elements of a buffer packed, so these shaders would run here,
+// but not on the other targets (see shader_layout_smoke.c).
+static void test_buffer_layout(void) {
+  const char *vs = "struct V { float3 pos; float2 uv; };\n"
+                   "StructuredBuffer<V> verts;\n"
+                   "struct VSOut { float4 pos : SV_Position; };\n"
+                   "[shader(\"vertex\")] VSOut vs_main(uint vid :\n"
+                   "    LUB_VERTEX_ID) {\n"
+                   "  VSOut o; o.pos = float4(verts[vid].pos, 1.0);\n"
+                   "  return o; }\n";
+  const char *fs = "[shader(\"fragment\")] float4 fs_main() : SV_Target {\n"
+                   "  return float4(1.0, 0.5, 0.0, 1.0); }\n";
+  const char *cs = "StructuredBuffer<float3> from;\n"
+                   "RWStructuredBuffer<float4> to;\n"
+                   "[shader(\"compute\")][numthreads(1, 1, 1)]\n"
+                   "void cs_main(uint3 id : SV_DispatchThreadID) {\n"
+                   "  to[id.x] = float4(from[id.x], 1.0); }\n";
+  ShaderBlob a = {0}, b = {0};
+  ShaderReflection refl;
+  char err[1024] = {0};
+  if (shader_compile(vs, fs, SHADER_TARGET_D3D12, &a, &b, &refl, err,
+                     sizeof(err))) {
+    CHECK(0, "buffer layout: float3 then float2 should have failed");
+    shader_blob_free(&a);
+    shader_blob_free(&b);
+  } else {
+    CHECK(strstr(err, "verts.uv comes at byte 12") != NULL,
+          "buffer layout: float3 then float2: %s", err);
+  }
+  err[0] = '\0';
+  if (shader_compile_compute(cs, SHADER_TARGET_D3D12, &a, &refl, err,
+                             sizeof(err))) {
+    CHECK(0, "buffer layout: elements of float3 should have failed");
+    shader_blob_free(&a);
+  } else {
+    CHECK(strstr(err, "stride of 16") != NULL,
+          "buffer layout: elements of float3: %s", err);
+  }
+  printf("PASS: buffer layout\n");
+}
+
 int main(void) {
   test_triangle();
   test_uniforms_and_texture();
   test_compute();
   test_separate_sampler();
   test_cross_stage_names();
+  test_buffer_layout();
   if (g_failures > 0) {
     printf("%d check(s) failed\n", g_failures);
     return 1;
