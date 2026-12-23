@@ -41,6 +41,8 @@ class Player
 //---- 6.3.3: a comment with a form feed
 // Playerof the first cave //! control character
 class Player { }
+//---- 6.3.3: a comment that has no end
+class Cave { } /* and here it stops //! no end
 //---- 6.3.4: spaces and tabs
 class	Player   {	int hp = 3; }
 //---- 6.3.4: other spaces
@@ -73,6 +75,13 @@ class Player
     int when = 3; //! when
     int record = 3; //! record
     int nameof = 3; //! nameof
+}
+//---- 6.4.4, 6.4.5.6: words that C# has in other places, as names
+static class Words
+{
+    static int value = 1;
+    static int Sum(int file, int field, int get, int set, int init, int from, int by, int args, int managed) =>
+        file + field + get + set + init + from + by + args + managed + value;
 }
 //---- 6.4.5.2: true and false
 static class Rules { const bool IsHard = true; const bool IsDemo = false; }
@@ -218,6 +227,11 @@ class Game
     int lives = 1;
 #endif //! #
 }
+//---- 6.5.1: what stands between #if and #endif is read like the rest
+class Cave { }
+#if DEEP //! no lines with #
+class Hole { int 3 = 4; } //! expected a name
+#endif //! no lines with #
 //---- 6.5.2, 6.5.4: a name for #if
 #define DEBUG //! #
 #undef DEBUG //! #

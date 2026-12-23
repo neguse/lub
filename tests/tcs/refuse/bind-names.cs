@@ -338,12 +338,14 @@ class Bag
     public int Size = 3;
     public int Weigh() => Size;
     public static int Most() => 4;
+    public static int all = 3;
+    int Twice() => Size() * 2; //! Size is no method; without the ( ) it is a value
 }
 static class Bags
 {
     static int A(Bag bag) => bag.Weigh; //! Weigh
-    static int B() => Bag.Most; //! Most
-    static int C(Bag bag) => bag.Size(); //! Size
+    static int B() => Bag.Most + Bag.all(); //! Most //! all is no method; without the ( ) it is a value
+    static int C(Bag bag) => bag.Size(); //! Size is no method; without the ( ) it is a value
     static int D(int size) => size(); //! size
 }
 //---- a method hides the type of its name

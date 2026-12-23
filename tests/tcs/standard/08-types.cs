@@ -63,8 +63,27 @@ static class Steps
 {
     static int Twice(Func<int, int> step, int x)
     {
-        var kept = step; //! kept
+        var kept = step; //! only called
         return step(step(x));
+    }
+}
+//---- 8.2.8: a function is handed on as it is
+static class Steps
+{
+    static int Run(Func<int> step) => step();
+    static int Twice(this Func<int> step) => step() + step();
+    static int Same(Func<int> one) => Run(one) + Run((one)) + Run(step: one) + one.Twice() + Run(() => one());
+}
+//---- 8.2.8: a function that is chosen, and one that takes the place of another
+static class Steps
+{
+    static int Run(Func<int> step) => step();
+    static int Pick(Func<int> one, Func<int> other, bool isFirst) => Run(isFirst ? one : other); //! only called, and handed on //! only called, and handed on
+    static int Turn(Func<int> one, Func<int> other)
+    {
+        one = other; //! only called, and handed on
+        _ = one; //! only called, and handed on
+        return one();
     }
 }
 //---- 8.3.1, 8.3.4, 16.2.1: a struct without record
@@ -86,6 +105,16 @@ record struct Cell(Held<Cell> Next);
 //---- 8.3.4, 16.5.2: a part whose type arguments hold the value
 record struct Held<T>(int Id);
 record struct Cell(Held<Cell?> Next); //! the < > of a value in Cell names a type that
+//---- 8.3.4: how much one value holds
+record struct Eight<T>(T A, T B, T C, T D, T E, T F, T G, T H);
+record struct Four(int A, int B, int C);
+record struct Half(Eight<Eight<Eight<Four>>> Parts);
+record struct Whole(Half Left, Half Right); //! a Whole would hold too much
+record struct Listed(Half Left, List<Half> Rest);
+//---- 8.3.4, 16.5.2: a value with a T that names itself in type arguments of a part
+record struct Held<T>(int Id);
+record struct Same<T>(Held<Same<T>> Next, T Of);
+record struct Other<T>(Held<Other<int>> Next, T Of); //! the < > of a value in Other names a type that
 //---- 8.3.5, 8.3.6: numbers and bool
 class Player { bool isAlive = true; byte hp = 3; int score = 0; long time = 0; float x = 0; double far = 0; }
 //---- 8.3.5, 8.3.6, 8.3.8: numbers of kinds that are not there
@@ -253,6 +282,8 @@ static class Boxes
     static bool IsEmpty<T>(List<T> all) => all.FirstOrNull(one => true) == null; //! no method FirstOrNull
     static int Kinds<T>() => Enum.GetValues<T>().Count; //! T is no enum
 }
+//---- 8.5: a new object of a type parameter
+static class Bags { static T Make<T>() => new T { }; } //! there is no new for a T
 //---- 8.6: code that is data
 static class Codes
 {

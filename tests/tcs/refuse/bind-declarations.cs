@@ -194,6 +194,17 @@ class Tools
     int Asked<T>(List<T> all) => all.Count;
     public int Get(Room room, Eight<Eight<Eight<string>>> some) => Ask(1) + Ask(some); //! too much
 }
+//---- as much as a value may hold, and one more
+record struct Two<T>(T A, T B);
+record struct Room(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>>> All);
+record struct Hall(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>>> All, int N); //! a Hall would hold too much
+//---- as deep as values may stand in each other, and one deeper
+record struct One<T>(T A);
+record struct Ten<T>(One<One<One<One<One<One<One<One<One<T>>>>>>>>> A);
+record struct Row(One<One<One<One<One<One<One<One<One<One<One<One<One<One<One<One<One<One<One<One<One<One<One<One<One<One<One<One<One<One<One<One<One<One<One<One<One<One<One<One<int>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> All);
+record struct Room(Ten<Ten<Ten<Ten<Ten<Ten<Ten<Ten<Ten<One<One<One<One<One<One<One<One<int>>>>>>>>>>>>>>>>> All);
+record struct Hall(Ten<Ten<Ten<Ten<Ten<Ten<Ten<Ten<Ten<One<One<One<One<One<One<One<One<One<int>>>>>>>>>>>>>>>>>> All); //! a Hall would have values more than 100 deep
+class Bag { List<Ten<Ten<Ten<Ten<Ten<Ten<Ten<Ten<Ten<One<One<One<One<One<One<One<One<One<int>>>>>>>>>>>>>>>>>>> all = []; }
 //---- the cases of a union
 interface IActor { void Act(); }
 union B(int, int); //! already

@@ -1,6 +1,6 @@
 // Runs 60 times.
 // A game: Init once, then Frame. The game goes on after a bug in one frame.
-using Toy;
+using Lub;
 
 namespace GameRuns;
 

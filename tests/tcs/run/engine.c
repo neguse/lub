@@ -67,50 +67,50 @@ static TcsString *twice(TcsHeap *heap, const TcsString *text) {
   return tcs_string(heap, bytes, text->count * 2);
 }
 
-NATIVE(Toy_Engine_Reset) {
+NATIVE(Lub_Engine_Reset) {
   UNUSED;
   lines = 0;
 }
-NATIVE(Toy_Engine_Not) {
+NATIVE(Lub_Engine_Not) {
   UNUSED;
   RESULT(bool) = !ARGUMENT(bool, 0);
 }
-NATIVE(Toy_Engine_NextByte) {
+NATIVE(Lub_Engine_NextByte) {
   UNUSED;
   RESULT(uint8_t) = (uint8_t)(ARGUMENT(uint8_t, 0) + 1);
 }
-NATIVE(Toy_Engine_NextInt) {
+NATIVE(Lub_Engine_NextInt) {
   UNUSED;
   RESULT(int32_t) = ARGUMENT(int32_t, 0) + 1;
 }
-NATIVE(Toy_Engine_NextLong) {
+NATIVE(Lub_Engine_NextLong) {
   UNUSED;
   RESULT(int64_t) = ARGUMENT(int64_t, 0) + 1;
 }
-NATIVE(Toy_Engine_HalfFloat) {
+NATIVE(Lub_Engine_HalfFloat) {
   UNUSED;
   RESULT(float) = ARGUMENT(float, 0) / 2;
 }
-NATIVE(Toy_Engine_HalfDouble) {
+NATIVE(Lub_Engine_HalfDouble) {
   UNUSED;
   RESULT(double) = ARGUMENT(double, 0) / 2;
 }
-NATIVE(Toy_Engine_Twice) {
+NATIVE(Lub_Engine_Twice) {
   UNUSED;
   RESULT(TcsString *) = twice(heap, ARGUMENT(TcsString *, 0));
 }
-NATIVE(Toy_Engine_Other) {
+NATIVE(Lub_Engine_Other) {
   UNUSED;
   RESULT(int32_t) = ARGUMENT(int32_t, 0) == UP ? LEFT : UP;
 }
-NATIVE(Toy_Engine_Moved) {
+NATIVE(Lub_Engine_Moved) {
   UNUSED;
   Point point = ARGUMENT(Point, 0);
   int32_t by = ARGUMENT(int32_t, 1);
   RESULT(Point) =
       (Point){(uint8_t)(point.small + by), point.y + by, !point.is_on};
 }
-NATIVE(Toy_Engine_NamedOrNull) {
+NATIVE(Lub_Engine_NamedOrNull) {
   UNUSED;
   TcsString *name = ARGUMENT(TcsString *, 0);
   MaybePoint at = ARGUMENT(MaybePoint, 1);
@@ -124,19 +124,19 @@ NATIVE(Toy_Engine_NamedOrNull) {
   }
   RESULT(MaybeNamed) = made;
 }
-NATIVE(Toy_Engine_TextOrNull) {
+NATIVE(Lub_Engine_TextOrNull) {
   UNUSED;
   TcsString *text = ARGUMENT(TcsString *, 0);
   RESULT(TcsString *) = text ? NULL : tcs_string_z(heap, "it was null");
 }
-NATIVE(Toy_Engine_NumberOrNull) {
+NATIVE(Lub_Engine_NumberOrNull) {
   UNUSED;
   MaybeInt number = ARGUMENT(MaybeInt, 0);
   RESULT(MaybeInt) = number.has ? (MaybeInt){0, 0} : (MaybeInt){1, -1};
 }
 // A ring becomes a list of what it holds, and a list becomes a ring; the others
 // change in themselves.
-NATIVE(Toy_Engine_Turned) {
+NATIVE(Lub_Engine_Turned) {
   UNUSED;
   Shape shape = ARGUMENT(Shape, 0);
   switch (shape.which) {
@@ -173,7 +173,7 @@ static TcsList *many(TcsHeap *heap, const TcsType *type, int32_t count,
                                        i % 2 ? RIGHT : UP};
   return all;
 }
-NATIVE(Toy_Engine_Many) {
+NATIVE(Lub_Engine_Many) {
   UNUSED;
   RESULT(TcsList *) =
       many(heap, types->result, ARGUMENT(int32_t, 0), ARGUMENT(TcsString *, 1));
@@ -184,23 +184,23 @@ static int32_t sum(const TcsList *numbers) {
     all += ((int32_t *)numbers->items)[i];
   return all;
 }
-NATIVE(Toy_Engine_Sum) {
+NATIVE(Lub_Engine_Sum) {
   UNUSED;
   RESULT(int32_t) = sum(ARGUMENT(TcsList *, 0));
 }
-NATIVE(Toy_Engine_PutSum) {
+NATIVE(Lub_Engine_PutSum) {
   UNUSED;
   TcsList *numbers = ARGUMENT(TcsList *, 0);
   ((int32_t *)numbers->items)[numbers->count - 1] = sum(numbers);
 }
-NATIVE(Toy_Engine_PutNamed) {
+NATIVE(Lub_Engine_PutNamed) {
   UNUSED;
   TcsList *all = ARGUMENT(TcsList *, 0);
   ((Named *)all->items)[all->count - 1].name =
       twice(heap, ARGUMENT(TcsString *, 1));
   tcs_stored(heap, all);
 }
-NATIVE(Toy_Engine_Grown) {
+NATIVE(Lub_Engine_Grown) {
   UNUSED;
   Options *options = ARGUMENT(Options *, 0);
   const TcsMember *fields = types->result->members;
@@ -224,7 +224,7 @@ NATIVE(Toy_Engine_Grown) {
   tcs_stored(heap, options);
   RESULT(Options *) = options;
 }
-NATIVE(Toy_Engine_NewOrNull) {
+NATIVE(Lub_Engine_NewOrNull) {
   UNUSED;
   if (!ARGUMENT(bool, 0)) {
     RESULT(Options *) = NULL;
@@ -240,7 +240,7 @@ NATIVE(Toy_Engine_NewOrNull) {
   made->shape = (Shape){.which = 2, .of.number = 11};
   RESULT(Options *) = made;
 }
-NATIVE(Toy_Engine_Apply) {
+NATIVE(Lub_Engine_Apply) {
   UNUSED;
   int32_t value = ARGUMENT(int32_t, 1);
   for (int32_t i = ARGUMENT(int32_t, 1); i > 0; i--) {
@@ -251,34 +251,34 @@ NATIVE(Toy_Engine_Apply) {
   }
   RESULT(int32_t) = value;
 }
-NATIVE(Toy_Engine_Told) {
+NATIVE(Lub_Engine_Told) {
   UNUSED;
   Named named = {tcs_string_z(heap, "told"), {1, 2.5, false}, RIGHT};
   TcsString *more = ARGUMENT(TcsString *, 1);
   tcs_call_func(heap, ARGUMENT(TcsFunc *, 0), into,
                 (void *const[]){&named, &more});
 }
-NATIVE(Toy_Engine_Run) {
+NATIVE(Lub_Engine_Run) {
   UNUSED;
   TcsFunc *make = ARGUMENT(TcsFunc *, 0);
   TcsList *all = ARGUMENT(TcsList *, 1);
   if (make)
     tcs_call_func(heap, make, all->items, NULL);
 }
-NATIVE(Toy_Engine_Broken) {
+NATIVE(Lub_Engine_Broken) {
   UNUSED;
   tcs_stop(heap, "engine: %s", ARGUMENT(TcsString *, 0)->bytes);
 }
-NATIVE(Toy_Engine_Runs) {
+NATIVE(Lub_Engine_Runs) {
   UNUSED;
   RESULT(int32_t) = ++*(int32_t *)tcs_host(heap);
 }
-NATIVE(Toy_Canvas_Draw) {
+NATIVE(Lub_Canvas_Draw) {
   UNUSED;
   lines += ARGUMENT(Canvas *, 0)->id * 100 +
            ARGUMENT(TcsString *, 1)->count * 10 + ARGUMENT(int32_t, 2);
 }
-NATIVE(Toy_Canvas_Lines) {
+NATIVE(Lub_Canvas_Lines) {
   UNUSED;
   RESULT(int32_t) = lines;
 }
@@ -288,19 +288,19 @@ NATIVE(Toy_Canvas_Lines) {
 extern const TcsExternal toy_externals[];
 extern const int32_t toy_external_count;
 const TcsExternal toy_externals[] = {
-    ROW(Toy_Engine_Reset),        ROW(Toy_Engine_Not),
-    ROW(Toy_Engine_NextByte),     ROW(Toy_Engine_NextInt),
-    ROW(Toy_Engine_NextLong),     ROW(Toy_Engine_HalfFloat),
-    ROW(Toy_Engine_HalfDouble),   ROW(Toy_Engine_Twice),
-    ROW(Toy_Engine_Other),        ROW(Toy_Engine_Moved),
-    ROW(Toy_Engine_NamedOrNull),  ROW(Toy_Engine_TextOrNull),
-    ROW(Toy_Engine_NumberOrNull), ROW(Toy_Engine_Turned),
-    ROW(Toy_Engine_Many),         ROW(Toy_Engine_Sum),
-    ROW(Toy_Engine_PutSum),       ROW(Toy_Engine_PutNamed),
-    ROW(Toy_Engine_Grown),        ROW(Toy_Engine_NewOrNull),
-    ROW(Toy_Engine_Apply),        ROW(Toy_Engine_Told),
-    ROW(Toy_Engine_Run),          ROW(Toy_Engine_Broken),
-    ROW(Toy_Engine_Runs),         ROW(Toy_Canvas_Draw),
-    ROW(Toy_Canvas_Lines),
+    ROW(Lub_Engine_Reset),        ROW(Lub_Engine_Not),
+    ROW(Lub_Engine_NextByte),     ROW(Lub_Engine_NextInt),
+    ROW(Lub_Engine_NextLong),     ROW(Lub_Engine_HalfFloat),
+    ROW(Lub_Engine_HalfDouble),   ROW(Lub_Engine_Twice),
+    ROW(Lub_Engine_Other),        ROW(Lub_Engine_Moved),
+    ROW(Lub_Engine_NamedOrNull),  ROW(Lub_Engine_TextOrNull),
+    ROW(Lub_Engine_NumberOrNull), ROW(Lub_Engine_Turned),
+    ROW(Lub_Engine_Many),         ROW(Lub_Engine_Sum),
+    ROW(Lub_Engine_PutSum),       ROW(Lub_Engine_PutNamed),
+    ROW(Lub_Engine_Grown),        ROW(Lub_Engine_NewOrNull),
+    ROW(Lub_Engine_Apply),        ROW(Lub_Engine_Told),
+    ROW(Lub_Engine_Run),          ROW(Lub_Engine_Broken),
+    ROW(Lub_Engine_Runs),         ROW(Lub_Canvas_Draw),
+    ROW(Lub_Canvas_Lines),
 };
 const int32_t toy_external_count = sizeof toy_externals / sizeof *toy_externals;

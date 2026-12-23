@@ -8,6 +8,18 @@ using TinySystem;
 namespace Sound; //! in front of the usings
 
 static class Voices { public static List<int> Of() => []; }
+//---- 14.3: a library in a namespace of .NET
+namespace System; //! System belongs to .NET
+
+class Cave { }
+//---- 14.3: a library in a namespace with a name that the language knows
+namespace Enum; //! Enum means a type everywhere
+
+class Cave { }
+//---- 14.3: a library in a namespace with the name of a type of another library
+namespace Queue; //! there is a type Queue too
+
+class Cave { }
 //---- 14.6.3: a library names what it uses, TinySystem too
 namespace Sound;
 

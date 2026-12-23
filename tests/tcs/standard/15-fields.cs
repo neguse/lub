@@ -160,3 +160,6 @@ static class Cave
     static int first = Lists.Repeat(1, 3)[0]; //! an initial value does not look into an object
     static int count = Lists.Repeat(1, 3).Count; //! an initial value does not look into an object
 }
+//---- 15.5.6.2: a static readonly that reads itself
+record struct Vec(int X);
+static class Sizes { static readonly Vec Small = new Vec(Small.X); } //! Small needs its own value

@@ -72,6 +72,12 @@ static class Dice
         { }
     }
 }
+//---- 13.3.2, 9.4.4.2: what nothing reaches sees what was certain in front of it
+static class Ways
+{
+    static int Of(int? a) { if (a is not { } b) return 1; return b; return b + 1; }
+    static int Of2(int? a) { if (a is not { } b) return 1; while (true) { } return b; }
+}
 //---- 13.4: a statement that does nothing
 static class Dice { static void Roll() {; } } //! ;
 //---- 13.4: a loop that does nothing
@@ -131,6 +137,15 @@ static class Search
                         break rows;
                     }
         return found;
+    }
+}
+//---- 13.5: two loops with one name, the inner one first
+static class Loops
+{
+    static void Run()
+    {
+        while (true) { { a: while (true) { break a; } } break; }
+        while (true) { { b: while (true) { break b; } } b: while (true) { break b; } } //! another loop in this block is named b already
     }
 }
 //---- 13.6.1, 13.6.2.1, 13.6.2.2, 13.6.2.3: variables of a method
@@ -243,6 +258,20 @@ static class Bags
 //---- 13.7: an object that nobody uses
 class Bat { }
 static class Bats { static void Show() { new Bat { }; } } //! value
+//---- 13.7, 13.9.4: a call that gives nothing where a value stands, and a step that gives one
+static class Calls
+{
+    static void Go() { }
+    static int Of(int n) => n;
+    static void Run()
+    {
+        for (var i = 0; i < 3; Go()) { }
+        for (var i = 0; i < 3; Of(i)) { } //! the result is not used
+        var a = Go(); //! Go gives nothing
+        _ = Go(); //! Go gives nothing
+        _ = Of(Go()); //! Go gives nothing
+    }
+}
 //---- 13.8.2: if and else
 static class Dice { static int Show(int roll, bool isOn) { if (roll > 3) if (isOn) return 1; else return 2; else if (isOn) { return 3; } return 4; } }
 //---- 13.8.2: an else belongs to the last if
@@ -395,6 +424,33 @@ static class Dice
 }
 //---- 13.8.3: _ in a case
 static class Dice { static int Read(int n) { switch (n) { case 1: return 1; case _: return 2; } } } //! default:
+//---- 13.8.3, 13.10.3: continue in a switch goes on with the loop around it
+static class Loops
+{
+    static int Sum(List<int> all)
+    {
+        var sum = 0;
+        foreach (var one in all)
+        {
+            switch (one) { case 3: continue; default: break; }
+            sum += one;
+        }
+        return sum;
+    }
+}
+//---- 13.8.3: a last section without a statement
+static class Dice
+{
+    static int Of(int n)
+    {
+        switch (n)
+        {
+            case 1: return 3;
+            default: //! a section of a switch has statements
+        }
+        return 4;
+    }
+}
 //---- 13.9.2: while
 static class Dice { static int Show(int roll) { while (roll > 9) roll -= 3; while (roll > 0) { roll--; if (roll == 5) break; if (roll == 2) continue; } return roll; } }
 //---- 13.9.4: for

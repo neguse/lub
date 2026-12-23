@@ -88,7 +88,7 @@ static class StatementParser
                 if (IsMethod(tokens)) return RefuseMethod(tokens);
                 if (IsDeclaration(tokens)) return ReadDeclaration(tokens);
                 if (!ExpressionParser.BeginsValue(tokens.Kind()) && !tokens.Is(TokenKind.PlusPlus) && !tokens.Is(TokenKind.MinusMinus) && !tokens.Is(TokenKind.Underscore))
-                    tokens.Lack("a statement");
+                    tokens.Fail("expected a statement");
                 var action = ReadAction(tokens);
                 tokens.EndStatement();
                 return action;

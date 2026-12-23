@@ -189,6 +189,10 @@ static class ExpressionParser
         return last != TokenKind.Name && last != TokenKind.CloseParen && BeginsValue(tokens.KindAt(end + 1));
     }
 
+    // Whether what stands in the ( ) that begin at token number `from` could be the name of a type: (v) and (a.B), but not (this.B), (F().B) or ((v)).
+    static bool IsTypeInParentheses(Tokens tokens, int from) =>
+        TypeParser.BehindNamed(tokens, from + 1) is { } end && tokens.KindAt(end) == TokenKind.CloseParen;
+
     static ExpressionSyntax ReadCast(Tokens tokens)
     {
         var start = tokens.Position();
@@ -215,7 +219,7 @@ static class ExpressionParser
         var isParenthesized = tokens.IsParenthesized(start, value.At);
         if (isParenthesized && value.Form is NameSyntax or MemberSyntax)
         {
-            if (tokens.Is(TokenKind.With)) tokens.Refuse(tokens.Of(tokens.Now()), "C# reads a name in ( ) in front of with as a cast; take the ( ) away");
+            if (tokens.Is(TokenKind.With) && IsTypeInParentheses(tokens, start)) tokens.Refuse(tokens.Of(tokens.Now()), "C# reads a name in ( ) in front of with as a cast; take the ( ) away");
             else if (BeginsValue(tokens.Kind()) && !IsInfixToo(tokens.Kind())) tokens.Fail(NoCast);
         }
         if (tokens.Is(TokenKind.OpenParen) && (isParenthesized || !(value.Form is NameSyntax or MemberSyntax))) tokens.Fail(NoCall);

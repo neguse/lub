@@ -18,6 +18,7 @@ sealed class Said
     public IEnumerable<string> Missing(IEnumerable<SourceText> files)
     {
         var all = string.Join('\n', errors.Keys);
+        bool IsSaid(string text) => Regex.IsMatch(all, text, RegexOptions.Multiline);
         foreach (var file in files)
         {
             var tree = CSharp.Read(file.Text);
@@ -30,7 +31,9 @@ sealed class Said
                     _ => [],
                 };
                 // A text without a space in it is a name or a sign.
-                if (!string.Concat(pieces).Trim().Contains(' ') || Regex.IsMatch(all, string.Join(".*", pieces.Select(Regex.Escape)))) continue;
+                if (!string.Concat(pieces).Trim().Contains(' ')) continue;
+                var written = string.Join(".*", pieces.Select(Regex.Escape));
+                if (IsSaid(IsWhole(node) ? $"^{written}$" : written)) continue;
                 yield return $"{Path.GetFileName(file.Path)}:{tree.GetLineSpan(node.Span).StartLinePosition.Line + 1}: {string.Join("...", pieces)}";
             }
         }
@@ -39,6 +42,15 @@ sealed class Said
     // What stops the compiler, and what a program says when it runs.
     static bool IsNoError(SyntaxNode node) =>
         node is ThrowStatementSyntax or ThrowExpressionSyntax or ObjectCreationExpressionSyntax { Type: IdentifierNameSyntax { Identifier.Text: "StringLiteral" } };
+
+    // Whether it is all that the error says, and not a part of it.
+    static bool IsWhole(SyntaxNode node) => node.Parent is ArgumentSyntax { Parent.Parent: var call } && call switch
+    {
+        InvocationExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.Text: "Wrong" or "Fail" or "Refuse" } } => true,
+        InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.Text: "Wrong" or "Fail" or "Refuse" } } => true,
+        ObjectCreationExpressionSyntax { Type: IdentifierNameSyntax { Identifier.Text: "Error" } } => true,
+        _ => false,
+    };
 
     // What stands between the { } of a $"...", and before and behind them.
     static string[] PiecesOf(InterpolatedStringExpressionSyntax text)

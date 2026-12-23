@@ -54,7 +54,7 @@ static class Lookup
     {
         if (syntax.Form is not NameSyntax name) return Expressions.Read(body, syntax);
         if (name.TypeArguments.Count == 0 && body.TypeOfLocal(name.Name) is { } type)
-            return IsNamed(body, type, name.Name) ? new EitherOwner(type, syntax) : Expressions.Read(body, syntax);
+            return IsNamed(body, type, name.Name) ? new EitherOwner(type, syntax) : Expressions.ReadHanded(body, syntax);
         if (name.TypeArguments.Count == 0 && TypeReader.PlainNamed(name.Name) is { } plain) return new TypeOwner(plain);
         if (name.Name == Known.Enum && name.TypeArguments.Count == 0 && OwnMember(body, name.Name) == null)
         {

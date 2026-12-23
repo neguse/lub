@@ -33,6 +33,22 @@ class Bat { void Hurt(int amount = default) { } } //! there is no default
 //---- 15.6.2.1: a new value for a parameter that is left out
 record struct Cell(int X, int Y);
 class Cave { void Go(Cell to = new Cell()) { } } //! write at least one part of Cell
+//---- 15.6.2.1: what a default value sees
+enum Side { Left, Right }
+static class Caves
+{
+    const int Most = 3;
+    static int Of(int Side, Side other = Side.Right, int most = Most) => Side + most;
+    static int Of2(int a, int b = a) => b; //! there is no a here
+}
+//---- 15.6.2.1, 12.6.2.1: too many values, and too few
+static class Caves
+{
+    static int Of(int a, int b = 2) => a + b;
+    static int Of2() => Of(1) + Of(1, 2) + Of(1, b: 3);
+    static int Of3() => Of(); //! Of needs a value for a
+    static int Of4() => Of(1, 2, 3); //! Of takes 2 arguments, not 3
+}
 //---- 15.6.2.2: a parameter that gets another value
 class Bat
 {

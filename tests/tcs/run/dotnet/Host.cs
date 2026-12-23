@@ -39,8 +39,8 @@ static class Host
     static System.Action GameOf(System.Type[] types)
     {
         const BindingFlags Any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-        var type = System.Array.Find(types, type => type.IsAssignableTo(typeof(Toy.IGame)))!;
-        var game = (Toy.IGame)System.Activator.CreateInstance(type, Any | BindingFlags.DoNotWrapExceptions, null, null, null)!;
+        var type = System.Array.Find(types, type => type.IsAssignableTo(typeof(Lub.IGame)))!;
+        var game = (Lub.IGame)System.Activator.CreateInstance(type, Any | BindingFlags.DoNotWrapExceptions, null, null, null)!;
         game.Init();
         return () => game.Frame(0.125f);
     }

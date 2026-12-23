@@ -49,6 +49,17 @@ record struct Money(long Cents)
     public static bool operator ==(Money a, Money b) => a.Cents == b.Cents; //! + - * / and %
     public static bool operator !=(Money a, Money b) => a.Cents != b.Cents; //! + - * / and %
 }
+//---- 15.10.3: operators that differ in nothing but a ?
+class Bat { }
+record struct Spot(int X)
+{
+    public static Spot operator +(Spot a, Bat b) => a;
+    public static Spot operator +(Spot a, Bat? b) => a; //! there is already a +
+    public static Spot operator *(Spot a, List<Bat> b) => a;
+    public static Spot operator *(Spot a, List<Bat?> b) => a; //! there is already a *
+    public static Spot operator -(Spot a, int b) => a;
+    public static Spot operator -(Spot a, int? b) => a;
+}
 //---- 15.10.4: operators that change a type
 record struct Money(long Cents)
 {

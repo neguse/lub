@@ -131,9 +131,8 @@ class DeclarationChecks
 
     List<DeclaredType> Games()
     {
-        var asked = Declared.Names.InOrder.Where(type => type.Head is { } head && head.IsLibrary && head.Kind == TypeKind.Interface && Declared.Table.NameOf(type.Number) == "IGame");
-        if (asked.Count == 0) return [];
-        var game = asked[asked.Count - 1].Number;
+        if (Declared.Names.InNamespace(Known.Engine, Known.Game) is not { } game) return [];
+        if (Declared.Names.Types[game.Number] is not { } asked || asked.Head is not { } head || !head.IsLibrary) return [];
         return Declared.Names.InOrder.Where(type => type.Interfaces.Any(one => Declared.Table.Of(one) is Declared x && x.Type == game));
     }
 }
@@ -187,6 +186,8 @@ class Sizes
 
     void AddHeld(Held all, TypeId type)
     {
+        if (all.Seen.Contains(type)) return;
+        all.Seen.Add(type);
         switch (Declared.Table.Of(type))
         {
             case Variable x:
@@ -213,6 +214,7 @@ class Sizes
 class Held
 {
     public required TypeId Self;
+    public HashSet<TypeId> Seen = [];
     public List<int> Types = [];
     public List<int> Variables = [];
 }

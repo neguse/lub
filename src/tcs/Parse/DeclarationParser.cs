@@ -65,6 +65,7 @@ static class DeclarationParser
     {
         tokens.Expect(TokenKind.Namespace);
         var name = ReadNamespaceName(tokens);
+        if (Words.IsKnownType(name.Text)) tokens.Refuse(name.At, $"{name.Text} means a type everywhere; take another name for the namespace");
         if (tokens.Is(TokenKind.OpenBrace)) tokens.Refuse(name.At, "a namespace holds the whole file; write namespace A;");
         return name;
     }

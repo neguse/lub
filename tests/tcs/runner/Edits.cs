@@ -57,13 +57,14 @@ static class Edits
         [";", ","],
     ];
 
-    // Each word becomes each other word of its kind. For a name these are the other names of the file.
-    public static IEnumerable<Edit> Exchanges(SourceText file)
+    // Each word of the file becomes each other word of its kind. For a name these are the other names of the program.
+    public static IEnumerable<Edit> Exchanges(SourceText file, SourceText[] program)
     {
         var bytes = Encoding.UTF8.GetBytes(file.Text);
         var tokens = Tcs.TokensOf(file.Text);
         var words = tokens.Select(token => Encoding.UTF8.GetString(bytes[token.Start..token.End])).ToArray();
-        var names = words.Where(word => char.IsLetter(word[0]) && !Alike.Any(alike => alike.Contains(word))).Distinct().ToArray();
+        var names = program.SelectMany(one => Tcs.TokensOf(one.Text).Select(token => TextAt(one, token)))
+            .Where(word => char.IsLetter(word[0]) && !Alike.Any(alike => alike.Contains(word))).Distinct().ToArray();
         for (var i = 0; i < tokens.Count; i++)
         {
             var word = words[i];

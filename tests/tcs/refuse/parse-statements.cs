@@ -97,6 +97,16 @@ class A
         d =+ 1; //! there is no + in front
     }
 }
+//---- what no statement begins with
+class A
+{
+    static void B(int c)
+    {
+        in c; //! expected a statement
+        is 3; //! expected a statement
+        , c = 3; //! expected a statement
+    }
+}
 //---- if and switch
 class A
 {

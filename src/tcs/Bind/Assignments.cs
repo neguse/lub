@@ -16,6 +16,12 @@ static class Assignments
     public static List<Statement> Read(BodyReader body, Place at, AssignSyntax syntax)
     {
         var target = ReadTarget(body, syntax.Target, syntax.Operator != null);
+        if (target is { } place && Inference.FuncIn(body.Table(), TypeOf(place)) != null)
+        {
+            _ = Expressions.ReadHanded(body, syntax.Value);
+            body.Wrong(syntax.Target.At, Expressions.OnlyCalled);
+            return [];
+        }
         // Also when nothing can be set there: the value may have something to say.
         var right = Expressions.Read(body, syntax.Value);
         if (target is not { } known) return [];

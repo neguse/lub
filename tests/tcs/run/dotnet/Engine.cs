@@ -1,5 +1,5 @@
 // Not TinyC#: what engine.c does, for .NET.
-namespace Toy;
+namespace Lub;
 
 static partial class Engine
 {

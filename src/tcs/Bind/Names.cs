@@ -119,7 +119,7 @@ class Names
     {
         var file = Files[number];
         var syntax = file.Parsed.Syntax;
-        if (!file.Parsed.IsLibrary && syntax.Namespace is { } own && WhyNotNamespace(own.Text) is { } why) Errors.Add(new Error(own.At, why));
+        if (syntax.Namespace is { } own && WhyNotNamespace(own.Text, file.Parsed.IsLibrary) is { } why) Errors.Add(new Error(own.At, why));
         HashSet<string> used = [];
         foreach (var use in syntax.Usings)
         {
@@ -200,7 +200,7 @@ class Names
         return new Place(at.File, HeadingOf(types[at.Index]).Name.At.Start, end);
     }
 
-    // A namespace and a type of one name would stand in each other's way. The writer of a game can not change the namespace of a library.
+    // A namespace and a type of one name would stand in each other's way. The writer of a game can change only what is not of a library.
     void AskNamespaces()
     {
         Dictionary<string, DeclaredType> types = [];
@@ -210,16 +210,16 @@ class Names
             if (file.Parsed.Syntax.Namespace is { } own && types.GetOrNull(own.Text) is { } type && !said.Contains(own.Text))
             {
                 said.Add(own.Text);
-                Errors.Add(file.Parsed.IsLibrary
+                Errors.Add(file.Parsed.IsLibrary && !Files[type.Sources[0].File].Parsed.IsLibrary
                     ? new Error(HeadingOf(DeclarationOf(type.Sources[0])).Name.At, $"there is a namespace {own.Text} too; give the type another name")
                     : new Error(own.At, $"there is a type {own.Text} too; give the namespace or the type another name"));
             }
     }
 
-    string? WhyNotNamespace(string name)
+    string? WhyNotNamespace(string name, bool isOfLibrary)
     {
         if (IsOfNet(name)) return $"{name} belongs to .NET; give the namespace another name";
-        return Files.Any(file => file.Parsed.IsLibrary && SpaceOf(file.Parsed) == name) ? $"{name} is the namespace of a library; give this one another name" : null;
+        return !isOfLibrary && Files.Any(file => file.Parsed.IsLibrary && SpaceOf(file.Parsed) == name) ? $"{name} is the namespace of a library; give this one another name" : null;
     }
 
     static bool IsStatic(Declaration declaration) => declaration is ClassDeclaration d && d.IsStatic;
@@ -291,7 +291,7 @@ class Names
         return found is { } only ? only : new NoType();
     }
 
-    TypeNumber? InNamespace(string space, string name) => spaces.GetOrNull(space) is { } types ? types.GetOrNull(name) : null;
+    public TypeNumber? InNamespace(string space, string name) => spaces.GetOrNull(space) is { } types ? types.GetOrNull(name) : null;
 }
 
 class FileNames
@@ -377,6 +377,9 @@ static class Known
 {
     public const string Library = "TinySystem";
     public const string Inside = "TinyInside"; // what only the library uses
+    // The interface of the engine whose classes are games.
+    public const string Engine = "Lub";
+    public const string Game = "IGame";
     public const string Exception = "Exception";
     public const string Enum = "Enum";
     public const string Func = "Func";

@@ -44,7 +44,7 @@ static class Steps
     {
         var system = Library(root, [Path.Combine(root, "tests", "tcs", "run", "Toy.ref.cs")]);
         return Cases(system, Path.Combine(root, "tests", "tcs", "vm", "rules"), folder, parts =>
-            parts.Length == 4 ? ([.. parts[..2].Select(text => $"using Toy; namespace Cave;\n{text}")], parts[2] + parts[3]) : null);
+            parts.Length == 4 ? ([.. parts[..2].Select(text => $"using Lub; namespace Cave;\n{text}")], parts[2] + parts[3]) : null);
     }
 
     // The same with debug/*.txt, but `----` stands between the programs, each an edit of the one before, and in front of what debug.c is to do and

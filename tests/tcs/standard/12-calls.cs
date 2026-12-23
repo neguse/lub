@@ -114,6 +114,16 @@ static class Hits
     static R Fold<T, R>(List<T> all, R start, Func<R, T, R> next) => start;
     static long Sum(List<int> all) => Fold(all, 0, (sum, hit) => sum + 1L); //! a long does not become an int
 }
+//---- 12.6.3.13: a T? that a parameter of a lambda or a ? : brings
+class Bat { public Bat? Next = null; }
+static class Bats
+{
+    static List<T> One<T>(T item) => [item];
+    static int Each(Bat? bat, Func<Bat?, int> each) => each(bat);
+    static int Of(Bat? bat) => Each(bat, one => One(one).Count); //! write One<Bat?>( )
+    static int Of2(Bat? bat, bool isIt) => One(isIt ? bat : null).Count + One<Bat?>(bat).Count;
+    static int Of3(Bat? bat, Bat? other, bool isIt) => One(isIt ? bat : other).Count; //! write One<Bat?>( )
+}
 //---- 12.6.3.17, 12.8.17.5: the type of what is in an array
 static class Bags { static void Show() { var sizes = new[] { 1, 2L }; } } //! arrays
 //---- 12.6.4.1, 12.6.4.3, 12.6.4.7: the methods of the library for every kind of number

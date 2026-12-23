@@ -191,7 +191,7 @@ static class Bags
     static void C(Func<int> make)
     {
         var kept = make; //! Func
-        Func<int> other = make; //! Func
+        Func<int> other = make; //! only as the type of a parameter //! only called
     }
     static bool E(Func<int> one, Func<int> other) => one == other; //! Func
     static T G<T>(T one) => one;

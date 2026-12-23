@@ -82,5 +82,14 @@ sealed class CSharp
         .SelectMany(one => one.Members.OfType<BaseTypeDeclarationSyntax>().Select(type => type.Identifier.ValueText))
         .Distinct().ToArray();
 
+    // What has the mark [Initial]: a type by its name, a method as Type.Method.
+    public static string[] MarkedInitial(IEnumerable<string> texts) => texts
+        .SelectMany(text => Read(text).GetRoot().DescendantNodes().OfType<MemberDeclarationSyntax>())
+        .Where(one => one.AttributeLists.SelectMany(list => list.Attributes).Any(attribute => attribute.Name.ToString() == "Initial"))
+        .Select(one => one is TypeDeclarationSyntax type ? NameOf(type) : $"{NameOf((TypeDeclarationSyntax)one.Parent!)}.{((MethodDeclarationSyntax)one).Identifier.ValueText}")
+        .ToArray();
+
+    static string NameOf(TypeDeclarationSyntax type) => $"{type.Identifier.ValueText}{type.TypeParameterList}";
+
     static string Show(Diagnostic diagnostic) => $"line {diagnostic.Location.GetLineSpan().StartLinePosition.Line + 1}: {diagnostic.Id} {diagnostic.GetMessage()}";
 }

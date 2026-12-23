@@ -98,7 +98,6 @@ static class Statements
         {
             type = value.Type;
             code = value.Code;
-            if (type != TypeTable.Unknown && body.Table().Of(type) is Callable) body.Wrong(syntax.Name.At, "a Func is not kept in a variable");
         }
         return [Writer.Make(at, new StoreLocal(body.Declare(syntax.Name, type, new LocalRule(HasValue.Always, false)), code))];
     }
@@ -319,7 +318,7 @@ static class Statements
         body.Scopes.Leave();
         End(body);
         // Without a section for everything C# sees a way around them, also where all names of an enum have one.
-        body.Here = fits.Any(fit => Fits.IsEverything(fit)) && isRight ? exit.Behind : before.Join(exit.Behind);
+        body.Here = fits.Any(fit => Fits.IsEverything(fit)) ? exit.Behind : before.Join(exit.Behind);
         if (!isRight) return [];
         _ = Patterns.AskCovering(body, at, fits, syntax.Sections.Select(section => section.Pattern.At), subject.Type, "default");
         var chosen = Switches.Write(body, at, subject, fits, arms);

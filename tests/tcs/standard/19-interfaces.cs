@@ -98,6 +98,10 @@ class Bag : IBox<int>, IBox<string> { public int Size() => 1; }
 //---- 19.6.3: two interfaces with a type parameter that are never the same
 interface IBox<T> { int Size(); }
 class Bag<T> : IBox<T>, IBox<List<T>> { public int Size() => 1; } //! may become the same
+//---- 19.6.3: one interface with a type and with its ?
+interface IBox<T> { int Size(); }
+class Shelf : IBox<string>, IBox<string?> { public int Size() => 1; } //! IBox<string?> stands here twice
+class Case : IBox<int>, IBox<int?> { public int Size() => 1; }
 //---- 19.6.4: a method with a type parameter for an interface
 interface IStore { void Put<T>(T item); } //! no type parameters
 class Bag : IStore { public void Put<T>(T item) { } }
@@ -120,6 +124,15 @@ class Cave : INest
     public void Take(Bat? bat) { } //! void Take(Bat bat)
     public Bat Next() => new Bat { }; //! Bat? Next()
 }
+//---- 19.6.5: a method with a type parameter does not do what an interface asks for, nor a static one
+interface IActor { void Act(); }
+class Bat : IActor { public void Act<T>() { } } //! IActor asks for
+class Slime : IActor { public static void Act() { } } //! IActor asks for
+//---- 19.6.5: a method for two interfaces, with other names of its parameters
+interface IActor { int Act(int power, string? name); }
+interface IBeing { int Act(int force, string? word); }
+class Bat : IActor, IBeing { public int Act(int by, string? of) => by; }
+class Slime : IActor { public int Act(int power, string name) => power; } //! IActor asks for
 //---- 19.6.6: a method for an interface that comes from the base class
 interface IActor { void Step(); }
 class Animal : IActor { public void Step() { } }

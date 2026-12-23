@@ -42,7 +42,7 @@ static class Tools
 //---- 21.5: two functions in one, and whether two are the same
 static class Tools
 {
-    static void Both(Func<int> a, Func<int> b) { var both = a + b; } //! no + for Func<int>
+    static void Both(Func<int> a, Func<int> b) { var both = a + b; } //! only called //! only called
     static bool Same(Func<int> a, Func<int> b) => a == b; //! can not be compared
 }
 //---- 21.6: a function that may be missing

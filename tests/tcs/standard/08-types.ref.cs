@@ -1,3 +1,13 @@
+//---- 8.2.8, 8.9.3: a function that a method of a library may get
+namespace Sound;
+
+static class Voices
+{
+    static int Run(Func<int> step) => step();
+    static int Of(Func<int>? step = null) => step is { } it ? it() + Run(it) : 1;
+    static bool IsThere(Func<int>? step) => step != null;
+    static int OfThat(Func<int>? step) => Of(step) + Of(() => 3) + Of();
+}
 //---- 8.4.5: the two constraints of a library
 namespace Sound;
 

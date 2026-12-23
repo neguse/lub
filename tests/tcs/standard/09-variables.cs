@@ -479,6 +479,14 @@ class Player
     int hp = 3;
     void Hurt(List<int> hits, int amount) { amount++; hits[0] = amount; hp -= amount; }
 }
+//---- 9.5, 12.8.10.2: a field that a method runs on, and a call that gives another object its value
+record struct Pos(int X) { public Pos Plus(int n) => new Pos(X + n); }
+class Ship
+{
+    public Pos Pos = new Pos(1);
+    public static int Make() => new Ship { Pos = new Pos(3) }.Pos.X;
+}
+class Game { Ship ship = new Ship { }; Pos Next() => ship.Pos.Plus(Ship.Make()); }
 //---- 9.6: a second thread
 static class Cave { static void Start() { var thread = new System.Threading.Thread(Step); } static void Step() { } } //! one word
 //---- 9.7.1, 9.7.2.2: a local that is another name of a variable

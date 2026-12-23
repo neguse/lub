@@ -100,6 +100,36 @@ static class Tools
         return 3;
     }
 }
+//---- one error for a switch that is wrong
+enum Kind { Bat, Slime }
+static class Tools
+{
+    static int Of(string n)
+    {
+        switch (n.Length) //! a string has no Length
+        {
+            case 1: return 1;
+            default: return 2;
+        }
+    }
+    static int Of2(int n)
+    {
+        switch (n)
+        {
+            case Kind.Bat: return 1; //! Kind
+            default: return 2;
+        }
+    }
+    static int Of3(Kind n)
+    {
+        switch (n)
+        {
+            case Kind.Bat: return 1;
+            case Kind.Ghost: return 2; //! Ghost
+            default: return 3;
+        }
+    }
+}
 //---- lines that nothing reaches
 enum Kind { Bat, Slime }
 union Some(int, string);

@@ -28,7 +28,7 @@ sealed class DotNet
         var library = new CSharp(system).And(files).With(CSharp.Read($"[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"{Program}\")]")).WithAssemblyName("library");
         var (code, places) = Emit(library, out var errors) ?? throw new InvalidOperationException(errors[0].ToString());
         var made = AssemblyLoadContext.Default.LoadFromStream(code, places);
-        counters = made.GetType("Help.Aid")!.GetFields(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+        counters = made.GetType("Lub.Aid")!.GetFields(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
         makeStatics = made.GetType("TinyInside.Statics")!.GetMethod("Make")!.CreateDelegate<Action<IEnumerable<System.Type>>>();
         empty = library.RemoveAllSyntaxTrees().AddReferences(MetadataReference.CreateFromImage(code.ToArray())).AddSyntaxTrees(CSharp.Read("global using TinySystem;")).WithAssemblyName(Program);
         Console.SetOut(new Heard(Console.Out));

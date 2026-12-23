@@ -46,6 +46,14 @@ record struct Mask(int Bits)
     public static Mask operator ~(Mask a) => new Mask(~a.Bits); //! + - * / and %
     public static Mask operator --(Mask a) => new Mask(a.Bits - 1); //! + - * / and %
 }
+//---- 12.4.3, 12.4.4: what comes out of an operator, and - in front beside - between two
+record struct Spot(int X)
+{
+    public static List<int> operator +(Spot a, Spot b) => [a.X, b.X];
+    public static bool operator -(Spot a) => a.X > 0;
+    public static Spot? operator -(Spot a, Spot b) => a == b ? null : a;
+}
+static class Spots { static int Of(Spot a, Spot b) => -a ? (a + b).Count : a - b is { } c ? c.X : 0; }
 //---- 12.4.5, 15.10.1: two operators that fit
 record struct Speed(float X)
 {
@@ -243,6 +251,33 @@ static class Cave
     static bool Pairs(string text) => text.Cut("=") == text.Cut(","); //! a tuple can not be compared
     static bool Nothing() => null == null; //! null has no type by itself
 }
+//---- 12.4.8, 12.15.2: a T? beside another kind of number
+static class Numbers
+{
+    static bool Of(int? a, long b) => a == b;
+    static bool Of2(int? a, double? b) => a != b;
+    static bool Of3(long? a) => a == 3;
+}
+//---- 12.10: what stands in ( ) in front of with
+record struct Cell(int X);
+record struct Room(Cell Door);
+class Cave
+{
+    Cell cell = new Cell(1);
+    Room Make() => new Room((this.cell) with { X = 2 });
+    Cell Same(List<Room> rooms, Cell own) => rooms.Count == 0 ? ((own)) with { X = 3 } : rooms.Count == 1 ? (rooms[0].Door) with { X = 4 } : (Make().Door) with { X = 5 };
+}
+//---- 12.10: a name in ( ) in front of with
+record struct Cell(int X);
+static class Cells { static Cell Next(Cell cell) => (cell) with { X = cell.X + 1 }; } //! C# reads a name in ( ) in front of with as a cast
+//---- 12.13.3, 12.26: a number that is not known is divided by 0
+static class Numbers { static int Of(int n) { n /= 0; return n / 0 + n % 0; } }
+//---- 12.14, 12.26: a constant that is shifted out of its bits
+static class Bits { const int High = 1 << 31; const int Low = 1 << 40; const long Far = 1L << 70; const int All = -1 >>> 1; }
+//---- 12.15.7: whether it is the same Random
+static class Dice { static bool Is(Random a, Random? b) => a == b && b != null; }
+//---- 12.15.10: null beside null
+static class Nothing { static bool Is() => null == null; } //! null has no type by itself
 //---- 12.15.11, 12.8.6: tuples that are compared, and names that come from a variable
 static class Bags
 {
@@ -313,6 +348,18 @@ static class Bats
 }
 //---- 12.18: ?? for a type parameter
 static class Bags { static T Either<T>(T a, T b) => a ?? b; } //! ??
+//---- 12.18: ?? finds the type of what may be missing
+class Bat { public Bat? Next = null; }
+static class Bats
+{
+    static Bat? Find(Bat bat) => bat.Next;
+    static List<T> One<T>(T item) => [item];
+    static void Say(Bat bat, Bat? other)
+    {
+        _ = One(other ?? Find(bat));
+        _ = One(Find(bat) ?? other); //! write One<Bat?>( )
+    }
+}
 //---- 12.19: the places where an expression throws
 static class Rules
 {
@@ -325,6 +372,12 @@ static class Rules
 static class Bags { static bool Show(List<int> bag) => bag.Any(item => throw new Exception("no")); } //! throw
 //---- 12.19, 13.10.6: another exception
 static class Bags { static int Size(int? size) => size ?? throw new ArgumentException("no size"); } //! Exception
+//---- 12.19, 12.21: every way throws
+static class Ways
+{
+    static int Of(bool isBat) => isBat ? throw new Exception("a") : throw new Exception("b"); //! both sides stop
+    static int Of2(bool isBat) => isBat switch { true => throw new Exception("a"), false => throw new Exception("b") }; //! no arm gives a value
+}
 //---- 12.20, 12.24.2: names for the parts of a tuple, and _ for what nobody needs
 static class Dice
 {
@@ -352,3 +405,12 @@ static class Rules
 //---- 12.21: null beside an object, without a type
 class Bat { }
 static class Bats { static void Show(bool isDead, Bat bat) { var target = isDead ? null : bat; } } //! different types
+//---- 12.21: a condition that is no bool
+static class Numbers { static int Of(int n, bool? isBat) => n ? 1 : isBat ? 2 : 3; } //! not a bool //! may be null
+//---- 12.21, 12.12: a byte out of ? : and out of a switch
+static class Bytes
+{
+    static byte Of(bool isBat) => isBat switch { true => 1, false => 2 };
+    static byte Of2(bool isBat) => (byte)(isBat ? 1 : 2);
+    static byte Of3(bool isBat) => isBat ? 1 : 2; //! write (byte) in front
+}

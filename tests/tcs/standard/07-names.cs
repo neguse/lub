@@ -227,6 +227,14 @@ class Cave
     int Count() => 3;
     int Read() { var Count = 2; return Count(); } //! not a method
 }
+//---- 7.7.2.2: a local with a name that the language knows
+enum Kind { Bat, Slime }
+static class Caves
+{
+    static void Stop() { var Exception = 3; if (Exception > 2) throw new Exception("deep"); }
+    static int Call(int Func, Func<int> more) => Func + more();
+    static int Count() { var Enum = 3; return Enum.GetValues<Kind>().Count; } //! int has no method GetValues
+}
 //---- 7.7.2.3: a member in front of that of the base class
 class Actor { public int Hp() => 3; }
 class Bat : Actor { new public int Hp() => 1; } //! new
@@ -254,6 +262,9 @@ class Player
     Dragon? foe = null; //! there is no type Dragon
     Cave? home = null; //! Cave is a namespace
 }
+//---- 7.8.1: Exception and Enum where a type stands
+static class Caves { static void Say(Exception what) { } } //! Exception stands only in
+class Bag { Enum? kind = null; } //! Enum stands only in
 //---- 7.8.2: a List of the game, and the List that the library gives
 class List<T> { public int Hp = 3; }
 static class Cave

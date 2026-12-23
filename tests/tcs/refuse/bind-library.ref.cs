@@ -80,6 +80,18 @@ static class Bags { public static int Weigh(Bag bag) => Bag.Twice(bag) + bag.Hal
 //---- an internal method of an object, which C# would take before an extension method of a game
 class Bag { internal int Weigh() => 3; } //! an internal method is static
 record struct Cell(int X) { internal int Weigh() => X; } //! an internal method is static
+//---- an internal extension method, which C# would look at beside one of a game
+static class Tools { internal static int Loud(this string text) => 1; } //! an internal method is static and no extension method
+//---- a Func that may be missing is asked, and nothing else
+static class Tools
+{
+    static int A(Func<int>? step) => step(); //! step may be null; take the Func out
+    static int B(Func<int>? step) => Run(step); //! may be null
+    static int C(Func<int>? step, Func<int> other) => Run(step ?? other); //! only called //! only called
+    static void D(Func<int>? step) { step = null; } //! only called
+    static Func<int>? E() => null; //! only as the type of a parameter
+    static int Run(Func<int> step) => step();
+}
 //---- a library, where no program begins
 static class Tools { static void Main() { } } //! Main is where a program begins
 interface ITool { int Main(int a); } //! Main is where a program begins
@@ -87,7 +99,7 @@ interface ITool { int Main(int a); } //! Main is where a program begins
 enum Key { None = 0, First = Other.Three } //! whole number
 static class Other { public const int Three = 3; }
 //---- a game that needs something to begin with
-namespace Engine;
+namespace Lub;
 
 interface IGame
 {

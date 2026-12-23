@@ -58,7 +58,8 @@ class Walk
     void Ask(Entry entry, Place at, Entry? from)
     {
         if (HasBeenTo(entry)) return;
-        if (barred.Contains(entry)) errors.Add(new Error(at, $"{entry.Name} is not kept"));
+        // Only Keep comes to such a one, and nobody sees its errors.
+        if (barred.Contains(entry)) errors.Add(new Error(at, entry.Name));
         entry.Walk = number;
         entry.From = from;
         Visited.Add(entry);

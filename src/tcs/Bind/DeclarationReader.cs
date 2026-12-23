@@ -425,6 +425,8 @@ class DeclarationReader
         type.PartNames = d.Parts.Select(part => part.Name);
         AskDefaults(reader.Contents.For, d.Parts, "part");
         type.Content = new ValueContent(parts, false);
+        // How much one holds is wrong here already, and not only where one is used.
+        if (type.Head is { } head) reader.Contents.For.Mentions = Few.With(reader.Contents.For.Mentions, new Mention(head.Self, d.Heading.Name.At));
     }
 
     KnownValue DefaultOf(DeclaredType type, Name name)
@@ -629,8 +631,9 @@ class DeclarationReader
         };
         if (syntax.Kind == MethodKind.Extension) AskExtension(reader.Contents, head, made, name);
         if (syntax.Kind == MethodKind.Operator) AskOperator(reading, head, made, signature);
-        // On .NET a game stands in the assembly of the library, and C# would take this before an extension method of the game that has its name.
-        if (syntax.Kind == MethodKind.Instance && syntax.Access == Access.Internal) reading.Wrong(name.At, "an internal method is static; it takes the object as a parameter");
+        // On .NET a game stands in the assembly of the library, and C# would see this where the game calls an extension method of its own that has its name.
+        if (syntax.Kind != MethodKind.Static && syntax.Access == Access.Internal)
+            reading.Wrong(name.At, $"an internal method is static{(syntax.Kind == MethodKind.Extension ? " and no extension method" : "")}; it takes the object as a parameter");
         var isOther = method.Method is not { } before || !Alike.Methods(before, made);
         if (isOther) SetMethod(method, made);
         if (made.HasBody)

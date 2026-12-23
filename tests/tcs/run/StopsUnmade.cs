@@ -1,5 +1,5 @@
 // An initial value of the game itself stops: the game has neither Init nor a frame.
-using Toy;
+using Lub;
 
 namespace StopsUnmade;
 

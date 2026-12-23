@@ -394,7 +394,7 @@ C# 規格 (`third_party/csharpstandard`) の見出し全部に、TinyC# に入�
 | 12.7 Deconstruction | 一部 | ばらせるのはタプルだけ。入れ子は 1 つずつばらす [5.5](language.md#55-タプル) |
 | 12.8 Primary expressions | 一部 | [2.5](language.md#25-式) |
 | 12.8.1 General | 対象外 | 式の種類の一覧 |
-| 12.8.2 Literals | 入る | [3](language.md#3-字句) |
+| 12.8.2 Literals | 一部 | `'a'` は、整数の要る所だけ [3](language.md#3-字句)、[5.7](language.md#57-a) |
 | 12.8.3 Interpolated string expressions | 一部 | 1 行の `$"…"`。形式は `F2` `D3` `X2` のように数まで書く。幅の `{x,5}` はない [14](language.md#14-等しさキー順序表示) |
 | 12.8.4 Simple names | 入る | [4.2](language.md#42-メソッドの中の名前) |
 | 12.8.5 Parenthesized expressions | 入る | [2.5](language.md#25-式) |
@@ -473,7 +473,7 @@ C# 規格 (`third_party/csharpstandard`) の見出し全部に、TinyC# に入�
 | 12.15.7 Reference type equality operators | 一部 | 同じクラスか `interface`、クラスとその `interface`。同じオブジェクトか [14](language.md#14-等しさキー順序表示) |
 | 12.15.8 String equality operators | 入る | 中身が同じか [14](language.md#14-等しさキー順序表示) |
 | 12.15.9 Delegate equality operators | 入らない | `Func` に `==` はない |
-| 12.15.10 Equality operators between nullable value types and the null literal | 入る | `T?` と `null` [5.3](language.md#53-t) |
+| 12.15.10 Equality operators between nullable value types and the null literal | 一部 | `T?` と `null` [5.3](language.md#53-t)。`null == null` はない |
 | 12.15.11 Tuple equality operators | 入らない | `record struct` にして比べる |
 | 12.15.12 The is operator | 一部 | [13](language.md#13-パターンと-switch) |
 | 12.15.12.1 The is-type operator | 一部 | `union` のケースだけ [13](language.md#13-パターンと-switch) |

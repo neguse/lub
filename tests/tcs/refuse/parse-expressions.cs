@@ -166,7 +166,6 @@ class Held
 {
     public Cell Cell = new Cell(1, 2);
     Cell A(Cell c) => (c) with { X = 3 }; //! take the ( ) away
-    Cell B() => (this.Cell) with { X = 3 }; //! take the ( ) away
     Cell C(Held held) => (held.Cell) with { X = 3 }; //! take the ( ) away
 }
 //---- from is the beginning of a query

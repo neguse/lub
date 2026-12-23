@@ -9,7 +9,19 @@ namespace Bind;
 // from left to right.
 static class Expressions
 {
-    public static Operand Read(BodyReader body, ExpressionSyntax syntax) => body.Note(ReadForm(body, syntax));
+    public const string OnlyCalled = "a Func is only called, and handed on to a method that takes one";
+
+    public static Operand Read(BodyReader body, ExpressionSyntax syntax)
+    {
+        var operand = ReadForm(body, syntax);
+        // Only a name can stand for a Func.
+        return syntax.Form is NameSyntax && operand.Form is Typed value && Inference.FuncIn(body.Table(), value.Type) != null
+            ? body.Fail(syntax.At, OnlyCalled)
+            : body.Note(operand);
+    }
+
+    // Where a Func may stand: as an argument, in front of the name of an extension method, and where somebody asks whether there is one.
+    public static Operand ReadHanded(BodyReader body, ExpressionSyntax syntax) => body.Note(ReadForm(body, syntax));
 
     static Operand ReadForm(BodyReader body, ExpressionSyntax syntax)
     {
@@ -86,8 +98,9 @@ static class Expressions
 
     static Operand ReadBinary(BodyReader body, Place at, BinarySyntax syntax)
     {
-        var left = Read(body, syntax.Left);
-        var right = Read(body, syntax.Right);
+        var isEquality = syntax.Operator == BinaryOperator.Equal || syntax.Operator == BinaryOperator.Unequal;
+        var left = isEquality ? ReadHanded(body, syntax.Left) : Read(body, syntax.Left);
+        var right = isEquality ? ReadHanded(body, syntax.Right) : Read(body, syntax.Right);
         return Operators.Binary(body, at, syntax.Operator, left, right);
     }
 
@@ -164,7 +177,7 @@ static class Expressions
 
     static Condition ReadIs(BodyReader body, Place at, IsSyntax syntax)
     {
-        var operand = Read(body, syntax.Of);
+        var operand = ReadHanded(body, syntax.Of);
         if (operand.Form is NullOperand) operand = body.Fail(operand.At, "null is nothing that could be asked");
         var of = Conversions.Settle(body, operand);
         var before = body.Here;

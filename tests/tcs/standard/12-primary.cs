@@ -105,6 +105,14 @@ class Player
 static class Game { static int Left() => Player.Hp(); } //! Hp
 //---- 12.8.7.1: a namespace as a value
 static class Words { static void Show() { _ = TinySystem; } } //! TinySystem
+//---- 12.8.7.1: a method with the name of its type
+enum Kind { Bat, Slime }
+class Bat
+{
+    Kind Kind() => new Kind2 { }.Of();
+    bool IsBat() => Kind() == Kind.Bat; //! Kind is a method here
+}
+class Kind2 { public Kind Of() => Kind.Slime; }
 //---- 12.8.7.2: a field with the name of its type
 enum Kind { Bat, Slime }
 class Actor { public Kind Kind = Kind.Bat; bool IsBat() => Kind == Kind.Bat; }
@@ -185,6 +193,33 @@ static class Bags
     static int Count(this Dictionary<string, int> costs, int most) => costs.Pairs().Count(cost => cost.Value < most) + costs.Count;
     static int Show(Dictionary<string, int> costs) => costs.Count(3) + costs.Count;
 }
+//---- 12.8.2, 10.2.11: a character as a number
+static class Marks
+{
+    const int At = '@';
+    const byte Star = (byte)'*';
+    static int Sum(int n) { n += 'a'; return n + 'a' * 2 - 'b'; }
+    static bool Is(int n) => n == 'a' || n < '0' && 'a' != 'b';
+    static int Get(List<int> all, int n) => all[' '] + Sum('b') + Math.Max(n, 'c') + (n >> '\0');
+    static int Name(int n) => n switch { 'a' => 1, _ => -'a' };
+    static int First(int? n) => n ?? 'a';
+    static List<int> All() => ['a', 'b'];
+}
+//---- 12.8.2: a character where nothing asks for a number
+static class Marks
+{
+    static T Same<T>(T one) => one;
+    static void Run(bool isBat)
+    {
+        var a = 'a'; //! a character has no type by itself
+        _ = 'a'; //! a character has no type by itself
+        _ = $"{'a'}"; //! a character has no type by itself
+        _ = Same('a'); //! a character has no type by itself
+        var (b, c) = ('a', 'b'); //! a part of the tuple has no type by itself
+        int d = isBat ? 'a' : 'b'; //! a character has no type by itself
+        int e = isBat switch { true => 'a', false => 'b' }; //! a character has no type by itself
+    }
+}
 //---- 12.8.3: what stands in a hole
 static class Texts
 {
@@ -197,6 +232,13 @@ static class Words
         $"{hp // what is left //! line
         }";
 }
+//---- 12.8.3: a { by its number in a string with holes
+static class Texts
+{
+    static string Of(int n) => $"{{{n}}}";
+    static string Of2() => "\u007B";
+    static string Of3() => $"\u007B"; //! a brace is written {{
+}
 //---- 12.8.6, 12.7: a tuple in a variable, which is taken apart or given back
 static class Dice
 {
@@ -205,6 +247,8 @@ static class Dice
 }
 //---- 12.8.6: a part of a tuple that has no name
 static class Dice { static int Low(int low) { var both = (low, low + 5); return both.Item1; } } //! have no names
+//---- 12.8.9.1, 12.8.10.4: a function with a name for its value
+static class Steps { static int Run(Func<int, int> step) => step(1, 2); } //! takes 1
 //---- 12.8.10.2, 15.6.10: an extension of the library by the name of its class
 static class Hits
 {

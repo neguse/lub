@@ -469,7 +469,7 @@ sealed partial class Author
 
     string Print()
     {
-        List<string> lines = ["using Help;", "", $"namespace {space};", ""];
+        List<string> lines = ["using Lub;", "", $"namespace {space};", ""];
         // What an interface asks for has to be there.
         var kept = ReachedFrom([.. calledFirst, .. methods.Where(one => one.Owner.Interfaces.Count > 0)]);
         foreach (var one in declared)

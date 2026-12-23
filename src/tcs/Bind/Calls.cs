@@ -31,6 +31,8 @@ static class Calls
         return Lost(body, at, arguments);
     }
 
+    static string WhyValue(string name) => $"{name} is no method; without the ( ) it is a value";
+
     // ---- F(...)
 
     static Operand ReadOwn(BodyReader body, Place at, Place nameAt, NameSyntax syntax, List<ArgumentSyntax> arguments)
@@ -40,7 +42,7 @@ static class Calls
         if (body.FindLocal(name, nameAt) is { } local) return ReadFunc(body, at, name, body.Load(local), arguments);
         if (Lookup.OwnMember(body, name) is not { } member) return Wrong(body, nameAt, $"there is no method {name} here", arguments);
         body.UseElsewhere(name);
-        if (member is not MethodMember methods) return Wrong(body, nameAt, $"{name} is no method", arguments);
+        if (member is not MethodMember methods) return Wrong(body, nameAt, WhyValue(name), arguments);
         Receiver? receiver = null;
         if (methods.Methods[0].Kind == MethodKind.Instance)
         {
@@ -53,7 +55,7 @@ static class Calls
     static Operand ReadFunc(BodyReader body, Place at, string name, Expression func, List<ArgumentSyntax> arguments)
     {
         var type = Types.Of(func);
-        if (body.Table().InMaybe(type) is { } inside && body.Table().Of(inside) is Callable) return Wrong(body, at, Lookup.WhyMaybe(body, inside), arguments);
+        if (body.Table().InMaybe(type) is { } inside && body.Table().Of(inside) is Callable) return Wrong(body, at, $"{name} may be null; take the Func out with `is {{ }} x`", arguments);
         if (body.Table().Of(type) is not Callable callable) return type == TypeTable.Unknown ? Lost(body, at, arguments) : Wrong(body, at, $"{name} is {body.A(type)}, not a method", arguments);
         var given = Arguments.Read(body, arguments);
         if (given.FirstOrNull(argument => argument.Name != null) is { } named) return body.Fail(named.At, "the arguments of a Func have no names");
@@ -87,7 +89,7 @@ static class Calls
         if (Numbers.KindOf(type) is { } kind) return ReadNumberTest(body, at, name, type, kind, arguments);
         if (body.Table().Of(type) is not Declared declared || Lookup.MemberIn(body, type, name.Text) is not { } member)
             return Wrong(body, name.At, NoMethod(body, type, name.Text), arguments);
-        if (member is not MethodMember methods) return Wrong(body, name.At, $"{name.Text} is no method", arguments);
+        if (member is not MethodMember methods) return Wrong(body, name.At, WhyValue(name.Text), arguments);
         var method = methods.Methods[0];
         if (method.Kind == MethodKind.Instance) return Wrong(body, name.At, $"{name.Text} is called on a value of the type {body.Show(type)}, not on the type", arguments);
         if (!Lookup.CanSee(body, method.Access, declared.Type)) return Wrong(body, name.At, Lookup.WhyHidden(name.Text, declared.Type), arguments);
@@ -139,7 +141,7 @@ static class Calls
         if (inside is { } held && Lookup.MemberIn(body, held, name.Text) != null) return Wrong(body, syntax.Of.At, Lookup.WhyMaybe(body, held), arguments);
         if (body.Table().Of(type) is Declared declared && Lookup.MemberIn(body, type, name.Text) is { } member)
         {
-            if (member is not MethodMember methods) return Wrong(body, name.At, $"{name.Text} is no method; without the ( ) it is a value", arguments);
+            if (member is not MethodMember methods) return Wrong(body, name.At, WhyValue(name.Text), arguments);
             var method = methods.Methods[0];
             if (method.Kind != MethodKind.Instance) return Wrong(body, name.At, $"{name.Text} belongs to the type; write {Words.Name(declared.Type)}.{name.Text}(...)", arguments);
             if (!Lookup.CanSee(body, method.Access, declared.Type)) return Wrong(body, name.At, Lookup.WhyHidden(name.Text, declared.Type), arguments);

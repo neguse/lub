@@ -54,7 +54,7 @@ sealed class Tcs(IEnumerable<SourceText> library, bool goesOn = false)
         return mistakes;
     }
 
-    static IReadOnlyList<Mistake> Check(TinySystem.List<Parsed> files, Binder binder)
+    IReadOnlyList<Mistake> Check(TinySystem.List<Parsed> files, Binder binder)
     {
         var mistakes = new List<Mistake>();
         switch (binder.Bind(files))
@@ -64,7 +64,7 @@ sealed class Tcs(IEnumerable<SourceText> library, bool goesOn = false)
                 {
                     var file = files[error.At.File];
                     var mistake = Of(file, error);
-                    mistakes.Add(error.At.File == files.Count - 1 ? mistake : new(0, $"{file.File.Path}:{mistake.Line}: {error.Text}"));
+                    mistakes.Add(error.At.File >= Count ? mistake : new(0, $"{file.File.Path}:{mistake.Line}: {error.Text}"));
                 }
                 break;
             case Il.Program program:
@@ -74,7 +74,7 @@ sealed class Tcs(IEnumerable<SourceText> library, bool goesOn = false)
         return mistakes;
     }
 
-    static Mistake Of(Parsed parsed, Error error) => new(Lines.At(parsed.File.LineStarts, error.At.Start) + 1, error.Text);
+    static Mistake Of(Parsed parsed, Error error) => new(Lines.At(parsed.File.LineStarts, error.At.Start) + 1, error.Text, parsed.File.Path);
 
     // Where the tokens of the text stand.
     public static IReadOnlyList<Span> TokensOf(string text)
@@ -113,4 +113,4 @@ sealed class Tcs(IEnumerable<SourceText> library, bool goesOn = false)
 }
 
 // What tcs says about line Line, counted from 1. Line 0 is in the library.
-readonly record struct Mistake(int Line, string Text);
+readonly record struct Mistake(int Line, string Text, string Path = "");

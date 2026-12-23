@@ -47,10 +47,23 @@ class Player { }
 //---- 14.1, 14.5.1, 14.5.3: using for every file
 global using TinySystem; //! global
 class Player { }
+//---- 14.2, 14.6.3: what nobody uses
+using TinyInside;
+
+class Bag<T> { int hp = 3; int Count<U>(int n) => 1; }
+enum Kind { A }
 //---- 14.3: a namespace with the name of a type of the library
 namespace Queue; //! Queue
 
 class Bat { public int Hp = 3; }
+//---- 14.3: a namespace with a name that the language knows
+namespace Exception; //! Exception means a type everywhere
+
+class Cave { }
+//---- 14.3: another one
+namespace Func; //! Func means a type everywhere
+
+class Cave { }
 //---- 14.5.2: another name for a type, in every file
 global using Score = System.Int32; //! global
 class Bat { }

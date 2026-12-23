@@ -35,6 +35,24 @@ record struct Miss();
 record struct Late();
 union Outcome(Hit, Miss);
 static class Report { static bool IsLate(Outcome outcome) => outcome is Late; } //! Late
+//---- 11.2.1, 11.2.8: `is not` beside a member of the name of the case
+record struct Hit(int A);
+record struct Miss(int B);
+union Shot(Hit, Miss);
+class Gun
+{
+    int Hit = 1;
+    int Read(Shot shot) { if (shot is not Hit hit) return Hit; return hit.A; }
+    bool HasMissed(Shot shot) => shot is not Hit; //! Hit is a member or a local here
+}
+//---- 11.2.1: a value where a union is asked, and a type where a number is
+union Id(long, string);
+static class Ids
+{
+    static int Of(Id id) => id switch { 3L => 1, _ => 2 }; //! asked for its cases, not for a value
+    static int Of2(Id? id) => id switch { "a" => 1, _ => 2 }; //! asked for its cases, not for a value
+    static int Of3(int id) => id switch { int => 1 }; //! only a union does
+}
 //---- 11.2.2: a class with a name behind an interface
 interface IActor { void Step(); }
 class Bat : IActor { public void Step() { } }
@@ -104,6 +122,12 @@ union Place(Cell, int);
 static class Places { static int Read(Place place) => place switch { Cell(1, 2) => 2, _ => 3 }; } //! =>
 //---- 11.2.5: a tuple inside of an object
 static class Rules { static bool IsPair(object box) => box is (1, 2); } //! object //! type
+//---- 11.2.5: more parts than the tuple has, and parts of what is no tuple
+static class Pairs
+{
+    static int Of(int a, int b) => (a, b) switch { (1, 2, 3) => 1, _ => 2 }; //! 3 patterns for 2 values
+    static int Of2(int a) => a switch { (1, 2) => 1, _ => 2 }; //! an int is no tuple
+}
 //---- 11.2.6: { } with a name
 static class Bats
 {
@@ -249,6 +273,46 @@ static class Swings
 {
     static bool IsAny(Swing swing) => swing is Hit or Miss;
     static bool IsHit(Swing swing) => swing is Hit or Hit; //! Hit stands here twice
+}
+//---- 11.3: a side of or in a part of a tuple that nothing reaches
+static class Pairs
+{
+    static int Of(int a, int b) => (a, b) switch
+    {
+        (1, _) => 1,
+        (1 or 2, _) => 2, //! take all of this already
+        _ => 3,
+    };
+    static int Of2(int a) => a switch { 1 or 1 => 1, _ => 2 }; //! take all of this already
+    static int Of3(int a, bool b) => (a, b) switch { (1, true) => 1, (1 or 2, true or false) => 2, _ => 3 };
+}
+//---- 11.3, 11.4: every way of a T?
+enum Kind { Bat, Slime }
+record struct Hit(int Power);
+record struct Miss();
+union Swing(Hit, Miss);
+static class Kinds
+{
+    static int Of(bool? isBig) => isBig switch { true => 1, false => 2, null => 3 };
+    static int Of2(Kind? kind) => kind switch { Kind.Bat => 1, null => 2, Kind.Slime => 3 };
+    static int Of3(Swing? swing) => swing switch { null => 0, Hit hit => hit.Power, Miss => 2 };
+    static int Of4(string? name) => name switch { null => 0, { } text => text.ByteCount() };
+    static int Of5(bool? isBig) => isBig switch { true => 1, false => 2 }; //! null
+}
+//---- 11.3: default behind all the names
+enum Kind { Bat, Slime }
+static class Kinds
+{
+    static int Of(Kind kind)
+    {
+        switch (kind)
+        {
+            case Kind.Bat: return 1;
+            case Kind.Slime: return 2;
+            default: return 3; //! take all of this already
+        }
+    }
+    static int Of2(Kind kind) => kind switch { Kind.Bat => 1, Kind.Slime => 2, _ => 3 }; //! take all of this already
 }
 //---- 11.4: a switch that forgets a name
 enum Kind { Bat, Slime, Ghost }

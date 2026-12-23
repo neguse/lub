@@ -12,19 +12,21 @@ namespace TcsTests;
 //                 `//! one //! two` gives two, and a line that is nothing but `//! text` speaks of the next line. No other line gives any
 //   standard/*.cs cases like those of refuse/, whose titles begin with the clauses of the C# standard that they show (tools/tcs-spec). One without
 //                 a `//!` is taken like a file of accept/
+//   programs/*.cs cases like those of refuse/ and standard/, of several files: a line `//-- name.cs` begins one
 //   run/*.cs      programs that print: taken like those of accept/. run/run.sh runs them
 //   the repo      all TinyC# in it: tcs reads the tree that the C# compiler reads, and takes itself, the engine with lubx, and every game as it
 //                 takes a file of accept/. A game is a folder with a .csproj, with all that stands in it and below, and with the same of
 //                 every folder that its .csproj refers to with Lub="Source" (src/project.c). One that does not compile says which error it
 //                 gives, as docs/manual does
 //   edits         accept/parse-*.cs with one token taken out, doubled or moved: never a crash, few errors for one mistake, and what tcs still
-//                 reads, the C# compiler reads as the same tree. The cases of refuse/ and standard/ with such an edit, or with a word exchanged
-//                 for another of its kind: what tcs still takes, the C# compiler takes too, with the same meaning
+//                 reads, the C# compiler reads as the same tree. The cases of refuse/, standard/ and programs/ with such an edit, or with a word
+//                 exchanged for another of its kind: what tcs still takes, the C# compiler takes too, with the same meaning
 //   the grammar   the rules in chapters 2, 3 and 18 of docs/tcs/language.md derive all of the above that tcs takes. Files that are made up from
 //                 the rules, tcs reads, but for what the document says in words (Sentences). The lexer cuts the tokens of parse-tokens.cs and
 //                 06-lexical.cs, with one character edited, as chapter 3 has it
 //   pack          made-up programs with every kind of instruction and type: what Pack writes is read back as the same
 //   names         a game with a type for each name that stands in the library, the engine and lubx: they mean what they meant, to tcs and to C#
+//   the library   what docs/tcs/language.md says about names of .NET and about calls in an initial value is what tcs and the libraries have
 //   docs/manual   the C# in the pages, as a part of a game, is taken like a file of accept/, but for the lines that say which error they give (Block)
 //   the errors    each text of an error in Parse and Bind stands in an error that one of the above expects (Said)
 //
@@ -89,7 +91,7 @@ static class Program
         foreach (var file in Files(Path.Combine(tests, "run"), "").Where(file => !file.IsLibrary))
             all.Add(($"{file.NameIn(tests)} as a program", name => Accept(name, [.. toy, file], toyInNet, tcs, csharp.Value)));
         foreach (var file in accept) all.Add((file.NameIn(tests), name => Accept(name, file, tcs, csharp.Value, grammar)));
-        var small = new List<(string Name, SourceText File)>();
+        var small = new List<(string Name, SourceText[] Files)>();
         foreach (var file in Files(Path.Combine(tests, "refuse"), "").Concat(Files(Path.Combine(tests, "standard"), "")))
             foreach (var one in Case.Split(file))
             {
@@ -102,7 +104,15 @@ static class Program
                     Accept(name, [alone], [], tcs, csharp.Value);
                 }
                     ));
-                if (!Path.GetFileName(file.Path).StartsWith("parse-") && Tcs.TokensOf(one.Text).Count < MostTokens) small.Add((title, alone));
+                if (!Path.GetFileName(file.Path).StartsWith("parse-") && Tcs.TokensOf(one.Text).Count < MostTokens) small.Add((title, [alone]));
+            }
+        foreach (var file in Files(Path.Combine(tests, "programs"), ""))
+            foreach (var one in Case.Split(file))
+            {
+                var files = one.Files();
+                var title = $"{file.NameIn(tests)}: {one.Title}";
+                all.Add((title, name => Play(name, files, one.Expected, tcs, csharp.Value)));
+                small.Add((title, files));
             }
         // A part of the edits of one file is one test, so that a long file does not hold up the others.
         foreach (var file in accept.Where(file => file.NameIn(tests).StartsWith("accept/parse-")))
@@ -111,8 +121,10 @@ static class Program
         foreach (var some in small.Chunk(10))
             all.Add(($"edits of {some[0].Name} and on", name =>
             {
-                foreach (var (title, file) in some)
-                    foreach (var edit in Edits.Of(file).Concat(Edits.Exchanges(file).Where((_, i) => i % every == 0))) Changed(title, file, edit, tcsOfEdits, csharp.Value, grammar);
+                foreach (var (title, files) in some)
+                    for (var i = 0; i < files.Length; i++)
+                        foreach (var edit in Edits.Of(files[i]).Concat(Edits.Exchanges(files[i], files).Where((_, n) => n % every == 0)))
+                            Changed(title, files, i, edit, tcsOfEdits, csharp.Value, grammar);
             }
             ));
         foreach (var seeds in Enumerable.Range(0, Written).Chunk(500))
@@ -146,7 +158,7 @@ static class Program
         all.Add(("the engine", name => Accept(name, engine, [], tcs, csharpOfEngine.Value)));
         var tcsWithEngine = new Tcs([.. library, .. engine], goesOn: true);
         var csharpWithEngine = new Lazy<CSharp>(() => csharpOfEngine.Value.And(engine));
-        // The errors that a line speaks of (`// error: text`), or else both compilers take the files.
+        // The errors that the lines speak of, or else both compilers take the files.
         static void Play(string name, SourceText[] files, IReadOnlyList<Mistake> expected, Tcs tcs, CSharp csharp)
         {
             if (expected.Count == 0) Accept(name, files, [], tcs, csharp);
@@ -179,6 +191,7 @@ static class Program
         all.Add(("names of a game", name => AnyNames(name, library, engine, inNet, tcs, csharp.Value)));
 
         all.Add(("names of .NET in docs/tcs/language.md", name => Habits(name, language)));
+        all.Add(("calls in an initial value in docs/tcs/language.md", name => Initials(name, language, library.Concat(engine))));
 
         var chosen = all.Where(test => test.Name.Contains(part)).ToArray();
         Parallel.ForEach(chosen, new ParallelOptions { MaxDegreeOfParallelism = Threads }, test =>
@@ -316,6 +329,15 @@ static class Program
         if (told.Distinct().Count() < told.Length) Fail(name, "a name stands there twice");
     }
 
+    // The sentence in chapter 7.1 names all that has [Initial], and nothing else.
+    static void Initials(string name, string language, IEnumerable<SourceText> libraries)
+    {
+        var sentence = language.Split("計算だけをするもので、")[1].Split("で全部である")[0];
+        var told = sentence.Split('`').Where((_, i) => i % 2 == 1).ToArray();
+        var known = CSharp.MarkedInitial(libraries.Select(file => file.Text));
+        if (told.Except(known).Concat(known.Except(told)).ToArray() is { Length: > 0 } other) Fail(name, $"only on one side: {string.Join(" ", other)}");
+    }
+
     static void Refuse(string name, Case one, Tcs tcs)
     {
         var mistakes = tcs.Check(one.Text, one.IsLibrary);
@@ -341,15 +363,15 @@ static class Program
 
     static string TextsOf(Mistake[] mistakes) => mistakes.Length == 0 ? "nothing" : string.Join(" | ", mistakes.Select(mistake => mistake.Text));
 
-    static string Show(IEnumerable<Mistake> mistakes) => string.Join("\n  ", mistakes.Select(mistake => $"line {mistake.Line}: {mistake.Text}"));
+    static string Show(IEnumerable<Mistake> mistakes) => string.Join("\n  ", mistakes.Select(mistake => $"{mistake.Path} line {mistake.Line}: {mistake.Text}".TrimStart()));
 
-    // What tcs takes of a small program after an edit is what the grammar derives, and C# with the same meaning.
-    static void Changed(string name, SourceText file, Edit edit, Tcs tcs, CSharp csharp, Sentences grammar)
+    // What tcs takes of a small program after an edit of one file is what the grammar derives, and C# with the same meaning.
+    static void Changed(string name, SourceText[] files, int number, Edit edit, Tcs tcs, CSharp csharp, Sentences grammar)
     {
-        var edited = edit.In(file);
+        var edited = edit.In(files[number]);
         if (Tcs.Read(edited.Text, edited.IsLibrary).Errors.Count > 0) return;
-        var own = $"{name}: {edit.Of(file)}";
-        if (Compare(own, [edited], [], tcs, csharp).Count > 0) return;
+        var own = $"{name}: {edit.Of(files[number])}";
+        if (Compare(own, [.. files[..number], edited, .. files[(number + 1)..]], [], tcs, csharp).Count > 0) return;
         if (grammar.Strange(edited) is { } strange) Fail(own, strange);
     }
 
@@ -380,11 +402,12 @@ static class Program
     }
 }
 
-// One case of a file in refuse/. Its lines keep the numbers they have in the file.
+// One case of a file in refuse/, standard/ or programs/. Its lines keep the numbers they have in the file.
 record Case(string Title, string Text, bool IsLibrary, IReadOnlyList<Mistake> Expected)
 {
     const string Begin = "//----";
     const string Mark = "//!";
+    const string BeginFile = "//-- ";
 
     public static IEnumerable<Case> Split(SourceText file)
     {
@@ -398,5 +421,18 @@ record Case(string Title, string Text, bool IsLibrary, IReadOnlyList<Mistake> Ex
                 line.Item.Split(Mark).Skip(1).Select(text => new Mistake(line.Index + (line.Item.TrimStart().StartsWith(Mark) ? 2 : 1), text.Trim())));
             yield return new Case(lines[starts[i]][Begin.Length..].Trim(), string.Join('\n', own), file.IsLibrary, expected.ToArray());
         }
+    }
+
+    // The files of a case in programs/.
+    public SourceText[] Files()
+    {
+        var lines = Text.Split('\n');
+        var starts = Enumerable.Range(0, lines.Length).Where(i => lines[i].StartsWith(BeginFile)).ToArray();
+        return starts.Select((start, i) =>
+        {
+            var path = lines[start][BeginFile.Length..].Trim();
+            var own = lines[..(i + 1 < starts.Length ? starts[i + 1] : lines.Length)].Select((line, number) => number <= start ? "" : line);
+            return new SourceText(path, string.Join('\n', own), Tcs.IsLibrary(path));
+        }).ToArray();
     }
 }

@@ -20,6 +20,14 @@ static class Words
         ("dynamic", TokenKind.ForeignType),
     ];
 
+    // The word that is such a token.
+    public static string Of(TokenKind kind)
+    {
+        foreach (var (word, own) in Kinds.Pairs())
+            if (own == kind) return word;
+        throw new Exception("a sign that nobody waits for");
+    }
+
     // The words of C# that stand nowhere in TinyC#, and what to write instead.
     static readonly Dictionary<string, string> Foreign = [
         ("sbyte", "there is no sbyte; write int or byte"),
@@ -88,10 +96,12 @@ static class Words
 
     public static string Advice(string word) => Foreign.GetOrNull(word) ?? "";
 
+    public static bool IsKnownType(string name) => OwnTypes.Contains(name);
+
     // Why no type of a program can have the name, or null.
     public static string? AgainstType(string name)
     {
-        if (OwnTypes.Contains(name)) return $"{name} means something else in C#; take another name for the type";
+        if (IsKnownType(name)) return $"{name} means something else in C#; take another name for the type";
         var isSmall = name != "" && name.Utf8().All(letter => letter >= 'a' && letter <= 'z');
         return isSmall ? $"{name} has only small letters, which C# keeps for words of its own; a type begins with a capital letter" : null;
     }
