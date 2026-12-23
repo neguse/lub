@@ -2,8 +2,9 @@ using Syntax;
 
 namespace LiveTests;
 
-// Every small edit of a few kinds, where Edits takes what comes up: each type, member, statement and using away, and what stands side by side or
-// has one name swapped. After each of them the program is again as it was.
+// Every small edit of a few kinds, where Edits takes what comes up: each type, member, statement, using and interface of a class away, each
+// interface without type parameters at each class of its file, and what stands side by side or has one name swapped. After each of them the program
+// is again as it was.
 static class Each
 {
     // Of the library only the types of which the program `start` has something: nothing else can be different in it.
@@ -45,6 +46,9 @@ static class Each
             var (type, at) = outline.Types[i];
             yield return (at.Name, [(at.Start, at.End, "")]);
             if (i + 1 < outline.Types.Count) yield return (at.Name, Swapped(file, at, outline.Types[i + 1].At));
+            if (type is ClassDeclaration { IsStatic: false } made)
+                foreach (var texts in Interfaces(file, made))
+                    if (Edits.WithInterfaces(file, made, at, texts) is { } edit) yield return (at.Name, [edit]);
             var members = outline.Members.Where(member => member.Type == i).Select(member => member.At).ToList();
             for (var j = 0; j < members.Count; j++)
             {
@@ -56,6 +60,15 @@ static class Each
         if (file.IsLibrary) yield break;
         foreach (var block in outline.Blocks)
             foreach (var statement in block) yield return (null, [(statement.At.Start, statement.At.End, "")]);
+    }
+
+    // Those of a class with one less, and with one more.
+    static IEnumerable<List<string>> Interfaces(Doc file, ClassDeclaration made)
+    {
+        var texts = made.Interfaces.Select(one => file.Of(one.At)).ToList();
+        foreach (var text in texts) yield return texts.Where(other => other != text).ToList();
+        foreach (var (type, at) in file.Outline.Types)
+            if (type is InterfaceDeclaration && Bind.Names.HeadingOf(type).Parameters.Count == 0 && !texts.Contains(at.Name)) yield return [.. texts, at.Name];
     }
 
     static (int, int, string)[] Swapped(Doc file, Piece one, Piece other) =>

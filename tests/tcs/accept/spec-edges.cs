@@ -41,7 +41,10 @@ class Nest<T>
 {
     public required T Of;
     public Nest<Nest<T>> Up() => new Nest<Nest<T>> { Of = this };
+    // With an interface that asks for this, whoever has a Nest could go on without an end.
+    public void Grow() { _ = Up(); }
 }
+interface IGrow { void Grow(); }
 interface IAsk { int Ask(Func<int, int> f); }
 class Asked : IAsk { public int Ask(Func<int, int> f) => f(3); }
 class Follower { public Follower? Next = null; }

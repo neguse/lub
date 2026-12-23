@@ -1,0 +1,36 @@
+==== a method that makes a larger one of its class, and nobody calls it
+---- Game.cs
+interface IGrows { void Grow(); }
+class Box<T>
+{
+    public required T Held;
+    public void Grow() { _ = new Box<List<T>> { Held = [Held] }; }
+}
+static class Program
+{
+    static void Main() => Console.WriteLine($"{new Box<int> { Held = 3 }.Held}");
+}
+==== the class is an IGrows now, so whoever has an object may call it
+---- Game.cs
+interface IGrows { void Grow(); }
+class Box<T> : IGrows
+{
+    public required T Held;
+    public void Grow() { _ = new Box<List<T>> { Held = [Held] }; }
+}
+static class Program
+{
+    static void Main() => Console.WriteLine($"{new Box<int> { Held = 3 }.Held}");
+}
+==== and none any more
+---- Game.cs
+interface IGrows { void Grow(); }
+class Box<T>
+{
+    public required T Held;
+    public void Grow() { _ = new Box<List<T>> { Held = [Held] }; }
+}
+static class Program
+{
+    static void Main() => Console.WriteLine($"{new Box<int> { Held = 3 }.Held}");
+}

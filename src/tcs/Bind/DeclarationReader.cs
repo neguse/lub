@@ -732,7 +732,11 @@ class DeclarationReader
             HasOtherSizes = HasOtherSizes || wasValue || type.HasSize;
             HasOtherGrowth = HasOtherGrowth || head.Variables.Count > 0;
         }
-        if (facts.Interfaces.Set(type.Interfaces)) HasOtherInterfaces = true;
+        if (facts.Interfaces.Set(type.Interfaces))
+        {
+            HasOtherInterfaces = true;
+            HasOtherGrowth = HasOtherGrowth || head.Variables.Count > 0;
+        }
         facts.Required.Set(members.Required);
         if (facts.Order.Set(members.Statics)) HasOtherOrder = true;
         facts.SetMembers(members.ByName);
