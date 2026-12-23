@@ -384,11 +384,10 @@ LubStatus lub_app_step(LubContext *ctx, LubAppRef ref, LubTextureRef target,
     events = st->events;
     nevents = st->nevents;
   }
-  child->xr_hidden = !input->xr;
-  child->xr_given = input->xr && input->eyes_count > 0;
-  if (child->xr_given && input->eyes_count != 2)
+  bool gives_eyes = input->xr && input->eyes_count > 0;
+  if (gives_eyes && input->eyes_count != 2)
     return lub_api_fail(app, "app_step: Eyes must have 2 items (left, right)");
-  for (int i = 0; child->xr_given && i < 2; ++i) {
+  for (int i = 0; gives_eyes && i < 2; ++i) {
     const ResEntry *eye = step_target(app, input->eyes[i].target,
                                       i ? "Eyes[1].Target" : "Eyes[0].Target");
     if (!eye)
@@ -410,12 +409,15 @@ LubStatus lub_app_step(LubContext *ctx, LubAppRef ref, LubTextureRef target,
     StateSlot *st = state_get(app->open_apps, input->keep);
     if (st && !st->input)
       st->input = (InputState *)malloc(sizeof(InputState));
-    if (!st || !st->input || !events_copy(&st->events, events, nevents))
+    // Not from `events`, which are those of this slot when it is replayed too
+    if (!st || !st->input || !events_copy(&st->events, child->events, nevents))
       return lub_api_fail(app, "app_step: out of memory");
     *st->input = child->input;
     st->nevents = nevents;
   }
 
+  child->xr_hidden = !input->xr;
+  child->xr_given = gives_eyes;
   child->main_color = te->u.tex.h;
   child->main_depth = o->depth.image;
   child->main_fmt = te->u.tex.fmt;
