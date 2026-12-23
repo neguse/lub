@@ -1664,6 +1664,7 @@ static partial class Phys2d
 
     /// その frame の宣言を始める。
     /// prune が false なら、この frame に宣言しなかった物を消さない。
+    /// 残る body には、宣言し直さなくても shape や joint を付けられる。
     public static partial void Begin(WorldRef2d world, bool prune = true);
 
     /// body を宣言する。
@@ -2284,6 +2285,7 @@ static partial class Phys3d
 
     /// その frame の宣言を始める。
     /// prune が false なら、この frame に宣言しなかった物を消さない。
+    /// 残る body には、宣言し直さなくても shape や joint を付けられる。
     public static partial void Begin(WorldRef3d world, bool prune = true);
 
     /// body を宣言する。

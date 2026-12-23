@@ -1147,15 +1147,19 @@ static void test_refs_and_prune(void) {
   OK(lub_phys3d_counters(ctx, w, &n));
   CHECK(n.bodies == 2 && n.shapes == 3 && n.joints == 1);
 
-  // prune = false keeps what is not declared.
+  // prune = false keeps what is not declared. It takes what is new as if it
+  // was.
   OK(lub_phys3d_begin(ctx, w, false));
+  shape(b, "new", sphere(1), shape_options());
+  LubJointRef3d another;
+  OK(joint_and_find(ctx, w, S("new"), &jo, &another));
   step(w);
   OK(lub_phys3d_counters(ctx, w, &n));
-  CHECK(n.bodies == 2 && n.shapes == 3 && n.joints == 1);
+  CHECK(n.bodies == 2 && n.shapes == 4 && n.joints == 2);
   // So does a Step without Begin.
   step(w);
   OK(lub_phys3d_counters(ctx, w, &n));
-  CHECK(n.bodies == 2 && n.shapes == 3 && n.joints == 1);
+  CHECK(n.bodies == 2 && n.shapes == 4 && n.joints == 2);
 
   // What is not declared stays until Step.
   begin(w);

@@ -1384,14 +1384,24 @@ static void test_prune(void) {
   step(world, DT);
   end_frame();
 
-  // Without prune they stay.
+  // Without prune they stay, and take what is new as if they were declared.
   OK(lub_phys2d_begin(ctx, world, false));
+  plain_shape(stays, "new", circle(2, 0, 0.5f));
+  LubVec2 line[] = {{0, 5}, {1, 5}, {2, 5}, {3, 5}};
+  LubChainOptions2d chain_o = chain_options();
+  LubChainRef2d chain;
+  OK(chain_and_find(ctx, stays, S("new line"), line, 4, &chain_o, &chain));
+  o.collide_connected = true;
+  declare_joint(world, "new joint", &o);
   step(world, DT);
   LubBodyState2d s;
   LubShapeInfo2d i;
   LubJointInfo2d j;
+  LubPhysicsCounters c;
   OK(lub_phys2d_body_state(ctx, goes, &s));
   OK(lub_phys2d_joint_info(ctx, joint, &j));
+  OK(lub_phys2d_counters(ctx, world, &c));
+  CHECK(c.bodies == 2 && c.shapes == 5 && c.joints == 2);
   end_frame();
 
   world = begin("prune", 0);
@@ -1404,21 +1414,17 @@ static void test_prune(void) {
   REFUSED(lub_phys2d_shape_info(ctx, two, &i), "gone");
   REFUSED(lub_phys2d_joint_info(ctx, joint, &j), "gone");
   OK(lub_phys2d_shape_info(ctx, one, &i));
-  LubPhysicsCounters c;
   OK(lub_phys2d_counters(ctx, world, &c));
   CHECK(c.bodies == 1 && c.shapes == 1 && c.joints == 0);
   end_frame();
 
   // A joint and a chain can go alone.
-  LubChainRef2d chain;
   for (int frame = 0; frame < 2; ++frame) {
     world = begin("prune", 0);
     moving_body(world, "stays", 0, 0);
     plain_shape(stays, "one", circle(0, 0, 0.5f));
     goes = moving_body(world, "other", 5, 0);
     if (frame == 0) {
-      LubVec2 line[] = {{0, 5}, {1, 5}, {2, 5}, {3, 5}};
-      LubChainOptions2d chain_o = chain_options();
       OK(chain_and_find(ctx, stays, S("line"), line, 4, &chain_o, &chain));
       o = joint_options(stays, goes, distance_joint(5));
       joint = declare_joint(world, "joint", &o);

@@ -790,21 +790,27 @@ static Phys3dJoint *check_joint(App *app, LubJointRef3d ref, const char *fn) {
   return check_ref(app, ref.id, PHYS_HANDLE_JOINT, "joint", fn);
 }
 
-static Phys3dWorld *check_begun(App *app, LubWorldRef3d ref, const char *fn) {
-  Phys3dWorld *w = check_world(app, ref, fn);
-  if (!w || w->begun)
-    return w;
+static bool has_begun(App *app, const Phys3dWorld *w, const char *fn) {
+  if (w->begun)
+    return true;
   lub_api_fail(app, "%s: call Phys3d.Begin(world) first", fn);
-  return NULL;
+  return false;
 }
 
-// What is put on a body stays only with it, and without a new declaration the
-// body goes in the next Step.
-static bool check_declared(App *app, const Phys3dBody *b, const char *fn) {
-  if (b->world->begun && b->entry.seen == b->world->generation)
+static Phys3dWorld *check_begun(App *app, LubWorldRef3d ref, const char *fn) {
+  Phys3dWorld *w = check_world(app, ref, fn);
+  return w && has_begun(app, w, fn) ? w : NULL;
+}
+
+// What is put on a body goes with it. That is in the next Step for a body that
+// was not declared since Begin, unless this Begin keeps those.
+static bool check_stays(App *app, const Phys3dBody *b, const char *fn) {
+  const Phys3dWorld *w = b->world;
+  if (!has_begun(app, w, fn))
+    return false;
+  if (!w->prune || b->entry.seen == w->generation)
     return true;
-  lub_api_fail(app, "%s: declare body '%s' first, after Phys3d.Begin(world)",
-               fn, b->entry.key);
+  lub_api_fail(app, "%s: declare body '%s' first", fn, b->entry.key);
   return false;
 }
 
@@ -1399,7 +1405,7 @@ LubStatus lub_phys3d_shape(LubContext *ctx, LubBodyRef3d body, LubStr key,
   const char *fn = "phys3d.shape";
   char name[PHYS_KEY_MAX];
   Phys3dBody *b = check_body(app, body, fn);
-  if (!b || !check_declared(app, b, fn) || !check_key(app, key, name, fn))
+  if (!b || !check_stays(app, b, fn) || !check_key(app, key, name, fn))
     return LUB_ERROR;
   const char *wrong = shape_mistake(b, form, options);
   if (wrong)
@@ -1787,7 +1793,7 @@ static Phys3dBody *joint_body(App *app, const char *fn, const char *what,
     lub_api_fail(app, "%s: body '%s' is of another world", fn, b->entry.key);
     return NULL;
   }
-  return check_declared(app, b, fn) ? b : NULL;
+  return check_stays(app, b, fn) ? b : NULL;
 }
 
 LubStatus lub_phys3d_joint(LubContext *ctx, LubWorldRef3d world, LubStr key,

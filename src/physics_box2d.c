@@ -474,21 +474,27 @@ static PhysShape *check_shape(App *app, LubShapeRef2d ref, const char *fn) {
   return check_ref(app, ref.id, PHYS_HANDLE_SHAPE, "shape", fn);
 }
 
-static PhysWorld *check_begun(App *app, LubWorldRef2d ref, const char *fn) {
-  PhysWorld *w = check_world(app, ref, fn);
-  if (!w || w->begun)
-    return w;
+static bool has_begun(App *app, const PhysWorld *w, const char *fn) {
+  if (w->begun)
+    return true;
   lub_api_fail(app, "%s: call Phys2d.Begin(world) first", fn);
-  return NULL;
+  return false;
 }
 
-// What is put on a body stays only with it, and without a new declaration the
-// body goes in the next Step.
-static bool check_declared(App *app, const PhysBody *b, const char *fn) {
-  if (b->world->begun && b->entry.seen == b->world->generation)
+static PhysWorld *check_begun(App *app, LubWorldRef2d ref, const char *fn) {
+  PhysWorld *w = check_world(app, ref, fn);
+  return w && has_begun(app, w, fn) ? w : NULL;
+}
+
+// What is put on a body goes with it. That is in the next Step for a body that
+// was not declared since Begin, unless this Begin keeps those.
+static bool check_stays(App *app, const PhysBody *b, const char *fn) {
+  const PhysWorld *w = b->world;
+  if (!has_begun(app, w, fn))
+    return false;
+  if (!w->prune || b->entry.seen == w->generation)
     return true;
-  lub_api_fail(app, "%s: declare body '%s' first, after Phys2d.Begin(world)",
-               fn, b->entry.key);
+  lub_api_fail(app, "%s: declare body '%s' first", fn, b->entry.key);
   return false;
 }
 
@@ -933,7 +939,7 @@ LubStatus lub_phys2d_shape(LubContext *ctx, LubBodyRef2d body, LubStr key,
   const char *fn = "phys2d.shape";
   char name[PHYS_KEY_MAX];
   PhysBody *b = check_body(app, body, fn);
-  if (!b || !check_declared(app, b, fn) || !check_key(app, key, name, fn) ||
+  if (!b || !check_stays(app, b, fn) || !check_key(app, key, name, fn) ||
       !CHECK_NOT_NEGATIVE(app, fn, "Density, Friction and Restitution",
                           options->density, options->friction,
                           options->restitution))
@@ -1081,7 +1087,7 @@ LubStatus lub_phys2d_chain(LubContext *ctx, LubBodyRef2d body, LubStr key,
   const char *fn = "phys2d.chain";
   char name[PHYS_KEY_MAX];
   PhysBody *b = check_body(app, body, fn);
-  if (!b || !check_declared(app, b, fn) || !check_key(app, key, name, fn) ||
+  if (!b || !check_stays(app, b, fn) || !check_key(app, key, name, fn) ||
       !CHECK_NOT_NEGATIVE(app, fn, "Friction and Restitution",
                           options->friction, options->restitution))
     return LUB_ERROR;
@@ -1481,7 +1487,7 @@ static PhysBody *joint_body(App *app, const char *fn, const char *what,
     lub_api_fail(app, "%s: body '%s' is of another world", fn, b->entry.key);
     return NULL;
   }
-  return check_declared(app, b, fn) ? b : NULL;
+  return check_stays(app, b, fn) ? b : NULL;
 }
 
 LubStatus lub_phys2d_joint(LubContext *ctx, LubWorldRef2d world, LubStr key,
