@@ -74,6 +74,34 @@ the game stopped: index 9 is outside a list of 2
 - フィールドの初期値を作る途中で止まると、ゲームは始まらない。直して保存すると、そこから始まる。`--headless` と `dotnet run` では、待たずに終了コード 1 で終わる。
 - 終わらないループのように、`Init` か `Frame` が 10 秒たっても返らなければ、lub は終了コード 1 で終わる。デバッガで止めるときは `--debug` を付けると、時間を見ない。Web と `dotnet run` では、時間を見ない。
 
+## 大きなデータを作る
+
+使わなくなったものが片付くのは、`Init` か `Frame` が終わった後である。1 回の中で作って捨てたものも、終わるまではメモリに残る。
+だから、地形や画像のように大きなデータは、何フレームかに分けて作る。途中で捨てたものがフレームごとに片付き、作っている間も画面が動く。
+
+```csharp
+using Lub;
+using Lubx;
+
+class Game : IGame
+{
+    List<float> heights = [];
+    int rows = 0;
+
+    public void Init() { }
+
+    public void Frame(float dt)
+    {
+        // 1 フレームに 32 行ずつ、512 行まで作る
+        for (var i = 0; i < 32 && rows < 512; i++)
+        {
+            for (var x = 0; x < 512; x++) heights.Add(Math.Sin(x * 0.02f) * Math.Cos(rows * 0.03f));
+            rows++;
+        }
+    }
+}
+```
+
 ## ホットリロードで残るもの
 
 ソースを保存すると、次のフレームからは新しいコードで動く。フィールドの値も、`List` の中身も、オブジェクトも残る。
