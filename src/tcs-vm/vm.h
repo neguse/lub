@@ -581,7 +581,7 @@ void vm_ends(Vm *vm);
 char *vm_local(TcsHeap *heap, int32_t frame, int32_t local, const char **name,
                const TcsType **type);
 // Marks may have gone away, and with them what was counted for them. The lines
-// may have moved.
+// may have moved, and with them where to pause.
 void vm_forget_costs(Vm *vm);
 void vm_end_watch(Vm *vm);
 

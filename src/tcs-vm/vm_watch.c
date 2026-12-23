@@ -43,8 +43,32 @@ static int compare_lines(const TcsPlace *a, const TcsPlace *b) {
 
 // ---- Where to pause
 
-// The first line from `line` on that has a statement in a function of the file,
-// or 0.
+// The first line from `line` on that has a statement in the function, or 0.
+static int32_t line_in(const Program *program, int32_t function, int32_t line) {
+  const Routine *routine = program->routines[function];
+  char why[WHY];
+  jmp_buf back;
+  Reader places = {.at = routine->places,
+                   .end = routine->batch->end,
+                   .back = &back,
+                   .why = why};
+  if (setjmp(back) != 0)
+    return 0; // The places are damaged, and the function can not run.
+  int32_t best = 0, before = -1;
+  for (int32_t i = 0; i < routine->instruction_count; i++) {
+    Spot spot = {.start = read_int(&places)};
+    read_int(&places);
+    if (spot.start == before)
+      continue;
+    before = spot.start;
+    int32_t at = vm_place(program, function, &spot).line;
+    if (at >= line && (best == 0 || at < best))
+      best = at;
+  }
+  return best;
+}
+
+// The same in all functions of the file.
 static int32_t line_from(const Vm *vm, const char *path, int32_t line) {
   const Program *program = vm->program;
   int32_t best = 0;
@@ -54,19 +78,9 @@ static int32_t line_from(const Vm *vm, const char *path, int32_t line) {
     int32_t file = program->homes[i].file;
     if (file < 0 || strcmp(program->files[file]->path, path) != 0)
       continue;
-    const Routine *routine = program->routines[i];
-    Reader places = {.at = routine->places, .end = routine->batch->end};
-    int32_t before = -1;
-    for (int32_t k = 0; k < routine->instruction_count; k++) {
-      Spot spot = {.start = read_int(&places)};
-      read_int(&places);
-      if (spot.start == before)
-        continue;
-      before = spot.start;
-      int32_t at = vm_place(program, i, &spot).line;
-      if (at >= line && (best == 0 || at < best))
-        best = at;
-    }
+    int32_t at = line_in(program, i, line);
+    if (at > 0 && (best == 0 || at < best))
+      best = at;
   }
   return best;
 }
@@ -90,6 +104,12 @@ void vm_set_breaks(Vm *vm, const Written *written) {
   }
 }
 
+static void set_all_breaks(Vm *vm) {
+  for (int32_t i = 0; vm->is_watching && i < vm->function_count; i++)
+    if (written_of(vm, i))
+      vm_set_breaks(vm, written_of(vm, i));
+}
+
 void vm_forget_costs(Vm *vm) {
   vm->made_count = 0;
   vm->mark = NULL;
@@ -99,6 +119,8 @@ void vm_forget_costs(Vm *vm) {
     memset(vm->kept, 0, (size_t)vm->kept_space * sizeof(Kept));
   for (int32_t i = 0; i < vm->break_count; i++)
     vm->breaks[i].at = -1;
+  if (vm->break_count > 0)
+    set_all_breaks(vm);
 }
 
 static void free_folders(Vm *vm) {
@@ -190,9 +212,7 @@ int32_t tcs_vm_break(TcsHeap *heap, const char *path, int32_t line, bool on) {
     free(vm->breaks[at].path);
     vm->breaks[at] = vm->breaks[--vm->break_count];
   }
-  for (int32_t i = 0; vm->is_watching && i < vm->function_count; i++)
-    if (written_of(vm, i))
-      vm_set_breaks(vm, written_of(vm, i));
+  set_all_breaks(vm);
   set_cares(vm, BREAKS, vm->break_count > 0);
   return found;
 }

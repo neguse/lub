@@ -59,13 +59,22 @@ static uint8_t some_byte(uint8_t was) {
   }
 }
 
+static void make_gap(Bytes *it, size_t at, size_t length) {
+  memmove(it->all + at + length, it->all + at, it->size - at);
+  it->size += length;
+}
+
+enum { MOST_DAMAGE = 3, LONGEST_GAP = 8 };
+
 // Its own memory, which ends where the bytes end.
 static Bytes damaged(Bytes of) {
-  Bytes it = {malloc(of.size + 16), of.size};
+  Bytes it = {malloc(of.size + MOST_DAMAGE * LONGEST_GAP), of.size};
   memcpy(it.all, of.all, of.size);
-  for (uint32_t i = 0, count = 1 + throw_dice(3); i < count && it.size; i++) {
+  for (uint32_t i = 0, count = 1 + throw_dice(MOST_DAMAGE);
+       i < count && it.size; i++) {
     size_t at = throw_dice((uint32_t)it.size);
-    size_t length = 1 + throw_dice(8), from = throw_dice((uint32_t)it.size);
+    size_t length = 1 + throw_dice(LONGEST_GAP),
+           from = throw_dice((uint32_t)it.size);
     switch (throw_dice(12)) {
     case 0: // less
       if (at + length > it.size)
@@ -74,20 +83,17 @@ static Bytes damaged(Bytes of) {
       it.size -= length;
       break;
     case 1: // more
-      if (length > of.size + 16 - it.size)
-        break;
-      memmove(it.all + at + length, it.all + at, it.size - at);
+      make_gap(&it, at, length);
       for (size_t k = 0; k < length; k++)
         it.all[at + k] = some_byte(0);
-      it.size += length;
       break;
     case 2: // from elsewhere
       if (at + length <= it.size && from + length <= it.size)
         memmove(it.all + at, it.all + from, length);
       break;
-    case 3: // a large number
-      for (size_t k = 0; k < length && at + k < it.size; k++)
-        it.all[at + k] = 0xFF;
+    case 3: // a number becomes a large one, or one that is too large
+      make_gap(&it, at, length);
+      memset(it.all + at, 0xFF, length);
       break;
     case 4: // cut off
       if (throw_dice(4) == 0)
@@ -153,14 +159,22 @@ static void look_at(TcsHeap *heap) {
   free(json.bytes);
 }
 
+// The end of a call, which pauses where started() has set a breakpoint.
+static bool ends(TcsHeap *heap, bool is_good) {
+  while (!is_good && tcs_vm_is_paused(heap))
+    is_good = tcs_vm_go_on(heap, (TcsStep)throw_dice(4));
+  return is_good;
+}
+
 static void run_once(TcsHeap *heap) {
   int32_t games;
   const TcsGame *game = tcs_games(heap->program, &games);
   set_clock(heap);
-  bool is_good = !tcs_has_main(heap->program) || tcs_main(heap);
+  bool is_good = !tcs_has_main(heap->program) || ends(heap, tcs_main(heap));
   if (is_good && games)
-    is_good = tcs_game_make(heap, game) && tcs_game_init(heap, game) &&
-              tcs_game_frame(heap, game, 0.1);
+    is_good = ends(heap, tcs_game_make(heap, game)) &&
+              ends(heap, tcs_game_init(heap, game)) &&
+              ends(heap, tcs_game_frame(heap, game, 0.1));
   set_clock(NULL);
   *(is_good ? &ran : &stopped) += 1;
 }
@@ -171,9 +185,11 @@ static TcsHeap *started(const TcsProgram *program) {
   heap->new_most = MOST_NEW;
   if (throw_dice(2))
     tcs_stress(heap, true);
-  if (throw_dice(3) == 0)
+  if (throw_dice(3) == 0) {
     tcs_vm_watch(heap, (const char *[]){"Cave.cs"}, 1,
                  TCS_LINES | TCS_COSTS | TCS_KEPT);
+    tcs_vm_break(heap, "Cave.cs", (int32_t)throw_dice(30), true);
+  }
   set_clock(heap);
   bool is_good = tcs_start(heap);
   set_clock(NULL);

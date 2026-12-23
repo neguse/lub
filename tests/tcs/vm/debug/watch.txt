@@ -373,6 +373,64 @@ done
 9:9 Cave.Game.score = 224
 13:9 Cave.Game.score = 23
 14:9 Cave.Game.score = 223
+==== a breakpoint stays in its line when an edit moves a function that stays as it is
+namespace Cave;
+static class Game
+{
+    static int score = 0;
+    static void Main()
+    {
+        score = 0;
+        Next();
+    }
+    static void Next()
+    {
+        score += 1;
+        score += 2;
+        score += 3;
+    }
+}
+----
+namespace Cave;
+static class Game
+{
+    static int score = 0;
+    // Another line.
+    static void Main()
+    {
+        score = 0;
+        Next();
+    }
+    static void Next()
+    {
+        score += 1;
+        score += 2;
+        score += 3;
+    }
+}
+----
+> watch
+> break 13
+line 13
+> main
+paused at 0 Cave.Game.Next 13:9
+1 Cave.Game.Main 8:9
+> look Cave.Game.score
+Cave.Game.score = 1 (int)
+> go
+done
+> edit
+> main
+paused at 0 Cave.Game.Next 13:9
+1 Cave.Game.Main 9:9
+> look Cave.Game.score
+Cave.Game.score = 0 (int)
+> go
+done
+> unbreak 13
+line 13
+> main
+done
 ==== a reload with another type keeps the watching, and the values that are there can be taken
 namespace Cave;
 record struct Cell(int X, int Y);
