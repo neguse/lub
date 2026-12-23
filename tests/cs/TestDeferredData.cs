@@ -51,7 +51,7 @@ class TestDeferredData : IGame
         Check.That(t3 != null, "keep_texture: a matching version must be there");
 
         var rt = Gfx.UseTextureEmpty("dd_rt", 1, 1, GfxPixelFormat.Rgba8, new TextureOptions { Target = true });
-        Check.That(rt.Version == 1, "use_texture: empty target texture");
+        Check.That(rt.Version == 0 && Gfx.KeepTexture("dd_rt", 1) == null, "use_texture_empty: an empty texture has no version");
         Check.That(Gfx.KeepTexture("dd_tex", 2) == null, "keep_texture: another version must be absent");
         Check.That(Gfx.KeepTexture("dd_tex_new", 1) == null, "keep_texture: a new key must be absent");
         Check.That(Gfx.KeepTexture("dd_tex", 1) == t1, "keep_texture: an absent declaration must not change the stored version");

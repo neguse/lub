@@ -162,6 +162,11 @@ static bool declare_conflicts(const App *app, const ResEntry *e, int64_t ver) {
   return e->declared_epoch == app->declare_epoch && e->declared_version != ver;
 }
 
+// The Version of a ref: 0 where the game gave no number
+static int32_t version_shown(int64_t version) {
+  return version == RES_VERSION_EMPTY ? 0 : (int32_t)version;
+}
+
 static void declare_mark(const App *app, ResEntry *e, int64_t ver) {
   e->declared_epoch = app->declare_epoch;
   e->declared_version = ver;
@@ -299,12 +304,12 @@ static ResEntry *kept_entry(App *app, const char *fn, LubStr key, ResKind kind,
 // data NULL makes a buffer that compute shaders fill.
 static LubStatus use_buffer(App *app, const char *fn, LubStr key,
                             SglBufferType type, const void *data, size_t bytes,
-                            int32_t version, LubBufferRef *out) {
+                            int64_t version, LubBufferRef *out) {
   char kbuf[LUB_KEY_MAX];
   ResEntry *e = declared_entry(app, fn, key, RES_BUFFER, kbuf);
   if (!e)
     return LUB_ERROR;
-  *out = (LubBufferRef){e->handle, version};
+  *out = (LubBufferRef){e->handle, version_shown(version)};
   if (e->version == version && e->u.buf.h != 0 && e->u.buf.type == type &&
       (data || e->u.buf.size_bytes == bytes)) {
     declare_mark(app, e, version);
@@ -415,7 +420,7 @@ LubStatus lub_gfx_use_buffer_empty(LubContext *ctx, LubStr key, int32_t bytes,
     return lub_api_fail(
         app, "use_buffer_empty: %d bytes; a multiple of 4 is needed", bytes);
   return use_buffer(app, "use_buffer_empty", key, SGL_BUFFER_STORAGE, NULL,
-                    (size_t)bytes, 1, out);
+                    (size_t)bytes, RES_VERSION_EMPTY, out);
 }
 
 LubStatus lub_gfx_keep_buffer(LubContext *ctx, LubStr key, int32_t version,
@@ -537,7 +542,7 @@ LubStatus lub_gfx_frame_indices(LubContext *ctx, const int32_t *indices,
 static LubStatus use_texture(App *app, const char *fn, LubStr key, int32_t w,
                              int32_t h, LubGfxPixelFormat format,
                              const uint8_t *pixels, int32_t pixels_len,
-                             int32_t version, const LubTextureOptions *o,
+                             int64_t version, const LubTextureOptions *o,
                              LubTextureRef *out) {
   if (!is_known_format((int)format))
     return lub_api_fail(app, "%s: unknown format %d", fn, (int)format);
@@ -562,7 +567,7 @@ static LubStatus use_texture(App *app, const char *fn, LubStr key, int32_t w,
   ResEntry *e = declared_entry(app, fn, key, RES_TEXTURE, kbuf);
   if (!e)
     return LUB_ERROR;
-  *out = (LubTextureRef){e->handle, version};
+  *out = (LubTextureRef){e->handle, version_shown(version)};
 
   bool same_shape = e->u.tex.h != 0 && e->u.tex.w == w && e->u.tex.h_ == h &&
                     e->u.tex.fmt == fmt && e->u.tex.filter == filter &&
@@ -665,7 +670,7 @@ LubStatus lub_gfx_use_texture_empty(LubContext *ctx, LubStr key, int32_t width,
   if (!options->target && !options->storage)
     return lub_api_fail(app, "use_texture_empty: Target or Storage is needed");
   return use_texture(app, "use_texture_empty", key, width, height, format, NULL,
-                     0, 1, options, out);
+                     0, RES_VERSION_EMPTY, options, out);
 }
 
 LubStatus lub_gfx_keep_texture(LubContext *ctx, LubStr key, int32_t version,

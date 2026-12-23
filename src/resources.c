@@ -209,7 +209,7 @@ ResEntry *res_table_get_or_create(ResTable *t, const char *key, ResKind kind) {
     return NULL;
   }
   e->kind = kind;
-  e->version = -1;
+  e->version = RES_VERSION_NONE;
   e->last_seen_frame = -1;
   if (!res_table_assign_handle(t, e)) {
     free(e->key);

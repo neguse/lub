@@ -66,6 +66,7 @@
     "TestDupBinding",
     "TestTextureRecordingOrder",
     "TestEmptyContents",
+    "TestEmptyThenGiven",
     "TestManyDraws",
     "TestMeshParts",
     "TestSdfSkin",

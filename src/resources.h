@@ -9,6 +9,11 @@ typedef enum { RES_NONE = 0, RES_BUFFER, RES_TEXTURE, RES_SHADER } ResKind;
 
 #define RES_BUCKETS 256
 
+// The version of contents is the number that the game gave them, an int32, or
+// one of these: nothing has a number, and Use*Empty made them.
+#define RES_VERSION_NONE INT64_MIN
+#define RES_VERSION_EMPTY (INT64_MIN + 1)
+
 typedef struct ResEntry {
   char *key; // strdup'd
   ResKind kind;

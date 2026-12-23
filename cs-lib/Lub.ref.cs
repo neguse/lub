@@ -278,7 +278,7 @@ static partial class Xr
 /// `Gfx.UseTexture` で宣言した texture。
 /// 宣言した frame の中で使う。
 /// 破棄された texture の ref を draw や pass に渡すと error で、同じ key で宣言し直しても古い ref は使えない。
-/// Version は、宣言したときの version。
+/// Version は、宣言したときの version。`Gfx.UseTextureEmpty` で宣言したものは 0。
 record struct TextureRef(int Id, int Version);
 
 /// `Gfx.UseShader` で宣言した shader。

@@ -1548,7 +1548,7 @@
               "name": "TextureRef",
               "module": "Lub.Gfx",
               "file": "cs-lib/Lub.ref.cs#L282",
-              "doc": "`Gfx.UseTexture` で宣言した texture。\n宣言した frame の中で使う。\n破棄された texture の ref を draw や pass に渡すと error で、同じ key で宣言し直しても古い ref は使えない。\nVersion は、宣言したときの version。",
+              "doc": "`Gfx.UseTexture` で宣言した texture。\n宣言した frame の中で使う。\n破棄された texture の ref を draw や pass に渡すと error で、同じ key で宣言し直しても古い ref は使えない。\nVersion は、宣言したときの version。`Gfx.UseTextureEmpty` で宣言したものは 0。",
               "members": [
                 {
                   "name": "Id",
