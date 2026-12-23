@@ -464,6 +464,7 @@ static partial class Gfx
 
     /// key の buffer が version のまま残っていれば、宣言したことにして返す。
     /// 残っていなければ null で、データを作って `UseBuffer` か `UseIndices` で宣言する。
+    /// `UseBufferEmpty` で宣言したものは version を持たないので、いつも null。
     public static partial BufferRef? KeepBuffer(string key, int version);
 
     /// この frame だけ使うデータを渡す。
@@ -489,6 +490,7 @@ static partial class Gfx
 
     /// key の texture が version のまま残っていれば、宣言したことにして返す。
     /// 残っていなければ null で、画素を作って `UseTexture` で宣言する。
+    /// `UseTextureEmpty` で宣言したものは version を持たないので、いつも null。
     public static partial TextureRef? KeepTexture(string key, int version);
 
     /// 描く。

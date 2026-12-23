@@ -43,10 +43,8 @@ class TestRenderer3dOrientation : IGame
         ren.Begin(new Camera { Eye = new Vec3(0, 0, -5), Target = new Vec3(0, 0, 0) });
         ren.Draw(cube, Mat4.Translate(at));
         ren.End();
-        var ldrOrNull = Gfx.KeepTexture("r3d_orient/ldr", 1);
-        Check.That(ldrOrNull != null, "r3d_orient/ldr was not declared");
-        if (ldrOrNull is not { } ldr)
-            return;
+        // The texture that Renderer3d has drawn into. If it had none of this key, size and format, this one would be empty
+        var ldr = Assets.RenderTarget("r3d_orient/ldr", W, H, GfxPixelFormat.Rgba8);
         if (frame == 3) Gfx.RequestRead("r3d_orient_rb", ldr, 1);
         if (Gfx.TakeRead("r3d_orient_rb") is { } read)
         {

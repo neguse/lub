@@ -13,7 +13,8 @@ using TinySystem;
 ///
 /// `Draw` は覚えるだけで、`End` が影、物、仕上げの順に画面に描く。
 /// `End` の後に UI や文字を重ねるときは、`GfxLoadAction.Load` で pass を始める。
-/// 途中の絵は `<Key>/hdr`、`<Key>/ldr` のような key の texture で、大きさは描く範囲と同じ。
+/// 途中の絵は `<Key>/hdr` (`Rgba16f`)、`<Key>/ldr` (`Rgba8`) のような key の texture で、大きさは描く範囲と同じ。
+/// 同じ key と大きさと format で `Assets.RenderTarget` を呼ぶと取れる。
 class Renderer3d
 {
     /// `Draw3dOptions.Shader` に渡す shader が、vertex と fragment のソースの前に付ける宣言 (骨の無い mesh)。

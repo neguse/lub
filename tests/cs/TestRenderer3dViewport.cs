@@ -45,14 +45,11 @@ class TestRenderer3dViewport : IGame
         smallest.Begin(new Camera { Eye = new Vec3(0, 0, -5), Target = new Vec3(0, 0, 0) });
         smallest.Draw(cube, Mat4.Identity);
         smallest.End();
-        var ldrOrNull = Gfx.KeepTexture("r3d_viewport/ldr", 1);
-        Check.That(ldrOrNull != null, "r3d_viewport/ldr was not declared");
-        if (ldrOrNull is not { } ldr)
-            return;
+        // The texture that Renderer3d has drawn into. If it had none of this key, size and format, this one would be empty
+        var ldr = Assets.RenderTarget("r3d_viewport/ldr", VW, VH, GfxPixelFormat.Rgba8);
         if (frame == 3) Gfx.RequestRead("r3d_viewport_rb", ldr, 1);
         if (Gfx.TakeRead("r3d_viewport_rb") is { } read)
         {
-            Check.That(read.Width == VW && read.Height == VH, $"ldr is {read.Width}x{read.Height}, want the viewport size {VW}x{VH}");
             var vp = ren.ViewProj ?? throw new Exception("no view proj");
             Check.That(Math.Abs(vp.M11 / vp.M00 - (float)VW / VH) < 0.001f,
                 $"the camera aspect is {vp.M11 / vp.M00}, want {(float)VW / VH}");
