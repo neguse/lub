@@ -35,6 +35,7 @@
     "TestFill",
     "TestAudio",
     "TestAudioVoiceKey",
+    "TestAudioVoiceChange",
     "TestVorbis",
     "TestFont",
     "TestViewLifetime",

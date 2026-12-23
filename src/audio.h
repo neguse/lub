@@ -29,8 +29,8 @@
 typedef struct AudioState AudioState;
 
 typedef struct AudioInfo {
-  bool device_ok;    // Whether the voices move on, with a device or without
-  uint32_t rate;     // The sample rate they are mixed at (0: not yet)
+  bool device;       // Whether there is a device that they are heard on
+  uint32_t rate;     // The sample rate they are mixed at
   int active_voices; // Number of voice slots that are not FREE
   int snds;          // Number of live snds
 } AudioInfo;
@@ -74,7 +74,7 @@ void audio_play(AudioState *st, int snd, float volume, float pitch, float pan);
 // declared voice.
 // Call every frame.
 // As long as the key is the same, the same voice is updated.
-// If snd changes, fade out the old voice and start a new one.
+// If snd or loop changes, the old voice fades out and the key starts anew.
 void audio_voice(AudioState *st, const char *key, int snd, bool loop,
                  float volume, float pitch, float pan);
 
