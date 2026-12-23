@@ -576,11 +576,9 @@ typedef struct Layout {
   int32_t count;
 } Layout;
 
-// A Func points into the stack, so it is nowhere but in registers.
 static const TcsType *kept(const Layout *l, const char *in,
                            const TcsType *type) {
-  if (type->kind == TCS_FUNC ||
-      (type->kind == TCS_MAYBE && type->of->kind == TCS_FUNC))
+  if (is_func(type))
     bad(l->reader, "%s can not hold a %s", in, type->name);
   return type;
 }
@@ -939,8 +937,7 @@ static void place_statics(Maker *m) {
                          .type = type,
                          .is_readonly = one->is_readonly,
                          .file = file < 0 ? NULL : program->files[file]->path};
-    if (type->kind == TCS_FUNC ||
-        (type->kind == TCS_MAYBE && type->of->kind == TCS_FUNC))
+    if (is_func(type))
       bad(&m->reader, "%s can not hold a Func", one->name);
     if (was && i < was->base.static_count && was->statics[i]->name[0] &&
         was->statics[i]->type == one->type) {
@@ -975,8 +972,6 @@ static const Routine *read_routine(Maker *m) {
   if (routine->parameter_count > routine->register_count)
     bad(reader, "%s has fewer registers than parameters", routine->name);
   routine->result = read_type(m);
-  if (m->program->shapes[routine->result]->kind == TCS_FUNC)
-    bad(reader, "%s gives a Func", routine->name);
   routine->instruction_count = read_count(reader);
   routine->instructions = reader->at;
   for (int32_t i = 0; i < routine->instruction_count; i++)
@@ -1111,7 +1106,7 @@ static Called call_of(Maker *m, const External *external) {
   called.types.parameters = parameters;
   called.types.parameter_count = count;
   called.types.result = &types[external->signature.result];
-  if (called.types.result->kind == TCS_FUNC)
+  if (is_func(called.types.result))
     bad(&m->reader, "%s gives a Func", external->name);
   const Native *native = native_at(m->family, external->name);
   bool is_right = native->name && external->is_runtime == !!native->letters;

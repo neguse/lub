@@ -258,6 +258,13 @@ static inline const Program *program_of(const TcsProgram *program) {
   return (const Program *)(const void *)program;
 }
 
+// A Func points into the stack, so it is nowhere but in registers, and no
+// function gives one back.
+static inline bool is_func(const TcsType *type) {
+  return type->kind == TCS_FUNC ||
+         (type->kind == TCS_MAYBE && type->of->kind == TCS_FUNC);
+}
+
 // ---- Code that is written
 
 // A statement. The bytes count from the Home of the function.
