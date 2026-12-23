@@ -7,6 +7,9 @@
 #include <SDL3/SDL.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 static int failures;
 static char root[512];
@@ -395,6 +398,24 @@ static void changes(void) {
     expect_text(others[i], change_of(project), "");
   }
 
+  // Nothing reads a file again that has been as it is for some seconds
+  SDL_Delay(3500);
+  write_file("edit/notes.txt", "2");
+  expect_text("a look at old files", change_of(project), "");
+  SDL_RenamePath(at("edit/sub/D.cs"), at("edit/sub/D.txt"));
+  expect_text("a file that goes away", change_of(project), "-sub/D.cs");
+  SDL_RenamePath(at("edit/sub/D.txt"), at("edit/sub/D.cs"));
+  expect_text("and comes back", change_of(project), "sub/D.cs");
+  expect_text("its text", source_of(project, "sub/D.cs")->text, "1");
+  // The same before anyone looks. It is still watched then
+  SDL_RenamePath(at("edit/sub/D.cs"), at("edit/sub/D.txt"));
+  SDL_RenamePath(at("edit/sub/D.txt"), at("edit/sub/D.cs"));
+  expect_text("away and back at once", change_of(project), "");
+  write_file("edit/sub/D.cs", "2");
+  expect_text("in place after it was away", change_of(project), "sub/D.cs");
+  write_file("edit/sub/D.cs", "");
+  expect_text("a file that is made empty", change_of(project), "sub/D.cs");
+
   // Nothing happens now, and asking costs next to nothing
   while (project_may_have_changed(project))
     project_change(project, false);
@@ -406,6 +427,49 @@ static void changes(void) {
                 (double)SDL_GetPerformanceFrequency();
   check(told == 0, "a change while nothing happens");
   SDL_Log("a question while nothing happens: %.2f us", each);
+  project_free(project);
+}
+
+// A link to a directory. On Windows a junction, which needs no right that not
+// everybody has.
+static bool link_directory(const char *to, const char *from) {
+#ifdef _WIN32
+  char command[2200];
+  SDL_snprintf(command, sizeof command, "mklink /J \"%s\" \"%s\" > nul", from,
+               to);
+  for (char *c = strchr(command, '"'); *c; c++)
+    if (*c == '/')
+      *c = '\\';
+  return system(command) == 0;
+#else
+  return symlink(to, from) == 0;
+#endif
+}
+
+// A source that a link leads to is written at another place.
+static void links(void) {
+  write_file("links/Links.csproj", "<Project />\n");
+  write_file("elsewhere/dir/A.cs", "1");
+  check(link_directory(at("elsewhere/dir"), at("links/dir")), "a link");
+  Project *project = project_new(at("links/Links.csproj"));
+  project_change(project, true);
+  expect_text("a file in a directory by a link",
+              source_of(project, "dir/A.cs")->text, "1");
+  SDL_Delay(150);
+  while (project_may_have_changed(project))
+    project_change(project, false);
+  write_file("elsewhere/dir/A.cs", "2");
+  expect_text("written where the link leads", change_of(project), "dir/A.cs");
+#ifndef _WIN32
+  write_file("elsewhere/B.cs", "1");
+  check(symlink(at("elsewhere/B.cs"), at("links/B.cs")) == 0, "a link");
+  expect_text("a file by a link", change_of(project), "B.cs");
+  SDL_Delay(150);
+  while (project_may_have_changed(project))
+    project_change(project, false);
+  write_file("elsewhere/B.cs", "2");
+  expect_text("written where that leads", change_of(project), "B.cs");
+#endif
   project_free(project);
 }
 
@@ -473,6 +537,7 @@ int main(void) {
   mounts();
   sources();
   changes();
+  links();
   checkout();
   remove_tree(root);
   if (failures) {

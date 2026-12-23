@@ -306,6 +306,7 @@ static void read_source(Project *p, int32_t number) {
     return;
   }
   if (known->seen != p->look && known->seen != CARRIED) {
+    known->is_certain = false;
     put_text(p, number, NULL, 0);
     return;
   }
