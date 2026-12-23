@@ -6,7 +6,7 @@
   "license": "MIT",
   "scripts": {
     "dev": "npm run gen-api && vite",
-    "build": "npm run gen-api && vite build",
+    "build": "npm run gen-api && vite build && wrangler deploy --dry-run",
     "gen-api": "node scripts/gen-api-docs.mjs",
     "preview": "vite preview",
     "fetch-slang": "bash scripts/fetch-slang-wasm.sh",

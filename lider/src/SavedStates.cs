@@ -12,9 +12,11 @@ class SavedStates
     public string Save(GameVersion version, string name)
     {
         var at = Names.IndexOrNull(item => item == name) ?? Names.Count;
+        if (version.Save(Slots + at) is { } error)
+            return $"状態「{name}」を控えられません: {error}";
         if (at == Names.Count)
             Names.Add(name);
-        return version.Save(Slots + at) is { } error ? $"状態「{name}」を控えられません: {error}" : "";
+        return "";
     }
 
     // Puts version back into the state. Tells why it could not ("" if it did): it then goes on as it was. null if there is no state of that name

@@ -413,13 +413,17 @@ if(LUB_HAS_COMPILER)
   # The paths are those of the repository, so that the command line stays short
   file(GLOB TCS_SYSTEM_SOURCES CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "src/tcs-system/*.cs" "src/tcs-system/tcs/*.cs")
   list(TRANSFORM TCS_SYSTEM_SOURCES PREPEND "--lib;" OUTPUT_VARIABLE TCS_SYSTEM_LIBRARY)
-  file(GLOB_RECURSE TCS_SOURCES CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "src/tcs/*.cs")
-  list(FILTER TCS_SOURCES EXCLUDE REGEX "/(dotnet|bin|obj)/")
+  file(GLOB TCS_SOURCES CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "src/tcs/*/*.cs")
+  list(FILTER TCS_SOURCES EXCLUDE REGEX "/dotnet/")
+  # What else scripts/build-tcs-dotnet.sh builds tcs on .NET from
+  file(GLOB TCS_DOTNET_SOURCES CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
+    "src/tcs/*.*" "src/tcs/dotnet/*.cs" "src/tcs-system/*.props" "src/tcs-system/*.globalconfig" "src/tcs-system/dotnet/*.cs")
+  list(APPEND TCS_DOTNET_SOURCES Directory.Build.props global.json)
   set(TCS_C "${CMAKE_CURRENT_BINARY_DIR}/tcs.c")
   add_custom_command(OUTPUT "${TCS_C}"
     COMMAND "${BASH}" scripts/tcs.sh c "${TCS_C}" ${TCS_SYSTEM_LIBRARY} ${TCS_SOURCES}
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-    DEPENDS ${TCS_SYSTEM_SOURCES} ${TCS_SOURCES} scripts/tcs.sh
+    DEPENDS ${TCS_SYSTEM_SOURCES} ${TCS_SOURCES} ${TCS_DOTNET_SOURCES} scripts/tcs.sh scripts/build-tcs-dotnet.sh
     COMMENT "Turning tcs into C"
     VERBATIM)
   # The sources that tcs compiles with every game (src/project.c)
@@ -509,7 +513,8 @@ if(LUB_HAS_COMPILER AND NOT LUB_GAME_C)
   add_custom_command(OUTPUT "${LIDER_PACK_DIR}/Lider.tcsb"
     COMMAND "${BASH}" scripts/tcs.sh vm "${LIDER_PACK_DIR}/Lider.tcsb" ${TCS_SYSTEM_LIBRARY} ${LIDER_LIBRARY} ${LIDER_SOURCES}
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-    DEPENDS ${LIDER_SOURCES} ${CS_LIB_SOURCES} ${TCS_SYSTEM_SOURCES} ${TCS_SOURCES} scripts/tcs.sh
+    # After the C of tcs, which is made anew whenever tcs changes: scripts/tcs.sh then builds tcs on .NET, and two of it must not do that at once
+    DEPENDS ${LIDER_SOURCES} ${CS_LIB_SOURCES} ${TCS_SYSTEM_SOURCES} "${TCS_C}"
     COMMENT "Building lider (Lider.tcsb)"
     VERBATIM)
   add_custom_command(OUTPUT "${LIDER_PACK_DIR}/Lider.csproj" "${LIDER_PACK_DIR}/data/UDEVGothic-Regular.ttf"

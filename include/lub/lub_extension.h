@@ -1,8 +1,8 @@
 #pragma once
-// C for a game: the `partial` methods of X.ref.cs, a file of the game that only
-// declares them. The C goes into a library beside it, X.so, X.dylib or X.dll
-// (or with lib in front), which lub loads, or it is linked into the game that
-// `tcs c` makes, or into lub. One source is good for all of it:
+// C or C++ for a game: the `partial` methods of X.ref.cs, a file of the game
+// that only declares them. The C goes into a library beside it, X.so, X.dylib
+// or X.dll (or with lib in front), which lub loads, or it is linked into the
+// game that `tcs c` makes, or into lub. One source is good for all of it:
 //
 //   #include <lub/lub_extension.h>
 //   LUB_NATIVE(Ext_Add) { // static partial class Ext { ... int Add(int, int)
@@ -17,6 +17,9 @@
 // that is linked in: there the functions are already. `Ext_externals` and
 // `Ext_externals_count` are then the table for a player (lub_player.h), and a
 // game of `tcs c` calls the functions by their names.
+//
+// In C++, tcs_stop leaves without running a destructor, and no exception may
+// come out of the function.
 #include "tcs.h"
 #include <stdarg.h>
 #include <stdio.h>
@@ -50,17 +53,29 @@ typedef struct LubExtensionApi {
 typedef const TcsExternal *(*LubExtensionOpen)(const LubExtensionApi *api,
                                                int32_t *count);
 
+// The macros are for a file of the game, which the `extern "C"` around this
+// header does not reach. What they make is looked for by its name in C.
+#ifdef __cplusplus
+#define LUB_EXTERN_C extern "C"
+#else
+#define LUB_EXTERN_C extern
+#endif
+
 #define LUB_NATIVE(name)                                                       \
-  void name(TcsHeap *heap, void *into, void *const *arguments,                 \
-            const TcsSignature *types);                                        \
+  LUB_EXTERN_C void name(TcsHeap *heap, void *into, void *const *arguments,    \
+                         const TcsSignature *types);                           \
   void name(TcsHeap *heap, void *into, void *const *arguments,                 \
             const TcsSignature *types)
 #define LUB_FUNCTION(name) {#name, name}
 
+// Declares what LUB_EXTENSION(name, ...) makes when it is linked in.
+#define LUB_EXTERNALS(name)                                                    \
+  LUB_EXTERN_C const TcsExternal name##_externals[];                           \
+  LUB_EXTERN_C const int32_t name##_externals_count
+
 #if defined(LUB_EXTENSION_LINKED)
 #define LUB_EXTENSION(name, ...)                                               \
-  extern const TcsExternal name##_externals[];                                 \
-  extern const int32_t name##_externals_count;                                 \
+  LUB_EXTERNALS(name);                                                         \
   const TcsExternal name##_externals[] = {__VA_ARGS__};                        \
   const int32_t name##_externals_count =                                       \
       (int32_t)(sizeof name##_externals / sizeof name##_externals[0]);
@@ -114,7 +129,7 @@ typedef const TcsExternal *(*LubExtensionOpen)(const LubExtensionApi *api,
                                        char *out, size_t size) {               \
     return lub_api_->real_path(heap, path, out, size);                         \
   }                                                                            \
-  LUB_EXTENSION_EXPORT const TcsExternal *lub_extension(                       \
+  LUB_EXTERN_C LUB_EXTENSION_EXPORT const TcsExternal *lub_extension(          \
       const LubExtensionApi *api, int32_t *count);                             \
   LUB_EXTENSION_EXPORT const TcsExternal *lub_extension(                       \
       const LubExtensionApi *api, int32_t *count) {                            \

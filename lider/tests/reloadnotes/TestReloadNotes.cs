@@ -1,6 +1,7 @@
 // What a reload did to values appears at the bottom edge of the window that shows their declaration.
 //   - The changed initial value of a field, which the objects do not take: "Shift+F5 で作り直すと入る"
 //   - The values that the game could not keep, in the words of lub (AppStatus.ReloadNotes). While no window shows the declaration, the focused one tells them, with the file
+//   - That the game started over, because its state could not go on. Not when the user made it start over (Shift+F5)
 // They disappear when the next reload is applied.
 // The window rewrites and saves game/Target.cs (part of the game build lider opens), so this goes through lub's watch and tcs.
 // The rewrite happens after the game starts running.
@@ -94,8 +95,23 @@ class TestReloadNotes : IGame
         else if (stage == 5)
         {
             // The type is what has lost it, not the field of the same name
-            Test.Check(shown.Any(line => line.StartsWith("15: ") && line.Contains("Mood.Angry is gone")), $"an enum without the value: the window shows {shown.Join(", ")}");
+            Test.Check(shown.Any(line => line.StartsWith("16: ") && line.Contains("Mood.Angry is gone")), $"an enum without the value: the window shows {shown.Join(", ")}");
+            // The Hat that is there has no value for the required field
+            Ed.Retype(doc ?? throw new Exception("no doc"), "Hat Hat", "{ }", "{ Height = 2 }");
+            Save("class Hat", "= 1;", "= 1; public required int Height;");
+        }
+        else if (stage == 6)
+        {
+            Test.Check(lider.Restarts() == 1, $"the game started over {lider.Restarts()} times");
+            Test.Check(shown.Count == 1 && shown[0].Contains("最初からやり直しました"), $"a game that started over: the window shows {shown.Join(", ")}");
+            reloads = lider.Reloads();
+            lider.Press(Key.F5, KeyMods.Shift);
             stage++;
+            waited = 0;
+        }
+        else if (stage == 7)
+        {
+            Test.Check(lider.Restarts() == 2 && shown.Count == 0, $"started over {lider.Restarts()} times, by Shift+F5: the window shows {shown.Join(", ")}");
             Test.Pass();
         }
     }
