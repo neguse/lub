@@ -58,7 +58,7 @@ CMake のターゲットは、下のものほど多くを含む。
 必要なもの:
 
 - CMake、Ninja、bash (Windows では Git for Windows のもの)
-- C11 と C++17 のコンパイラ (GCC、Clang、MSVC)
+- C17 と C++17 のコンパイラ (GCC、Clang、MSVC)
 - .NET 11 の SDK ([dotnetup](https://learn.microsoft.com/dotnet/core/tools/dotnetup) の `dotnetup sdk install` で入る)。lub のビルドは、.NET で動く tcs で tcs 自身を C にする
 - Rust (cargo)。lider のかな漢字変換をビルドする
 - Linux では、Vulkan のローダと開発用のヘッダ (Arch は `vulkan-icd-loader` と `vulkan-headers`、Debian と Ubuntu は `libvulkan-dev`)
