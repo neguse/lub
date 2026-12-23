@@ -2,6 +2,7 @@
 //   - It goes back to the recorded point and keeps running from there
 //   - Even if a field is added to a class and saved after recording, it can go back to that record (the earlier fields get the recorded values, and the added field gets its initializer's value)
 //   - Restoring while paused keeps running from the restored state
+//   - A name whose state could not be recorded does not become a command
 using Lub;
 using LiderCore;
 
@@ -16,6 +17,10 @@ class TestState : IGame
     public void Init()
     {
         lider.Init(640, 360);
+        // The game does not run before the first frame
+        lider.SaveState("early");
+        Test.Check(lider.StateNotice() != "", "a state was recorded before the game ran");
+        Test.Check(!lider.TryRun("state:load:early"), "there is a command for a state that could not be recorded");
     }
 
     public void Frame(float dt)
