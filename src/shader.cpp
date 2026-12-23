@@ -2195,12 +2195,12 @@ BufferType buffer_type_from_json(const json &t) {
   if (kind == "vector")
     return buffer_numbers(is_32_bits(element), t.value("elementCount", 0));
   if (kind == "matrix") {
-    // The JSON leaves out which way the matrix lies, but WGSL does not give it
-    // the same place both ways
+    // The JSON leaves out which way the matrix lies. In WGSL its size tells,
+    // but for a square, which is as large both ways
     size_t rows = t.value("rowCount", 0), columns = t.value("columnCount", 0);
     size_t align = numbers_align(rows);
     bool column_major =
-        json_bytes(t, "alignment") == align &&
+        rows != columns && json_bytes(t, "alignment") == align &&
         json_bytes(t, "value") == columns * round_up(4 * rows, align);
     return buffer_matrix(is_32_bits(element), rows, columns, column_major);
   }

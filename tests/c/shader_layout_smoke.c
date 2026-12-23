@@ -118,6 +118,7 @@ static void run_target(ShaderTargetBackend target) {
   expect("float4x4 and int4", "float4 pos; float4x4 bind; int4 joints;", 1, 96,
          NULL);
   expect("rows of 3", "float4x3 bind; float4 pos;", 0, 0, "rows");
+  expect("rows of a square", "float3x3 bind; float4 pos;", 0, 0, "rows");
   expect("columns of 3", "column_major float3x4 bind; float4 pos;", 0, 0,
          "columns");
   expect("columns of 4", "column_major float4x3 bind; float4 pos;", 1, 64,
