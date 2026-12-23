@@ -39,19 +39,6 @@ sealed class CSharp
 
     public static SyntaxTree Read(string text, string path = "") => CSharpSyntaxTree.ParseText(text, ParseOptions, path, Encoding.UTF8);
 
-    // Where the nodes of this kind stand, in bytes: each place once.
-    public static IEnumerable<Span> PlacesOf<T>(string text) where T : SyntaxNode =>
-        Read(text).GetRoot().DescendantNodes().OfType<T>().Select(node => node.Span).Distinct().Select(at => InBytes(text, at));
-
-    // Each statement with each value in it that stands in none of the statements inside.
-    public static IEnumerable<(Span Statement, Span Value)> ValuesInStatements(string text) =>
-        from value in Read(text).GetRoot().DescendantNodes().OfType<ExpressionSyntax>()
-        let statement = value.FirstAncestorOrSelf<StatementSyntax>()
-        where statement != null && value is not TypeSyntax
-        select (InBytes(text, statement.Span), InBytes(text, value.Span));
-
-    static Span InBytes(string text, Microsoft.CodeAnalysis.Text.TextSpan at) => new(Encoding.UTF8.GetByteCount(text.AsSpan(0, at.Start)), Encoding.UTF8.GetByteCount(text.AsSpan(0, at.End)));
-
     // Whether it has a cast to a tuple, an array or a pointer.
     public static bool CastsToNoName(SyntaxTree tree) =>
         tree.GetRoot().DescendantNodes().OfType<CastExpressionSyntax>().Any(cast => cast.Type is TupleTypeSyntax or ArrayTypeSyntax or PointerTypeSyntax);

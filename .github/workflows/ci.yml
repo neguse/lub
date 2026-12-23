@@ -893,6 +893,9 @@ jobs:
             select: --name '^tcs\.run\.(gcc|clang|vm)$'
           - part: run with sanitizers
             select: --name '^tcs\.run\.(gcc|clang|vm)-check$'
+          # What the parts above and web-build leave out, so that no test is forgotten
+          - part: the others
+            select: --name '^tcs\.(?!(language|spec|library|runtime|live|reload|debug|damage|self|run\.((gcc|clang|vm)(-check)?|emcc))$)'
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:

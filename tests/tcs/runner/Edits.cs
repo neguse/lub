@@ -1,4 +1,5 @@
 using System.Text;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace TcsTests;
@@ -91,12 +92,25 @@ static class Edits
         string At(Span at) => Encoding.UTF8.GetString(bytes[at.Start..at.End]);
         IEnumerable<Edit> In(IEnumerable<Span> places, string[] around) =>
             from at in places from one in around select new Edit($"in {one}", at, Encoding.UTF8.GetBytes(one.Replace("@", At(at))));
-        foreach (var edit in In(CSharp.PlacesOf<ExpressionSyntax>(file.Text), AroundValues)) yield return edit;
-        foreach (var edit in In(CSharp.PlacesOf<StatementSyntax>(file.Text), AroundStatements)) yield return edit;
-        foreach (var edit in In(CSharp.PlacesOf<MemberDeclarationSyntax>(file.Text), AroundMembers)) yield return edit;
-        foreach (var (statement, value) in CSharp.ValuesInStatements(file.Text))
+        foreach (var edit in In(PlacesOf<ExpressionSyntax>(file.Text), AroundValues)) yield return edit;
+        foreach (var edit in In(PlacesOf<StatementSyntax>(file.Text), AroundStatements)) yield return edit;
+        foreach (var edit in In(PlacesOf<MemberDeclarationSyntax>(file.Text), AroundMembers)) yield return edit;
+        foreach (var (statement, value) in ValuesInStatements(file.Text))
             yield return new($"with {At(value)} in a variable", statement, [.. Encoding.UTF8.GetBytes($"var v9 = {At(value)}; "), .. bytes[statement.Start..value.Start], .. "v9"u8, .. bytes[value.End..statement.End]]);
     }
+
+    // Where the nodes of this kind stand, in bytes: each place once.
+    static IEnumerable<Span> PlacesOf<T>(string text) where T : SyntaxNode =>
+        CSharp.Read(text).GetRoot().DescendantNodes().OfType<T>().Select(node => node.Span).Distinct().Select(at => InBytes(text, at));
+
+    // Each statement with each value in it that stands in none of the statements inside.
+    static IEnumerable<(Span Statement, Span Value)> ValuesInStatements(string text) =>
+        from value in CSharp.Read(text).GetRoot().DescendantNodes().OfType<ExpressionSyntax>()
+        let statement = value.FirstAncestorOrSelf<StatementSyntax>()
+        where statement != null && value is not TypeSyntax
+        select (InBytes(text, statement.Span), InBytes(text, value.Span));
+
+    static Span InBytes(string text, Microsoft.CodeAnalysis.Text.TextSpan at) => new(Encoding.UTF8.GetByteCount(text.AsSpan(0, at.Start)), Encoding.UTF8.GetByteCount(text.AsSpan(0, at.End)));
 
     static readonly string[] Values = ["true", "false", "null", "this", "0", "1", "-1", "2147483648", "0x10", "1.5f", "1.5", "'a'", "\"a\"", "[]", "(1, 2)"];
 
