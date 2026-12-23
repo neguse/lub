@@ -15,7 +15,10 @@
 //   set <path> <value>
 //   lines, values, costs, kept     what has come together
 //   save, load                     a state; `cut <bytes>` leaves only so many,
-//                                  and `byte <at> <value>` damages one
+//                                  and `byte <at> <value>` damages one.
+//                                  `load before`: the program before has saved
+//                                  it
+//   most <bytes>                   that a call may make; 0: no limit
 //   edit                           goes on in the next program
 //   notes                          what that could not keep, as data
 //   heap <number>                  another one with the same program
@@ -320,8 +323,13 @@ static void obey(const char *line) {
     size_t at = (size_t)strtol(rest, &value, 10);
     if (at < saved.size)
       saved.bytes[at] = (uint8_t)atoi(value);
+  } else if (is(line, "load before", &rest)) {
+    why_not(tcs_vm_load_state(heap, programs[at_program - 1], saved.bytes,
+                              saved.size));
   } else if (is(line, "load", &rest)) {
     why_not(tcs_load(heap, saved.bytes, saved.size));
+  } else if (is(line, "most", &rest)) {
+    heap->new_most = (size_t)atoi(rest);
   } else if (is(line, "edit", &rest)) {
     edit();
   } else if (is(line, "notes", &rest)) {

@@ -309,8 +309,9 @@ bool tcs_heap_check(TcsHeap *heap);
 void *tcs_take_old(TcsHeap *heap, const TcsType *type, size_t size,
                    uint32_t flags);
 
-// A heap that nothing can run in, to put things into.
-TcsHeap *tcs_heap_aside(const TcsProgram *program);
+// A heap that nothing can run in, to put things into that are for `heap`. It
+// has the host of `heap`, and the same limit for what is new.
+TcsHeap *tcs_heap_aside(const TcsHeap *heap, const TcsProgram *program);
 
 // A state that tcs_save wrote under `program`, in a heap aside, with an eye on
 // what `heap` keeps one on. NULL when the bytes are none; then tcs_why of

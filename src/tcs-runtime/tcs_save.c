@@ -638,7 +638,7 @@ TcsHeap *tcs_load_aside(TcsHeap *heap, const TcsProgram *program,
                         const uint8_t *bytes, size_t size) {
   tcs_because(heap, "out of memory");
   Loader loader = {.at = bytes, .end = bytes + size};
-  loader.heap = tcs_heap_aside(program);
+  loader.heap = tcs_heap_aside(heap, program);
   if (!loader.heap)
     return NULL;
   move_forms(heap, loader.heap);

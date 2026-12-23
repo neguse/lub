@@ -917,15 +917,12 @@ static bool renew(Mover *m, TcsHeap *heap) {
 // The state of m->from under the new program, in a new heap. NULL when it can
 // not go on.
 static TcsHeap *move(Mover *m, TcsHeap *heap) {
-  TcsHeap *into = tcs_heap_aside(&m->plan->now->base);
+  TcsHeap *into = tcs_heap_aside(heap, &m->plan->now->base);
   if (!into) {
     tcs_because(heap, "out of memory");
     return NULL;
   }
   m->into = into;
-  into->host = heap->host;
-  into->write = heap->write;
-  into->new_most = heap->new_most;
   into->last_id = m->from->last_id;
   lend(heap, into);
   bool is_good = tcs_enter(into, go_over, m, NULL, NULL);

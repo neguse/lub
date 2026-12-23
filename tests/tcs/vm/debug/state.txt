@@ -183,6 +183,54 @@ Cave.Game.all = [3] (TinySystem.List<Cave.Hero>)
 done
 > look Cave.Game.all
 Cave.Game.all = [4] (TinySystem.List<Cave.Hero>)
+==== a state of the program before, and what an initial value makes for it, which is no more than a call may make
+namespace Cave;
+static class Game
+{
+    static int score = 0;
+    static List<int> marks = [];
+    static void Main()
+    {
+        score++;
+        marks.Add(score);
+        Console.WriteLine($"{score} {marks.Count}");
+    }
+}
+----
+namespace Cave;
+static class Game
+{
+    static int score = 0;
+    static List<int> marks = [];
+    static List<int> cells = Lists.Repeat(7, 100000);
+    static void Main()
+    {
+        score++;
+        marks.Add(score);
+        Console.WriteLine($"{score} {marks.Count} {cells.Count}");
+    }
+}
+----
+> main
+1 1
+done
+> main
+2 2
+done
+> save
+> edit
+> heap 2
+> most 100000
+> load before
+no: Cave.cs:6: an initial value stops: out of memory
+> main
+1 1 100000
+done
+> most 0
+> load before
+> main
+3 3 100000
+done
 ==== a damaged state in which a value lies inside of itself
 namespace Cave;
 record struct Both(Tree Left, int Right);

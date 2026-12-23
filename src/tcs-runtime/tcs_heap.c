@@ -889,7 +889,7 @@ const TcsStop *tcs_stopped(TcsHeap *heap) {
 
 // ---- The host
 
-TcsHeap *tcs_heap_aside(const TcsProgram *program) {
+static TcsHeap *empty_heap(const TcsProgram *program) {
   TcsHeap *heap = calloc(1, sizeof *heap);
   if (!heap)
     return NULL;
@@ -903,8 +903,18 @@ TcsHeap *tcs_heap_aside(const TcsProgram *program) {
   return heap;
 }
 
+TcsHeap *tcs_heap_aside(const TcsHeap *heap, const TcsProgram *program) {
+  TcsHeap *aside = empty_heap(program);
+  if (aside) {
+    aside->host = heap->host;
+    aside->write = heap->write;
+    aside->new_most = heap->new_most;
+  }
+  return aside;
+}
+
 TcsHeap *tcs_heap_new(const TcsProgram *program, void *host) {
-  TcsHeap *heap = tcs_heap_aside(program);
+  TcsHeap *heap = empty_heap(program);
   if (!heap)
     return NULL;
   heap->host = host;
