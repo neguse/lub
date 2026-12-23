@@ -712,9 +712,10 @@ jobs:
           key: tcs-wasm-${{ steps.tcs.outputs.sha }}-${{ hashFiles('web/scripts/gen-tcs-assets.mjs') }}
 
       # Workloads are installed per SDK version. Run inside the repo so they go into the SDK that the root global.json selects.
+      # Without --skip-manifest-update it takes the packs of the newest SDK, which src/tcs-format/packages.lock.json refuses.
       - name: Install wasm-tools workload
         if: steps.tcs-wasm-cache.outputs.cache-hit != 'true'
-        run: dotnet workload install wasm-tools
+        run: dotnet workload install wasm-tools --skip-manifest-update
 
       - name: Generate tcs wasm assets
         if: steps.tcs-wasm-cache.outputs.cache-hit != 'true'
