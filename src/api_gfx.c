@@ -843,6 +843,8 @@ LubStatus lub_gfx_begin_pass(LubContext *ctx, const LubPassOptions *o) {
       o->load != LUB_GFX_LOAD_ACTION_LOAD)
     return lub_api_fail(app, "begin_pass: Load must be Clear or Load");
   SglLoadAction load = (SglLoadAction)o->load;
+  if (!(o->clear_depth >= 0.0f && o->clear_depth <= 1.0f))
+    return lub_api_fail(app, "begin_pass: ClearDepth must be from 0 to 1");
   int32_t ids[SGL_MAX_COLOR_TARGETS] = {0};
   LubColor clears[SGL_MAX_COLOR_TARGETS] = {o->clear_color};
   for (int i = 0; i < n; ++i) {
@@ -850,7 +852,7 @@ LubStatus lub_gfx_begin_pass(LubContext *ctx, const LubPassOptions *o) {
     clears[i] = i ? o->extra_targets[i - 1].clear_color : o->clear_color;
   }
   const float (*clear)[4] = (const float (*)[4])clears;
-  pick_begin_pass(app, -2);
+  pick_begin_pass(app, -2, load, o->clear_depth);
 
   uintptr_t depth_image = 0;
   SglPixelFormat depth_fmt = SGL_PF_DEPTH24_STENCIL8;
@@ -898,11 +900,11 @@ LubStatus lub_gfx_begin_pass(LubContext *ctx, const LubPassOptions *o) {
                                  "inside Frame");
       uintptr_t color[1] = {app->main_color};
       SglPixelFormat fmt[1] = {app->main_fmt};
-      pick_begin_pass(app, -1);
+      pick_begin_pass(app, -1, load, o->clear_depth);
       pass_state_label(&app->pass, "main");
       pass_state_begin_ex(&app->pass, 1, color, fmt, app->main_w, app->main_h,
-                          clear, app->main_depth, SGL_PF_DEPTH24_STENCIL8, 1.0f,
-                          load);
+                          clear, app->main_depth, SGL_PF_DEPTH24_STENCIL8,
+                          o->clear_depth, load);
       return LUB_OK;
     }
     if (app->xr_given) {
@@ -910,17 +912,17 @@ LubStatus lub_gfx_begin_pass(LubContext *ctx, const LubPassOptions *o) {
       // If it is the same render target as main, Gfx.Pick treats it as the main
       // pass
       if (app->xr_color[xr_eye] == app->main_color)
-        pick_begin_pass(app, -1);
+        pick_begin_pass(app, -1, load, o->clear_depth);
       pass_state_label(&app->pass, xr_eye == 0 ? "xr0" : "xr1");
       pass_state_begin_ex(&app->pass, 1, &app->xr_color[xr_eye],
                           &app->xr_fmt[xr_eye], app->xr_w[xr_eye],
                           app->xr_h[xr_eye], clear, app->xr_depth[xr_eye],
-                          SGL_PF_DEPTH24_STENCIL8, 1.0f, load);
+                          SGL_PF_DEPTH24_STENCIL8, o->clear_depth, load);
       return LUB_OK;
     }
-    pick_begin_pass(app, xr_eye);
+    pick_begin_pass(app, xr_eye, load, o->clear_depth);
     pass_state_label(&app->pass, xr_eye == 0 ? "xr0" : "xr1");
-    pass_state_begin_xr(&app->pass, xr_eye, clear[0], load);
+    pass_state_begin_xr(&app->pass, xr_eye, clear[0], o->clear_depth, load);
     return LUB_OK;
   }
 

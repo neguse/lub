@@ -2042,7 +2042,7 @@
                   "name": "ClearDepth",
                   "kind": "field",
                   "signature": "float ClearDepth = 1",
-                  "doc": "塗る深度。"
+                  "doc": "塗る深度 (0 から 1)。"
                 },
                 {
                   "name": "Load",

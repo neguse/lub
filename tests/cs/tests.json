@@ -96,6 +96,7 @@
     "TestAppObserve",
     "TestInspectSet",
     "TestAppTimeline",
+    "TestClearDepth",
     "TestAppPick"
   ],
   "_runtime": "Tests whose pass or fail is the exit code. They run on every backend of the OS: sdlgpu and vulkan on Linux, metal on macOS, d3d12 on Windows",
@@ -134,6 +135,7 @@
     "TestInspectSet": "App.Use is available only on the tcs VM player",
     "TestAppTimeline": "App.Use is available only on the tcs VM player",
     "TestAppPick": "App.Use is available only on the tcs VM player",
+    "TestClearDepth": "App.Use is available only on the tcs VM player",
     "TestPick": "checks the Site of Gfx.Pick. Only the tcs VM player creates Site"
   },
   "_dotnetSkip": "Runtime tests not run on .NET execution, with the reason",

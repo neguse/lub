@@ -352,7 +352,7 @@ class PassOptions
     /// depth の描き先。
     /// null なら depth は無い。`Gfx.MainTex` と XR の眼は、いつも自分の depth を持つ。
     public TextureRef? DepthTarget = null;
-    /// 塗る深度。
+    /// 塗る深度 (0 から 1)。
     public float ClearDepth = 1;
     /// Load は、color と depth の全部の前の内容を保つ。
     /// 同じ frame の前の pass が同じ target に描いていることが前提で、frame の最初の pass で使うと内容は決まっていない。
