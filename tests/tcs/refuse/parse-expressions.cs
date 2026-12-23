@@ -168,5 +168,17 @@ class Held
     Cell A(Cell c) => (c) with { X = 3 }; //! take the ( ) away
     Cell C(Held held) => (held.Cell) with { X = 3 }; //! take the ( ) away
 }
+//---- < and > in a tuple, where C# reads a<b, c> d as a new variable
+class A
+{
+    static void B(int a, int b, int c, int d, Grid<int> e)
+    {
+        var (f, g, h) = (a < b, c > d, true); //! C# reads this < and > as type arguments
+        var (i, j, k) = (true, a < b, c > d); //! C# reads this < and > as type arguments
+        var (l, m, n, o) = (1, a < b, c > d, 2); //! C# reads this < and > as type arguments
+        var (p, q, r, s) = (a < b, c < d, a >> b, 1); //! C# reads this < and > as type arguments
+        var (t, u, v) = (Limits.Low < b, c > d, 1); //! C# reads this < and > as type arguments
+    }
+}
 //---- from is the beginning of a query
 class A { static Range B(Range from) => from with { C = 1 }; } //! another name

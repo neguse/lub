@@ -158,6 +158,16 @@ static class TypeParser
         return tokens.KindAt(at) == TokenKind.Greater ? at + 1 : null;
     }
 
+    // Whether an element of a tuple begins here that C# reads as a new variable, `A<B, C> d` (standard, 6.2.5). It does so when a , comes next. Behind
+    // the first element, a ) is enough as well.
+    public static bool IsNewVariable(Tokens tokens, bool isFirst)
+    {
+        if (!tokens.Is(TokenKind.Name) || BehindNamed(tokens, tokens.Position()) is not { } end) return false;
+        if (tokens.KindAt(end - 1) != TokenKind.Greater || tokens.KindAt(end) != TokenKind.Name) return false;
+        var next = tokens.KindAt(end + 1);
+        return next == TokenKind.Comma || !isFirst && next == TokenKind.CloseParen;
+    }
+
     static int? LookTuple(Tokens tokens, int from, int depth)
     {
         var at = from;

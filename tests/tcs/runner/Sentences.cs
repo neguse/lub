@@ -32,6 +32,8 @@ sealed class Sentences
         ("this number does not fit into a ", "表せる範囲より大きければ error"),
         ("there is no character with this number", "`\\uD83D` のような、文字ではない番号は error である"),
         ("a line of this string begins with the same spaces and tabs", "同じ空白で始まらない行は error"),
+        ("C# reads this < and > as type arguments", "タプルの要素では、`>` の次が名前で、その次が `,` のときも、`<` から `>` までは型引数である"),
+        ("C# reads this `or` as a name", "名前、型、`( )` のすぐ後ろには、`or -1` と書けない"),
     ];
 
     readonly string language;

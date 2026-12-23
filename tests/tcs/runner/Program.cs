@@ -388,11 +388,20 @@ static class Program
         if (grammar.Strange(edited) is { } strange) Fail(own, strange);
     }
 
-    // What the grammar derives, Parse takes, or the document says why not.
+    // What the grammar derives, Parse takes, and C# reads it as the same, or the document says why not.
     static void Read(string name, SourceText written, Sentences grammar)
     {
-        foreach (var mistake in Tcs.Misread(Tcs.Read(written.Text, written.IsLibrary)))
+        var parsed = Tcs.Read(written.Text, written.IsLibrary);
+        foreach (var mistake in Tcs.Misread(parsed))
             if (!grammar.IsSaid(mistake.Text)) Fail($"{name}: {written.Path}", $"{mistake.Text}\n  {written.Text}");
+        if (parsed.Errors.Count == 0 && Unlike(written.Text, parsed) is { } difference) Fail($"{name}: {written.Path}", $"{difference}\n  {written.Text}");
+    }
+
+    // Why C# does not read this as the same as tcs does, or null.
+    static string? Unlike(string text, Layers.Parsed parsed)
+    {
+        var tree = CSharp.Read(text);
+        return CSharp.FirstSyntaxError(tree) is { } error ? $"tcs takes it, the C# compiler says\n  {error}" : Tcs.Difference(text, parsed, tree);
     }
 
     static void Edited(string name, SourceText file, Edit edit)
@@ -401,9 +410,7 @@ static class Program
         var parsed = Tcs.Read(text, file.IsLibrary);
         if (parsed.Errors.Count == 0)
         {
-            var tree = CSharp.Read(text);
-            if (CSharp.FirstSyntaxError(tree) is { } error) Fail(What(), $"tcs takes it, the C# compiler says\n  {error}");
-            else if (Tcs.Difference(text, parsed, tree) is { } difference) Fail(What(), difference);
+            if (Unlike(text, parsed) is { } difference) Fail(What(), difference);
         }
         else if (edit.Instead.Length == 0)
         {

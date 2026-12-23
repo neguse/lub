@@ -70,6 +70,14 @@ static class Every
         var other => other,
     };
 
+    static int BelowZero(int? number) => number switch
+    {
+        -1 or Three => 1,
+        null or -2 or -3 => 2,
+        5 or -5 or 'a' or -6 => 3,
+        _ => 0,
+    };
+
     static int OfTexts(string text, bool isLoud) => (text, isLoud) switch
     {
         ("a", true) => 1,

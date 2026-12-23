@@ -28,6 +28,16 @@ class A
     static int Z(int c) => c switch { }; //! expected a type
     static int Aa(int c) => c switch { A. => 1, _ => 2 }; //! expected the name of a constant
 }
+//---- or in front of a number below 0
+class A
+{
+    static int B(int c) => c switch { Most or -1 => 1, _ => 2 }; //! C# reads this `or` as a name
+    static int C(int c) => c switch { Limits.Most or -1 => 1, _ => 2 }; //! C# reads this `or` as a name
+    static int D(Datum c) => c switch { long or -1 => 1, _ => 2 }; //! C# reads this `or` as a name
+    static int E(int c) => c switch { 1 or Most or 2 or Most or -1 or -2 => 1, _ => 2 }; //! C# reads this `or` as a name
+    static int F(int c) => c switch { (1, 2) or -1 => 1, _ => 2 }; //! C# reads this `or` as a name
+    static int G(int c) => c switch { (Most or -1, 2) => 1, _ => 2 }; //! C# reads this `or` as a name
+}
 //---- the arms of a switch
 class A
 {

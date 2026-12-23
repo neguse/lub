@@ -97,8 +97,11 @@ static class PatternParser
         tokens.Deeper();
         var pattern = ReadAlternative(tokens);
         var steps = 1;
-        while (tokens.Take(TokenKind.Or))
+        while (tokens.Is(TokenKind.Or))
         {
+            if (tokens.Ahead(1) == TokenKind.Minus && !IsLiteral(tokens.Ahead(-1)))
+                tokens.Refuse(tokens.Of(tokens.Now()), "C# reads this `or` as a name, because a - comes next; write the number below 0 first: -1 or Most");
+            _ = tokens.Next();
             if (GivesName(pattern)) tokens.Refuse(pattern.At, NoName);
             var right = ReadAlternative(tokens);
             if (GivesName(right)) tokens.Refuse(right.At, NoName);
@@ -109,6 +112,9 @@ static class PatternParser
         tokens.Higher(steps);
         return pattern;
     }
+
+    // Whether C# knows that no name comes behind it. One does behind a type, and a constant with a name looks like a type.
+    static bool IsLiteral(TokenKind kind) => IsValue(kind) || kind == TokenKind.Underscore;
 
     static bool GivesName(PatternSyntax pattern) => pattern.Form switch
     {

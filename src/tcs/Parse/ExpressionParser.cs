@@ -374,6 +374,8 @@ static class ExpressionParser
         return value > lowest || isNegative && !isHex;
     }
 
+    const string TypeArguments = "C# reads this < and > as type arguments; write ( ) around one of the two";
+
     // The type arguments of a method, F<int>(x), or of a type in front of a static method, Grid<int>.Make(3, 3, 0). C# takes a < as the
     // beginning of type arguments when what stands behind the > fits (standard, 6.2.5), so `F(a < b, c > (d))` has one argument.
     static List<TypeSyntax> ReadCallTypes(Tokens tokens)
@@ -381,7 +383,7 @@ static class ExpressionParser
         if (!tokens.Is(TokenKind.Less) || TypeParser.BehindArguments(tokens, tokens.Position()) is not { } end) return TypeParser.NoArguments;
         var next = tokens.KindAt(end);
         if (next == TokenKind.OpenParen || next == TokenKind.Dot) return TypeParser.ReadArguments(tokens);
-        if (next == TokenKind.OpenBracket) tokens.Fail("C# reads this < and > as type arguments; write ( ) around one of the two");
+        if (next == TokenKind.OpenBracket) tokens.Fail(TypeArguments);
         return TypeParser.NoArguments;
     }
 
@@ -402,15 +404,16 @@ static class ExpressionParser
         var start = tokens.Position();
         if (IsLambda(tokens)) tokens.Fail("a lambda can stand only as an argument");
         tokens.Expect(TokenKind.OpenParen);
-        List<ExpressionSyntax> elements = [ReadElement(tokens)];
-        while (tokens.Take(TokenKind.Comma)) elements.Add(ReadElement(tokens));
+        List<ExpressionSyntax> elements = [ReadElement(tokens, true)];
+        while (tokens.Take(TokenKind.Comma)) elements.Add(ReadElement(tokens, false));
         tokens.Expect(TokenKind.CloseParen);
         return elements.Count == 1 ? elements[0] : new ExpressionSyntax(tokens.Since(start), new TupleSyntax(elements));
     }
 
-    static ExpressionSyntax ReadElement(Tokens tokens)
+    static ExpressionSyntax ReadElement(Tokens tokens, bool isFirst)
     {
         if (tokens.Is(TokenKind.Name) && tokens.Ahead(1) == TokenKind.Colon) tokens.Fail("the parts of a tuple get their names from its type; write only the values");
+        if (TypeParser.IsNewVariable(tokens, isFirst)) tokens.Refuse(tokens.Of(tokens.Now()), TypeArguments);
         return ReadExpression(tokens);
     }
 

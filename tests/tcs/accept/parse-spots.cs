@@ -47,6 +47,10 @@ static class Every
         var x = a > b;
         var y = G<int, List<int>>(a) > -b;
         var z = new Box<Box<int>>(new Box<int>(a)).Item.Item < b;
+        var (aa, ab) = (a < b, c > d);
+        var (ac, ad, ae) = ((a < b), c > d, 1);
+        var (af, ag, ah) = (a < b, c < d, a >> b);
+        List<bool> ai = [true, a < b, c > d, false];
         foreach (var item in Same<List<int>>(xs)) a = item;
     }
 
