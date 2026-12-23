@@ -23,6 +23,8 @@ namespace TcsTests;
 //                 exchanged for another of its kind, with a value, a type, a statement or a member put into something else, or with a name that
 //                 C# or .NET knows instead of one of theirs, in one place and everywhere: what tcs still takes, the C# compiler takes too, with
 //                 the same meaning
+//   cut short     accept/parse-*.cs and the cases of refuse/parse-*.cs, up to each of their characters, as a file that is still being written: what tcs reads
+//                 and what it says stands inside of the text
 //   the grammar   the rules in chapters 2, 3 and 18 of docs/tcs/language.md derive all of the above that tcs takes. Files that are made up from
 //                 the rules, tcs reads, but for what the document says in words (Sentences). The lexer cuts the tokens of parse-tokens.cs and
 //                 06-lexical.cs, with one character edited, as chapter 3 has it
@@ -122,6 +124,16 @@ static class Program
                 all.Add((title, name => Play(name, files, one.Expected, tcs, csharp.Value)));
                 small.Add((title, files));
             }
+        foreach (var file in accept.Concat(Files(Path.Combine(tests, "refuse"), "")).Where(file => Path.GetFileName(file.Path).StartsWith("parse-")))
+        {
+            string[] texts = file.IsIn("accept") ? [file.Text] : [.. Case.Split(file).Select(one => one.Text.TrimStart('\n'))];
+            foreach (var some in texts.Chunk(20))
+                all.Add(($"{file.NameIn(tests)} cut short", name =>
+                {
+                    foreach (var text in some) Cut(name, text, file.IsLibrary);
+                }
+                ));
+        }
         // A part of the edits of one file is one test, so that a long file does not hold up the others.
         foreach (var file in accept.Where(file => file.NameIn(tests).StartsWith("accept/parse-")))
             foreach (var edits in Edits.Of(file).Concat(Some(Edits.Wrapped(file), every)).Chunk(100)) all.Add(($"edits of {file.NameIn(tests)}", name => Array.ForEach(edits, edit => Edited(name, file, edit))));
@@ -421,6 +433,19 @@ static class Program
         // Bind finds out that the pair in ((a, b))[0] and the array in (a * [])b are no types. Parse takes them for values.
         if (CSharp.CastsToNoName(tree)) return null;
         return CSharp.FirstSyntaxError(tree) is { } error ? $"tcs takes it, the C# compiler says\n  {error}" : Tcs.Difference(text, parsed, tree);
+    }
+
+    // The text up to each of its characters, with both kinds of line ends.
+    static void Cut(string name, string text, bool isLibrary)
+    {
+        foreach (var whole in new[] { text, text.ReplaceLineEndings("\r\n") })
+            for (var end = 0; end <= whole.Length; end++)
+            {
+                if (end < whole.Length && char.IsLowSurrogate(whole[end])) continue;
+                if (Tcs.Outside(whole[..end], isLibrary) is not { } outside) continue;
+                Fail($"{name} behind ...{whole[Math.Max(0, end - 30)..end].ReplaceLineEndings("\\n")}", outside);
+                return;
+            }
     }
 
     static void Edited(string name, SourceText file, Edit edit)

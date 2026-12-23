@@ -448,7 +448,7 @@ class Lexer
         while (at < Source.Count)
         {
             var end = at;
-            at += Byte(at) == '\r' ? 2 : 1;
+            at += Byte(at) == '\r' && Byte(at + 1) == '\n' ? 2 : 1;
             var line = at;
             while (Byte(at) == ' ' || Byte(at) == '\t') at++;
             if (QuotesFrom(at) >= ending)
@@ -504,7 +504,7 @@ class Lexer
         {
             at++;
             while (at < Source.Count && (Byte(at) != '"' || Byte(at + 1) == '"')) at += Byte(at) == '"' ? 2 : 1;
-            at++;
+            if (at < Source.Count) at++;
             Refuse(start, start + 2, "there is no @\"...\"; write \"\"\"");
             AddText(TokenKind.StringLiteral, start, "");
         }

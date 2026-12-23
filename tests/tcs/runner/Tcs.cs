@@ -85,6 +85,22 @@ sealed class Tcs(IEnumerable<SourceText> library, bool goesOn = false)
         return tokens;
     }
 
+    // What does not stand in the text, of the tokens and of the errors about it, or null.
+    public static string? Outside(string text, bool isLibrary)
+    {
+        var count = Encoding.UTF8.GetByteCount(text);
+        var at = 0;
+        foreach (var token in Lexer.Read(text).Tokens)
+        {
+            if (token.Start < at || token.End < token.Start) return $"the token {token.Kind} at {token.Start}-{token.End} comes behind one that ends at {at}";
+            at = token.End;
+        }
+        if (at != count) return $"the last token ends at {at}, and the text at {count}";
+        foreach (var error in Read(text, isLibrary).Errors)
+            if (error.At.Start < 0 || error.At.End < error.At.Start || error.At.End > count) return $"an error speaks of {error.At.Start}-{error.At.End}, and the text ends at {count}: {error.Text}";
+        return null;
+    }
+
     // Why the tree of tcs is not the one of the C# compiler, or null.
     public static string? Difference(string text, Parsed parsed, Microsoft.CodeAnalysis.SyntaxTree tree)
     {
