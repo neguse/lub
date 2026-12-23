@@ -83,6 +83,7 @@ static class Written
     static Scaled Character(Scaled scaled) => 'a' * scaled;
     static int Chosen(bool on, byte small) => on ? 'd' : small;
     static int? Missing(bool on) => on ? 'a' : null;
+    static (int X, long Y) Beside(bool on) => on ? (1, 'a') : ('b', 2);
     static int InTuple(int a, int b) => (a, b) switch { ('a', _) => 1, (_, 'b') => 2, _ => 3 };
 
     static (bool A, bool B, bool C) Apart(int a, int b, int c, int d) => (true, (a < b), c > d);

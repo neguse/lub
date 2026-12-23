@@ -13,7 +13,7 @@ static class Choices
         var operand = new Operand(at, choice);
         if (choice.Then is StopBranch && choice.Else is StopBranch) return body.Fail(at, "both sides stop; write throw as a statement");
         if (HasFailed([choice.Then, choice.Else])) return Operands.Fail(at);
-        if (AreCharacters([choice.Then, choice.Else])) return FailCharacters(body, choice.Then is Operand first ? first.At : at);
+        if (AreCharacters(ValuesOf([choice.Then, choice.Else]))) return FailCharacters(body, choice.Then is Operand first ? first.At : at);
         return Conversions.Common(body, ValuesOf([choice.Then, choice.Else])) is { } type ? Operands.Of(at, type, Finish(body, at, choice, type)) : operand;
     }
 
@@ -29,7 +29,7 @@ static class Choices
     public static Operand SettleSwitch(BodyReader body, Place at, SwitchOperand choice)
     {
         if (HasFailed(choice.Branches)) return Operands.Fail(at);
-        if (AreCharacters(choice.Branches)) return FailCharacters(body, ValuesOf(choice.Branches)[0].At);
+        if (AreCharacters(ValuesOf(choice.Branches))) return FailCharacters(body, ValuesOf(choice.Branches)[0].At);
         if (Conversions.Common(body, ValuesOf(choice.Branches)) is not { } type) return new Operand(at, choice);
         if (type == Types.Int && choice.Branches.All(branch => Conversions.CanBranch(body, branch, Types.Byte))) return new Operand(at, choice with { IsSmall = true });
         return Operands.Of(at, type, FinishSwitch(body, at, choice, type));
@@ -37,8 +37,21 @@ static class Choices
 
     static bool HasFailed(List<Branch> branches) => ValuesOf(branches).Any(value => value.Form is Failed);
 
-    // Where there is nothing but characters, C# has a char.
-    static bool AreCharacters(List<Branch> branches) => ValuesOf(branches).All(value => value.Form is CharacterOperand);
+    // Where there is nothing but characters, C# has a char, also as a part of a tuple.
+    static bool AreCharacters(List<Operand> values)
+    {
+        if (values.All(value => value.Form is CharacterOperand)) return true;
+        if (values[0].Form is not TupleOperand first) return false;
+        for (var i = 0; i < first.Elements.Count; i++)
+        {
+            List<Operand> parts = [];
+            foreach (var value in values)
+                if (value.Form is TupleOperand tuple && tuple.Elements.Count == first.Elements.Count) parts.Add(tuple.Elements[i]);
+            if (parts.Count == values.Count && AreCharacters(parts)) return true;
+        }
+        return false;
+    }
+
     static Operand FailCharacters(BodyReader body, Place at) => body.Fail(at, "a character has no type by itself; write (int) in front");
 
     static List<Operand> ValuesOf(List<Branch> branches)

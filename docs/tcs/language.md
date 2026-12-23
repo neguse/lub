@@ -452,7 +452,7 @@ C# の keyword のうち、ここにない次のものは、TinyC# では使わ�
 - `??` の右で、左の中身が `int` `long` `float` `double` である所。`byte?` の `b ?? 'a'` は、置く所が `int` でも error で、`b ?? (byte)'a'` と書く。
 - `int` と `long` とその `T?` にかけた `switch` のパターン。タプルの部品のパターンでもよい (`('a', _)`)。
 
-それ以外の、C# で型が `char` のままになる所 (`var c = 'a';`、`_ = 'a';`、`$"{'a'}"`、`Repeat('a', 3)`、`var (a, b) = ('a', 'b');`) では error である。両側が文字の `isBat ? 'a' : 'b'` と、どの行も文字の `switch` 式も、C# では `char` になるので、置く所が `int` でも error である。`throw` の側は数えないので、`isBat ? 'a' : throw …` も同じである。
+それ以外の、C# で型が `char` のままになる所 (`var c = 'a';`、`_ = 'a';`、`$"{'a'}"`、`Repeat('a', 3)`、`var (a, b) = ('a', 'b');`) では error である。両側が文字の `isBat ? 'a' : 'b'` と、どの行も文字の `switch` 式も、C# では `char` になるので、置く所が `int` でも error である。`throw` の側は数えないので、`isBat ? 'a' : throw …` も同じである。タプルの同じ部品がどの側でも文字のとき (`isBat ? (1, 'a') : (2, 'b')`) も、C# のタプルの型に `char` が入るので error である。
 
 ## 6. 型の宣言
 

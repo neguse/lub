@@ -253,6 +253,8 @@ static class Characters
 {
     static int A(byte? b) => b ?? 'a'; //! no byte
     static int B(bool on) => on ? 'a' : throw new Exception("no"); //! no type by itself
+    static (int X, int Y) C(bool on) => on ? (1, 'a') : (2, 'b'); //! no type by itself
+    static (int X, int Y) D(bool on) => on switch { true => (1, 'a'), false => throw new Exception("no") }; //! no type by itself
 }
 //---- a Func on one side of an operator, and a value that may be missing (5.6, 7.4)
 record struct Cell(int X)
