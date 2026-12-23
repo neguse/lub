@@ -28,6 +28,8 @@ class GameVersion
     public bool Running = false;
     int reloads = 0;
     int restarts = 0;
+    // Whether it is to start over because the user wants it (Restart)
+    bool restartAsked = false;
     List<BuildError> errors = [];
 
     // Declares its app and its picture of w x h pixels for this frame (without a project, only the picture)
@@ -95,9 +97,13 @@ class GameVersion
         var status = Status();
         var change = new Change { Started = status.Running && !Running, Restarted = status.Restarts != restarts };
         change.Reloaded = change.Restarted || status.Reloads != reloads;
-        // A game that started over kept nothing anyway
         if (change.Reloaded && !change.Restarted)
             change.Notes = status.ReloadNotes;
+        // Out of a running game, and not asked for: the state could not go on with what was saved. Only the log has the reason
+        if (change.Restarted && Running && !restartAsked)
+            change.Notes = [new ReloadNote("", 0, "", "状態を引き継げない変更なので、ゲームは最初からやり直しました (理由は log にあります)")];
+        if (change.Restarted)
+            restartAsked = false;
         if (!Same(status.BuildErrors, errors))
             change.Errors = status.BuildErrors;
         // The frames from before the start are another run
@@ -123,8 +129,10 @@ class GameVersion
     // Starts the game over (from Init, with the next Step)
     public void Restart()
     {
-        if (Ref is { } app)
-            App.Restart(app);
+        if (Ref is not { } app)
+            return;
+        App.Restart(app);
+        restartAsked = true;
     }
 
     // Writes text to the value at path (Inspect's Path). null if done, else why not, and the value stays.
@@ -202,7 +210,7 @@ class Change
     // A reload was applied, or it started over
     public bool Reloaded = false;
     public bool Restarted = false;
-    // What the reload could not keep
+    // What the reload could not keep, or that it kept nothing
     public List<ReloadNote> Notes = [];
     // The errors of the last build when they are others than before (null if they are not; empty when it passed)
     public List<BuildError>? Errors = null;

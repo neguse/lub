@@ -220,6 +220,8 @@ class LiderTest
     public int GameFrames() => lider.Game.Frames;
     // How often a new version came in
     public int Reloads() => lider.Reloads;
+    // How often the saved version started over
+    public int Restarts() => lider.Game.Saved.Status().Restarts;
     // How far the paused game is behind its newest frame, -1 while it runs
     public int FramesBack() => lider.Game.Position();
     public int KeptFrames() => lider.Game.Kept();

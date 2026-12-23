@@ -330,7 +330,7 @@ class Workspace
 
     // Fields whose initial value changed with the last reload ("Type.Field"): the running objects keep the value they had
     public List<string> InitChanged = [];
-    // Values that did not go through the last reload
+    // Values that did not go through the last reload, or that none did because the game started over
     public List<ReloadNote> ReloadNotes = [];
 
     // Errors of the build of the last saved version. The paths are those of the list.

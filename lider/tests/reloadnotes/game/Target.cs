@@ -5,6 +5,7 @@ class ReloadNotesTarget
     public static int Best = 7;
     public int Size = 3;
     public Mood Mood = Mood.Angry;
+    public Hat Hat = new Hat { };
 
     public int Twice()
     {
@@ -13,3 +14,5 @@ class ReloadNotesTarget
 }
 
 enum Mood { Calm, Angry }
+
+class Hat { public int Size = 1; }
