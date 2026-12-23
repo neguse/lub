@@ -17,6 +17,7 @@ interface IGame
     void Init();
     /// 毎 frame 呼ばれる。
     /// dt は前の frame からの秒。
+    /// 最初の frame では 1/60 で、どんなに間が空いても 0.25 まで。
     void Frame(float dt);
 }
 
