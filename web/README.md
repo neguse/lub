@@ -35,8 +35,6 @@ npm run gen-format
 lub は、変わったファイルを見に行く前に `Module.filesReady` を呼ぶ (`src/watch.c`)。page はそこで保存されたファイルに気づき、整形して書き戻すまで `false` を返す。だから、1 回の保存でゲームが作り直されるのは 1 回だけで、使われるのは整形した後のソースである。
 整形の用意ができる前に保存したファイルは、そのまま使われる。
 
-25 MiB を超えるファイルは Cloudflare Assets に置けない。`gen-format` はそういうファイルを 8 MiB ずつに切り、名前と hash を `parts.json` に書く。worker がそれを確かめてつなぐ。
-
 ## shader と MEMFS
 
 shader compile は C 側 (`src/shader.cpp`) の `EM_JS` shim から `window.slangCompile(src, entry, stage)` (`lib/slang-bridge.ts`) を同期で呼び、`{wgsl, reflectJson}` を `'\x01'` 区切りで pack して戻す。
@@ -77,7 +75,7 @@ const png = window.FS.readFile("/ten.png");
 
 ```bash
 npm run dev               # Vite dev server (http://localhost:5173/)
-npm run build             # 本番ビルド -> dist/
+npm run build             # 本番ビルド -> dist/。Cloudflare に置けるかも確かめる
 npm run gen-api           # docs サイト用 API reference JSON を再生成 (dev/build にも組み込み済)
 npm run gen-format        # C# の整形を作り直す (src/tcs-format を変えたとき)
 npm run format            # prettier (format:check は CI 用)
@@ -114,3 +112,4 @@ dotnet run -p:Web=true --project tests/lub-test -- --label web-site --web-url ht
 
 - web の `--capture` は、指定した frame の swapchain を buffer に copy し、map が終わるまで次の frame を始めずに待ってから PNG を書く。
 - sdlgpu backend は web 非対応。web は `webgpu` のみ。
+- Cloudflare には、25 MiB を超えるファイルを置けない。`npm run build` は最後に、何も送らない `wrangler deploy --dry-run` で `dist/` を調べ、置けないファイルがあれば失敗する。

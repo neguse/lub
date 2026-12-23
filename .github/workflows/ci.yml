@@ -703,6 +703,7 @@ jobs:
         working-directory: web
         run: npm run gen-format
 
+      # At its end wrangler says whether Cloudflare takes the site (no file over 25 MiB), so that a PR learns it and not the deploy
       - name: Build site
         working-directory: web
         run: npm run build
