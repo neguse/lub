@@ -12,7 +12,8 @@ float unpack_depth(float3 v) {
 
 float shadow_factor(float4 light_pos) {
   float3 ndc = light_pos.xyz / light_pos.w;
-  float2 uv = ndc.xy * 0.5 + 0.5;
+  // y goes up in clip space and down in uv.
+  float2 uv = float2(ndc.x, -ndc.y) * 0.5 + 0.5;
   if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || ndc.z < 0.0 ||
       ndc.z > 1.0) {
     return 1.0;
