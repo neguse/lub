@@ -17,6 +17,7 @@ static partial class Math
 
     /// `low` から `high` までの数のうち、`x` に最も近いもの。
     /// `low` が `high` より大きければ bug である。
+    /// `x` が `NaN` なら `NaN`。
     public static int Clamp(int x, int low, int high) => low > high ? throw new Exception($"there is no number from {low} to {high}") : x < low ? low : x > high ? high : x;
     public static long Clamp(long x, long low, long high) => low > high ? throw new Exception($"there is no number from {low} to {high}") : x < low ? low : x > high ? high : x;
     public static float Clamp(float x, float low, float high) => low > high ? throw new Exception($"there is no number from {low} to {high}") : x < low ? low : x > high ? high : x;

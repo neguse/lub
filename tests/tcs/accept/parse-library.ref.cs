@@ -52,10 +52,10 @@ internal interface IHidden
 internal class Plain : IHidden
 {
     internal int Count = 0;
-    public void Step() => Add(1);
-    internal void Add(int by)
+    public void Step() => Add(this, 1);
+    internal static void Add(Plain to, int by)
     {
-        Count += by;
+        to.Count += by;
     }
 }
 

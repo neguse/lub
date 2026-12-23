@@ -73,9 +73,13 @@ static class Tools
 class Bag
 {
     int hidden = 4;
-    internal int Twice() => hidden * 2;
+    internal int Half = 2;
+    internal static int Twice(Bag bag) => bag.hidden * 2;
 }
-static class Bags { public static int Weigh(Bag bag) => bag.Twice() + bag.hidden; } //! only Bag itself sees hidden
+static class Bags { public static int Weigh(Bag bag) => Bag.Twice(bag) + bag.Half + bag.hidden; } //! only Bag itself sees hidden
+//---- an internal method of an object, which C# would take before an extension method of a game
+class Bag { internal int Weigh() => 3; } //! an internal method is static
+record struct Cell(int X) { internal int Weigh() => X; } //! an internal method is static
 //---- a library, where no program begins
 static class Tools { static void Main() { } } //! Main is where a program begins
 interface ITool { int Main(int a); } //! Main is where a program begins

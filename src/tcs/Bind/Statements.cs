@@ -318,8 +318,8 @@ static class Statements
         }
         body.Scopes.Leave();
         End(body);
-        // Without a default C# sees a way around all sections, also where they are for everything there is.
-        body.Here = fits.Any(fit => fit is AnyFit) && isRight ? exit.Behind : before.Join(exit.Behind);
+        // Without a section for everything C# sees a way around them, also where all names of an enum have one.
+        body.Here = fits.Any(fit => Fits.IsEverything(fit)) && isRight ? exit.Behind : before.Join(exit.Behind);
         if (!isRight) return [];
         _ = Patterns.AskCovering(body, at, fits, syntax.Sections.Select(section => section.Pattern.At), subject.Type, "default");
         var chosen = Switches.Write(body, at, subject, fits, arms);

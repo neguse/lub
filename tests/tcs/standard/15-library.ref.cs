@@ -44,3 +44,34 @@ partial class Voice
     public partial int Volume();
     public partial int Volume() => 3; //! has its body in C
 }
+//---- 15.6.10, 12.6.4.1: methods for two kinds of numbers that belong to no object
+namespace Sound;
+
+using TinySystem;
+
+static class Mixer
+{
+    public static int Mix(int one, int other = 1) => one + other;
+    public static float Mix(float one, float other = 1) => one + other;
+    public static int Count(this List<float> all, Func<float, int> number) => 1;
+    public static int Count(this List<float> all, Func<float, long> number) => 2;
+    static float Use(List<float> all) => Mix(1) + Mix(1.5f) + Mix(1, 2f) + all.Count(one => 1) + all.Count(one => 1L);
+}
+//---- 15.6.10, 12.6.4.1: methods that differ in more than one kind of number
+namespace Sound;
+
+using TinySystem;
+
+static class Mixer
+{
+    public static int Two(int one, long other) => 1;
+    public static int Two(long one, int other) => 2; //! there is already a Two in Mixer
+    public static int Name(int one) => 1;
+    public static int Name(long other) => 2; //! there is already a Name in Mixer
+    public static int Default(int one, int other = 1) => 1;
+    public static int Default(long one, long other) => 2; //! there is already a Default in Mixer
+    public static int Missing(int? one) => 1;
+    public static int Missing(long? one) => 2; //! there is already a Missing in Mixer
+    public static int Items(List<int> all) => 1;
+    public static int Items(List<float> all) => 2; //! there is already an Items in Mixer
+}

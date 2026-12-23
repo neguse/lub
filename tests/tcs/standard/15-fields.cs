@@ -32,6 +32,16 @@ class Pool<T>
     const int Most = 9; //! no static fields and no consts
     static int count = 0; //! no static fields and no consts
 }
+//---- 15.4, 15.5.6.1: a const further down, and a part of a value that is made
+record struct Cell(int X, int Y);
+static class Cave
+{
+    const int Wide = High + 1;
+    const int High = 2;
+    static readonly Cell At = new Cell(1, 2) with { X = Wide };
+    static int left = new Cell(1, 2).X;
+    static bool isOpen = !(Wide > 3) && High == 2;
+}
 //---- 15.5.1: a field with a value, and one that new sets
 class Bat
 {
@@ -137,4 +147,16 @@ static class Rules
 {
     const bool IsHard = true;
     static int lives = IsHard ? 3 : throw new Exception("too easy"); //! throw
+}
+//---- 15.5.6.1: what an initial value can not calculate
+union Scene(int, string);
+static class Cave
+{
+    const int Way = 3;
+    static readonly int? Best = 3;
+    static int lines = Way switch { 3 => 1, _ => 2 }; //! an initial value has no switch
+    static int best = Best ?? 2; //! an initial value has no ??
+    static string name = $"{Way}"; //! an initial value puts no string together
+    static int first = Lists.Repeat(1, 3)[0]; //! an initial value does not look into an object
+    static int count = Lists.Repeat(1, 3).Count; //! an initial value does not look into an object
 }

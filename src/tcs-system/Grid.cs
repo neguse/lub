@@ -10,6 +10,7 @@ partial class Grid<T>
     List<T> cells = [];
 
     /// 全部のマスが `fill` の盤を作る。
+    /// 負の大きさは bug である。
     [Initial]
     public static Grid<T> Make(int width, int height, T fill)
     {

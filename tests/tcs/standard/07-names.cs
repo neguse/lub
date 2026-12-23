@@ -12,6 +12,23 @@ class Game
 {
     static async System.Threading.Tasks.Task Main() => await System.Threading.Tasks.Task.Delay(1); //! async //! one word //! await
 }
+//---- 7.1.2: a start that says public, and Main as the name of something else
+static class Cave { public static void Main() { } }
+class Player { int Main = 3; int Twice() => Main * 2; }
+record struct Road(int Main);
+static class Roads { static int Same(int Main) => Main; }
+//---- 7.1.2: a start with a type parameter, in a class with one, of an object and in a value
+static class Cave { static void Main<T>() { } } //! Main
+//---- 7.1.2: a start in a class with a type parameter
+class Cave<T> { static void Main() { } } //! Main
+//---- 7.1.2: a start of an object
+class Cave { void Main() { } } //! Main
+//---- 7.1.2: a start in a value
+record struct Cell(int X) { static void Main() { } } //! Main
+//---- 7.1.2: a start that an interface asks for
+interface IStart { void Main(); } //! Main
+//---- 7.1.2: a start that is an extension
+static class Cave { static void Main(this string name) { } } //! Main
 //---- 7.1.3, 14.2: statements outside of a method
 Console.WriteLine("start"); //! file
 class Player { }
@@ -55,6 +72,17 @@ static class Dice
 }
 //---- 7.3: a local with the name of a type parameter
 static class Boxes { static int Size<T>(T item, int T) => T; } //! T
+//---- 7.3: one name for two patterns in one place
+static class Cave
+{
+    static int Twice(int? sent)
+    {
+        _ = sent is { } found;
+        _ = sent is { } found; //! found
+        return 1;
+    }
+    static int Sides(int? sent, bool isBat) => isBat ? (sent is { } found ? found : 1) : (sent is { } found ? found : 2); //! already //! no value
+}
 //---- 7.4.1, 7.4.5: the members that a class writes
 class Bat { public int Hp = 3; public static int Most() => 9; public int Left(int hit) => Hp - hit; }
 static class Bats { static int Look(Bat bat) => bat.Hp + bat.Left(1) + Bat.Most(); }
@@ -154,6 +182,19 @@ class Player
     int hp = 3;
 }
 static class Rules { public const int Hit = 1; }
+//---- 7.7.1: where the variable of a pattern can be seen
+static class Cave
+{
+    static int Behind(int? sent, List<int?> all)
+    {
+        _ = sent is { } found;
+        found = 3;
+        if (!(sent is { } other)) throw new Exception(sent is { } last ? $"{last}" : "nothing");
+        return found + other + all.Count(one => one is { } here && here > 1);
+    }
+    static int Body(int? sent) => sent is { } found ? found : 0;
+    static int Lines(int? sent, bool isBat) => isBat switch { true => sent is { } found ? found : 1, false => sent is { } found ? found : 2 };
+}
 //---- 7.7.2.2: a local, a parameter and a parameter of a lambda in front of another name
 class Player
 {
@@ -184,6 +225,18 @@ class Bag { }
 //---- 7.8.1, 7.8.3, 14.9.1: a name with global::
 class Player { global::Bag bag = new Bag { }; } //! global
 class Bag { }
+//---- 7.8.2: a List of the game, and the List that the library gives
+class List<T> { public int Hp = 3; }
+static class Cave
+{
+    static int Hp(List<int> all) => all.Hp;
+    static int Bytes(string text)
+    {
+        var sum = 0;
+        foreach (var one in text.Chars()) sum += one.ByteCount();
+        return sum;
+    }
+}
 //---- 7.9: an object that nobody holds
 class Bat { }
 static class Cave { static void Fill(List<Bat> bats) { bats.Add(new Bat { }); bats.Clear(); } }

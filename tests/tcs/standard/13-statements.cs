@@ -38,6 +38,28 @@ static class Kinds
         }
     }
 }
+//---- 13.2: where nothing comes to the end
+static class Ends
+{
+    static int Endless() { while ((true)) { } }
+    static int Block() { return 1; { } }
+    static int Within() { { return 1; } }
+    static int Inner(List<int> xs) { while (true) { foreach (var x in xs) { if (x > 3) break; } xs.Add(1); } }
+    static int Switch(int n) { while (true) { switch (n) { case 1: break; default: return 2; } n += 1; } }
+    static int Ways(bool isBat) { if (isBat) return 1; else { while (true) { } } }
+    static int Rest(int n) { switch (n) { case 1: return 1; case var m: return m; } }
+    static int Pair(int a, bool b) { switch ((a, b)) { case (1, true): return 1; case (_, _): return 2; } }
+}
+//---- 13.2: where something comes to the end
+static class Ends
+{
+    const bool Always = true;
+    static int Named() { while (Always) { } } //! return
+    static int Not() { while (!false) { } } //! return
+    static int Leave() { while (true) { { break; } } } //! return
+    static int Outer(int n) { outer: while (true) { while (n > 1) { break outer; } } } //! return
+    static int Switch(int n) { switch (n) { case 1: break; default: return 2; } } //! return
+}
 //---- 13.3.1, 13.3.2: blocks, and statements that nothing reaches
 static class Dice
 {
@@ -223,6 +245,15 @@ class Bat { }
 static class Bats { static void Show() { new Bat { }; } } //! value
 //---- 13.8.2: if and else
 static class Dice { static int Show(int roll, bool isOn) { if (roll > 3) if (isOn) return 1; else return 2; else if (isOn) { return 3; } return 4; } }
+//---- 13.8.2: an else belongs to the last if
+static class Dice
+{
+    static int Roll(bool isLow, bool isHigh)
+    {
+        if (isLow) if (isHigh) return 1; else return 2;
+        return 3;
+    }
+}
 //---- 13.8.3: a switch over names, numbers, strings and pairs
 enum Kind { Bat, Slime }
 static class Kinds
@@ -343,6 +374,25 @@ static class Save
         }
     }
 }
+//---- 13.8.3: a last section that takes everything, and ways to end a section
+static class Dice
+{
+    static int Pair(int a, int b) { switch ((a, b)) { case (1, 2): return 2; case (var x, var y): return x + y; } }
+    static int Part(int? a, int b) { switch ((a, b)) { case (1, 2): return 2; case (var x, _): return x ?? b; } }
+    static int Ends(int a, int b)
+    {
+        switch (a)
+        {
+            case 1: { break; }
+            case 2: if (b > 1) return 1; else return 2;
+            case 3: while (true) { b += 1; }
+            case 4: switch (b) { case 1: return 1; default: return 3; }
+            case 5: throw new Exception("nothing");
+            default: return 2;
+        }
+        return 4;
+    }
+}
 //---- 13.9.2: while
 static class Dice { static int Show(int roll) { while (roll > 9) roll -= 3; while (roll > 0) { roll--; if (roll == 5) break; if (roll == 2) continue; } return roll; } }
 //---- 13.9.4: for
@@ -398,6 +448,16 @@ static class Bags
     {
         foreach (var cost in costs) { } //! Pairs
         foreach (var letter in name) { } //! Chars
+    }
+}
+//---- 13.9.5.1, 13.7: [ ] where nothing says what it makes
+static class Dice
+{
+    static void Roll()
+    {
+        foreach (var roll in [1, 2]) { } //! type
+        _ = [1]; //! type
+        _ = [1, 2][0]; //! [ ] has no type by itself
     }
 }
 //---- 13.9.5.3, 13.14.1, 13.14.2: await using, and await in a loop

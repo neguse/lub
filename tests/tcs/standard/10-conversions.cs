@@ -8,6 +8,39 @@ static class Bats
     static IActor Actor(Bat bat) => (IActor)bat; //! number
     static string Text(string name) => (string)name; //! number
 }
+//---- 10.1: places that ask for a type
+class Bat { public float Hp = 3; }
+record struct Cell(long X, float Y = 1);
+static class Cave
+{
+    static float Half(Func<int, float> half) => half(1);
+    static Bat? Pick(Func<int, Bat?> pick) => pick(1);
+    static List<int> All(Func<int, List<int>> all) => all(1);
+    static float Lambdas(int sum) => Half(x => x + sum) + Half(x => 'a');
+    static Bat? Missing() => Pick(x => null);
+    static List<int> Empty() => All(x => []);
+    static int Keys(Dictionary<long, int> map, int key, byte small) => map[key] + map[small] + map['a'];
+    static int At(List<int> xs, Grid<int> grid, byte at) => xs[at] + xs['a'] + grid[at, 'b'];
+    static Cell With(Cell cell, int x) => cell with { X = x, Y = 'a' };
+    static Bat Made(int hp) => new Bat { Hp = hp };
+    static (int Low, int? High) Null() => (6, null);
+    static (List<int> Low, float High) List() => ([], 1);
+}
+//---- 10.1: a long where an int is asked for
+static class Cave
+{
+    static int InList(List<int> xs, long at) => xs[at]; //! long
+    static int InGrid(Grid<int> grid, long at) => grid[at, 1]; //! long
+}
+//---- 10.1: parts of a tuple that nothing gives a type
+static class Cave
+{
+    static void Take()
+    {
+        var (a, b) = (1, null); //! a part of the tuple has no type by itself
+        var (c, d) = (1, []); //! a part of the tuple has no type by itself
+    }
+}
 //---- 10.2.2: the same type, and other names of the parts of a tuple
 static class Dice
 {
@@ -195,5 +228,7 @@ static class Bags
     static bool IsLarge(int x) => x > 3;
     static int Count(List<int> bag) => bag.Count(IsLarge); //! IsLarge
 }
+//---- 10.3.2: a number becomes the kind that it is
+static class Cave { static float Same(float x, int y, byte z) => (float)x + (int)y + (byte)z; }
 //---- 10.8, 13.6.2.2: a function in a variable without its type
 static class Bags { static void Show() { var twice = Twice; } static int Twice(int x) => x * 2; } //! Twice

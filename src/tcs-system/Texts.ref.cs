@@ -20,8 +20,10 @@ static partial class Texts
     /// 空の `part` は、どの文字列にも含まれる。
     public static partial bool Contains(this string text, string part);
     /// `part` で始まるか。
+    /// どの文字列も、空の `part` で始まる。
     public static partial bool StartsWith(this string text, string part);
     /// `part` で終わるか。
+    /// どの文字列も、空の `part` で終わる。
     public static partial bool EndsWith(this string text, string part);
     /// 両端の空白を取り除く。
     /// 空白は Unicode で空白とされる文字で、タブと改行も含む。

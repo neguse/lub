@@ -88,19 +88,28 @@ sealed partial class Check(string root)
             if (!File.Exists(path)) Report(document, line, $"there is no file {target}");
             else if (parts.Length < 2) continue;
             else if (!new Markdown(path).Anchors().TryGetValue(parts[1], out var heading)) Report(document, line, $"there is no heading {target}");
-            // A link that is named by a number leads to the chapter with that number
-            else if (Number.IsMatch(label) && heading.Split(' ')[0].TrimEnd('.') != label) Report(document, line, $"{target} is not chapter {label}");
+            // A link that is named by a number leads to the chapter with that number.
+            else if (ChapterLabel.Match(label) is { Success: true } number && heading.Split(' ')[0].TrimEnd('.') != number.Groups[1].Value) Report(document, line, $"{target} is not chapter {label}");
         }
     }
 
-    // The sections of the standard that language.md names.
+    // The sections of the standard that language.md names. A chapter of its own stands in a link, so that a reader can tell the two apart.
     void Sections()
     {
         var numbers = headings.Select(heading => heading.Split(' ')[0]).ToHashSet();
+        var withSections = language.Rows().Where(row => row["規格"] != null).Select(row => row.Line).ToHashSet();
         foreach (var row in language.Rows())
             foreach (Match match in SectionNumber.Matches(row["規格"] ?? "")) Named(row.Line, match.Value);
         foreach (var (line, text) in language.Lines)
-            foreach (Match match in NamedSection.Matches(Markdown.WithoutCode(text))) Named(line, match.Groups[1].Value);
+        {
+            var prose = Markdown.WithoutLinks(Markdown.WithoutCode(text));
+            foreach (Match match in NamedSection.Matches(prose)) Named(line, match.Groups[1].Value);
+            if (text.StartsWith('#')) continue;
+            foreach (Match match in OwnChapter.Matches(prose)) Report(language, line, $"{match.Value} is a chapter of this document and needs a link");
+            if (withSections.Contains(line)) continue;
+            foreach (Match match in SectionNumber.Matches(NamedSection.Replace(prose, "")))
+                if (language.Headings.Any(heading => heading.Text.StartsWith($"{match.Value} "))) Report(language, line, $"{match.Value} needs ( ) as a section of the standard, or a link as a chapter of this document");
+        }
 
         void Named(int line, string number)
         {
@@ -166,6 +175,8 @@ sealed partial class Check(string root)
     }
 
     [GeneratedRegex(@"^\d+(\.\d+)*$")] private static partial Regex Number { get; }
+    [GeneratedRegex(@"^(\d+(?:\.\d+)*)(?: 章)?$")] private static partial Regex ChapterLabel { get; }
+    [GeneratedRegex(@"\d+ 章")] private static partial Regex OwnChapter { get; }
     [GeneratedRegex(@"\d+(\.\d+)+")] private static partial Regex SectionNumber { get; }
     [GeneratedRegex(@"(?:規格の? |\(|、)([1-9]\d?(?:\.\d\d?)+)(?=[)、 ])")] private static partial Regex NamedSection { get; }
 }

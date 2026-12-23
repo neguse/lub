@@ -130,6 +130,21 @@ static class Bats
         return left * twice;
     }
 }
+//---- 9.4.4.21, 9.4.4.36: true in a condition does not decide which way is taken
+static class Cave
+{
+    static int If(int? sent)
+    {
+        if (sent is { } left) { }
+        if (true) left = 3;
+        return left; //! left
+    }
+    static int Or(int? sent)
+    {
+        if (true || sent is { } left) return left; //! left
+        return 1;
+    }
+}
 //---- 9.4.4.7: every section gives it a value
 static class Bats
 {
@@ -158,6 +173,16 @@ static class Bats
         return left; //! left
     }
 }
+//---- 9.4.4.7: a section behind which nothing comes does not count
+static class Cave
+{
+    static int Behind(int? sent, int way)
+    {
+        if (sent is { } left) { }
+        switch (way) { case 1: left = 1; break; default: return 5; }
+        return left;
+    }
+}
 //---- 9.4.4.8, 9.4.4.36: in while, and behind while (true)
 static class Bats
 {
@@ -165,6 +190,40 @@ static class Bats
     {
         while (hp is { } left && left > 3) hp = left - 1;
         while (true) { if (hp is { } rest) return rest; hp = 1; }
+    }
+}
+//---- 9.4.4.8, 9.4.4.36: behind while (true) only what reaches a break counts
+static class Cave
+{
+    static int Behind(int? sent)
+    {
+        if (sent is { } left) { }
+        while (true) { left = 3; break; }
+        return left;
+    }
+    static int Named(int? sent, bool isDone)
+    {
+        if (sent is { } left) { }
+        outer:
+        while (true) { while (isDone) { left = 3; break outer; } }
+        return left;
+    }
+}
+//---- 9.4.3, 9.4.4.21, 9.4.4.36: behind a loop that may end before its first turn
+static class Cave
+{
+    const bool Always = true;
+    static int Named(int? sent)
+    {
+        if (sent is { } left) { }
+        while (Always) { left = 3; break; }
+        return left; //! left
+    }
+    static int Each(int? sent, List<int> all)
+    {
+        if (sent is { } left) { }
+        foreach (var one in all) left = one;
+        return left; //! left
     }
 }
 //---- 9.4.4.9, 13.9.3: do
@@ -321,6 +380,15 @@ static class Bats
         return (hp is { } left ? best : throw new Exception("no hp")) ?? left;
     }
 }
+//---- 9.4.3: a name that only the right side of ?? gives a value
+static class Cave
+{
+    static int Right(int? sent, int? other)
+    {
+        var sum = other ?? (sent is { } left ? left : throw new Exception("nothing"));
+        return sum + left; //! left
+    }
+}
 //---- 9.4.4.30: in the side of ? : that fits
 static class Bats
 {
@@ -336,6 +404,16 @@ static class Bats
     {
         if (isBig ? hp is { } left : false) return left; //! left
         return 0;
+    }
+}
+//---- 9.4.4.30, 9.4.4.32: a side that throws does not count
+static class Cave
+{
+    static int Same(int? sent) => (sent is { } left ? 1 : throw new Exception("nothing")) + left;
+    static int Behind(int? sent, int? other)
+    {
+        var sum = (sent is { } left ? other : throw new Exception("nothing")) ?? left;
+        return sum + left;
     }
 }
 //---- 9.4.4.31: in a lambda

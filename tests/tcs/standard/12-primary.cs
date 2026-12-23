@@ -185,6 +185,33 @@ static class Bags
     static int Count(this Dictionary<string, int> costs, int most) => costs.Pairs().Count(cost => cost.Value < most) + costs.Count;
     static int Show(Dictionary<string, int> costs) => costs.Count(3) + costs.Count;
 }
+//---- 12.8.3: what stands in a hole
+static class Texts
+{
+    static string Show(Dictionary<string, int> map, string text) => $"{map["gold"]} {$"{text}!"} {/* the same */ text}";
+}
+//---- 12.8.10.4: what a function that was handed over takes
+static class Dice
+{
+    static int Roll(Func<int, int> roll, byte by)
+    {
+        _ = roll(3);
+        return roll(by) + roll('a');
+    }
+}
+//---- 12.8.10.4: other ways to call a function that was handed over
+static class Dice
+{
+    static int Brackets(Func<int, int> roll) => (roll)(3); //! a cast makes only one kind of number out of
+    static int Choose(Func<int> one, Func<int> other, bool isOne) => (isOne ? one : other)(); //! what is called is a method
+}
+//---- 12.8.10.4: a name for what a function takes, a result that nobody uses, and two functions that are compared
+static class Dice
+{
+    static int Named(Func<int, int> roll) => roll(arg: 1); //! the arguments of a Func have no names
+    static void Unused(Func<int, int> roll) { roll(3); } //! the result is not used
+    static bool Same(Func<int> one, Func<int> other) => one == other; //! a Func can not be compared
+}
 //---- 12.8.12.1, 12.8.12.4: an item of a List, a Dictionary and a Grid
 static class Bags
 {
@@ -199,6 +226,14 @@ static class Bags
 static class Bags { static int First(int[] bag) => bag[0]; } //! arrays
 //---- 12.8.12.1, 12.8.12.4: [ ] for a type of its own
 class Bag { public int this[int at] => 3; } //! indexers
+//---- 12.8.12.1, 12.8.12.4: what is written only for the List of the library
+class List<T> { public int Hp = 3; }
+static class Cave
+{
+    static List<int> Make() => [1]; //! [ ] makes no List<int>
+    static int First(List<int> all) => all[0]; //! a List<int> has no [ ]
+    static int Count(List<int> all) => all.Count; //! List<int> has no Count
+}
 //---- 12.8.14: the object and the value itself
 class Bat { int hp = 3; Bat Hurt(int hp) { this.hp -= hp; return this; } }
 record struct Cell(int X) { public Cell Same() => this; public int Twice() => this.X * 2; }
@@ -265,6 +300,9 @@ class Row
     public int Length => 3; //! propert
     public int this[int at] { get => 3; set { } } //! indexers
 }
+//---- 12.8.17.2.1: a value without parts
+record struct None();
+static class Cave { static None Make() => new None(); }
 //---- 12.8.17.3.1: a list with { }
 static class Bags { static List<int> Make() => new List<int> { 1, 2 }; } //! {
 //---- 12.8.17.3.1: a dictionary with { }
@@ -272,6 +310,16 @@ static class Bags
 {
     static Dictionary<int, int> Pairs() => new Dictionary<int, int> { { 1, 2 } }; //! {
     static Dictionary<int, int> Places() => new Dictionary<int, int> { [1] = 2 }; //! [
+}
+//---- 12.8.17.3.1: the containers of the library with new
+static class Cave
+{
+    static void Make()
+    {
+        var one = new HashSet<int> { }; //! [ ]
+        var two = new Queue<int> { }; //! [ ]
+        var three = new Grid<int> { }; //! Make
+    }
 }
 //---- 12.8.17.4: an object without a type
 static class Bags { static void Show() { var bag = new { Size = 3, Bags = 2 }; } } //! type

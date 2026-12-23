@@ -636,6 +636,8 @@ class DeclarationReader
         };
         if (syntax.Kind == MethodKind.Extension) AskExtension(reader.Contents, head, made, name);
         if (syntax.Kind == MethodKind.Operator) AskOperator(reading, head, made, signature);
+        // On .NET a game stands in the assembly of the library, and C# would take this before an extension method of the game that has its name.
+        if (syntax.Kind == MethodKind.Instance && syntax.Access == Access.Internal) reading.Wrong(name.At, "an internal method is static; it takes the object as a parameter");
         var isOther = method.Method is not { } before || !Alike.Methods(before, made);
         if (isOther) SetMethod(method, made);
         if (made.HasBody)

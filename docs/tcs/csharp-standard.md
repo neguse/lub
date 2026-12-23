@@ -145,7 +145,7 @@ C# 規格 (`third_party/csharpstandard`) の見出し全部に、TinyC# に入�
 | 8.4.3 Open and closed types | 入る | 型引数を当てはめた型ごとに別の型になる [6.7](language.md#67-型引数) |
 | 8.4.4 Bound and unbound types | 入らない | `List<>` のような、型引数のない型は書けない。`typeof` がない |
 | 8.4.5 Satisfying constraints | 一部 | ライブラリの `where T : struct` と `where T : class` だけ [18](language.md#18-ライブラリのファイルだけに書けるもの) |
-| 8.5 Type parameters | 一部 | しまう、渡す、返す、ケースが `T` の `union` に入れることだけ [6.7](language.md#67-型引数) |
+| 8.5 Type parameters | 一部 | しまう、渡す、返す、ケースが `T` の `union` に入れること、キーと並べ替えに使うことだけ [6.7](language.md#67-型引数) |
 | 8.6 Expression tree types | 入らない | 式を値として持つ仕組みはない |
 | 8.7 The dynamic type | 入らない | 型は動かす前に全部決まる |
 | 8.8 Unmanaged types | 入らない | `unmanaged` の型を問う所がない |
@@ -197,7 +197,7 @@ C# 規格 (`third_party/csharpstandard`) の見出し全部に、TinyC# に入�
 | 9.4.4.4 Expression statements | 入る | [12](language.md#12-定数と流れ) |
 | 9.4.4.5 Declaration statements | 一部 | 値のない宣言はない [12](language.md#12-定数と流れ) |
 | 9.4.4.6 If statements | 入る | [12](language.md#12-定数と流れ) |
-| 9.4.4.7 Switch statements | 一部 | `default` のない `switch` には、どの節も通らずに後ろへ抜ける道もあるものとする [12](language.md#12-定数と流れ) |
+| 9.4.4.7 Switch statements | 一部 | どの値にも合う節のない `switch` には、どの節も通らずに後ろへ抜ける道もあるものとする [12](language.md#12-定数と流れ) |
 | 9.4.4.8 While statements | 入る | [12](language.md#12-定数と流れ) |
 | 9.4.4.9 Do statements | 入らない | `do` はない。`while (true)` と `break` |
 | 9.4.4.10 For statements | 入る | [12](language.md#12-定数と流れ) |
@@ -781,7 +781,7 @@ C# 規格 (`third_party/csharpstandard`) の見出し全部に、TinyC# に入�
 | 16.4.4.4 Deconstruct | 入らない | 部品を読む |
 | 16.5 Class and struct differences | 一部 | 値は変わらず、`interface` も実装しない [6.3](language.md#63-record-struct) |
 | 16.5.1 General | 対象外 | クラスと値の違いの案内 |
-| 16.5.2 Value semantics | 入る | 値は変わらないので、写しと元の違いは見えない [6.3](language.md#63-record-struct) |
+| 16.5.2 Value semantics | 一部 | 値は変わらないので、写しと元の違いは見えない。自分を含む値のほかに、.NET が読み込めない、部品の `< >` に自分を含む型を書いた値も error [6.3](language.md#63-record-struct) |
 | 16.5.3 Inheritance | 入らない | 継ぐことも継がれることもない。`interface` も実装せず、`Equals` や `ToString` も呼べない |
 | 16.5.4 Assignment | 入る | 変数ごとに別の値になる [6.3](language.md#63-record-struct) |
 | 16.5.5 Default values | 入らない | 書いていない 0 はない |

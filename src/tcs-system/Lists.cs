@@ -6,6 +6,7 @@ using TinyInside;
 static partial class Lists
 {
     /// 同じものを `count` 個並べたもの。
+    /// 負の `count` は bug である。
     [Initial]
     public static List<T> Repeat<T>(T item, int count)
     {
@@ -85,6 +86,7 @@ static partial class Lists
 
     /// 先頭から `count` 個。
     /// 足りなければ、あるだけ。
+    /// `count` が負なら空になる。
     public static List<T> Take<T>(this List<T> list, int count)
     {
         List<T> first = [];
@@ -93,6 +95,7 @@ static partial class Lists
     }
 
     /// 先頭の `count` 個を除いた残り。
+    /// `count` が負なら全部になる。
     public static List<T> Skip<T>(this List<T> list, int count)
     {
         List<T> rest = [];

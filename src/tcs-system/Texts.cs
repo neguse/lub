@@ -8,14 +8,17 @@ static partial class Texts
         part == "" ? throw new Exception("an empty text cannot be replaced") : Replaced(text, part, other);
 
     /// 位置 `at` のバイト。
+    /// 範囲の外は bug である。
     public static byte ByteAt(this string text, int at) =>
         at >= 0 && at < text.ByteCount() ? Byte(text, at) : throw new Exception($"{at} is outside a text of {text.ByteCount()} bytes");
 
     /// 位置 `at` から始まる文字の番号 (Unicode のコードポイント)。
+    /// 終わりの位置は bug である。
     public static int CodeAt(this string text, int at) => Code(text, First(text, at));
 
     /// 位置 `at` から始まる文字の、次の文字の位置。
     /// 最後の文字なら `ByteCount()`。
+    /// 終わりの位置は bug である。
     public static int NextAt(this string text, int at)
     {
         var code = Code(text, First(text, at));
@@ -23,6 +26,7 @@ static partial class Texts
     }
 
     /// 位置 `at` の前にある文字の位置。
+    /// 0 は bug である。
     public static int PreviousAt(this string text, int at)
     {
         var place = Edge(text, at) - 1;
@@ -33,7 +37,7 @@ static partial class Texts
 
     /// 位置 `from` から `count` バイトの文字列。
     /// `count` を書かなければ、終わりまで。
-    /// どちらの端も文字の境目でなければ bug である。
+    /// 負の `count` と、終わりより後ろに届く `count` は bug である。
     public static string Slice(this string text, int from, int? count = null)
     {
         var start = Edge(text, from);
@@ -43,6 +47,7 @@ static partial class Texts
 
     /// 位置 `from` から後ろで、最初の `part` の位置。
     /// なければ `null`。
+    /// 空の `part` は `from` にある。
     public static int? IndexOrNull(this string text, string part, int from = 0)
     {
         var at = Find(text, part, Edge(text, from));
@@ -51,6 +56,7 @@ static partial class Texts
 
     /// 最後の `part` の位置。
     /// なければ `null`。
+    /// 空の `part` は終わりにある。
     public static int? LastIndexOrNull(this string text, string part)
     {
         var at = FindLast(text, part);

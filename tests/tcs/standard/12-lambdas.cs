@@ -111,6 +111,18 @@ static class Cells
         (var a, var b) = (1, 2); //! value
     }
 }
+//---- 12.22.6.1: a lambda reads what a variable is when it runs
+static class Dice
+{
+    static int Count(List<int> rolls)
+    {
+        var least = 1;
+        least += 1;
+        var sum = rolls.Count(roll => roll > least);
+        for (var i = 0; i < 3; i++) sum += rolls.Count(roll => roll > i);
+        return sum;
+    }
+}
 //---- 12.24.3.1: two variables change places
 static class Dice { static void Swap(int low, int high) { (low, high) = (high, low); } } //! new variables
 //---- 12.24.3.1: names for the parts of what is on the right
@@ -135,6 +147,34 @@ static class Bags
         small += 300; //! byte
         whole += 1.5f; //! float
         whole <<= 3L; //! <<
+    }
+}
+//---- 12.24.5: an operator of the value itself, and & | ^ for bool
+record struct Volume(float V)
+{
+    public static Volume operator *(Volume one, float by) => new Volume(one.V * by);
+}
+static class Dice
+{
+    static bool Turn(Volume volume, byte small, bool isLoud)
+    {
+        volume *= 0.5f;
+        volume *= 2;
+        small += 200;
+        small <<= 1;
+        isLoud |= volume.V > 3;
+        isLoud &= small > 1;
+        isLoud ^= true;
+        return isLoud;
+    }
+}
+//---- 12.24.5: an operator and = for what may be missing, and for a string
+static class Dice
+{
+    static void Add(int? hp, string name)
+    {
+        hp += 1; //! this may be null
+        name += "s"; //! strings are put together with $"..."
     }
 }
 //---- 12.24.6, 15.8.1: an event that somebody listens to
@@ -177,6 +217,23 @@ static class Rules
     const string Name = nameof(Rules); //! nameof
     const int Size = sizeof(int); //! sizeof
     const int Hp = default; //! value
+}
+//---- 12.26: strings and the ends of the numbers as constants
+static class Names
+{
+    const string Bat = "bat";
+    const string Bats = $"{Bat}{(Bat)}{$"{Bat}s"}{(true ? Bat : "slime")}";
+    const int Far = int.MaxValue;
+    const long Further = int.MaxValue + 1L;
+    const float Nothing = float.NaN;
+    static float best = float.NegativeInfinity;
+    static int Take(int most = int.MaxValue, float least = float.MinValue) => most;
+}
+//---- 12.26: a number in a constant string, and more than the highest number
+static class Names
+{
+    const string One = $"{1}"; //! an initial value puts no string together
+    const int Far = int.MaxValue + 1; //! the result does not fit into its kind of number
 }
 //---- 12.27: a condition is a bool
 static class Rules { static int Show(bool isOn, int hp) { if (isOn) hp++; while (hp > 3 && !isOn) hp--; return isOn ? hp : 0; } }

@@ -12,3 +12,20 @@ static class Voices { public static List<int> Of() => []; }
 namespace Sound;
 
 static class Voices { public static List<int> Of() => []; } //! there is no type List
+//---- 14.6.3: what a library writes without a using
+namespace Sound;
+
+enum Way { Left, Right }
+static class Mixer
+{
+    static int Count(Func<int> number)
+    {
+        foreach (var way in Enum.GetValues<Way>()) { }
+        if (number() > 3) throw new Exception("loud");
+        return 3;
+    }
+}
+//---- 14.6.3: a List without the using that it needs
+namespace Sound;
+
+static class Mixer { static int Count(List<int> all) => 3; } //! List

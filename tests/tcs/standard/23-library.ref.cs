@@ -14,3 +14,8 @@ namespace Sound;
 
 class Voice { [Initial] int number = 1; } //! the only attribute is [Initial]
 [Initial] enum Channel { Left, Right } //! the only attribute is [Initial]
+//---- 23.3: [Initial] in front of a static class
+namespace Sound;
+
+[Initial] static class Mixer { public static int Mix(int one) => one; }
+static class Voices { static int loud = Mixer.Mix(3); }

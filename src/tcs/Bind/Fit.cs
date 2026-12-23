@@ -19,4 +19,12 @@ static class Fits
 {
     public static Head Known(Constant value) => new Head(0, value);
     public static Head Case(int number) => new Head(number, null);
+
+    // Whether every value fits, whatever stands above. Only a tuple has more than one thing behind its head.
+    public static bool IsEverything(Fit fit) => fit switch
+    {
+        AnyFit => true,
+        OneFit one => one.Inside.Count > 1 && one.Inside.All(inside => IsEverything(inside)),
+        EitherFit => false,
+    };
 }

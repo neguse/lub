@@ -190,7 +190,7 @@ C の関数は、ライブラリのファイルに `partial` のメソッドと�
 | `tests/tcs/standard` | C# 規格の節ごとの例。`refuse` と同じように分け、題の始めに、その例が見せる節の番号を並べる (`//---- 12.8.17.2.1, 15.5: 題`)。`//!` のあるものは error にする例、無いものは受け入れる例である |
 | `tests/tcs/run` | 動かすプログラムと、その出力。VM、C、.NET の 3 つで比べる。`tests/tcs/run/run.sh` が、gcc、clang、MSVC、emcc のうち言われたもので C をビルドして動かす |
 | `tests/tcs/random/random.sh` | でたらめなプログラム。型と文法から書くので、ほとんどが tcs にも C# にも通る。番号 1 つがプログラム 1 つを決める。.NET、VM、C で動かし、出力と、bug で止まった行を比べる。VM は、命令をつなげたときとつなげないときの両方を見る。tcs と C# の片方だけが受け入れたプログラムも、違いに数える。違えば、同じ違いの出る小さいプログラムにして出す。ランナーが動かすのは、いつも同じ番号の少しだけである。tcs を直したら、ほかの番号で多く動かす |
-| `tests/tcs/library` | 標準ライブラリの試験。C で書いた関数を .NET と C の両方で呼び、結果が 1 ビットも違わないことを確かめる。言語仕様の 19 章の名前が宣言と同じことも調べる。`scripts/tcs-lib-test.sh` が動かす |
+| `tests/tcs/library` | 標準ライブラリの試験。C で書いた関数を .NET と C の両方で呼び、結果が 1 ビットも違わないことを確かめる。言語仕様の 19 章の表が、宣言とその `///` のとおりであることも調べる。`scripts/tcs-lib-test.sh` が動かし、`--write-chapter` を付ければ表を書き直す |
 | `tests/tcs/c` | `src/tcs-runtime` の C を、C から直接呼ぶ試験。`tests/tcs/c/c.sh` が、誤ったメモリの使い方を見つける sanitizer を付けて動かす |
 | `tests/tcs/self` | tcs 自身の source。.NET の tcs、C にした tcs、tcs VM の上の tcs の 3 つが、同じ C と同じ module を書くことを確かめる。`tests/tcs/self/self.sh` が動かす |
 | `tests/tcs/live/live.sh` | 直している間の `Binder`。`accept` と `run` のプログラムと tcs 自身を、でたらめに直し続ける。1 度直すたびに、直す前からの `Binder` と新しい `Binder` が、番号のほかは同じ結果を出すことと、変わっていないものが同じオブジェクトのままであることを確かめる。前のプログラムから残すものは、新しい `Binder` にも教える。違えば、直した列を短くして出す。`tests/tcs/live/rows` の、1 度は違った直し方は、いつも始めに試す |

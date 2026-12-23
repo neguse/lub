@@ -8,9 +8,11 @@ partial class List<T>
     public partial void Add(T item);
     /// `at` 番目の要素の前に入れる。
     /// `at` が `Count` なら、最後の要素の後ろに入れる。
+    /// 範囲の外は bug である。
     public partial void Insert(int at, T item);
     /// `at` 番目の要素を取り除く。
     /// 後ろの要素は 1 つずつ前に詰まる。
+    /// 範囲の外は bug である。
     public partial void RemoveAt(int at);
     /// 要素を全部取り除く。
     public partial void Clear();

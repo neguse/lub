@@ -11,6 +11,14 @@ public enum Kind { Bat, Slime } //! a type has no public
 enum Kind { Bat, Slime = 2 } //! no numbers
 //---- 20.4: an enum of two halves
 enum Kind { Bat, Slime, Bat } //! Bat
+//---- 20.4, 20.6: 0 where an enum stands
+enum Kind { Bat, Slime }
+static class Kinds
+{
+    static Kind First() => 0; //! this is an int
+    static bool IsFirst(Kind kind) => kind == 0; //! there is no == for Kind and int
+    static Kind Both(Kind kind) => kind | Kind.Slime; //! there is no | for Kind and Kind
+}
 //---- 20.5: all the names of an enum
 enum Kind { Bat, Slime }
 static class Kinds { static List<Kind> All() => Enum.GetValues<Kind>(); }

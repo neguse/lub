@@ -27,6 +27,7 @@ class Random
 
     /// 0 以上 `below` 未満の整数。
     /// `below` が 0 なら 0 になる。
+    /// 負の `below` は bug である。
     public int Next(int below)
     {
         if (below < 0) throw new Exception($"there is no number from 0 up to {below}");

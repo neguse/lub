@@ -80,6 +80,12 @@ static class Cells
 }
 //---- 8.3.4: a record struct
 record struct Cell(int X, int Y) { public Cell Right() => new Cell(X + 1, Y); }
+//---- 8.3.4, 16.5.2: a value that names itself in type arguments of a part
+record struct Held<T>(int Id);
+record struct Cell(Held<Cell> Next);
+//---- 8.3.4, 16.5.2: a part whose type arguments hold the value
+record struct Held<T>(int Id);
+record struct Cell(Held<Cell?> Next); //! the < > of a value in Cell names a type that
 //---- 8.3.5, 8.3.6: numbers and bool
 class Player { bool isAlive = true; byte hp = 3; int score = 0; long time = 0; float x = 0; double far = 0; }
 //---- 8.3.5, 8.3.6, 8.3.8: numbers of kinds that are not there
@@ -168,6 +174,36 @@ static class Bag
 class Box<T> { public List<T> Items = []; }
 record struct Slot<K, V>(K Key, V Value);
 class Shelf { Box<int> sizes = new Box<int> { }; Box<string?> names = new Box<string?> { }; List<Slot<string, Box<int>>> slots = []; }
+//---- 8.4.1, 8.5: a type parameter as a key and as an order
+static class Bags
+{
+    static int Kinds<T>(List<T> all)
+    {
+        HashSet<T> found = [];
+        foreach (var one in all) found.Add(one);
+        return found.Count;
+    }
+    static bool Has<T>(List<T> all, T one) => all.Contains(one);
+    static List<T> Sorted<T>(List<T> all) => all.OrderBy(one => one);
+    static bool Use(List<int> xs) => Has(xs, Kinds(xs)) && Sorted(xs).Count > 0;
+}
+//---- 8.5: a type argument that is no key and has no order
+record struct Path(List<int> Steps);
+static class Bags
+{
+    static int Kinds<T>(List<T> all)
+    {
+        HashSet<T> found = [];
+        return found.Count;
+    }
+    static List<T> Sorted<T>(List<T> all) => all.OrderBy(one => one);
+    static int Count(List<Path> all) => Kinds(all); //! no HashSet<Path>: a List<int> can not be
+    static int Order(List<Path> all) => Sorted(all).Count; //! Path has no order
+}
+//---- 8.4.2: a type argument that is no key, in a type that is only written
+record struct Path(List<int> Steps);
+static class Bags { static int Take(HashSet<Path> all) => 3; } //! no HashSet<Path>: a List<int> can not be
+class Bag { public Dictionary<List<int>, int> Counts = []; } //! no Dictionary<List<int>
 //---- 8.4.2: a function as a type argument
 class Shelf { List<Func<int, int>> steps = []; } //! Func
 //---- 8.4.4: a type without its type arguments

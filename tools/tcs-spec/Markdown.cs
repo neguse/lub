@@ -64,6 +64,8 @@ sealed partial class Markdown
 
     public static string WithoutCode(string text) => Code.Replace(text, "");
 
+    public static string WithoutLinks(string text) => LinkText.Replace(text, "");
+
     static string[] Cells(string row) => [.. CellBorder.Split(row.Trim())[1..^1].Select(cell => cell.Trim().Replace("\\|", "|"))];
 
     [GeneratedRegex(@"^#+ +(.*?) *$")] private static partial Regex HeadingLine { get; }

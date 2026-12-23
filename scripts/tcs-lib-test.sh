@@ -6,10 +6,11 @@ cd "$repo_root"
 
 usage() {
   cat <<'EOT'
-Usage: scripts/tcs-lib-test.sh [--count N] [--all-floats]
+Usage: scripts/tcs-lib-test.sh [--count N] [--all-floats] | --write-chapter
 
 Tests the standard library of TinyC#:
-  - chapter 19 of docs/tcs/language.md names what src/tcs-system declares
+  - the tables in chapter 19 of docs/tcs/language.md have what src/tcs-system
+    declares, and what its /// say
   - .NET and C give the same bits, with every C compiler of gcc and clang that
     is there, under the address and undefined behaviour sanitizers
   - tests/tcs/run/lib-*.cs print on .NET what stands next to them, one of them
@@ -19,16 +20,19 @@ Tests the standard library of TinyC#:
 --count N       about N calls of each function of one float (default 2000000)
 --all-floats    every bit pattern of a float instead, without the sanitizers.
                 Takes long
+--write-chapter only writes the tables of chapter 19 anew
 EOT
 }
 
 count=2000000
 all_floats=false
+write_chapter=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -h|--help) usage; exit 0 ;;
     --count) count="$2"; shift 2 ;;
     --all-floats) all_floats=true; shift ;;
+    --write-chapter) write_chapter=true; shift ;;
     *) echo "unknown arg: $1" >&2; usage >&2; exit 2 ;;
   esac
 done
@@ -46,7 +50,8 @@ quietly() { # what it says is shown only when it fails
 quietly dotnet build tests/tcs/library -c Release -nologo
 library="$repo_root/tests/tcs/library/bin/Release/net11.0/library"
 
-"$library" names src/tcs-system docs/tcs/language.md
+if $write_chapter; then exec "$library" chapter src/tcs-system docs/tcs/language.md --write; fi
+"$library" chapter src/tcs-system docs/tcs/language.md
 "$library" calls src/tcs-system >"$out/library_calls.c"
 
 build_c() { # <directory> <compiler> <sanitize>

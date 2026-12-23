@@ -81,6 +81,13 @@ static class Costs
         var less = 9.5m - 2; //! decimal
     }
 }
+//---- 12.4.7.1, 12.15.10: null beside every T?
+union Scene(int, string);
+static class Cave
+{
+    static bool Has(List<int>? xs, Scene? scene, float? best) => xs == null || scene != null || null == best;
+    static bool Cuts(string text) => text.Cut("=") == null;
+}
 //---- 12.4.7.2: a byte becomes an int
 static class Colors { static int Turn(byte red) => -red + ~red; }
 //---- 12.4.7.2, 12.4.7.3: what comes out of bytes is no byte
@@ -225,6 +232,17 @@ class Door { }
 static class Actors { static bool IsDoor(IActor actor, Door door) => actor == door; } //! ==
 //---- 12.15.9: two functions are compared
 static class Rules { static bool IsSame(Func<int> a, Func<int> b) => a == b; } //! Func
+//---- 12.4.8, 12.15.7: two T? whose T has no ==
+union Scene(int, string);
+record struct Path(List<int> Steps);
+static class Cave
+{
+    static bool Lists(List<int>? one, List<int>? other) => one == other; //! a List<int> can not be compared
+    static bool Scenes(Scene? one, Scene? other) => one == other; //! the union Scene can not be compared
+    static bool Paths(Path? one, Path? other) => one == other; //! a List<int> can not be compared
+    static bool Pairs(string text) => text.Cut("=") == text.Cut(","); //! a tuple can not be compared
+    static bool Nothing() => null == null; //! null has no type by itself
+}
 //---- 12.15.11, 12.8.6: tuples that are compared, and names that come from a variable
 static class Bags
 {

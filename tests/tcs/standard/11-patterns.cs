@@ -14,6 +14,17 @@ static class Rules
     static bool IsThree(int x) => x is 3; //! ==
     static bool IsNone(int? x) => x is null; //! == null
 }
+//---- 11.1: what a switch does not take
+class Bat { public int Hp = 3; }
+record struct Cell(int X);
+static class Cave
+{
+    static int Object(Bat? bat) => bat switch { { } some => 1, null => 0 }; //! switch
+    static int Value(Cell? cell) => cell switch { { } some => 1, null => 0 }; //! switch
+    static int Number(float hp) => hp switch { var some => 1 }; //! switch
+    static int Items(List<int>? xs) => xs switch { { } some => 1, null => 0 }; //! switch
+    static int Pair(Cell cell, int hp) => (cell, hp) switch { (var some, 1) => 1, _ => 2 }; //! switch
+}
 //---- 11.2.1: a pattern in ( )
 static class Rules { static int Size(int x) => x switch { 3 => 1, (5) => 3, _ => 4 }; } //! (
 //---- 11.2.1: two patterns in ( )
@@ -53,6 +64,12 @@ static class Rules { const int Low = 1; static int Size(int x) => x switch { Low
 static class Rules { static int Size(int x) => x switch { int.MaxValue => 1, _ => 4 }; } //! const
 //---- 11.2.3: a constant with - in front
 static class Rules { const int Low = 1; static int Size(int x) => x switch { -Low => 1, _ => 4 }; } //! -
+//---- 11.2.3, 11.2.6: null and { } for what is never missing
+static class Cave
+{
+    static int None(int hp) => hp switch { null => 1, _ => 2 }; //! null
+    static int Some(int hp) => hp switch { { } some => some }; //! always there
+}
 //---- 11.2.4: var
 static class Rules { static int Next(int x) => x switch { 9 => 0, var rest => rest + 1 }; static int Sum(int x, int y) => (x, y) switch { (0, var up) => up, (var right, _) => right }; }
 //---- 11.2.4: var behind is, and for all parts at once
@@ -60,6 +77,14 @@ static class Rules
 {
     static bool Has(int x) => x is var same; //! var
     static int Sum(int x, int y) => (x, y) switch { var (right, up) => right + up }; //! (
+}
+//---- 11.2.4, 11.2.6, 11.2.7: what takes null, and what does not
+static class Cave
+{
+    static int Var(int? hp) => hp switch { 1 => 2, var some => some ?? 0 };
+    static int Rest(int? hp) => hp switch { null => 0, _ => 1 };
+    static int Both(int? hp) => hp switch { 1 => 2, { } some => some, null => 0 };
+    static int Pair(bool isBat, int? hp) => (isBat, hp) switch { (true, { } some) => some, (false, { } some) => some + 1, (_, null) => 0 };
 }
 //---- 11.2.5: the parts of a tuple
 static class Dice
@@ -187,6 +212,14 @@ static class Kinds
         2 or 1 => 2, //! take all
         _ => 3,
     };
+}
+//---- 11.3: a side of or that nothing reaches
+static class Cave { static int Hp(bool isBat) => isBat switch { true => 1, true or false => 2 }; } //! all of this already
+//---- 11.2.10: what takes everything, beside something else
+static class Cave
+{
+    static int One(int hp) => hp switch { 1 or _ => 3 }; //! takes everything
+    static int Pair(int a, int b) => (a, b) switch { (1, 2) or (_, _) => 3 }; //! takes everything
 }
 //---- 11.4: a switch that forgets a name
 enum Kind { Bat, Slime, Ghost }

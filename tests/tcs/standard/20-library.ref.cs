@@ -19,3 +19,7 @@ enum Channel
     Right = 2,
     Both = Left | Right, //! a whole number of the kind int
 }
+//---- 20.4: numbers in other ways to write them
+namespace Sound;
+
+enum Way { Left = 0xFF, Right = -1 }

@@ -5,7 +5,7 @@ using LibraryTest;
 // library calls <directory of tcs-system>               the C that tests/tcs/c/library_test.c needs
 // library cases <directory of tcs-system> [count]       calls with the results of .NET, about `count` for each function
 // library floats <part> <parts>                         the functions of one float, for every bit pattern
-// library names <directory of tcs-system> <language.md>  chapter 19 against the public names of the library
+// library chapter <directory of tcs-system> <language.md> [--write]  the tables of chapter 19 against what the library declares; --write corrects them
 var output = System.Console.OpenStandardOutput();
 switch (args)
 {
@@ -27,9 +27,9 @@ switch (args)
             Cases.OfOneFloat(new CaseWriter(buffer), () => Inputs.AllFloats(int.Parse(part), int.Parse(parts)));
             return 0;
         }
-    case ["names", var library, var specification]:
-        return Names.Compare(library, specification);
+    case ["chapter", var library, var specification, .. var rest]:
+        return Chapter.Compare(library, specification, rest is ["--write"]);
     default:
-        System.Console.Error.WriteLine("library calls|cases|floats|names");
+        System.Console.Error.WriteLine("library calls|cases|floats|chapter");
         return 2;
 }

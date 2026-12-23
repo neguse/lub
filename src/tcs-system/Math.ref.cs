@@ -13,6 +13,7 @@ static partial class Math
 
     /// 小さいほう。
     /// どちらかが `NaN` なら `NaN`。
+    /// `-0` は `0` より小さい。
     public static partial int Min(int a, int b);
     public static partial long Min(long a, long b);
     public static partial float Min(float a, float b);
@@ -20,6 +21,7 @@ static partial class Math
 
     /// 大きいほう。
     /// どちらかが `NaN` なら `NaN`。
+    /// `-0` は `0` より小さい。
     public static partial int Max(int a, int b);
     public static partial long Max(long a, long b);
     public static partial float Max(float a, float b);
@@ -41,10 +43,13 @@ static partial class Math
     public static partial float Round(float x);
     public static partial double Round(double x);
 
+    /// サイン。
     /// 角度はラジアンで渡す。
     public static partial float Sin(float x);
+    /// コサイン。
     /// 角度はラジアンで渡す。
     public static partial float Cos(float x);
+    /// タンジェント。
     /// 角度はラジアンで渡す。
     public static partial float Tan(float x);
     /// 点 (`x`, `y`) の向き。
@@ -55,5 +60,6 @@ static partial class Math
     /// 自然対数の底の `x` 乗。
     public static partial float Exp(float x);
     /// 自然対数。
+    /// 0 なら `-Infinity`、負の数なら `NaN`。
     public static partial float Log(float x);
 }
