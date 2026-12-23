@@ -102,16 +102,7 @@ write_project() { # <directory> <source file>
 EOT
 }
 
-for expected in tests/tcs/run/lib-*.txt; do
-  name="$(basename "$expected" .txt)"
-  write_project "$out/run/$name" "tests/tcs/run/$name.cs"
-  quietly dotnet build "$out/run/$name" -c Release -nologo
-  "$out/run/$name/bin/Release/net11.0/$name" >"$out/run/$name/output.txt"
-  diff -u "$expected" "$out/run/$name/output.txt"
-  echo "$name: as expected"
-done
-
-# The same programs, and the wrong uses of the library, through C.
+# The programs that use the library, and use it wrongly, on .NET and through C.
 names=()
 for program in tests/tcs/run/lib-*.cs; do names+=("$(basename "$program" .cs)"); done
 variants=()
@@ -119,6 +110,7 @@ for compiler in gcc clang; do ! command -v "$compiler" >/dev/null || variants+=(
 OUT="$out/run-c" VARIANTS="${variants[*]}" tests/tcs/run/run.sh "${names[@]}"
 
 # As a game is handed out: trimmed, and compiled ahead of time.
+write_project "$out/run/lib-rest" tests/tcs/run/lib-rest.cs
 quietly dotnet publish "$out/run/lib-rest" -c Release -nologo --use-current-runtime --self-contained -p:PublishTrimmed=true \
   -p:PublishReadyToRun=true -o "$out/published"
 "$out/published/lib-rest" >"$out/published/output.txt"
