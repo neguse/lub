@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace RandomTests;
 
 // Expressions, each made for the type that is wanted.
@@ -508,9 +510,11 @@ sealed partial class Author
         var sign = chance.Pick<string>(["/", "%"]);
         var (left, right) = Sides(b, wanted, depth);
         left = NotConstant(left);
+        // What is left of a negative number is negative.
+        if (chance.Is(0.25)) left = new($"-{Negated(In(left, Level.Unary))}", Level.Unary, left.Natural);
         var by = In(right, Level.Unary);
         // Dividing by 0 is a bug. It should stay a rare one.
-        if (wanted.IsWhole) by = IsConstant(right) ? $"{chance.Pick<string>(["2", "3", "7", "-1", "-2", "-5", "10", "256", "2147483647"])}{(wanted.Kind == Kind.Long ? "L" : "")}"
+        if (wanted.IsWhole) by = IsConstant(right) || chance.Is(0.2) ? $"{chance.Pick<string>(["2", "3", "7", "-1", "-2", "-5", "10", "256", "2147483647"])}{(wanted.Kind == Kind.Long ? "L" : "")}"
             : Dares(0.05) ? by
             : chance.Is(0.5) ? $"(({In(right, Level.And)} & 15) + 1)" : $"({In(right, Level.Or)} | 1)";
         return new($"{In(left, Level.Multiplicative)} {sign} {by}", Level.Multiplicative, wanted);
@@ -571,10 +575,13 @@ sealed partial class Author
         var parts = types.PartsOf(wanted);
         if (parts.Count == 0) return null;
         var settings = chance.Mixed(parts).Take(chance.From(1, Math.Min(parts.Count, 3))).Select(part => $"{part.Name} = {Make(b, part.Type, Less(depth)).Text}");
-        // Here C# takes a name in ( ) for a type.
+        // Right in front of `with` C# takes a name in ( ) for a type.
         var of = Exactly(b, wanted, Less(depth));
-        return new Ex($"{(of.Level < Level.Choice ? $"({of.Text})" : of.Text)} with {{ {string.Join(", ", settings)} }}", Level.Choice, wanted);
+        return new Ex($"{(of.Level < Level.Choice || NameInBrackets().IsMatch(of.Text) ? $"({of.Text})" : of.Text)} with {{ {string.Join(", ", settings)} }}", Level.Choice, wanted);
     }
+
+    [GeneratedRegex(@"(?<![\w>])\([\w.]+\)$")]
+    private static partial Regex NameInBrackets();
 
     List<Form<Ex>> OfMaybe(Body b, Type wanted, int depth)
     {
@@ -619,9 +626,8 @@ sealed partial class Author
                 if (Find(b, path => path.Type.Kind == Kind.Dictionary) is not { } map) return null;
                 var name = b.NewName("x");
                 var made = InLambda(b, [new($"{name}.Key", map.Type.Of[0]), new($"{name}.Value", map.Type.Of[1])], () => Exactly(b, of, Less(depth)));
-                // Nothing can say here that the T is a T?: a pair is a tuple, and no type argument is one.
-                if (LosesMaybe(of) && !IsMade(made)) made = new($"Aid.Is<{of}>({made.Text})", Level.Primary, of);
-                return new Ex($"{map.Text}.Pairs().Select({name} => {Commas([made])})", Level.Primary, wanted);
+                var typeArguments = LosesMaybe(of) ? $"<({map.Type.Of[0]} Key, {map.Type.Of[1]} Value), {of}>" : "";
+                return new Ex($"{map.Text}.Pairs().Select{typeArguments}({name} => {Commas([made])})", Level.Primary, wanted);
             }),
         ];
         if (of.Kind == Kind.Enum) forms.Add(new("all names", 0.5, () => new Ex($"Enum.GetValues<{of}>()", Level.Primary, wanted)));

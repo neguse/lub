@@ -125,7 +125,8 @@ sealed partial class Author
         // The old value decides about the new one, on one of the two ways.
         var made = place.Type.Kind == Kind.Bool && !place.Text.Contains(" is ") && chance.Is(0.5) && chance.Pick<string>(["&&", "||"]) is var sign
             ? new Ex($"{In(Condition(b, 2).Ex, Level.AndAlso)} {sign} {(chance.Is(0.5) ? "!" : "")}{place.Text}", sign == "&&" ? Level.AndAlso : Level.OrElse, types.Bool)
-            : Make(b, place.Type, chance.From(1, 4));
+            // A method that reads the old value where its result goes.
+            : (place.Type.Kind is Kind.Value or Kind.Union && chance.Is(0.35) ? CallFor(b, place.Type, 2) : null) ?? Make(b, place.Type, chance.From(1, 4));
         b.Say($"{If(place)}{place.Text} = {made.Text};");
         return true;
     }
@@ -437,15 +438,15 @@ sealed partial class Author
             Loop(b, $"foreach (var ({key}, {value}) in {map.Text}.Pairs())", 6, [new(key, map.Type.Of[0]), new(value, map.Type.Of[1])], depth);
             return true;
         }
-        var of = SomeType(b);
         var item = b.NewName("e");
         // The variable gets another list on the way. It is the first one that is walked through.
-        if (chance.Is(0.2) && Find(b, path => path.IsSettable && path.Type == types.List(of)) is { } variable)
+        if (chance.Is(0.25) && Find(b, path => path.IsSettable && path.Type.Kind == Kind.List && (!path.Text.Contains('.') || chance.Is(0.2))) is { } variable)
         {
             var other = Often(b, 6, () => Exactly(b, variable.Type, 2));
-            Loop(b, $"foreach (var {item} in {variable.Text})", 6, [new(item, of)], depth, $"{variable.Text} = {other.Text};");
+            Loop(b, $"foreach (var {item} in {variable.Text})", 6, [new(item, variable.Type.Of[0])], depth, $"{variable.Text} = {other.Text};");
             return true;
         }
+        var of = SomeType(b);
         var list = Exactly(b, types.List(of), chance.From(0, 3));
         Loop(b, $"foreach (var {item} in {list.Text})", 6, [new(item, of)], depth);
         return true;

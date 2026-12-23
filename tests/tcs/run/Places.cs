@@ -7,6 +7,7 @@ record struct Nothing();
 record struct Point(int X, int Y);
 record struct Named(string Name, Point At, bool IsOn, byte Small, double Wide);
 record struct Deep(Named First, Kind Kind, long Long);
+record struct Both(Deep Left, Deep Right);
 record struct Leaf(string Name);
 record struct Fork(Tree Left, Tree Right);
 union Tree(Leaf, Fork);
@@ -114,6 +115,7 @@ static class Program
         Through("list", someInts, [], x => $"[{x.Select(y => $"{y}").Join(",")}]");
         Through<List<List<string>>>("lists", [["a"], [], ["b", "c"]], [], x => $"[{x.Select(y => $"[{y.Join(",")}]").Join(",")}]");
         Itself();
+        Turning();
         Unused(3);
         Tuples();
     }
@@ -235,6 +237,16 @@ static class Program
         named = named;
         Console.WriteLine($"{OfFlat(flat)} {named}");
     }
+
+    // The result goes where the argument is, and each part of it comes from the other one.
+    static void Turning()
+    {
+        var both = new Both(new Deep(new Named("left", new Point(1, 2), true, 3, 0.5), Kind.Cat, 4), new Deep(new Named("right", new Point(5, 6), false, 7, 1.5), Kind.Dog, 8));
+        both = Turned(both);
+        Console.WriteLine($"{both}");
+    }
+
+    static Both Turned(Both it) => new Both(it.Right, it.Left);
 
     // Fill leaves more than 0 and 1 where Unread has its variables, which nothing reads.
     static void Unused(int count)
