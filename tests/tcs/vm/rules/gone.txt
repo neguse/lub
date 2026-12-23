@@ -431,6 +431,64 @@ static class Game
 9 idle run
 6 False True run
 6 idle 2 True True 0
+==== the last case of a union of plain values is gone
+union Mark(int, byte, long);
+record struct Slot(Mark Mark, int Number);
+class Bat { public Mark Mark = 0; public int Hp = 1; }
+static class Game
+{
+    static Mark one = 1;
+    static Mark? maybe = null;
+    static List<Mark> all = [];
+    static List<Mark> fine = [];
+    static List<Slot> slots = [];
+    static Dictionary<Mark, int> byMark = [];
+    static Bat bat = new Bat { };
+    static Bat other = new Bat { };
+    static void Main()
+    {
+        one = 7000000000L;
+        maybe = 7000000001L;
+        all = [1, 7000000002L];
+        fine = [1, (byte)2, 3];
+        slots = [new Slot(4, 40), new Slot((byte)5, 50)];
+        byMark[6] = 60;
+        byMark[(byte)6] = 61;
+        bat = new Bat { Mark = 7000000003L, Hp = 80 };
+        other = new Bat { Mark = 9, Hp = 90 };
+    }
+}
+----
+union Mark(int, byte);
+record struct Slot(Mark Mark, int Number);
+class Bat { public Mark Mark = 0; public int Hp = 1; }
+static class Game
+{
+    static Mark one = 1;
+    static Mark? maybe = null;
+    static List<Mark> all = [];
+    static List<Mark> fine = [];
+    static List<Slot> slots = [];
+    static Dictionary<Mark, int> byMark = [];
+    static Bat bat = new Bat { };
+    static Bat other = new Bat { };
+    static string Said(Mark mark) => mark switch { int x => $"int {x}", byte x => $"byte {x}" };
+    static void Main()
+    {
+        Console.WriteLine($"{Said(one)}, {(maybe is { } x ? Said(x) : "null")}, {all.Count}, {fine.Select(mark => Said(mark)).Join(" ")}");
+        Console.WriteLine($"{slots.Select(slot => $"{Said(slot.Mark)} {slot.Number}").Join(", ")}, {Said(bat.Mark)} {bat.Hp}, {Said(other.Mark)} {other.Hp}");
+        Console.WriteLine($"{byMark.Count} {byMark[6]} {byMark[(byte)6]}");
+    }
+}
+----
+Cave.Game.one: long is no Cave.Mark any more, so it has its initial value again
+Cave.Game.maybe: long is no Cave.Mark any more, so it is null now
+Cave.Game.all: long is no Cave.Mark any more, so it has its initial value again
+Cave.Game.bat.Mark: long is no Cave.Mark any more, so it has its initial value again
+----
+int 1, null, 0, int 1 byte 2 int 3
+int 4 40, byte 5 50, int 0 80, int 9 90
+2 60 61
 ==== a case that is gone at the end of a chain that goes deeper than the stack of C
 record struct Leaf();
 union Mark(int, Leaf, bool);

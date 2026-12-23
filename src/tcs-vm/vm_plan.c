@@ -186,11 +186,12 @@ static void plan_union(Planner *p, TypePlan *to, const Shape *was,
     int32_t there = 0;
     while (there < now->part_count && now->parts[there].type != type)
       there++;
-    to->is_same &= there == i;
     if (there < now->part_count) {
       to->entries[i] = (Entry){.kind = TO, .number = there};
+      to->is_same &= there == i;
       continue;
     }
+    to->is_same = false;
     p->plan->can_go = true;
     to->entries[i] = (Entry){
         .kind = GONE,
@@ -361,6 +362,44 @@ static int32_t other_in(const Plan *plan, const TcsType *type) {
   return -1;
 }
 
+// Whether both have the same size and their members the same places. Another
+// case behind those of a union can move all of them.
+static bool has_same_layout(const TcsType *was, const TcsType *now) {
+  if (was->size != now->size)
+    return false;
+  for (int32_t i = 0; i < was->member_count && i < now->member_count; i++)
+    if (was->members[i].offset != now->members[i].offset ||
+        was->members[i].is_boxed != now->members[i].is_boxed)
+      return false;
+  return true;
+}
+
+static bool is_made_of_copies(const Plan *plan, const TcsType *type) {
+  if (type->kind != TCS_VALUE && type->kind != TCS_MAYBE &&
+      type->kind != TCS_UNION)
+    return true;
+  for (int32_t i = 0; i < type->member_count; i++)
+    if (!plan->types[type->members[i].type - plan->was->base.types].is_copy)
+      return false;
+  return true;
+}
+
+static void find_copies(const Plan *plan) {
+  const TcsType *types = plan->was->base.types;
+  int32_t count = plan->was->base.type_count;
+  for (int32_t i = 0; i < count; i++) {
+    TypePlan *it = &plan->types[i];
+    it->is_copy = it->is_same && it->type && !types[i].has_pointers &&
+                  has_same_layout(&types[i], it->type);
+  }
+  for (bool is_done = false; !is_done;) {
+    is_done = true;
+    for (int32_t i = 0; i < count; i++)
+      if (plan->types[i].is_copy && !is_made_of_copies(plan, &types[i]))
+        plan->types[i].is_copy = is_done = false;
+  }
+}
+
 static void find_same(const Plan *plan) {
   int32_t count = plan->was->base.type_count;
   for (int32_t i = 0; i < count; i++)
@@ -378,11 +417,6 @@ static void find_same(const Plan *plan) {
       it->is_same = is_done = false;
       it->changed = plan->types[other].changed;
     }
-  }
-  for (int32_t i = 0; i < count; i++) {
-    const TcsType *type = &plan->was->base.types[i];
-    plan->types[i].is_copy =
-        plan->types[i].is_same && plan->types[i].type && !type->has_pointers;
   }
 }
 
@@ -409,6 +443,7 @@ static void plan_types(Planner *p) {
     if (p->was->shapes[i]->kind == TCS_INTERFACE)
       plan_interface(p, i);
   find_same(plan);
+  find_copies(plan);
   for (int32_t i = 0; i < count; i++)
     if (plan->types[i].rehash >= 0 &&
         has_same_fields(plan, &p->was->base.types[i]))
