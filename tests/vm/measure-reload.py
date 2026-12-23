@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """How long it takes from saving a file until a frame has run with the new code.
 
-    tests/vm/measure-reload.py [--lub build/lub] [--saves 15] [--lines 500,5000,20000] [--kind number,part] [-- options of lub]
+    tests/vm/measure-reload.py [--lub build/lub] [--saves 15] [--lines 500,5000,20000] [--file 500] [--kind number,part] [-- options of lub]
 
-Makes a game of so many lines, runs it with `lub Game.csproj --headless`, and saves one of its files again and again, each time at another
+Makes a game of so many lines, `--file` of them in each file, runs it with `lub Game.csproj --headless`, and saves one of its files again and again, each time at another
 moment of the frame. The clock starts before the file is opened for writing. The game says which code a frame ran at the start of the next
 frame, so it stops after that frame has ended. `number` changes a number in one function, `part` gives a new part to a record struct that the
 whole program holds in lists. For each kind: the least, the median and the most, in milliseconds, and of these what lub says it needed itself.
@@ -121,7 +121,7 @@ class Room{n} : IRoom
 class Program:
     """The files of a game with about so many lines."""
 
-    def __init__(self, folder: Path, lines: int):
+    def __init__(self, folder: Path, lines: int, file: int):
         self.folder = folder
         self.sum = 0
         self.parts = 0
@@ -133,11 +133,11 @@ class Program:
         fill = "\n".join(f"        rooms.Add(new Room{n} {{ }});" for n in range(count))
         (folder / "Rooms.cs").write_text(
             f"interface IRoom\n{{\n    void Step(float dt);\n    int Weight();\n}}\n\nstatic class Rooms\n{{\n    public static void Fill(List<IRoom> rooms)\n    {{\n{fill}\n    }}\n}}\n")
-        # Some eight classes in a file
         self.files = []
-        for first in range(0, count, 8):
+        together = max(1, file // each)
+        for first in range(0, count, together):
             path = folder / f"Rooms{first}.cs"
-            path.write_text("using Lub;\n" + "".join(ROOM.format(n=n) for n in range(first, min(first + 8, count))))
+            path.write_text("using Lub;\n" + "".join(ROOM.format(n=n) for n in range(first, min(first + together, count))))
             self.files.append(path)
         self.lines = sum(len(f.read_text().splitlines()) for f in folder.glob("*.cs"))
         self.size = sum(f.stat().st_size for f in folder.glob("*.cs"))
@@ -202,6 +202,7 @@ def main():
     parser.add_argument("--lub", default=str(ROOT / "build" / "lub"))
     parser.add_argument("--saves", type=int, default=15)
     parser.add_argument("--lines", default="500,5000,20000")
+    parser.add_argument("--file", type=int, default=500, help="about how many lines one file has")
     parser.add_argument("--kind", default="number,part")
     parser.add_argument("--memory", action="store_true", help="print what the process of lub keeps in memory after the saves")
     parser.add_argument("rest", nargs="*")
@@ -210,7 +211,7 @@ def main():
     print(f"{'milliseconds':<44} {'saves':>5} {'least':>8} {'median':>8} {'most':>8}", flush=True)
     for lines in options.lines.split(","):
         with tempfile.TemporaryDirectory() as temporary:
-            program = Program(Path(temporary) / "game", int(lines))
+            program = Program(Path(temporary) / "game", int(lines), options.file)
             chance = random.Random(1)
             begin = time.perf_counter()
             lub = Lub(command, program.folder)
