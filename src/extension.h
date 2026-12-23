@@ -21,6 +21,7 @@ void extension_link_beside(const char *reference);
 
 // The engine and what is linked in. {0} is an empty table before it.
 void externals_begin(Externals *externals);
-// The library beside a X.ref.cs, when there is one.
+// The library beside a X.ref.cs, when there is one. One that was built again
+// since it was loaded is loaded anew.
 void externals_add_beside(Externals *externals, const char *reference);
 void externals_free(Externals *externals);

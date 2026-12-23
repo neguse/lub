@@ -1,6 +1,7 @@
 // A change that needs C which was not there makes lub compile the whole project again. What is wrong then is said, and mended it goes on:
 //   - The library beside the .ref.cs is none that lub can load, until a right one has its place
 //   - The .csproj gets a mistake in the middle of it, until it is without one again
+//   - The library that has been loaded is built again with one more function: the new one is loaded, and all that is called is in it
 using Lub;
 
 class Game : IGame
@@ -21,7 +22,7 @@ class Game : IGame
         if (App.Quitting()) return;
         var target = Gfx.UseTextureEmpty("child", 4, 4, GfxPixelFormat.Rgba8, new TextureOptions { Target = true });
         var child = App.Use("child", "test/child/Child.csproj", "");
-        _ = App.Step(child, target, dt, new StepInput { });
+        var went = App.Step(child, target, dt, new StepInput { });
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
         Gfx.EndPass();
         if (App.TakeError() is { } error)
@@ -61,7 +62,18 @@ class Game : IGame
         }
         else if (stage == 4 && bad == "" && status.Reloads == 2)
         {
-            End("PASS");
+            Files.Move("test/game/Most.so", "test/child/More.so");
+            Save("More.ref.cs", "static partial class More { public static partial int Twice(int x); public static partial int Thrice(int x); }\n");
+            Save("Child.cs", text.Replace("=> x", "=> More.Thrice(x) + More.Twice(x) == x * 3 + 20 ? x + 4 : throw new Exception(\"a function of the library from before\")"));
+            Next();
+        }
+        else if (stage == 5 && bad != "")
+        {
+            End($"FAIL a library that was built again: {bad}");
+        }
+        else if (stage == 5 && status.Reloads == 3)
+        {
+            End(went ? "PASS" : "FAIL a library that was built again: a function of the one before was called");
         }
     }
 
