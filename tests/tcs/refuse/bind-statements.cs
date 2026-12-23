@@ -15,6 +15,7 @@ static class Tools
     }
 }
 //---- what gets a value
+enum Size { Small, Big }
 class Bat { public int Hp = 3; public int Bite() => 3; }
 static class Tools
 {
@@ -40,6 +41,7 @@ static class Tools
         Bat.Hp = 3; //! Hp belongs to a value of the type Bat, not to the type
         Bat.Hp++; //! Hp belongs to a value of the type Bat, not to the type
         Bat = bat; //! Bat
+        Size.Small = Size.Big; //! Small is a name of an enum
     }
 }
 //---- += with a kind of number that does not fit

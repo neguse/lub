@@ -92,6 +92,7 @@ static class Rules
 }
 //---- questions in an initial value
 union Some(int, string);
+enum Size { Small, Big }
 static class Rules
 {
     static readonly Some One = 3;
@@ -101,6 +102,8 @@ static class Rules
     static readonly int? None = null;
     static int c = None ?? 3; //! ??
     static List<int> d = Lists.Repeat(0, 3).Select(x => x + 1); //! Select
+    static bool e = float.IsNaN(3); //! IsNaN
+    static List<Size> f = Enum.GetValues<Size>(); //! Enum.GetValues
 }
 //---- members with one name
 class Bat

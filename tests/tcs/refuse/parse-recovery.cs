@@ -171,6 +171,12 @@ class A
     }
     static int D() => 1;
 }
+//---- a ( behind a word that TinyC# does not have is missing its end
+class A
+{
+    int hp = 3;
+    void B() { lock (this { hp = 4; } } //! there is no lock //! there is no ) to this
+}
 //---- a constructor is missing its )
 class A
 {

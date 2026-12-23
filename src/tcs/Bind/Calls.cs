@@ -14,10 +14,7 @@ static class Calls
         {
             case NameSyntax x: return ReadOwn(body, at, syntax.Method.At, x, syntax.Arguments);
             case MemberSyntax x: return ReadOf(body, at, x, syntax.Arguments);
-            default:
-                var of = Expressions.Read(body, syntax.Method);
-                Arguments.ReadLost(body, syntax.Arguments);
-                return of.Form is Failed ? of : body.Fail(syntax.Method.At, "this is no method");
+            default: throw new Exception("a call of what has no name");
         }
     }
 
@@ -61,7 +58,6 @@ static class Calls
         var given = Arguments.Read(body, arguments);
         if (given.FirstOrNull(argument => argument.Name != null) is { } named) return body.Fail(named.At, "the arguments of a Func have no names");
         if (Arguments.Arrange(body, at, name, "argument", callable.Parameters.Select(parameter => new Slot("", parameter, null)), given) is not { } arranged) return Operands.Fail(at);
-        if (body.Purpose != Purpose.Run) return body.Fail(at, "an initial value calls no Func");
         return Operands.Of(at, callable.Result, Writer.After(arranged.First, new CallFunc(func, arranged.Values, callable.Result)));
     }
 

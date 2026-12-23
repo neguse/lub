@@ -131,7 +131,6 @@ static class Patterns
             var way = ways[fits.Count];
             if (fit is not { } known) return null;
             if (Fits.IsEverything(known)) return Wrong(body, way.At, "this takes everything, so nothing stands beside it");
-            if (Switches.LocalsOf(known).Count > 0) return Wrong(body, way.At, "no name in an or: only one of the sides would give it a value");
             fits.Add(known);
         }
         return new EitherFit(fits);

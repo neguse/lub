@@ -65,7 +65,7 @@ sealed class TcsOutline
         switch (declaration)
         {
             case ClassDeclaration x:
-                Heading(x.IsStatic ? "static class" : "class", x.Heading, () => Each(x.Interfaces, Type), x.Fields, x.Methods);
+                Heading(x.IsPart ? "static partial class" : x.IsStatic ? "static class" : "class", x.Heading, () => Each(x.Interfaces, Type), x.Fields, x.Methods);
                 break;
             case ValueDeclaration x: Heading("record struct", x.Heading, () => Each(x.Parts, Parameter), x.Fields, x.Methods); break;
             case UnionDeclaration x: Heading("union", x.Heading, () => Each(x.Cases, Type), x.Fields, x.Methods); break;

@@ -14,7 +14,7 @@ static class Folding
         if (left is long e && right is int f) return ShiftLong(by, e, f);
         if (left is float g && right is float h) return Floats(by, g, h);
         if (left is double i && right is double j) return Doubles(by, i, j);
-        return new NoFold("these constants can not be calculated");
+        throw new Exception("two constants that are not of one kind of number");
     }
 
     static readonly NoFold TooLarge = new NoFold("the result does not fit into its kind of number");
@@ -49,7 +49,7 @@ static class Folding
         ArithmeticOperator.And => Of(a & b),
         ArithmeticOperator.Or => Of(a | b),
         ArithmeticOperator.Xor => Of(a ^ b),
-        ArithmeticOperator.ShiftLeft or ArithmeticOperator.ShiftRight or ArithmeticOperator.ShiftRightUnsigned => new NoFold("a shift takes an int"),
+        ArithmeticOperator.ShiftLeft or ArithmeticOperator.ShiftRight or ArithmeticOperator.ShiftRightUnsigned => throw new Exception("a shift by a long"),
     };
 
     static bool IsProductTooLarge(long a, long b)
@@ -65,7 +65,7 @@ static class Folding
         ArithmeticOperator.ShiftLeft => Of(a << b),
         ArithmeticOperator.ShiftRight => Of(a >> b),
         ArithmeticOperator.ShiftRightUnsigned => Of(a >>> b),
-        _ => new NoFold("a long and an int that are not one kind yet"),
+        _ => throw new Exception("a long and an int that are not one kind yet"),
     };
 
     static Folded Floats(ArithmeticOperator by, float a, float b) => by switch
@@ -75,7 +75,7 @@ static class Folding
         ArithmeticOperator.Multiply => Of(a * b),
         ArithmeticOperator.Divide => Of(a / b),
         ArithmeticOperator.Remainder => Of(a % b),
-        _ => new NoFold("only whole numbers have bits"),
+        _ => throw new Exception("the bits of a number that is not whole"),
     };
 
     static Folded Doubles(ArithmeticOperator by, double a, double b) => by switch
@@ -85,7 +85,7 @@ static class Folding
         ArithmeticOperator.Multiply => Of(a * b),
         ArithmeticOperator.Divide => Of(a / b),
         ArithmeticOperator.Remainder => Of(a % b),
-        _ => new NoFold("only whole numbers have bits"),
+        _ => throw new Exception("the bits of a number that is not whole"),
     };
 
     public static Folded Negate(Constant value) => value switch
@@ -94,7 +94,7 @@ static class Folding
         long x => x == long.MinValue ? TooLarge : Of(-x),
         float x => Of(-x),
         double x => Of(-x),
-        _ => new NoFold("only a number has a minus in front"),
+        _ => throw new Exception("a minus in front of what is no number"),
     };
 
     // Two constants of one kind of number, or the numbers of two names of an enum.

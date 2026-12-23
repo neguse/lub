@@ -389,6 +389,11 @@ static class Cave
         return sum + left; //! left
     }
 }
+//---- 9.4.4.22, 9.4.4.32: what a switch looks at goes in front of its lines
+static class Bats
+{
+    static int Hp(int? hp) => (hp is { } left ? left : throw new Exception("no hp")) switch { 1 => left, _ => left + 1 };
+}
 //---- 9.4.4.30: in the side of ? : that fits
 static class Bats
 {

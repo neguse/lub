@@ -72,7 +72,8 @@ class Names
     {
         var a = HeadingOf(one);
         var b = HeadingOf(other);
-        return a.Name.Text == b.Name.Text && KindOf(one) == KindOf(other) && IsStatic(one) == IsStatic(other) && a.IsInternal == b.IsInternal && a.IsForInitial == b.IsForInitial
+        return a.Name.Text == b.Name.Text && KindOf(one) == KindOf(other) && IsStatic(one) == IsStatic(other) && IsPart(one) == IsPart(other)
+            && a.IsInternal == b.IsInternal && a.IsForInitial == b.IsForInitial
             && Alike.All(a.Parameters, b.Parameters, (x, y) => x.Name.Text == y.Name.Text && x.Constraint == y.Constraint);
     }
 
@@ -119,8 +120,13 @@ class Names
         var file = Files[number];
         var syntax = file.Parsed.Syntax;
         if (!file.Parsed.IsLibrary && syntax.Namespace is { } own && WhyNotNamespace(own.Text) is { } why) Errors.Add(new Error(own.At, why));
+        HashSet<string> used = [];
         foreach (var use in syntax.Usings)
+        {
             if (!spaces.ContainsKey(use.Text)) Errors.Add(new Error(use.At, $"there is no namespace {use.Text}"));
+            else if (used.Contains(use.Text)) Errors.Add(new Error(use.At, $"there is already a using {use.Text}"));
+            used.Add(use.Text);
+        }
         file.Types = [];
         for (var i = 0; i < syntax.Types.Count; i++) file.Types.Add(DeclaredOrNull(file, new DeclaredAt(number, i)));
     }
@@ -131,12 +137,12 @@ class Names
         var heading = HeadingOf(declaration);
         var name = heading.Name.Text;
         var space = file.Scope.Namespace;
-        if (Known.IsKnown(name)) return Refused(heading.Name.At, $"{name} is a name of the language; give the type another one");
         if (Reserved.IsType(name)) return Refused(heading.Name.At, $"{name} is a name that C# gives by itself; give the type another one");
         if (spaces[space].GetOrNull(name) is { } there && Types[there.Number] is { } first)
         {
-            if (!file.Parsed.IsLibrary || !Files[first.Sources[0].File].Parsed.IsLibrary || !IsStatic(declaration) || !IsStatic(DeclarationOf(first.Sources[0])))
-                return Refused(heading.Name.At, $"there is already a type {name}");
+            var other = DeclarationOf(first.Sources[0]);
+            if (!IsPart(declaration) || !IsPart(other)) return Refused(heading.Name.At, $"there is already a type {name}");
+            if (heading.IsInternal != HeadingOf(other).IsInternal) return Refused(heading.Name.At, $"one part of {name} is internal, so all of them are");
             first.Sources.Add(at);
             return first;
         }
@@ -194,17 +200,19 @@ class Names
         return new Place(at.File, HeadingOf(types[at.Index]).Name.At.Start, end);
     }
 
-    // A namespace and a type of one name would stand in each other's way.
+    // A namespace and a type of one name would stand in each other's way. The writer of a game can not change the namespace of a library.
     void AskNamespaces()
     {
-        HashSet<string> types = [];
-        foreach (var type in InOrder) types.Add(Table.NameOf(type.Number));
+        Dictionary<string, DeclaredType> types = [];
+        foreach (var type in InOrder) types[Table.NameOf(type.Number)] = type;
         HashSet<string> said = [];
         foreach (var file in Files)
-            if (file.Parsed.Syntax.Namespace is { } own && types.Contains(own.Text) && !said.Contains(own.Text))
+            if (file.Parsed.Syntax.Namespace is { } own && types.GetOrNull(own.Text) is { } type && !said.Contains(own.Text))
             {
                 said.Add(own.Text);
-                Errors.Add(new Error(own.At, $"there is a type {own.Text} too; give the namespace or the type another name"));
+                Errors.Add(file.Parsed.IsLibrary
+                    ? new Error(HeadingOf(DeclarationOf(type.Sources[0])).Name.At, $"there is a namespace {own.Text} too; give the type another name")
+                    : new Error(own.At, $"there is a type {own.Text} too; give the namespace or the type another name"));
             }
     }
 
@@ -215,6 +223,7 @@ class Names
     }
 
     static bool IsStatic(Declaration declaration) => declaration is ClassDeclaration d && d.IsStatic;
+    static bool IsPart(Declaration declaration) => declaration is ClassDeclaration d && d.IsPart;
 
     public static Heading HeadingOf(Declaration declaration) => declaration switch
     {

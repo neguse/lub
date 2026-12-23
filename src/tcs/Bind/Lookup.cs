@@ -98,7 +98,7 @@ static class Lookup
     {
         var name = syntax.Name;
         if (name == "") return Operands.Fail(at);
-        if (syntax.TypeArguments.Count > 0) return body.Fail(at, $"{name}<...> is a type or a method, not a value");
+        if (syntax.TypeArguments.Count > 0) throw new Exception("a value with type arguments that nobody reads");
         if (body.FindLocal(name, at) is { } local) return Operands.Of(at, body.Locals[local].Type, body.Load(local));
         if (OwnMember(body, name) is not { } member)
         {
@@ -151,7 +151,7 @@ static class Lookup
         var name = syntax.Name;
         var owner = ReadOwner(body, syntax.Of);
         if (name.Text == "" || owner is Operand failed && failed.Form is Failed) return Operands.Fail(at);
-        if (syntax.TypeArguments.Count > 0) return body.Fail(name.At, $"{name.Text}<...> is a method; it is called with ( )");
+        if (syntax.TypeArguments.Count > 0) throw new Exception("a value with type arguments that nobody reads");
         switch (owner)
         {
             case Operand value: return Conversions.Settle(body, value) is { } typed ? ReadMember(body, at, typed, name) : Operands.Fail(at);

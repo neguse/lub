@@ -97,6 +97,21 @@ static class Tools
         _ = CountAll(one, () => [null]); //! CountAll<Bat?>( )
     }
 }
+//---- a method that is there for several kinds of numbers
+static class Tools
+{
+    static void Show(List<int> all, string text, bool isOpen, int? maybe)
+    {
+        _ = Math.Max(1, 2L);
+        _ = Math.Max(text, 3); //! there is no Max for string and int
+        _ = Math.Max(maybe, 3); //! there is no Max for int? and int
+        _ = Math.Abs(isOpen); //! there is no Abs for bool
+        _ = all.Sum(n => n * 0.5f);
+        _ = all.Sum(n => text); //! there is no Sum for List<int> and a lambda that gives a string
+        _ = all.Sum(n => null); //! there is no Sum for List<int> and this
+        _ = all.Sum(n => n.Size); //! Size
+    }
+}
 //---- two sides
 class Bat : IActor { public void Act() { } }
 class Slime : IActor { public void Act() { } }

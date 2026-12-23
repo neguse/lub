@@ -334,7 +334,7 @@ static class StatementParser
     static Name? ReadLabel(Tokens tokens)
     {
         Name? label = null;
-        if (tokens.Is(TokenKind.Name)) label = tokens.ExpectName("the name of a loop");
+        if (tokens.Is(TokenKind.Name)) label = tokens.NameHere();
         tokens.EndStatement();
         return label;
     }

@@ -837,9 +837,9 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 | `ArrowExpressionClause` | 一部 | メソッドと演算子だけ [7.2](language.md#72-メソッド) |
 | `AttributeList` | 一部 | ライブラリのファイルの `[Initial]` だけ [18](language.md#18-ライブラリのファイルだけに書けるもの) |
 | `Attribute` | 一部 | ライブラリのファイルの `[Initial]` だけ [18](language.md#18-ライブラリのファイルだけに書けるもの) |
-| `TypeParameterConstraintClause` | 一部 | ライブラリのファイルだけ [18](language.md#18-ライブラリのファイルだけに書けるもの) |
-| `ClassConstraint` | 一部 | ライブラリのファイルだけ [18](language.md#18-ライブラリのファイルだけに書けるもの) |
-| `StructConstraint` | 一部 | ライブラリのファイルだけ [18](language.md#18-ライブラリのファイルだけに書けるもの) |
+| `TypeParameterConstraintClause` | 一部 | ライブラリのメソッドだけ [18](language.md#18-ライブラリのファイルだけに書けるもの) |
+| `ClassConstraint` | 一部 | ライブラリのメソッドだけ [18](language.md#18-ライブラリのファイルだけに書けるもの) |
+| `StructConstraint` | 一部 | ライブラリのメソッドだけ [18](language.md#18-ライブラリのファイルだけに書けるもの) |
 | `NamespaceDeclaration` | 入らない | `namespace Cave;` [4.1](language.md#41-名前空間と型) |
 | `ExternAliasDirective` | 入らない | ライブラリの別名はない |
 | `NameEquals` | 入らない | `using X = …;` はない。`record struct` に名前を付ける [20](language.md#20-c-から無くしたものとその代わり) |

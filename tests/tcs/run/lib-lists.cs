@@ -14,6 +14,7 @@ static class Program
     static void Main()
     {
         Look();
+        Ask();
         Change();
         Sort();
         SortMuch();
@@ -44,6 +45,41 @@ static class Program
         Console.WriteLine($"spread {Row([0, .. numbers.Take(2), .. none, 8])}");
     }
 
+    static bool IsAbove(int number, int limit, List<int> asked)
+    {
+        asked.Add(number);
+        return number > limit;
+    }
+
+    static int Of(int number, List<int> asked)
+    {
+        asked.Add(number);
+        return number;
+    }
+
+    // A function gets the items from the first on, each of them once, and none behind the one that gives the answer.
+    static void Ask()
+    {
+        List<int> numbers = [3, 1, 4, 1, 5];
+        List<int> asked = [];
+        var isAny = numbers.Any(n => IsAbove(n, 3, asked));
+        asked.Add(0);
+        var isAll = numbers.All(n => IsAbove(n, 2, asked));
+        asked.Add(0);
+        var first = numbers.FirstOrNull(n => IsAbove(n, 3, asked));
+        asked.Add(0);
+        var index = numbers.IndexOrNull(n => IsAbove(n, 3, asked));
+        Console.WriteLine($"asked {isAny} {isAll} {Shown(first)} {Shown(index)}: {Row(asked)}");
+        asked.Clear();
+        var count = numbers.Where(n => IsAbove(n, 3, asked)).Count + numbers.Select(n => Of(n, asked)).Count + numbers.Count(n => IsAbove(n, 3, asked));
+        asked.Add(0);
+        var sum = numbers.Sum(n => Of(n, asked));
+        asked.Add(0);
+        var sorted = numbers.OrderBy(n => Of(n, asked))[0] + numbers.OrderByDescending(n => Of(n, asked))[0];
+        asked.Add(0);
+        Console.WriteLine($"asked {count} {sum} {sorted} {Shown(numbers.MinByOrNull(n => Of(n, asked)))} {Shown(numbers.MaxByOrNull(n => Of(n, asked)))}: {Row(asked)}");
+    }
+
     static void Change()
     {
         List<string> words = ["b", "a", "c", "a"];
@@ -55,6 +91,9 @@ static class Program
         words.Insert(2, "z");
         words.RemoveAt(1);
         Console.WriteLine($"insert {words.Join("")}");
+        List<float> reals = [1f, float.NaN, -0f, float.NaN];
+        reals.Remove(float.NaN);
+        Console.WriteLine($"reals {reals.Contains(float.NaN)} {reals.Contains(0f)} {reals.Select(x => $"{x}").Join(" ")}");
         words[0] = "w";
         words.Clear();
         words.Add("n");

@@ -119,6 +119,10 @@ static class Tools
     static int Width(this (int Low, int High) range) => range.High - range.Low; //! a tuple
     static T Or<T>(this T? value, T other) => other; //! T can stand for a T? itself
 }
+//---- 15.6.10, 12.8.10.3: an extension that only its own class sees does not stand in the way
+static class One { static int Twice(this int number) => number * 2; }
+static class Two { public static int Twice(this int number) => number * 3; }
+static class Three { static int Read() => 1.Twice(); }
 //---- 15.6.11: bodies with { } and with =>
 class Bat
 {

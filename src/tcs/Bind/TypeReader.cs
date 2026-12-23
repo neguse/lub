@@ -34,7 +34,6 @@ class TypeReader
     TypeId ReadNamed(Place at, NamedType named, TypeUse use)
     {
         if (PlainNamed(named.Name) is { } plain) return plain;
-        if (named.Name == "void") return Wrong(at, "void stands only in front of a method");
         if (named.Name == Known.Func) return ReadFunc(at, named.Arguments, use);
         if (named.Name == Known.Exception) return Wrong(at, "Exception stands only in `throw new Exception(text)`");
         if (named.Name == Known.Enum) return Wrong(at, "Enum stands only in `Enum.GetValues<E>()`");
@@ -91,18 +90,9 @@ class TypeReader
     TypeId ReadMaybe(Place at, MaybeType maybe, TypeUse use)
     {
         var of = Read(maybe.Of, use);
-        switch (Contents.Table.Of(of))
-        {
-            case Variable x:
-                if (x.Constraint == Constraint.None) return Wrong(at, $"{x.Name} can stand for a T? itself, so there is no {x.Name}?");
-                break;
-            case Maybe: return Wrong(at, $"{Contents.Table.Show(of)} may be null already");
-            case Callable:
-                if (!Site.Scope.IsLibrary) return Wrong(at, "a Func is always there; leave the ? out");
-                break;
-            default: break;
-        }
-        return Contents.Table.MakeMaybe(of);
+        return Contents.Table.Of(of) is Variable x && x.Constraint == Constraint.None
+            ? Wrong(at, $"{x.Name} can stand for a T? itself, so there is no {x.Name}?")
+            : Contents.Table.MakeMaybe(of);
     }
 
     static bool AllowsTuple(TypeUse use) => use == TypeUse.Result || use == TypeUse.Local;

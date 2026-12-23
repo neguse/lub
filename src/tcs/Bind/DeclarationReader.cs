@@ -261,13 +261,8 @@ class DeclarationReader
     static MethodSyntax SyntaxOf(MethodDeclaration d) => new MethodSyntax(d.At, d.Signature, d.Kind, d.Access, d.Body, null);
     static MethodSyntax AskedOf(InterfaceDeclaration d, int i) => new MethodSyntax(null, d.Methods[i], MethodKind.Instance, Access.Public, new NoBody(), i);
 
-    static string? WhyNoMethod(DeclaredType type, MethodKind kind)
-    {
-        if (type.Head is not { } head) return null;
-        if (kind == MethodKind.Operator && head.Kind != TypeKind.Value) return "only a record struct has operators";
-        if (kind == MethodKind.Extension && !head.IsStatic) return "an extension method stands in a static class";
-        return kind == MethodKind.Instance && head.IsStatic ? "a static class has no objects; write static in front of the method" : null;
-    }
+    static string? WhyNoMethod(DeclaredType type, MethodKind kind) =>
+        kind == MethodKind.Instance && type.Head is { } head && head.IsStatic ? "a static class has no objects; write static in front of the method" : null;
 
     void MatchMethod(DeclaredType type, FileNames file, MethodSyntax syntax)
     {
@@ -381,7 +376,6 @@ class DeclarationReader
 
     void AskVariables(Reading reading, DeclaredType type, TypeHead head, List<TypeParameter> parameters)
     {
-        if (head.IsStatic && parameters.Count > 0) reading.Wrong(parameters[0].Name.At, "a static class has no type parameters; its methods have them");
         var name = Table.NameOf(type.Number);
         for (var i = 0; i < parameters.Count; i++)
         {
@@ -405,7 +399,6 @@ class DeclarationReader
                 reading.Wrong(syntax.At, $"{Table.Show(like)} and {Table.Show(asked)} may become the same; an interface with a type parameter in it stands here once");
             else type.Interfaces.Add(asked);
         }
-        if (d.IsStatic && d.Interfaces.Count > 0) reading.Wrong(d.Interfaces[0].At, "a static class has no objects that could implement an interface");
     }
 
     // Whether the T's of the class could make one of the two. C# looks closer and lets IBox<T> stand beside IBox<List<T>>.
@@ -601,7 +594,7 @@ class DeclarationReader
             var parameter = signature.Parameters[i];
             var own = parameter.Name;
             if (parameters.Any(other => other.Name == own.Text)) reading.Wrong(own.At, $"there are two parameters {own.Text}");
-            if (signature.TypeParameters.Any(other => other.Name.Text == own.Text)) reading.Wrong(own.At, $"{own.Text} is a type parameter");
+            if (variables.Any(variable => Table.Show(variable) == own.Text)) reading.Wrong(own.At, $"{own.Text} is a type parameter");
             var read = reader.Read(parameter.Type, TypeUse.Parameter);
             if (i == method.Defaults.Count) method.Defaults.Add(null);
             ValueNumber? number = null;
@@ -670,7 +663,6 @@ class DeclarationReader
         {
             var own = parameter.Name;
             if (variables.Any(other => Table.Show(other) == own.Text)) reading.Wrong(own.At, $"there is already {Words.A(own.Text)}");
-            if (own.Text == signature.Name.Text) reading.Wrong(own.At, $"{own.Text} is the name of the method itself");
             if (Reserved.IsType(own.Text)) reading.Wrong(own.At, WrongName(own));
             variables.Add(Table.MakeVariable(variables.Count, own.Text, parameter.Constraint));
         }
@@ -688,12 +680,8 @@ class DeclarationReader
     void AskOperator(Reading reading, TypeHead head, Method method, Signature signature)
     {
         var at = signature.Name.At;
-        var count = signature.Parameters.Count;
-        if (signature.TypeParameters.Count > 0) reading.Wrong(at, "an operator has no type parameters");
         if (signature.Parameters.FirstOrNull(parameter => parameter.Default != null) is { } left) reading.Wrong(left.Name.At, "an operator takes both sides; no value stands for one");
-        if (method.Result == Types.None) reading.Wrong(at, "an operator gives a result");
-        if (count != 2 && !(count == 1 && signature.Name.Text == "-")) reading.Wrong(at, $"{signature.Name.Text} takes two values; only - can also stand in front of one");
-        else if (!method.Parameters.Any(parameter => parameter.Type == head.Self || parameter.Type == TypeTable.Unknown))
+        if (!method.Parameters.Any(parameter => parameter.Type == head.Self || parameter.Type == TypeTable.Unknown))
             reading.Wrong(at, $"one side of the operator is {Table.A(head.Self)}");
     }
 

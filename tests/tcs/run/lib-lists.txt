@@ -10,8 +10,11 @@ repeat [7 7 7] []
 none False True 0 0
 sum of tenths 1
 spread 0 3 1 8
+asked True False 4 2: 3 1 4 0 3 1 0 3 1 4 0 3 1 4
+asked 9 14 6 1 5: 3 1 4 1 5 3 1 4 1 5 3 1 4 1 5 0 3 1 4 1 5 0 3 1 4 1 5 3 1 4 1 5 0 3 1 4 1 5 3 1 4 1 5
 remove bca
 insert xzcay
+reals True True 1 -0 NaN
 clear n 1
 heroes 1 True False
 cards 1 True

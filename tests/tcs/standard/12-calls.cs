@@ -108,6 +108,12 @@ static class Bags
     static int Twice(int item) => item * 2;
     static List<int> All(List<int> bag) => bag.Select(Twice); //! Twice
 }
+//---- 12.6.3.13, 12.6.3.5: what a lambda gives does not change the T of its parameters
+static class Hits
+{
+    static R Fold<T, R>(List<T> all, R start, Func<R, T, R> next) => start;
+    static long Sum(List<int> all) => Fold(all, 0, (sum, hit) => sum + 1L); //! a long does not become an int
+}
 //---- 12.6.3.17, 12.8.17.5: the type of what is in an array
 static class Bags { static void Show() { var sizes = new[] { 1, 2L }; } } //! arrays
 //---- 12.6.4.1, 12.6.4.3, 12.6.4.7: the methods of the library for every kind of number

@@ -87,10 +87,10 @@ class Inference
         return !isNeither && isThing == (wanted.Constraint == Constraint.Class);
     }
 
-    // It has been said already when an argument or a lambda is wrong.
+    // It has been said already when an argument, a lambda or the type of a parameter is wrong.
     List<TypeId>? Fail(Place at, Method method)
     {
-        var isSaid = Bounds.Any(bound => bound.IsLost);
+        var isSaid = Bounds.Any(bound => bound.IsLost) || Parameters.Any(type => type == TypeTable.Unknown);
         for (var i = 0; i < Fixed.Count; i++)
             if (Fixed[i] == null && !isSaid)
             {

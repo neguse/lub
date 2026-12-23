@@ -206,6 +206,12 @@ static class Bags { static int Take(HashSet<Path> all) => 3; } //! no HashSet<Pa
 class Bag { public Dictionary<List<int>, int> Counts = []; } //! no Dictionary<List<int>
 //---- 8.4.2: a function as a type argument
 class Shelf { List<Func<int, int>> steps = []; } //! Func
+//---- 8.4.2: a function that takes a function, and one that takes a tuple
+static class Tools
+{
+    static int Twice(Func<Func<int, int>, int> of) => 1; //! Func
+    static int Pair(Func<(int A, int B), int> of) => 1; //! tuple
+}
 //---- 8.4.4: a type without its type arguments
 static class Boxes { static void Show() { _ = typeof(List<>); } } //! typeof
 //---- 8.4.5, 8.8, 15.2.5: constraints
@@ -241,6 +247,12 @@ static class Boxes
 static class Boxes { static T? First<T>(List<T> items) => items[0]; } //! T
 //---- 8.5, 12.8.3: a T that is shown
 static class Rules { static string Line<T>(T thing) => $"{thing}"; } //! T
+//---- 8.5: a T where the library asks for a value, an object or an enum
+static class Boxes
+{
+    static bool IsEmpty<T>(List<T> all) => all.FirstOrNull(one => true) == null; //! no method FirstOrNull
+    static int Kinds<T>() => Enum.GetValues<T>().Count; //! T is no enum
+}
 //---- 8.6: code that is data
 static class Codes
 {

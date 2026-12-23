@@ -29,3 +29,8 @@ static class Mixer
 namespace Sound;
 
 static class Mixer { static int Count(List<int> all) => 3; } //! List
+//---- 14.6.3: one using twice in a library
+namespace Sound;
+
+using TinySystem;
+using TinySystem; //! there is already a using TinySystem

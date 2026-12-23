@@ -393,6 +393,8 @@ static class Dice
         return 4;
     }
 }
+//---- 13.8.3: _ in a case
+static class Dice { static int Read(int n) { switch (n) { case 1: return 1; case _: return 2; } } } //! default:
 //---- 13.9.2: while
 static class Dice { static int Show(int roll) { while (roll > 9) roll -= 3; while (roll > 0) { roll--; if (roll == 5) break; if (roll == 2) continue; } return roll; } }
 //---- 13.9.4: for

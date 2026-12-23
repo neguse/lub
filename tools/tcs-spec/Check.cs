@@ -33,6 +33,7 @@ sealed partial class Check(string root)
         foreach (var document in new[] { language, standard, roslyn }) Links(document);
         Sections();
         NamedKinds(kinds);
+        Keywords();
 
         var cases = Examples.OfStandard(root);
         Clauses(ofStandard, cases);
@@ -136,6 +137,17 @@ sealed partial class Check(string root)
             else if (kinds.TryGetValue(kind, out var row) && !IsIn(row)) Report(language, line, $"{kind} is named here, but roslyn.md marks it {row["印"]}");
         foreach (var (kind, row) in kinds)
             if (IsIn(row) && !named.ContainsKey(kind)) Report(roslyn, row.Line, $"{kind} is marked {row["印"]}, but no table of language.md names it");
+    }
+
+    // Each keyword of C# stands either in the table of the words that TinyC# uses or in the sentence with the others. What begins with __ is no keyword of the standard.
+    void Keywords()
+    {
+        var used = language.Rows().SelectMany(row => Markdown.CodeIn(row["使うもの"] ?? "")).ToHashSet();
+        var (line, text) = language.Lines.FirstOrDefault(line => line.Text.StartsWith("C# の keyword のうち"));
+        string[] others = [.. Markdown.CodeIn(text ?? "")];
+        foreach (var word in SyntaxFacts.GetReservedKeywordKinds().Select(SyntaxFacts.GetText).Where(word => !word.StartsWith("__")))
+            if (used.Contains(word) == others.Contains(word)) Report(language, line, used.Contains(word) ? $"{word} is named as used and as not used" : $"the keyword {word} is missing");
+        foreach (var word in others.Where(word => !SyntaxFacts.IsReservedKeyword(SyntaxFacts.GetKeywordKind(word)))) Report(language, line, $"{word} is no keyword of C#");
     }
 
     static bool IsIn(Row row) => row["印"] is In or Partly;

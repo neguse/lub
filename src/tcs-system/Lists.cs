@@ -111,7 +111,9 @@ static partial class Lists
     public static List<T> OrderByDescending<T, K>(this List<T> list, Func<T, K> key) => Merge.Sort(list, list.Select(key), -1);
 
     /// `number` の合計。
-    /// `int` か `long` に入らなければ bug である。
+    /// 空の並びなら 0。
+    /// 先頭から足し、途中で 1 度でも `int` か `long` に入らなくなれば bug である。
+    /// `float` は `double` で足し、最後に 1 度だけ丸める。
     public static int Sum<T>(this List<T> list, Func<T, int> number)
     {
         var sum = 0L;

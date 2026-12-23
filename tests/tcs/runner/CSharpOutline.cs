@@ -97,7 +97,8 @@ sealed class CSharpOutline
         switch (declaration)
         {
             case ClassDeclarationSyntax { ParameterList: null } x:
-                Heading(Has(x.Modifiers, SyntaxKind.StaticKeyword) ? "static class" : "class", x, () => Each(x.BaseList?.Types ?? [], type => Type(type.Type)));
+                var isPart = Has(x.Modifiers, SyntaxKind.PartialKeyword) ? "static partial class" : "static class";
+                Heading(Has(x.Modifiers, SyntaxKind.StaticKeyword) ? isPart : "class", x, () => Each(x.BaseList?.Types ?? [], type => Type(type.Type)));
                 break;
             case RecordDeclarationSyntax { ParameterList: { } parts, BaseList: null } x when x.ClassOrStructKeyword.IsKind(SyntaxKind.StructKeyword):
                 Heading("record struct", x, () => Each(parts.Parameters, Parameter));

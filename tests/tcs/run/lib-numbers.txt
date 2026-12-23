@@ -3,6 +3,7 @@ sign -1 0 1 -1 0
 min -4 3 -0 NaN
 max 3 4 0 NaN
 clamp 3 0 0.5 1
+clamp on one side 1 3 0 9 NaN
 wraps -2147483648 0 9223372036854775807
 floor -1 1 ceiling -0 2
 round 0 2 2 -2 3

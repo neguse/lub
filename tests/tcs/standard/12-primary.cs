@@ -190,6 +190,27 @@ static class Texts
 {
     static string Show(Dictionary<string, int> map, string text) => $"{map["gold"]} {$"{text}!"} {/* the same */ text}";
 }
+//---- 12.8.3: a comment to the end of the line in a hole
+static class Words
+{
+    static string Line(int hp) =>
+        $"{hp // what is left //! line
+        }";
+}
+//---- 12.8.6, 12.7: a tuple in a variable, which is taken apart or given back
+static class Dice
+{
+    static (int Low, int High) Range(int low) { var both = (low, low + 5); return both; }
+    static int Middle(int low) { var both = (low, low + 4); var (from, to) = both; return (from + to) / 2; }
+}
+//---- 12.8.6: a part of a tuple that has no name
+static class Dice { static int Low(int low) { var both = (low, low + 5); return both.Item1; } } //! have no names
+//---- 12.8.10.2, 15.6.10: an extension of the library by the name of its class
+static class Hits
+{
+    static int Read(List<int> hits, List<string> names) =>
+        Lists.Where(hits, hit => hit > 1).Count + (FindValue.FirstOrNull(hits, hit => true) ?? 0) + Texts.ByteCount(FindThing.FirstOrNull(names, name => true) ?? "");
+}
 //---- 12.8.10.4: what a function that was handed over takes
 static class Dice
 {

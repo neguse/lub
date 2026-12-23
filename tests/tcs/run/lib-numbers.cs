@@ -19,6 +19,7 @@ static class Program
         Console.WriteLine($"min {Math.Min(3, -4)} {Math.Min(3L, 4)} {Math.Min(0f, -0f)} {Math.Min(1.0, 0.0 / 0.0)}");
         Console.WriteLine($"max {Math.Max(3, -4)} {Math.Max(3L, 4)} {Math.Max(-0f, 0f)} {Math.Max(0.0 / 0.0, 1.0)}");
         Console.WriteLine($"clamp {Math.Clamp(5, 0, 3)} {Math.Clamp(-5L, 0, 3)} {Math.Clamp(0.5f, 0f, 1f)} {Math.Clamp(9.0, 0.0, 1.0)}");
+        Console.WriteLine($"clamp on one side {Math.Clamp(1f, float.NaN, 3f)} {Math.Clamp(5.0, double.NaN, 3.0)} {Math.Clamp(-5f, 0f, float.NaN)} {Math.Clamp(9f, 0f, float.NaN)} {Math.Clamp(float.NaN, 0f, 1f)}");
         var most = int.MaxValue;
         var least = long.MinValue;
         Console.WriteLine($"wraps {most + 1} {most * 2 + 2} {least - 1}");

@@ -19,6 +19,9 @@ static class Kinds
     static bool IsFirst(Kind kind) => kind == 0; //! there is no == for Kind and int
     static Kind Both(Kind kind) => kind | Kind.Slime; //! there is no | for Kind and Kind
 }
+//---- 20.4: a name of an enum that is the name of the enum
+enum Kind { Kind, Other }
+static class Kinds { static bool IsKind(Kind kind) => kind == Kind.Kind; }
 //---- 20.5: all the names of an enum
 enum Kind { Bat, Slime }
 static class Kinds { static List<Kind> All() => Enum.GetValues<Kind>(); }

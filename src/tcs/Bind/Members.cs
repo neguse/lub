@@ -38,7 +38,20 @@ class Members
         foreach (var field in type.Fields) members.AddField(field);
         foreach (var method in type.Methods)
             if (method.Method is { } made) members.AddMethod(method, made);
+        foreach (var method in type.Methods) members.AskVariables(method.Syntax.Signature.TypeParameters);
         return members;
+    }
+
+    // In the method C# would find the type parameter under that name, and never the member.
+    void AskVariables(List<TypeParameter> variables)
+    {
+        var type = Table.NameOf(Type.Number);
+        foreach (var variable in variables)
+        {
+            var name = variable.Name.Text;
+            if (name == type) Wrong(variable.Name.At, $"{name} is the name of the type itself");
+            else if (ByName.ContainsKey(name)) Wrong(variable.Name.At, $"{name} is a member of {type}");
+        }
     }
 
     void Wrong(Place at, string text)

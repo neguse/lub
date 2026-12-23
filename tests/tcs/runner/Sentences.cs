@@ -24,10 +24,11 @@ sealed class Sentences
     // What the document says in words and not in its rules: a part of the error, and what stands in the document.
     static readonly (string Error, string Said)[] InWords =
     [
-        ("there is no type parameter ", "`where` に書くのは、その宣言の型引数の名前"),
+        ("there is no type parameter ", "`where` に書くのは、そのメソッドの型引数の名前"),
+        ("a where stands behind a method", "型の宣言には書けない"),
         (" has a where already", "1 つの型引数に `where` は 1 つまで"),
         ("a partial method stands in a partial type", "は `partial` の型の中に書く"),
-        ("in a switch with statements the rest is written default:", "`case _:` とは書かない"),
+        ("in a switch with statements the rest is written default:", "文の `case _:` は error"),
         ("this number does not fit into a ", "表せる範囲より大きければ error"),
         ("there is no character with this number", "`\\uD83D` のような、文字ではない番号は error である"),
         ("a line of this string begins with the same spaces and tabs", "同じ空白で始まらない行は error"),

@@ -255,7 +255,7 @@ static class Operators
     public static Operand Cast(BodyReader body, Place at, TypeId to, Operand of)
     {
         if (to == TypeTable.Unknown || Conversions.Settle(body, NumberOf(of)) is not { } value) return Operands.Fail(at);
-        if (Numbers.KindOf(to) is not { } wanted) return body.Fail(at, $"only numbers are converted by a type in front, not to {body.Show(to)}");
+        if (Numbers.KindOf(to) is not { } wanted) throw new Exception("a cast to what is no number");
         if (Numbers.KindOf(value.Type) is not { } given)
             return body.Fail(at, body.Table().InMaybe(value.Type) is { } inside ? Lookup.WhyMaybe(body, inside) : body.Contents.IsEnum(value.Type) ? $"the enum {body.Show(value.Type)} has no numbers; a switch gives one for each name" : $"{body.A(value.Type)} does not become {body.A(to)}");
         if (value.Constant is not { } known) return Operands.Of(at, to, given == wanted ? value.Code : new Convert(given, wanted, value.Code));

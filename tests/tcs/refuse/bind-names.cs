@@ -39,6 +39,10 @@ static class Bags
     static int Count() => Bag.count; //! count
     static Bag Make() => new Bag { size = 4 }; //! size
 }
+//---- a type that the library has for itself
+using TinyInside;
+
+class Chain { Link? first = null; } //! Link is a name that only the library uses
 //---- what the library has for itself is not there for a game
 static class Bags
 {
@@ -52,6 +56,7 @@ static class Bags
 }
 //---- a parameter hides the type parameter
 static class Bags { static int Count<T>(List<T> T) => 3; } //! T
+class Bag<T> { int Count(int T) => T; } //! T is a type parameter
 //---- a local hides the type parameter
 static class Bags
 {
@@ -66,6 +71,16 @@ class Bag<Size> { public int Size = 3; } //! Size
 class Shelf<Shelf> { } //! Shelf
 class Box<T> { public int Count<T>(T one) => 1; } //! T
 class Pair<T, T> { } //! T
+//---- a type parameter of a method with the name of a member and of the type
+class Cave
+{
+    public int Depth = 3;
+    static int Most() => 9;
+    int A<Depth>(Depth one) => 1; //! Depth is a member of Cave
+    static int B<Most>(Most one) => 1; //! Most is a member of Cave
+    static int C<C>(C one) => 1; //! C is a member of Cave
+    static int D<Cave>(Cave one) => 1; //! Cave is the name of the type itself
+}
 //---- a type parameter with the name of a parameter of a type
 record struct Two<T>(int T); //! T
 //---- two parameters with one name

@@ -219,8 +219,8 @@ static class DeclarationParser
         return new TypeParameter(ReadTypeName(tokens, "the name of a type parameter"), Constraint.None);
     }
 
-    // ('where' name ':' ('struct' | 'class'))*, in a library file
-    static List<TypeParameter> ReadConstraints(Tokens tokens, List<TypeParameter> parameters)
+    // ('where' name ':' ('struct' | 'class'))*, in a library file and behind a method
+    static List<TypeParameter> ReadConstraints(Tokens tokens, List<TypeParameter> parameters, bool isMethod)
     {
         if (!tokens.Is(TokenKind.Where)) return parameters;
         Dictionary<string, Constraint> constraints = [];
@@ -228,6 +228,7 @@ static class DeclarationParser
         {
             var word = tokens.Next();
             if (!tokens.IsLibrary) tokens.Refuse(tokens.Of(word), "there is no where; take what a T has to do as a lambda or an interface");
+            else if (!isMethod) tokens.Refuse(tokens.Of(word), "a where stands behind a method; a type has none");
             var name = tokens.ExpectName("the name of a type parameter");
             tokens.Expect(TokenKind.Colon);
             var constraint = tokens.Is(TokenKind.Struct) ? Constraint.Struct : Constraint.Class;
@@ -268,9 +269,9 @@ static class DeclarationParser
             interfaces.Add(TypeParser.ReadNamedType(tokens));
             while (tokens.Take(TokenKind.Comma)) interfaces.Add(TypeParser.ReadNamedType(tokens));
         }
-        parameters = ReadConstraints(tokens, parameters);
+        parameters = ReadConstraints(tokens, parameters, false);
         var members = ReadMembers(tokens, new Holder(front.IsStatic ? HolderKind.StaticClass : HolderKind.Class, name.Text, front.IsPartial));
-        return new ClassDeclaration(Head(front, name, parameters), front.IsStatic, interfaces, members.Fields, members.Methods);
+        return new ClassDeclaration(Head(front, name, parameters), front.IsStatic, front.IsStatic && front.IsPartial, interfaces, members.Fields, members.Methods);
     }
 
     // 'record' 'struct' name type_parameters? '(' parameters? ')' (';' | '{' member* '}')
@@ -290,7 +291,7 @@ static class DeclarationParser
         if (isRecord && isStruct || tokens.Is(TokenKind.OpenParen)) parts = ReadParameters(tokens, false);
         if (!isRecord || !isStruct) tokens.GiveUp();
         if (tokens.Is(TokenKind.Colon)) tokens.Fail("only a class implements an interface");
-        parameters = ReadConstraints(tokens, parameters);
+        parameters = ReadConstraints(tokens, parameters, false);
         var members = ReadOptionalMembers(tokens, new Holder(HolderKind.Value, name.Text, front.IsPartial));
         return new ValueDeclaration(Head(front, name, parameters), parts, members.Fields, members.Methods);
     }
@@ -308,7 +309,7 @@ static class DeclarationParser
         if (cases.Count == 1) tokens.Refuse(cases[0].At, "a union has two cases or more");
         tokens.Close(open);
         if (tokens.Is(TokenKind.Colon)) tokens.Fail("only a class implements an interface");
-        parameters = ReadConstraints(tokens, parameters);
+        parameters = ReadConstraints(tokens, parameters, false);
         var members = ReadOptionalMembers(tokens, new Holder(HolderKind.Union, name.Text, front.IsPartial));
         return new UnionDeclaration(Head(front, name, parameters), cases, members.Fields, members.Methods);
     }
@@ -361,7 +362,7 @@ static class DeclarationParser
         var name = ReadTypeName(tokens, "the name of the type");
         var parameters = ReadTypeParameters(tokens);
         if (tokens.Is(TokenKind.Colon)) tokens.Fail("an interface takes no other one in");
-        parameters = ReadConstraints(tokens, parameters);
+        parameters = ReadConstraints(tokens, parameters, false);
         List<Signature> methods = [];
         tokens.Expect(TokenKind.OpenBrace);
         while (!tokens.Is(TokenKind.CloseBrace) && !tokens.Is(TokenKind.End))
@@ -594,7 +595,7 @@ static class DeclarationParser
     {
         var types = ReadTypeParameters(tokens);
         var parameters = ReadParameters(tokens, isExtension);
-        types = ReadConstraints(tokens, types);
+        types = ReadConstraints(tokens, types, true);
         return new Signature(name, types, parameters, result, isForInitial, doc);
     }
 

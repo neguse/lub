@@ -1,5 +1,8 @@
 // What the C# compiler alone would only warn about, and tcs-system.props makes an error: every line with //! and no other. A line with //? stays
 // a warning.
+using Refused;
+using Refused; //!
+
 namespace Refused;
 
 enum Kind { A, B }

@@ -6,16 +6,20 @@ internal class Voice { internal int Number = 0; }
 internal record struct Pitch(float Hertz);
 internal interface IPlayed { void Play(); }
 internal enum Channel { Left, Right }
-//---- 15.2.5: a T that is a value, and one that is an object
-namespace Sound;
-
-class Values<T> where T : struct { public T? First = null; }
-class Things<T> where T : class { public T? First = null; }
 //---- 15.2.5: constraints that a library does not have either
 namespace Sound;
 
-class Pool<T> where T : new() { public required T First; } //! struct or class
-class Keys<T> where T : notnull { public required T First; } //! struct or class
+static class Voices
+{
+    static T Fresh<T>(T voice) where T : new() => voice; //! struct or class
+    static T Known<T>(T voice) where T : notnull => voice; //! struct or class
+}
+//---- 15.2.5: a constraint of a type
+namespace Sound;
+
+class Values<T> where T : struct { public required T First; } //! behind a method
+record struct Pair<T>(T One) where T : class; //! behind a method
+interface ISource<T> where T : class { T Next(); } //! behind a method
 //---- 15.2.7, 15.6.8, 15.6.9.1, 15.6.9.3, 16.2.4: what is written in C
 namespace Sound;
 
@@ -27,6 +31,21 @@ namespace Sound;
 
 partial class Voice { public int Number = 0; }
 partial class Voice { public int Volume = 1; } //! there is already a type Voice
+//---- 15.2.7: a static class of a library in parts
+namespace Sound;
+
+static partial class Mixer { static int Volume() => 3; }
+static partial class Mixer { public static int Twice() => Volume() * 2; }
+//---- 15.2.7: a static class of a library in parts, of which one does not say so
+namespace Sound;
+
+static partial class Mixer { static int Volume() => 3; }
+static class Mixer { public static int Twice() => 2; } //! there is already a type Mixer
+//---- 15.2.7, 7.5.2: a static class of a library in parts, of which one is internal
+namespace Sound;
+
+static partial class Mixer { static int Volume() => 3; }
+internal static partial class Mixer { public static int Twice() => 2; } //! one part of Mixer is internal
 //---- 15.3.7: a type that only the library sees in a public member
 namespace Sound;
 

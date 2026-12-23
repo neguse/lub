@@ -133,6 +133,26 @@ static class Places
 static class Rules { static bool Has(int x) => x is { } y; } //! int
 //---- 11.2.7: _
 static class Dice { static int Read(int x, int y) => (x, y) switch { (1, _) => 1, _ => 2 }; }
+//---- 11.2.8: a case beside a member of its name
+record struct Hit(int Power);
+record struct Miss();
+union Swing(Hit, Miss);
+class Bat
+{
+    Hit Hit = new Hit(3);
+    int Power(Swing swing) => swing is Hit ? 1 : swing switch { Hit hit => hit.Power, Miss => this.Hit.Power };
+}
+//---- 11.2.8: a case alone that is the name of a member or of a local too
+record struct Hit(int Power);
+record struct Miss();
+union Swing(Hit, Miss);
+class Bat
+{
+    Hit Hit = new Hit(3);
+    int Power(Swing swing) => swing switch { Hit => 1, Miss => 0 }; //! Hit is a member
+    bool IsAny(Swing swing) => swing is Hit or Miss; //! Hit is a member
+    static int Local(Swing swing) { var Miss = 3; return swing switch { Hit hit => hit.Power, Miss => 0 }; } //! Miss is a member
+}
 //---- 11.2.9: a comparison
 static class Rules { static int Size(int x) => x switch { 3 => 1, < 3 => 2, _ => 4 }; } //! < and >
 //---- 11.2.9, 11.2.10: two comparisons
@@ -220,6 +240,15 @@ static class Cave
 {
     static int One(int hp) => hp switch { 1 or _ => 3 }; //! takes everything
     static int Pair(int a, int b) => (a, b) switch { (1, 2) or (_, _) => 3 }; //! takes everything
+}
+//---- 11.2.10: is with every case, and with one case twice
+record struct Hit(int Power);
+record struct Miss();
+union Swing(Hit, Miss);
+static class Swings
+{
+    static bool IsAny(Swing swing) => swing is Hit or Miss;
+    static bool IsHit(Swing swing) => swing is Hit or Hit; //! Hit stands here twice
 }
 //---- 11.4: a switch that forgets a name
 enum Kind { Bat, Slime, Ghost }

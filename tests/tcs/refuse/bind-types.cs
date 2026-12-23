@@ -8,6 +8,8 @@ static class Bags
     static int C(Bag<int> all) => 3; //! no type
     static int D(List all) => 3; //! 1 type
     static int E(Dictionary<int> all) => 3; //! 2 types
+    static int F<T>(T<int> one) => 3; //! T takes no types
+    static int G(Grid<int> all) => all.Count; //! Width() and Height()
 }
 //---- a T? of a T?, and of a type parameter
 static class Bags
@@ -171,6 +173,8 @@ static class Bags
     static (int Low, int High) B() => (1, "2"); //! string
     static (int Low, int High) C(long a) => (1, a); //! long
     static (int Low, int High) D() => 3; //! int
+    static int E() => (1, 2); //! a tuple is no int
+    static List<int> F() => (1, 2); //! a tuple is no List<int>
 }
 //---- a Func where it can not be kept
 class Bag { public required Func<int> Made; } //! Func
@@ -179,6 +183,7 @@ static class Bags
     static Func<int, int> A() => A(); //! Func
     static List<Func<int>>? all = null; //! Func
     static int D(Func<int, int, int, int, int, int> many) => 3; //! 4 values
+    static int E(Func make) => 3; //! at least the type of its result
 }
 //---- a Func that is used as a value
 static class Bags
@@ -258,6 +263,10 @@ record struct Deconstruct(int X); //! Deconstruct
 record struct PrintMembers(); //! PrintMembers
 record struct get_X(int X); //! get_X
 enum op_Equality { A } //! op_Equality
+//---- types with the name of a namespace of .NET or of the library
+class System { } //! System is a namespace of .NET
+record struct Microsoft(); //! Microsoft is a namespace of .NET
+enum TinySystem { A } //! there is a namespace TinySystem too
 //---- T's with such a name
 class Bag<Value, Finalize> { } //! Value is a name that C# gives by itself //! Finalize
 union Some<Value>(Value, string); //! Value

@@ -29,7 +29,8 @@ record struct TupleElement(TypeSyntax Type, Name Name);
 // ---- Declarations
 
 union Declaration(ClassDeclaration, ValueDeclaration, UnionDeclaration, EnumDeclaration, InterfaceDeclaration);
-record struct ClassDeclaration(Heading Heading, bool IsStatic, List<TypeSyntax> Interfaces, List<FieldDeclaration> Fields, List<MethodDeclaration> Methods);
+// IsPart: `static partial class`, which a library may write in several parts.
+record struct ClassDeclaration(Heading Heading, bool IsStatic, bool IsPart, List<TypeSyntax> Interfaces, List<FieldDeclaration> Fields, List<MethodDeclaration> Methods);
 record struct ValueDeclaration(Heading Heading, List<ParameterSyntax> Parts, List<FieldDeclaration> Fields, List<MethodDeclaration> Methods); // record struct
 record struct UnionDeclaration(Heading Heading, List<TypeSyntax> Cases, List<FieldDeclaration> Fields, List<MethodDeclaration> Methods);
 record struct EnumDeclaration(Heading Heading, List<EnumMember> Members);

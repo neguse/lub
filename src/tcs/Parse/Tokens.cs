@@ -70,10 +70,17 @@ class Tokens
         if (!Take(wanted)) Lack(Spelling(wanted));
     }
 
+    // The one that stands here.
+    public Name NameHere()
+    {
+        var token = Next();
+        return new Name(Of(token), token.Text);
+    }
+
     public Name ExpectName(string what)
     {
+        if (Is(TokenKind.Name)) return NameHere();
         var token = Now();
-        if (Take(TokenKind.Name)) return new Name(Of(token), token.Text);
         if (token.Kind == TokenKind.Underscore) Fail($"expected {what}; _ is no name");
         else if (IsWord(token.Kind) && !token.StartsLine) Fail($"expected {what}; {token.Text} is a word of C# and no name");
         else Stop(Here(), $"expected {what}");

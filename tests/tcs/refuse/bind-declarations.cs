@@ -210,6 +210,8 @@ static class Users
     static int B(Some<int> some) => 3; //! int
     static int C(Some<int?> some) => 3; //! int?
     static int D(Some<IActor> some) => 3; //! IActor
+    static int E<T>(T one) { List<Some<T>> all = []; return all.Count; }
+    static int F() => E<(int Low, int High)>((1, 6)); //! a tuple is no case
 }
 //---- what an enum does not have
 enum Kind { Bat, Slime }

@@ -9,6 +9,18 @@ static class Cave
     static bool Both(bool isLeft, bool isRight) => isLeft && isRight;
     static bool IsInside(int x, int y, int low, int high) => Both(low < x, y > high);
 }
+//---- 6.3.1: every sign is the longest that can be read
+static class Rules { static int Read(int a, int b) => a - -b + - -a; }
+//---- 6.3.1, 6.3.2: spaces, ends of lines and comments between any two words
+static /* no objects */ class
+    Rules // of the game
+{
+    static int Read /* one number */ (
+        int a) =>
+
+        a // as it is
+        ;
+}
 //---- 6.3.2: LF and CR LF
 class Player
 {
@@ -103,6 +115,16 @@ static class Numbers
     const double Far = 1e400; //! double
     const float Near = 1e39f; //! float
 }
+//---- 6.4.5.3: the lowest numbers
+static class Rules { const int Low = -2147483648; const long Lower = -9223372036854775808L; }
+//---- 6.4.5.3: the lowest number with something behind -
+static class Rules
+{
+    const int Low = - 2147483648; //! int
+    const long Lower = - /* far */ 9223372036854775808L; //! large
+}
+//---- 6.4.5.3: the lowest number with 0x
+static class Rules { const int Low = -0x80000000; } //! int
 //---- 6.4.5.5: the number of a character
 static class Text { const int First = 'a'; const int Quote = '\''; const int Line = '\n'; const int Last = '\u007A'; }
 //---- 6.4.5.5: escapes that are not there
@@ -176,6 +198,12 @@ static class Scores
     static global::Bat? Boss() => null; //! global
 }
 class Bat { }
+//---- 6.4.6: signs that are read as one, and signs that a space cuts in two
+static class Rules
+{
+    static int Less(int a, int b) => a--b; //! x++ and x-- are statements
+    static bool IsLess(int a, int b) => a < = b; //! an assignment is a statement
+}
 //---- 6.5.1: a line that begins with # and is nothing in C#
 #include "level.cs" //! #
 class Level { }

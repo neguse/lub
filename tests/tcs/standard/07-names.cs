@@ -206,6 +206,27 @@ class Player
 //---- 7.7.2.2: a type in a type in front of another type
 class Bat { }
 class Cave { class Bat { public int Hp = 3; } } //! type
+//---- 7.7.2.2, 7.8.1: a type beside a member and a local of its name
+class Slime { public int Hp = 3; }
+class Cave
+{
+    int Slime(Slime slime) => slime.Hp;
+    static int List() { List<int> all = []; var Slime = new Slime { }; return all.Count + Slime.Hp; }
+}
+//---- 7.7.2.2: a local and a parameter in front of a method
+class Cave
+{
+    int depth = 3;
+    int Count() => depth;
+    static int Most() => 9;
+    int Read(int Most) { var Count = 2; return this.Count() + Cave.Most() + Count + Most; }
+}
+//---- 7.7.2.2: a method behind a local of its name
+class Cave
+{
+    int Count() => 3;
+    int Read() { var Count = 2; return Count(); } //! not a method
+}
 //---- 7.7.2.3: a member in front of that of the base class
 class Actor { public int Hp() => 3; }
 class Bat : Actor { new public int Hp() => 1; } //! new
@@ -225,6 +246,14 @@ class Bag { }
 //---- 7.8.1, 7.8.3, 14.9.1: a name with global::
 class Player { global::Bag bag = new Bag { }; } //! global
 class Bag { }
+//---- 7.8.1: a type that is not there, and a namespace where a type stands
+namespace Cave;
+
+class Player
+{
+    Dragon? foe = null; //! there is no type Dragon
+    Cave? home = null; //! Cave is a namespace
+}
 //---- 7.8.2: a List of the game, and the List that the library gives
 class List<T> { public int Hp = 3; }
 static class Cave

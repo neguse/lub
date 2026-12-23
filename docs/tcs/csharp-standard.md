@@ -37,7 +37,7 @@ C# 規格 (`third_party/csharpstandard`) の見出し全部に、TinyC# に入�
 | 6.2.4 Syntactic grammar | 対象外 | トークンの並びの文法の読み方 |
 | 6.2.5 Grammar ambiguities | 入る | `<` が 2 通りに読める所を C# と同じ決まりで読む [2.5](language.md#25-式) |
 | 6.3 Lexical analysis | 一部 | 注釈と、スペース、タブ、LF、CR LF [3](language.md#3-字句) |
-| 6.3.1 General | 対象外 | 字句の読み方の説明 |
+| 6.3.1 General | 入る | 字句は、読める最も長いものを取る。間には、空白、行の終わり、注釈をいくつ書いてもよい [3](language.md#3-字句) |
 | 6.3.2 Line terminators | 一部 | LF と CR LF だけ。CR だけ、U+0085、U+2028、U+2029 は書けない [3](language.md#3-字句) |
 | 6.3.3 Comments | 一部 | `//` と `/* */`。`///` もただの注釈。タブのほかの制御文字は、注釈の中にも書けない [3](language.md#3-字句) |
 | 6.3.4 White space | 一部 | スペースとタブだけ [3](language.md#3-字句) |
@@ -49,7 +49,7 @@ C# 規格 (`third_party/csharpstandard`) の見出し全部に、TinyC# に入�
 | 6.4.5 Literals | 一部 | 数、文字、文字列、`true` `false` `null` [3](language.md#3-字句) |
 | 6.4.5.1 General | 対象外 | リテラルの種類の一覧 |
 | 6.4.5.2 Boolean literals | 入る | `true` と `false` [2.5](language.md#25-式) |
-| 6.4.5.3 Integer literals | 一部 | 10 進と `0x`、後ろの `L`。`L` がなく `int` に入らない数は error。`0b`、`0X`、`U`、`UL`、小文字の `l` はない [3](language.md#3-字句) |
+| 6.4.5.3 Integer literals | 一部 | 10 進と `0x`、後ろの `L`。`L` がなく `int` に入らない数は error。最も小さい数は、`-` のすぐ後ろに 10 進で書く。`0b`、`0X`、`U`、`UL`、小文字の `l` はない [3](language.md#3-字句) |
 | 6.4.5.4 Real literals | 一部 | `double` と、`f` を付けた `float`。`d`、`m`、`.5`、大文字の `F` と `E`、`e+5` はない [3](language.md#3-字句) |
 | 6.4.5.5 Character literals | 一部 | `'a'` は文字の番号を表す定数 [5.7](language.md#57-a)。`\a` `\b` `\f` `\v` `\x41` はなく、`\u0041` と書く [3](language.md#3-字句) |
 | 6.4.5.6 String literals | 一部 | `"…"` と `"""…"""`。`@"…"` は `"""…"""` で、`"…"u8` は `"…".Utf8()` で書く。`\a` `\b` `\f` `\v` `\x41` と、`"` を 4 つ以上並べた囲みはない [3](language.md#3-字句) |
@@ -144,7 +144,7 @@ C# 規格 (`third_party/csharpstandard`) の見出し全部に、TinyC# に入�
 | 8.4.2 Type arguments | 一部 | `Func` とタプルは、書ける所が限られる [5.5](language.md#55-タプル) [5.6](language.md#56-func) |
 | 8.4.3 Open and closed types | 入る | 型引数を当てはめた型ごとに別の型になる [6.7](language.md#67-型引数) |
 | 8.4.4 Bound and unbound types | 入らない | `List<>` のような、型引数のない型は書けない。`typeof` がない |
-| 8.4.5 Satisfying constraints | 一部 | ライブラリの `where T : struct` と `where T : class` だけ [18](language.md#18-ライブラリのファイルだけに書けるもの) |
+| 8.4.5 Satisfying constraints | 一部 | ライブラリのメソッドの `where T : struct` と `where T : class` だけ [18](language.md#18-ライブラリのファイルだけに書けるもの) |
 | 8.5 Type parameters | 一部 | しまう、渡す、返す、ケースが `T` の `union` に入れること、キーと並べ替えに使うことだけ [6.7](language.md#67-型引数) |
 | 8.6 Expression tree types | 入らない | 式を値として持つ仕組みはない |
 | 8.7 The dynamic type | 入らない | 型は動かす前に全部決まる |
@@ -600,7 +600,7 @@ C# 規格 (`third_party/csharpstandard`) の見出し全部に、TinyC# に入�
 | 14.6 Using directives | 一部 | [4.1](language.md#41-名前空間と型) |
 | 14.6.1 General | 一部 | 名前空間の `using` だけ [4.1](language.md#41-名前空間と型) |
 | 14.6.2 Using alias directives | 入らない | 別名はない。`record struct` を作る |
-| 14.6.3 Using namespace directives | 一部 | プログラムとライブラリの 1 語の名前だけ。`using System;` のような .NET の名前は書かない [4.1](language.md#41-名前空間と型) |
+| 14.6.3 Using namespace directives | 一部 | プログラムとライブラリの 1 語の名前だけ。同じものは 1 度だけ。`using System;` のような .NET の名前は書かない [4.1](language.md#41-名前空間と型) |
 | 14.6.4 Using static directives | 入らない | 型の名前を書く |
 | 14.7 Namespace member declarations | 一部 | 型だけ [2.1](language.md#21-ファイル) |
 | 14.8 Type declarations | 一部 | `class`、`static class`、`record struct`、`union`、`enum`、`interface` [6](language.md#6-型の宣言) |
@@ -628,9 +628,9 @@ C# 規格 (`third_party/csharpstandard`) の見出し全部に、TinyC# に入�
 | 15.2.4.1 General | 一部 | `interface` だけを並べる [6.1](language.md#61-class) |
 | 15.2.4.2 Base classes | 入らない | 継承はない。`interface` か `union` を使う |
 | 15.2.4.3 Interface implementations | 入る | [6.1](language.md#61-class) |
-| 15.2.5 Type parameter constraints | 一部 | ライブラリの `where T : struct` と `where T : class` だけ [18](language.md#18-ライブラリのファイルだけに書けるもの)。ほかはラムダ式か `interface` で受け取る |
+| 15.2.5 Type parameter constraints | 一部 | ライブラリのメソッドの `where T : struct` と `where T : class` だけ [18](language.md#18-ライブラリのファイルだけに書けるもの)。型の宣言には書けない。ほかはラムダ式か `interface` で受け取る |
 | 15.2.6 Class body | 入る | [2.2](language.md#22-型の宣言) |
-| 15.2.7 Partial type declarations | 一部 | ライブラリだけ。`partial` の型も 1 か所にだけ書き、もう片方は .NET 用の別のファイルに書く [18](language.md#18-ライブラリのファイルだけに書けるもの) |
+| 15.2.7 Partial type declarations | 一部 | ライブラリだけ。分けて書けるのは `static partial class` だけで、ほかの `partial` の型は 1 か所にだけ書く。もう片方は .NET 用の別のファイルに書く [18](language.md#18-ライブラリのファイルだけに書けるもの) |
 | 15.3 Class members | 一部 | フィールドとメソッド [7](language.md#7-メンバー) |
 | 15.3.1 General | 一部 | コンストラクタ、プロパティ、イベント、型の中の型はない [6.1](language.md#61-class) |
 | 15.3.2 The instance type | 入る | [6.7](language.md#67-型引数) |

@@ -26,6 +26,7 @@ namespace TcsTests;
 //   pack          made-up programs with every kind of instruction and type: what Pack writes is read back as the same
 //   names         a game with a type for each name that stands in the library, the engine and lubx: they mean what they meant, to tcs and to C#
 //   docs/manual   the C# in the pages, as a part of a game, is taken like a file of accept/, but for the lines that say which error they give (Block)
+//   the errors    each text of an error in Parse and Bind stands in an error that one of the above expects (Said)
 //
 // A file that ends in .ref.cs is a file of a library.
 static class Program
@@ -53,6 +54,7 @@ static class Program
     static readonly string[] Games = ["samples", "templates", "lider/samples", "lider/src", "lider/tests", "tests/cs", "tests/vm", "tests/dotnet/Lubx", ".claude/skills/verify-lub/features"];
 
     static readonly ConcurrentQueue<string> failures = [];
+    static readonly Said said = new();
 
     static int Main(string[] arguments)
     {
@@ -191,6 +193,11 @@ static class Program
             }
         });
 
+        // Only all tests together give all errors. Habits.cs is the table of what to write instead of a name of .NET.
+        if (chosen.Length == all.Count)
+            foreach (var missing in said.Missing(self.Where(file => (file.IsIn("Parse") || file.IsIn("Bind")) && Path.GetFileName(file.Path) != "Habits.cs")))
+                Fail("every error stands in a test", missing);
+
         foreach (var failure in failures.Order().Take(MostShown)) Console.WriteLine(failure);
         if (failures.Count > MostShown) Console.WriteLine($"and {failures.Count - MostShown} more");
         Console.WriteLine($"{chosen.Length} tests, {failures.Count} failures, {watch.Elapsed.TotalSeconds:F1} s. tcs read the {repo.Length} files of the repo in {reading} ms, its first run");
@@ -320,6 +327,7 @@ static class Program
     // Each line gives as many errors as it has to, with the texts it has to have, in this order.
     static void Judge(string name, IReadOnlyList<Mistake> mistakes, IReadOnlyList<Mistake> expected)
     {
+        foreach (var mistake in mistakes) said.Add(mistake.Text);
         var wrong = new List<string>();
         foreach (var line in expected.Concat(mistakes).Select(mistake => mistake.Line).Distinct().Order())
         {

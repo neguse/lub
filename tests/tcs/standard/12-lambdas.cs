@@ -177,6 +177,25 @@ static class Dice
         name += "s"; //! strings are put together with $"..."
     }
 }
+//---- 12.24.5: how far a number is shifted has a type of its own
+static class Bits
+{
+    static long Show(byte small, long far, int by)
+    {
+        small <<= by; far <<= small; far >>= 'a'; small >>>= 1;
+        return far + small;
+    }
+}
+//---- 12.24.5: a variable that is wider than what it goes into
+static class Bits
+{
+    static void Show(byte small, int whole, long far)
+    {
+        small += whole; //! byte
+        whole += far; //! int
+        far <<= far; //! <<
+    }
+}
 //---- 12.24.6, 15.8.1: an event that somebody listens to
 class Player
 {

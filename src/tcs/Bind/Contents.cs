@@ -137,7 +137,6 @@ class Contents
     {
         Maybe => $"{Table.Show(type)} is no case; put the ? behind the union",
         Tuple => "a tuple is no case; declare a record struct",
-        Callable => "a Func is no case",
         Declared => IsInterface(type) ? $"the interface {Table.Show(type)} is no case; name the classes" : null,
         _ => null,
     };

@@ -135,9 +135,7 @@ static class Assignments
             case NameSyntax x: return ReadName(body, syntax.At, x);
             case MemberSyntax x: return ReadMember(body, syntax.At, x);
             case IndexSyntax x: return Indexing.ReadItem(body, syntax.At, x) is { } item ? item : null;
-            default:
-                _ = Expressions.Read(body, syntax);
-                return Wrong(body, syntax.At, "only a variable, a field or an item can be set");
+            default: throw new Exception("a place that nobody sets");
         }
     }
 

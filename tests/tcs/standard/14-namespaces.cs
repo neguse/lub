@@ -74,6 +74,19 @@ using System; //! leave this line out
 using System.Collections.Generic; //! leave this line out
 using System.Linq; //! leave this line out
 class Player { }
+//---- 14.6.3: a using of the own namespace
+using Cave;
+
+namespace Cave;
+
+class Bat { }
+//---- 14.6.3: one using twice
+using Cave;
+using Cave; //! there is already a using Cave
+
+namespace Cave;
+
+class Bat { }
 //---- 14.8: a struct, a record that is an object and a delegate
 struct Cell { public int X; } //! record struct
 record Hit(int Power); //! record struct

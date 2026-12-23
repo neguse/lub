@@ -27,7 +27,8 @@ static class Program
     static Source Read(string path)
     {
         var text = File.ReadAllText(path);
-        return new(Regex.Match(text, @"^namespace (\w+);", RegexOptions.Multiline).Groups[1].Value, text);
+        var name = Regex.Match(text, @"^namespace (\w+);", RegexOptions.Multiline).Groups[1].Value;
+        return name != "" ? new(name, text) : throw new InvalidOperationException($"{path} has no namespace, which names a program");
     }
 
     static int Main(string[] arguments)
@@ -52,6 +53,7 @@ static class Program
                 case "--write": Console.Write(Author.Write(long.Parse(arguments[++i]))); return 0;
                 default: given.Add(Read(arguments[i])); break;
             }
+        if (given.CountBy(source => source.Name).FirstOrDefault(pair => pair.Value > 1) is { Key: { } twice }) throw new InvalidOperationException($"two programs have the namespace {twice}");
         string[] others = [.. Native.Names.Where(way => way != Trial.Guard)];
         string[] WaysOf(int number) => asked ?? [Trial.Guard, others[number % others.Length]];
 
