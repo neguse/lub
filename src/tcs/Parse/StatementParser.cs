@@ -18,10 +18,12 @@ static class StatementParser
     static List<StatementSyntax> ReadStatements(Tokens tokens)
     {
         List<StatementSyntax> statements = [];
-        while (!tokens.Is(TokenKind.CloseBrace) && !tokens.Is(TokenKind.Case) && !tokens.Is(TokenKind.Default) && !tokens.Is(TokenKind.End))
-            statements.Add(ReadOne(tokens));
+        while (!EndsStatements(tokens)) statements.Add(ReadOne(tokens));
         return statements;
     }
+
+    static bool EndsStatements(Tokens tokens) =>
+        tokens.Is(TokenKind.CloseBrace) || tokens.Is(TokenKind.Case) || tokens.Is(TokenKind.Default) || tokens.Is(TokenKind.End);
 
     // A statement whose mistakes stay in it.
     static StatementSyntax ReadOne(Tokens tokens)
@@ -35,6 +37,12 @@ static class StatementParser
     // The statement of an if or a loop.
     static StatementSyntax ReadEmbedded(Tokens tokens)
     {
+        if (EndsStatements(tokens))
+        {
+            var at = tokens.Here();
+            tokens.Refuse(at, "expected a statement");
+            return new StatementSyntax(at, new BlockSyntax([]));
+        }
         if (IsLabel(tokens)) tokens.Refuse(tokens.Of(tokens.Now()), "a loop with a name stands in a block; write { }");
         else if (IsDeclaration(tokens)) tokens.Refuse(tokens.Of(tokens.Now()), "a variable is made in a block; write { }");
         return ReadOne(tokens);

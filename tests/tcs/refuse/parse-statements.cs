@@ -141,6 +141,33 @@ class A
         }
     }
 }
+//---- a statement that has been forgotten
+class A
+{
+    static void B(int c)
+    {
+        if (c == 1) //! expected a statement
+    }
+    static void C(List<int> d)
+    {
+        foreach (var e in d) //! expected a statement
+    }
+    static int D(int e)
+    {
+        if (e == 1) return 1;
+        else //! expected a statement
+    }
+    static int F(int e)
+    {
+        switch (e)
+        {
+            case 1: while (e > 2) //! expected a statement
+            case 2: return 1;
+            default: return 2;
+        }
+    }
+    static int G() => 1;
+}
 //---- loops
 class A
 {
