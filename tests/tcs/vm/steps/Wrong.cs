@@ -80,6 +80,10 @@ static class Wrong
             ("refused: there is no function Nowhere in C", Of([Many], [Runtime("Nowhere", [], None)], Idle)),
             ("it runs", Of([Many], Idle)),
         ]),
+        ("a statement stands behind the last byte that a number can count", [("stopped: far away", FarAway(Of(
+            [],
+            Routine("Main", [], None, [None, Text],
+                new StringOp(1, "far away"), new StopOp(1)))))]),
     ];
 
     public static int Write(string folder)
@@ -119,6 +123,14 @@ static class Wrong
         Games = [],
         Main = 0,
     };
+
+    static Module FarAway(Module of)
+    {
+        of.Files = [new Common.FileInfo { Path = "Far.cs", LineStarts = [0] }];
+        of.Homes = [.. of.Functions.Select(_ => (Home?)new Home(0, int.MaxValue))];
+        foreach (var function in of.Functions) function.Places = [.. function.Places.Select(_ => new Span(int.MaxValue, int.MaxValue))];
+        return of;
+    }
 
     // The parameters are the first registers.
     static Routine Routine(string name, TypeId[] parameters, TypeId result, TypeId[] others, params Instruction[] instructions) => new()

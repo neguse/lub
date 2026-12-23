@@ -936,7 +936,8 @@ TcsPlace vm_place(const Program *program, int32_t function, const Spot *spot) {
   if (home->file < 0)
     return (TcsPlace){.path = ""};
   const File *file = program->files[home->file];
-  int32_t start = home->start + spot->start;
+  // A damaged module can have a sum that no int32_t holds
+  int64_t start = (int64_t)home->start + spot->start;
   int32_t low = 0, high = file->line_count;
   while (high - low > 1) {
     int32_t middle = low + (high - low) / 2;
@@ -947,10 +948,10 @@ TcsPlace vm_place(const Program *program, int32_t function, const Spot *spot) {
   }
   int32_t first = file->line_count ? file->lines[low] : 0;
   return (TcsPlace){.path = file->path,
-                    .start = start,
-                    .end = home->start + spot->end,
+                    .start = (int32_t)start,
+                    .end = (int32_t)((int64_t)home->start + spot->end),
                     .line = low + 1,
-                    .column = start - first + 1};
+                    .column = (int32_t)(start - first + 1)};
 }
 
 Callers vm_callers_of(const Vm *vm) {
