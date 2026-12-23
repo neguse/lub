@@ -19,6 +19,20 @@ static void *room(LubContext *ctx, int32_t count, size_t size) {
   return lub_api_frame_memory(lub_api_app(ctx), (size_t)count * size);
 }
 
+// Whether a value lies in memory as the same numbers in every way to run a
+// game. .NET puts the parts of a tuple in an order of its own.
+static bool is_numbers(const TcsType *type) {
+  if (type->kind == TCS_BYTE || type->kind == TCS_INT || type->kind == TCS_LONG ||
+      type->kind == TCS_FLOAT || type->kind == TCS_DOUBLE || type->kind == TCS_ENUM)
+    return true;
+  if (type->kind != TCS_VALUE || type->name[0] == '(')
+    return false;
+  for (int32_t i = 0; i < type->member_count; i++)
+    if (!is_numbers(type->members[i].type))
+      return false;
+  return true;
+}
+
 static bool done(TcsHeap *heap, LubContext *ctx, LubStatus status) {
   if (status == LUB_ERROR)
     tcs_stop(heap, "%s", lub_last_error(ctx));
@@ -2234,7 +2248,7 @@ void Lub_Gfx_UseBuffer(TcsHeap *heap, void *into, void *const *arguments, const 
   assert(types->parameters[0]->size == sizeof(*p_key));
   TcsList *const *p_data = arguments[1];
   assert(types->parameters[1]->size == sizeof(*p_data));
-  if (types->parameters[1]->of->has_pointers) tcs_stop(heap, "Gfx.UseBuffer: a value in data can hold more than numbers");
+  if (!is_numbers(types->parameters[1]->of)) tcs_stop(heap, "Gfx.UseBuffer: data must hold numbers, or record structs of numbers alone");
   int32_t const *p_version = arguments[2];
   assert(types->parameters[2]->size == sizeof(*p_version));
   LubBufferRef r_out;
@@ -2311,7 +2325,7 @@ void Lub_Gfx_FrameData(TcsHeap *heap, void *into, void *const *arguments, const 
   LubContext *ctx = tcs_host(heap);
   TcsList *const *p_data = arguments[0];
   assert(types->parameters[0]->size == sizeof(*p_data));
-  if (types->parameters[0]->of->has_pointers) tcs_stop(heap, "Gfx.FrameData: a value in data can hold more than numbers");
+  if (!is_numbers(types->parameters[0]->of)) tcs_stop(heap, "Gfx.FrameData: data must hold numbers, or record structs of numbers alone");
   LubFrameRange r_out;
   memset(&r_out, 0, sizeof(r_out));
   done(heap, ctx, lub_gfx_frame_data(ctx, (*p_data)->items, (*p_data)->count, (int32_t)types->parameters[0]->of->size, &r_out));

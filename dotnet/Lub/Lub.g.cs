@@ -151,7 +151,7 @@ namespace Lub {
         }
         public static partial BufferRef UseBuffer<T>(string key, List<T> data, int version) where T : struct {
             using var call = LubCall.Begin();
-            if (RuntimeHelpers.IsReferenceOrContainsReferences<T>()) throw new Exception("Gfx.UseBuffer: a value in data can hold more than numbers");
+            if (!LubNumbers<T>.Are) throw new Exception("Gfx.UseBuffer: data must hold numbers, or record structs of numbers alone");
             BufferRef r_out = default;
             call.Done(LubNative.lub_gfx_use_buffer(call.Context, call.Text(key), call.PinAny(data), data.Count, Unsafe.SizeOf<T>(), version, &r_out));
             return r_out;
@@ -176,7 +176,7 @@ namespace Lub {
         }
         public static partial FrameRange FrameData<T>(List<T> data) where T : struct {
             using var call = LubCall.Begin();
-            if (RuntimeHelpers.IsReferenceOrContainsReferences<T>()) throw new Exception("Gfx.FrameData: a value in data can hold more than numbers");
+            if (!LubNumbers<T>.Are) throw new Exception("Gfx.FrameData: data must hold numbers, or record structs of numbers alone");
             FrameRange r_out = default;
             call.Done(LubNative.lub_gfx_frame_data(call.Context, call.PinAny(data), data.Count, Unsafe.SizeOf<T>(), &r_out));
             return r_out;

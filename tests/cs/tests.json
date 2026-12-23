@@ -70,6 +70,7 @@
     "TestSdfSkin",
     "TestBufferRecordingOrder",
     "TestBufferInts",
+    "TestBufferValues",
     "TestShaderExpressions",
     "TestBufferCapacity",
     "TestFrameBuffer",

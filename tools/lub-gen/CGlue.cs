@@ -27,6 +27,20 @@ sealed class CGlue
           return lub_api_frame_memory(lub_api_app(ctx), (size_t)count * size);
         }
 
+        // Whether a value lies in memory as the same numbers in every way to run a
+        // game. .NET puts the parts of a tuple in an order of its own.
+        static bool is_numbers(const TcsType *type) {
+          if (type->kind == TCS_BYTE || type->kind == TCS_INT || type->kind == TCS_LONG ||
+              type->kind == TCS_FLOAT || type->kind == TCS_DOUBLE || type->kind == TCS_ENUM)
+            return true;
+          if (type->kind != TCS_VALUE || type->name[0] == '(')
+            return false;
+          for (int32_t i = 0; i < type->member_count; i++)
+            if (!is_numbers(type->members[i].type))
+              return false;
+          return true;
+        }
+
         static bool done(TcsHeap *heap, LubContext *ctx, LubStatus status) {
           if (status == LUB_ERROR)
             tcs_stop(heap, "%s", lub_last_error(ctx));
@@ -354,7 +368,7 @@ sealed class CGlue
                 arguments.Add($"{name}, {from}->count");
                 break;
             case Way.Generic:
-                body.Line($"if (types->parameters[{i}]->of->has_pointers) tcs_stop(heap, \"{function.Where}: a value in {parameter.Name} can hold more than numbers\");");
+                body.Line($"if (!is_numbers(types->parameters[{i}]->of)) tcs_stop(heap, \"{function.Where}: {parameter.Name} must hold numbers, or record structs of numbers alone\");");
                 arguments.Add($"{from}->items, {from}->count, (int32_t)types->parameters[{i}]->of->size");
                 break;
             case Way.Func:

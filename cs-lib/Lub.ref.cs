@@ -443,7 +443,8 @@ static partial class Gfx
     public static partial ShaderRef UseComputeShader(string key, string source);
 
     /// shader が読む buffer を宣言する。
-    /// T は数だけでできた型 (`float`、`int`、`Vec4`、自分の `record struct`) で、そのまま詰めて渡し、shader は同じ並びの struct の `StructuredBuffer` で読む。
+    /// T は数だけでできた型 (`float`、`int`、`Vec4`、自分の `record struct`) で、`bool`、tuple、`T?`、union を含むものは使えない。
+    /// data の中身をそのまま詰めて渡し、shader は同じ並びの struct の `StructuredBuffer` で読む。
     /// shader の struct は `float2` を 8 の倍数、`float3` と `float4` を 16 の倍数の byte から置き、全体の大きさもその中の一番大きい倍数に揃えるので、間や終わりの空く所には、T と struct の両方に数の部品を足す。
     /// 空く所の残る struct と、`StructuredBuffer<float3>` は、`UseShader` と `UseComputeShader` で error になる。
     /// 頂点もこれで渡す。
