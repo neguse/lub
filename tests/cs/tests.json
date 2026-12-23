@@ -29,6 +29,7 @@
     "TestAtlas",
     "TestSpriteBatchAtlasUpdate",
     "TestSpriteBatchOrder",
+    "TestSpriteBatchBlend",
     "TestLubxFixedstepEdges",
     "TestLubxMeshReassert",
     "TestLubxGameHelpers",

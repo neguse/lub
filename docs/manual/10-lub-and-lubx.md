@@ -73,6 +73,8 @@ void DrawLayers(SpriteBatch batch, Atlas background, Atlas characters)
 }
 ```
 
+半透明の絵は、その透明度の分だけ、下の絵に混ざる。光や炎のように重なるほど明るくするには、`new SpriteBatch { …, Blend = Blends.Additive }` の `SpriteBatch` を別に作り、それに置く。
+
 ドット絵をぼかさずに大きくするには、`Atlas` に `Options = new TextureOptions { Filter = GfxFilter.Nearest }` と書く。画素を自分で作る画像は、`Path` を書かずに `SetPixels` で渡す。
 
 ## 3D (`Renderer3d`)

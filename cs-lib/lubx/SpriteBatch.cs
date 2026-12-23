@@ -90,6 +90,9 @@ class SpriteBatch
     public required int LogicalH;
     /// true なら絵ごとに 1 組の値を送り、false なら頂点を 6 個送る。見え方は同じ。
     public bool Instanced = true;
+    /// target にある絵への重ね方。
+    /// null なら混ぜずに上書きする。
+    public Blend? Blend = Blends.Alpha;
 
     Dictionary<string, SpriteLayer> layers = [];
     // The layers that have something in them, in the order in which they are drawn
@@ -157,11 +160,10 @@ class SpriteBatch
     }
 
     /// 集めた絵を描く。pass の中で呼ぶ。
-    /// blend が null なら `Blends.Alpha`。
-    public void Flush(Blend? blend = null)
+    public void Flush()
     {
         var shader = UseShader();
-        var options = new DrawOptions { Depth = false, Cull = GfxCull.None, Blend = blend ?? Blends.Alpha };
+        var options = new DrawOptions { Depth = false, Cull = GfxCull.None, Blend = Blend };
         var screen = new Binding("params", new Vec4(LogicalW, LogicalH, 0, 0));
         if (!Instanced)
         {

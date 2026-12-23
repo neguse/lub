@@ -57,7 +57,7 @@ class UseSprites
         Column(batch, 330);
         batch.Flush();
         Column(plain, 490);
-        plain.Flush(Blends.Alpha);
+        plain.Flush();
 
         title.TextCentered("いろは", 160, 60, 56, new Color(1, 0.9f, 0.5f));
         title.Text("A V", 20, 340, 24);
