@@ -136,6 +136,12 @@ static class Rules
 static class Rules { const int Low = -0x80000000; } //! int
 //---- 6.4.5.5: the number of a character
 static class Text { const int First = 'a'; const int Quote = '\''; const int Line = '\n'; const int Last = '\u007A'; }
+//---- 6.4.5.5, 6.4.5.6: a word right behind a character or a string
+static class Texts
+{
+    static int Kind(int one) => one switch { 'a'or 2 => 1, _ => 2 };
+    static int Size(this string text) => text switch { "a"or"b" => 1, _ => 2 };
+}
 //---- 6.4.5.5: escapes that are not there
 static class Text
 {

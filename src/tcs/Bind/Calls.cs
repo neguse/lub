@@ -68,7 +68,7 @@ static class Calls
     static Operand ReadOf(BodyReader body, Place at, MemberSyntax syntax, List<ArgumentSyntax> arguments)
     {
         var name = syntax.Name.Text;
-        var owner = Lookup.ReadOwner(body, syntax.Of);
+        var owner = Lookup.ReadOwner(body, at.Start, syntax.Of);
         if (name == "" || owner is Operand failed && failed.Form is Failed) return Lost(body, at, arguments);
         switch (owner)
         {

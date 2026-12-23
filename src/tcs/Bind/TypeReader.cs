@@ -6,7 +6,7 @@ using Syntax;
 namespace Bind;
 
 // Where a type is written. Tuples and functions can not stand everywhere.
-enum TypeUse { Field, Case, Parameter, Result, Local, Argument, Qualifier }
+enum TypeUse { Field, Case, Parameter, Operand, Result, Local, Argument, Qualifier }
 
 // Types as they are written, turned into numbers.
 class TypeReader
@@ -80,7 +80,7 @@ class TypeReader
 
     TypeId ReadFunc(Place at, List<TypeSyntax> arguments, TypeUse use)
     {
-        if (use != TypeUse.Parameter) return Wrong(at, "a Func stands only as the type of a parameter; keep data instead, or an object with an interface");
+        if (use != TypeUse.Parameter) return Wrong(at, "a Func stands only as the type of a parameter of a method; keep data instead, or an object with an interface");
         if (arguments.Count == 0) return Wrong(at, "a Func names at least the type of its result");
         if (arguments.Count > 5) return Wrong(at, "a Func takes at most 4 values");
         var types = arguments.Select(argument => Read(argument, TypeUse.Argument));

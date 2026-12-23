@@ -120,7 +120,7 @@ static class Program
             }
         // A part of the edits of one file is one test, so that a long file does not hold up the others.
         foreach (var file in accept.Where(file => file.NameIn(tests).StartsWith("accept/parse-")))
-            foreach (var edits in Edits.Of(file).Chunk(100)) all.Add(($"edits of {file.NameIn(tests)}", name => Array.ForEach(edits, edit => Edited(name, file, edit))));
+            foreach (var edits in Edits.Of(file).Concat(Edits.InParentheses(file)).Chunk(100)) all.Add(($"edits of {file.NameIn(tests)}", name => Array.ForEach(edits, edit => Edited(name, file, edit))));
         var tcsOfEdits = new Tcs(library, goesOn: true);
         foreach (var some in small.Chunk(10))
             all.Add(($"edits of {some[0].Name} and on", name =>
@@ -131,7 +131,7 @@ static class Program
                     {
                         var exchanged = Edits.Exchanges(files[i], files).Where((_, n) => n % every == 0);
                         var misnamed = Edits.Misnamed(files[i]).Where((_, n) => n % (every * Rare) == 0);
-                        foreach (var edit in Edits.Of(files[i]).Concat(exchanged).Concat(misnamed)) Changed(title, files, i, edit, tcsOfEdits, csharp.Value, grammar);
+                        foreach (var edit in Edits.Of(files[i]).Concat(Edits.InParentheses(files[i])).Concat(exchanged).Concat(misnamed)) Changed(title, files, i, edit, tcsOfEdits, csharp.Value, grammar);
                     }
                     // tcs asks the engine for its IGame by name.
                     if (files.Any(file => file.Path == "lub.ref.cs")) continue;

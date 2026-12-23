@@ -162,7 +162,7 @@ static class Assignments
     static Assignable? ReadMember(BodyReader body, Place at, MemberSyntax syntax)
     {
         var name = syntax.Name;
-        var owner = Lookup.ReadOwner(body, syntax.Of);
+        var owner = Lookup.ReadOwner(body, at.Start, syntax.Of);
         if (name.Text == "" || owner is Operand failed && failed.Form is Failed) return null;
         if (owner is EnumOwner) return Wrong(body, name.At, Lookup.OnlyValues);
         Typed? value = owner is Operand read ? Conversions.Settle(body, read) : null;

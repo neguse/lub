@@ -497,16 +497,9 @@ class DeclarationReader
         type.Content = new EnumContent(names);
     }
 
-    // The number behind a name of an enum, only in the library: a literal, with a minus or without.
-    static int? NumberOf(Reading reading, ExpressionSyntax syntax)
+    static int? NumberOf(Reading reading, WrittenNumber syntax)
     {
-        var number = syntax.Form switch
-        {
-            NumberSyntax x => Literals.Read(x.Text, false),
-            UnarySyntax x => x.Operator == UnaryOperator.Minus && x.Of.Form is NumberSyntax of ? Literals.Read(of.Text, true) : null,
-            _ => null,
-        };
-        if (number is { } known && known is int fits) return fits;
+        if (Literals.Read(syntax.Text, syntax.IsNegative) is { } known && known is int fits) return fits;
         reading.Wrong(syntax.At, "the number of a name is a whole number of the kind int");
         return null;
     }
@@ -597,7 +590,7 @@ class DeclarationReader
             var own = parameter.Name;
             if (parameters.Any(other => other.Name == own.Text)) reading.Wrong(own.At, $"there are two parameters {own.Text}");
             if (variables.Any(variable => Table.Show(variable) == own.Text)) reading.Wrong(own.At, $"{own.Text} is a type parameter");
-            var read = reader.Read(parameter.Type, TypeUse.Parameter);
+            var read = reader.Read(parameter.Type, syntax.Kind == MethodKind.Operator ? TypeUse.Operand : TypeUse.Parameter);
             if (i == method.Defaults.Count) method.Defaults.Add(null);
             ValueNumber? number = null;
             if (parameter.Default is { } value)

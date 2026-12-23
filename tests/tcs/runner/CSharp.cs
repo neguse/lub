@@ -39,6 +39,11 @@ sealed class CSharp
 
     public static SyntaxTree Read(string text, string path = "") => CSharpSyntaxTree.ParseText(text, ParseOptions, path, Encoding.UTF8);
 
+    // Where the expressions of the text stand, in bytes.
+    public static IEnumerable<Span> ExpressionsIn(string text) =>
+        Read(text).GetRoot().DescendantNodes().OfType<ExpressionSyntax>().Select(node => node.Span).Distinct()
+            .Select(at => new Span(Encoding.UTF8.GetByteCount(text.AsSpan(0, at.Start)), Encoding.UTF8.GetByteCount(text.AsSpan(0, at.End))));
+
     public static string? FirstSyntaxError(SyntaxTree tree) =>
         tree.GetDiagnostics().FirstOrDefault(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error) is { } error ? Show(error) : null;
 

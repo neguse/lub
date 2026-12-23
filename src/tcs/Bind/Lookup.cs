@@ -52,11 +52,14 @@ static class Lookup
 
     // ---- What stands in front of a point
 
-    public static Owner ReadOwner(BodyReader body, ExpressionSyntax syntax)
+    // The whole, with the point, begins at `start`. When that is in front of the name, the name stands in ( ), where C# takes no type.
+    public static Owner ReadOwner(BodyReader body, int start, ExpressionSyntax syntax)
     {
         if (syntax.Form is not NameSyntax name) return Expressions.Read(body, syntax);
+        var isBare = syntax.At.Start == start;
         if (name.TypeArguments.Count == 0 && body.TypeOfLocal(name.Name) is { } type)
-            return IsNamed(body, type, name.Name) ? new EitherOwner(type, syntax) : Expressions.ReadHanded(body, syntax);
+            return isBare && IsNamed(body, type, name.Name) ? new EitherOwner(type, syntax) : Expressions.ReadHanded(body, syntax);
+        if (!isBare) return Expressions.Read(body, syntax);
         if (name.TypeArguments.Count == 0 && TypeReader.PlainNamed(name.Name) is { } plain) return new TypeOwner(plain);
         if (name.Name == Known.Enum && name.TypeArguments.Count == 0 && OwnMember(body, name.Name) == null)
         {
@@ -151,7 +154,7 @@ static class Lookup
     public static Operand ReadOf(BodyReader body, Place at, MemberSyntax syntax)
     {
         var name = syntax.Name;
-        var owner = ReadOwner(body, syntax.Of);
+        var owner = ReadOwner(body, at.Start, syntax.Of);
         if (name.Text == "" || owner is Operand failed && failed.Form is Failed) return Operands.Fail(at);
         if (syntax.TypeArguments.Count > 0) throw new Exception("a value with type arguments that nobody reads");
         switch (owner)

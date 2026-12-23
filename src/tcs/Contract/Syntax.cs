@@ -42,7 +42,8 @@ record struct InterfaceDeclaration(Heading Heading, List<Signature> Methods);
 record struct Heading(Name Name, bool IsInternal, bool IsForInitial, List<TypeParameter> Parameters, string Doc);
 record struct TypeParameter(Name Name, Constraint Constraint);
 enum Constraint { None, Class, Struct } // where T : class, only in a library file
-record struct EnumMember(Name Name, ExpressionSyntax? Number, string Doc); // a Number only in a library file
+record struct EnumMember(Name Name, WrittenNumber? Number, string Doc); // a Number only in a library file
+record struct WrittenNumber(Place At, string Text, bool IsNegative); // the digits as written, and whether a minus stands in front
 
 // Without an Initial value the field is `required`; all others have one. The fields of a value and a union are Const or StaticReadonly.
 // At: the whole member, from its first word to its last sign. Members with the same bytes there have the same syntax but for the places.

@@ -93,7 +93,7 @@ class Bodies
                 if (result == Types.None)
                 {
                     if (value.Form is InvocationSyntax) return Statements.ReadCall(body, value.At, value, "write the method with { } and _ = in front of the call");
-                    body.Wrong(value.At, "a method that gives nothing has a call behind its =>");
+                    body.Wrong(value.At, "a method that gives nothing has a call behind its =>, without ( ) around it");
                     return [];
                 }
                 return [Writer.Make(value.At, new Return(Expressions.ReadAs(body, value, result)))];

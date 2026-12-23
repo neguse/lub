@@ -40,6 +40,13 @@ static class Edits
         }
     }
 
+    // Each value put into ( ), and each name that C# reads as one: that of a type in front of a point too.
+    public static IEnumerable<Edit> InParentheses(SourceText file)
+    {
+        var bytes = Encoding.UTF8.GetBytes(file.Text);
+        foreach (var at in CSharp.ExpressionsIn(file.Text)) yield return new("in ( )", at, [(byte)'(', .. bytes.AsSpan(at.Start..at.End), (byte)')']);
+    }
+
     static readonly string[] Values = ["true", "false", "null", "this", "0", "1", "-1", "2147483648", "0x10", "1.5f", "1.5", "'a'", "\"a\"", "[]", "(1, 2)"];
 
     // Words that stand where another one of them can stand.

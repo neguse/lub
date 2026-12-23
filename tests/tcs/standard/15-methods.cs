@@ -148,6 +148,8 @@ class Bat
     void Bite() => Hurt();
     int Kind() => throw new Exception("a bat has no kind");
 }
+//---- 15.6.11: an arrow in front of a call in ( )
+class Bat { static int count = 0; static void Hurt() { count++; } static void Bite() => (Hurt()); } //! without ( ) around it
 //---- 15.6.11: an arrow in front of an assignment
 class Player { int hp = 3; void Hurt() => hp -= 1; } //! ;
 //---- 15.6.11: a method that gives back a value and does not

@@ -23,3 +23,13 @@ enum Channel
 namespace Sound;
 
 enum Way { Left = 0xFF, Right = -1 }
+//---- 20.4: numbers in ( ) and with another kind
+namespace Sound;
+
+enum Way
+{
+    Left = (1), //! a whole number of the kind int
+    Right = -(2), //! a whole number of the kind int
+    Up = 'a', //! a whole number of the kind int
+    Down = 2.0, //! a whole number of the kind int
+}

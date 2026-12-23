@@ -341,18 +341,27 @@ static class DeclarationParser
             var doc = tokens.Doc();
             RefuseAttributes(tokens);
             var member = tokens.NewName("a name");
-            var equal = tokens.Now();
-            ExpressionSyntax? number = null;
-            if (tokens.Take(TokenKind.Equal))
-            {
-                if (!tokens.IsLibrary) tokens.Refuse(tokens.Of(equal), "the names of an enum have no numbers");
-                number = ExpressionParser.ReadExpression(tokens);
-            }
-            members.Add(new EnumMember(member, number, doc));
+            members.Add(new EnumMember(member, ReadNumber(tokens), doc));
             if (!tokens.Take(TokenKind.Comma)) break;
         }
         tokens.Expect(TokenKind.CloseBrace);
         return new EnumDeclaration(Head(front, name, []), members);
+    }
+
+    // ('=' '-'? integer)?
+    static WrittenNumber? ReadNumber(Tokens tokens)
+    {
+        var equal = tokens.Now();
+        if (!tokens.Take(TokenKind.Equal)) return null;
+        var start = tokens.Position();
+        var isNegative = tokens.Is(TokenKind.Minus);
+        var digits = isNegative ? 1 : 0;
+        var text = tokens.TextAhead(digits);
+        var isNumber = tokens.Ahead(digits) == TokenKind.IntegerLiteral && (tokens.Ahead(digits + 1) == TokenKind.Comma || tokens.Ahead(digits + 1) == TokenKind.CloseBrace);
+        var whole = ExpressionParser.ReadExpression(tokens);
+        if (!tokens.IsLibrary) tokens.Refuse(tokens.Of(equal), "the names of an enum have no numbers");
+        else if (!isNumber) tokens.Refuse(whole.At, "the number of a name is a whole number of the kind int");
+        return isNumber ? new WrittenNumber(tokens.Since(start), text, isNegative) : null;
     }
 
     // 'interface' name type_parameters? '{' signature* '}'
@@ -410,7 +419,7 @@ static class DeclarationParser
         if (tokens.Is(TokenKind.OpenBrace) || tokens.Is(TokenKind.Arrow))
         {
             tokens.Refuse(name.At, "a method of an interface has no body");
-            _ = ReadBody(tokens);
+            _ = ReadBody(tokens, false);
         }
         else tokens.EndStatement();
         return signature;
@@ -503,7 +512,7 @@ static class DeclarationParser
         }
         tokens.Refuse(tokens.Of(name), NoResult);
         tokens.SkipBrackets();
-        _ = ReadBody(tokens);
+        _ = ReadBody(tokens, false);
     }
 
     static void RefuseProperty(Tokens tokens, Name name)
@@ -565,11 +574,11 @@ static class DeclarationParser
         if (isExtension && !(front.IsStatic && holder.Kind == HolderKind.StaticClass)) tokens.Refuse(name.At, "a method with this in front of its first parameter is static and stands in a static class");
         var signature = ReadMethodHead(tokens, front.IsForInitial, front.Doc, result, name, isExtension);
         var kind = isExtension ? MethodKind.Extension : front.IsStatic ? MethodKind.Static : MethodKind.Instance;
-        var body = ReadMethodBody(tokens, front, name);
+        var body = ReadMethodBody(tokens, front, name, result == null);
         return new MethodDeclaration(tokens.Since(start), signature, front.Access, kind, body);
     }
 
-    static Body ReadMethodBody(Tokens tokens, Front front, Name name)
+    static Body ReadMethodBody(Tokens tokens, Front front, Name name, bool givesNothing)
     {
         if (front.IsPartial && front.Access == Access.Private) tokens.Refuse(name.At, "a partial method is public or internal");
         if (tokens.Take(TokenKind.Semicolon))
@@ -578,15 +587,18 @@ static class DeclarationParser
             return new NoBody();
         }
         if (front.IsPartial && (tokens.Is(TokenKind.OpenBrace) || tokens.Is(TokenKind.Arrow))) tokens.Refuse(name.At, "a partial method has its body in C; here it ends with ;");
-        return ReadBody(tokens);
+        return ReadBody(tokens, givesNothing);
     }
 
     // block | '=>' outcome ';'
-    static Body ReadBody(Tokens tokens)
+    static Body ReadBody(Tokens tokens, bool givesNothing)
     {
         if (!tokens.Is(TokenKind.Arrow)) return StatementParser.ReadBlock(tokens);
         _ = tokens.Next();
+        var start = tokens.Position();
         var value = ExpressionParser.ReadOutcome(tokens);
+        if (givesNothing && value is ExpressionSyntax call && call.Form is InvocationSyntax && tokens.IsParenthesized(start, call.At))
+            tokens.Refuse(call.At, "a method that gives nothing has a call behind its =>, without ( ) around it");
         tokens.EndStatement();
         return new ArrowBody(value);
     }
@@ -661,7 +673,7 @@ static class DeclarationParser
         if (parameters.Count != 2 && !(parameters.Count == 1 && text == "-"))
             tokens.Refuse(tokens.Since(open), "an operator has two parameters; only - can stand in front of one");
         var signature = new Signature(name, [], parameters, result, front.IsForInitial, front.Doc);
-        var body = ReadBody(tokens);
+        var body = ReadBody(tokens, false);
         return new MethodDeclaration(tokens.Since(start), signature, front.Access, MethodKind.Operator, body);
     }
 

@@ -73,7 +73,9 @@ sealed class TcsOutline
                 Heading("enum", x.Heading, () => Each(x.Members, member => Node($"member {member.Name.Text}", member.Name.At, () =>
                 {
                     Doc(member.Doc);
-                    if (member.Number is { } number) Expression(number);
+                    if (member.Number is not { } number) return;
+                    var digits = new ExpressionSyntax(number.At with { Start = number.At.End - number.Text.Length }, new NumberSyntax(number.Text));
+                    Expression(number.IsNegative ? new ExpressionSyntax(number.At, new UnarySyntax(UnaryOperator.Minus, digits)) : digits);
                 })), [], []);
                 break;
             case InterfaceDeclaration x:

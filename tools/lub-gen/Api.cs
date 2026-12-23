@@ -183,10 +183,9 @@ sealed class Reader(Api api)
         _ => throw new Mistake("this type can not be a case"),
     };
 
-    static int Number(ExpressionSyntax expression) => expression.Form switch
+    static int Number(WrittenNumber number)
     {
-        NumberSyntax x => x.Text.StartsWith("0x") ? Convert.ToInt32(x.Text, 16) : int.Parse(x.Text),
-        UnarySyntax { Operator: UnaryOperator.Minus } x => -Number(x.Of),
-        _ => throw new Mistake("the number of a name in an enum is written as a number"),
-    };
+        var digits = number.Text.StartsWith("0x") ? Convert.ToInt32(number.Text, 16) : int.Parse(number.Text);
+        return number.IsNegative ? -digits : digits;
+    }
 }
