@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -166,6 +167,7 @@ public static class Files
 
     /// <summary>A save made of two writes (the file is emptied or put aside, then its text is written, as most editors and File.WriteAllText do)
     /// reloads as the saved text every time: lub says nothing of the empty file, or of none, that it could find between the two.
+    /// Only when nothing changes for 100 ms (SETTLED_MS in src/live.c) it says what is wrong, and a busy machine can take that long between the two writes.
     /// The saves come at random moments, so that they do not line up with the moments lub looks at the file.</summary>
     private static async Task TwoWrites(Run run)
     {
@@ -186,6 +188,7 @@ public static class Files
                 // It looks at the files only while it does a command
                 var waiting = lub.Must("""{"cmd":"wait","for":"reload","timeout":120}""", TimeSpan.FromMinutes(3));
                 await Task.Delay(random.Next(120));
+                var began = Stopwatch.StartNew();
                 if (way == "emptied")
                 {
                     using var file = new FileStream(source, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
@@ -200,8 +203,11 @@ public static class Files
                     await Task.Delay(30);
                     File.WriteAllText(source, text);
                 }
+                var took = began.ElapsedMilliseconds;
                 var reload = await waiting;
-                run.Check(reload["reload"]?.GetValue<string>() == "applied", $"save {save} ({way}) did not reload as its text: " + reload.ToJsonString());
+                if (took >= 100 && reload["reload"]?.GetValue<string>() == "failed")
+                    reload = await lub.Must("""{"cmd":"wait","for":"reload","timeout":120}""", TimeSpan.FromMinutes(3));
+                run.Check(reload["reload"]?.GetValue<string>() == "applied", $"save {save} ({way}, in {took} ms) did not reload as its text: " + reload.ToJsonString());
                 await lub.Must("""{"cmd":"run","frames":1}""");
             }
             await Quit(run, lub);
