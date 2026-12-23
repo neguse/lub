@@ -196,7 +196,7 @@ cc -shared -fPIC -I <lub>/include -I <lub>/src/tcs-runtime ext.c -o Ext.so
 
 ゲームが動いている間に、同じ名前で作り直してもよい。次に `.cs` を保存すると、lub は作り直した方を読み込む。C の static な変数は、始めの値に戻る。Windows では、読み込まれている DLL に linker が書けないので、lub を止めてから作り直す。
 
-C++ を `g++` で作るときは、`-fno-gnu-unique` を付ける。付けないと、作り直したライブラリも、inline 関数や template の中の static には前のライブラリのメモリを使うので、その型を大きくすると落ちる。
+Linux の `g++` で C++ を作るときは、`-fno-gnu-unique` を付ける。付けないと、作り直したライブラリも、inline 関数や template の中の static には前のライブラリのメモリを使うので、その型を大きくすると落ちる。
 
 値がメモリにどう並ぶかと、C から文字列や `List` を作る関数は、`src/tcs-runtime/tcs.h` の始めにある。この関数を使うゲームは、`dotnet run` では動かない。
 
