@@ -8,6 +8,8 @@
 typedef struct Externals {
   TcsExternal *items;
   int32_t count;
+  const struct Library **libraries; // those beside a X.ref.cs
+  int32_t library_count;
 } Externals;
 
 // For every program from now on: the functions of an extension that is linked
@@ -24,4 +26,7 @@ void externals_begin(Externals *externals);
 // The library beside a X.ref.cs, when there is one. One that was built again
 // since it was loaded is loaded anew.
 void externals_add_beside(Externals *externals, const char *reference);
+// Whether there is another library beside a X.ref.cs than the one that was
+// added.
+bool externals_is_old(const Externals *externals, const char *reference);
 void externals_free(Externals *externals);

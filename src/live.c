@@ -151,21 +151,41 @@ static void begin_anew(Live *live) {
   live->compiler = compiler_new();
 }
 
+// The next X.ref.cs of the game, from the source at on. NULL after the last.
+static const char *next_reference(const Live *live, int32_t *at) {
+  int32_t count;
+  const SourceText *sources = project_sources(live->project, &count);
+  while (*at < count) {
+    int32_t i = (*at)++;
+    const char *file = project_file(live->project, i);
+    size_t size = file ? strlen(file) : 0;
+    if (!sources[i].is_library && sources[i].text && size > 7 &&
+        strcmp(file + size - 7, ".ref.cs") == 0)
+      return file;
+  }
+  return NULL;
+}
+
+// The first X.ref.cs whose C was built since the program was loaded. NULL when
+// there is none. After a patch that program would go on with the C from before,
+// which may take something else than the X.ref.cs says now.
+static const char *find_new_c(const Live *live) {
+  const char *file;
+  for (int32_t at = 0; (file = next_reference(live, &at));)
+    if (externals_is_old(&live->externals, file))
+      return file;
+  return NULL;
+}
+
 // The first program, or the next one after a patch.
 static TcsProgram *next_program(Live *live, const Build *build, char **why) {
   if (live->newest)
     return tcs_vm_patch(live->newest->tcs, build->bytes, build->size, why);
   externals_free(&live->externals);
   externals_begin(&live->externals);
-  int32_t count;
-  const SourceText *sources = project_sources(live->project, &count);
-  for (int32_t i = 0; i < count; i++) {
-    const char *file = project_file(live->project, i);
-    size_t size = file ? strlen(file) : 0;
-    if (!sources[i].is_library && sources[i].text && size > 7 &&
-        strcmp(file + size - 7, ".ref.cs") == 0)
-      externals_add_beside(&live->externals, file);
-  }
+  const char *file;
+  for (int32_t at = 0; (file = next_reference(live, &at));)
+    externals_add_beside(&live->externals, file);
   return tcs_vm_load(build->bytes, build->size, live->externals.items,
                      live->externals.count, why);
 }
@@ -188,21 +208,30 @@ static bool look(Live *live, ProjectChange *change) {
 
 // Builds what has changed. NULL when there are errors, which are kept then.
 static Program *build(Live *live) {
-  bool is_new = compiler_is_new(live->compiler), was_broken = live->is_broken;
+  bool was_broken = live->is_broken;
   ProjectChange change;
   if (!look(live, &change))
     return NULL;
   if (!change.count)
     return was_broken ? live->newest : NULL;
   name_changed(live, &change);
+  const char *of = live->newest ? find_new_c(live) : NULL;
+  if (of) {
+    SDL_Log("lub: compiling the whole project again, because the library of %s "
+            "is new",
+            of);
+    begin_anew(live);
+    if (!look(live, &change))
+      return NULL;
+  }
+  bool is_new = compiler_is_new(live->compiler);
   Build made = compiler_build(live->compiler, change.files, change.count);
   char *why = NULL;
   TcsProgram *tcs = made.bytes ? next_program(live, &made, &why) : NULL;
   bool has_stopped = compiler_is_new(live->compiler);
   if (!is_new && !tcs && (made.bytes || has_stopped)) {
-    // The change may need C that was not there when the program was loaded. Or
-    // tcs has a bug in what it has kept from before. The log says why, because
-    // this is slower than a patch
+    // The change needs C that is not there, or tcs has a bug in what it has
+    // kept from before. The log says why, because this is slower than a patch
     SDL_Log("lub: compiling the whole project again, because %s%s",
             has_stopped ? ""
                         : "the program that runs can not take the change: ",

@@ -1,7 +1,7 @@
 // A change that needs C which was not there makes lub compile the whole project again. What is wrong then is said, and mended it goes on:
 //   - The library beside the .ref.cs is none that lub can load, until a right one has its place
 //   - The .csproj gets a mistake in the middle of it, until it is without one again
-//   - The library that has been loaded is built again with one more function: the new one is loaded, and all that is called is in it
+//   - The library that has been loaded is built again, with one more function, and then with other arguments for one that it had: the new one is loaded, and all that is called is in it
 using Lub;
 
 class Game : IGame
@@ -67,13 +67,20 @@ class Game : IGame
             Save("Child.cs", text.Replace("=> x", "=> More.Thrice(x) + More.Twice(x) == x * 3 + 20 ? x + 4 : throw new Exception(\"a function of the library from before\")"));
             Next();
         }
-        else if (stage == 5 && bad != "")
+        else if (stage == 5 && status.Reloads == 3 && went)
         {
-            End($"FAIL a library that was built again: {bad}");
+            Files.Move("test/game/Last.so", "test/child/More.so");
+            Save("More.ref.cs", "static partial class More { public static partial int Twice(string text); }\n");
+            Save("Child.cs", text.Replace("=> x", "=> More.Twice(\"four\") == 8 ? x + 5 : throw new Exception(\"a function of the library from before\")"));
+            Next();
         }
-        else if (stage == 5 && status.Reloads == 3)
+        else if (stage == 6 && status.Reloads == 4 && went)
         {
-            End(went ? "PASS" : "FAIL a library that was built again: a function of the one before was called");
+            End("PASS");
+        }
+        else if (stage >= 5 && (bad != "" || !went))
+        {
+            End($"FAIL a library that was built again, after stage {stage}: {bad}");
         }
     }
 

@@ -84,24 +84,30 @@ static Library *remember(const Library *before, const char *path,
   return library;
 }
 
+static bool is_of(const Library *library, const char *path,
+                  const FileStat *file) {
+  return strcmp(library->path, path) == 0 &&
+         library->file.version == file->version &&
+         library->file.size == file->size;
+}
+
+// One without functions after a line that says why. NULL: out of memory.
 static const Library *library_of(const char *path, const FileStat *file) {
   Library *before = libraries;
   while (before && strcmp(before->path, path) != 0)
     before = before->next;
-  bool is_known = before && before->file.version == file->version &&
-                  before->file.size == file->size;
+  bool is_known = before && is_of(before, path, file);
   if (is_known && before->items)
     return before;
   Library *library = is_known ? before : remember(before, path, file);
   if (!library)
     return NULL;
   library->items = load(library->name, &library->count);
-  if (library != before && before && library->items &&
-      library->items == before->items)
+  if (library->items && before && !is_known && library->items == before->items)
     SDL_Log("lub: %s was built again, but the one from before stays loaded "
             "until lub starts again",
             path);
-  return library->items ? library : NULL;
+  return library;
 }
 
 void extension_link(const TcsExternal *items, int32_t count) {
@@ -117,12 +123,13 @@ bool extension_link_library(const char *path) {
 }
 
 void externals_begin(Externals *externals) {
-  externals->count = 0;
+  externals->count = externals->library_count = 0;
   add(externals, lub_externals, lub_externals_count);
   add(externals, linked.items, linked.count);
 }
 
-void externals_add_beside(Externals *externals, const char *reference) {
+static bool find_beside(const char *reference, char path[FILES_PATH_MAX],
+                        FileStat *file) {
 #if defined(_WIN32)
   static const char end[] = ".dll";
 #elif defined(__APPLE__)
@@ -135,17 +142,41 @@ void externals_add_beside(Externals *externals, const char *reference) {
   const char *name = slash ? slash + 1 : reference;
   int name_size = (int)(strlen(name) - strlen(".ref.cs"));
   for (size_t i = 0; i < sizeof fronts / sizeof fronts[0]; i++) {
-    char path[FILES_PATH_MAX];
-    FileStat stat;
-    SDL_snprintf(path, sizeof path, "%.*s%s%.*s%s", (int)(name - reference),
+    SDL_snprintf(path, FILES_PATH_MAX, "%.*s%s%.*s%s", (int)(name - reference),
                  reference, fronts[i], name_size, name, end);
-    if (!files_stat(NULL, path, &stat) || stat.kind != FILE_REGULAR)
-      continue;
-    const Library *library = library_of(path, &stat);
-    if (library)
-      add(externals, library->items, library->count);
-    return;
+    if (files_stat(NULL, path, file) && file->kind == FILE_REGULAR)
+      return true;
   }
+  return false;
+}
+
+void externals_add_beside(Externals *externals, const char *reference) {
+  char path[FILES_PATH_MAX];
+  FileStat file;
+  const Library *library =
+      find_beside(reference, path, &file) ? library_of(path, &file) : NULL;
+  const Library **more =
+      library ? (const Library **)realloc(
+                    externals->libraries,
+                    sizeof(Library *) * (size_t)(externals->library_count + 1))
+              : NULL;
+  if (!more)
+    return;
+  externals->libraries = more;
+  more[externals->library_count++] = library;
+  if (library->items)
+    add(externals, library->items, library->count);
+}
+
+bool externals_is_old(const Externals *externals, const char *reference) {
+  char path[FILES_PATH_MAX];
+  FileStat file;
+  if (!find_beside(reference, path, &file))
+    return false;
+  for (int32_t i = 0; i < externals->library_count; i++)
+    if (is_of(externals->libraries[i], path, &file))
+      return false;
+  return true;
 }
 
 void extension_link_beside(const char *reference) {
@@ -154,5 +185,6 @@ void extension_link_beside(const char *reference) {
 
 void externals_free(Externals *externals) {
   free(externals->items);
+  free(externals->libraries);
   *externals = (Externals){0};
 }
