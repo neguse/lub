@@ -23,20 +23,20 @@ LubStatus lubx_vorbis_decode(LubContext *ctx, const LubByteSource *file,
   int ch = info.channels;
   // The length is known from the granule of the last page. A stream where it is
   // unknown (corrupt) is treated as unreadable.
-  size_t frames = stb_vorbis_stream_length_in_samples(v);
-  size_t size = frames * (size_t)ch * sizeof(float);
+  uint64_t frames = stb_vorbis_stream_length_in_samples(v);
+  uint64_t size = frames * (uint64_t)ch * sizeof(float);
   if (size > INT32_MAX)
     frames = 0;
   float *samples = NULL;
   if (frames) {
-    samples = (float *)lub_api_frame_memory(app, size);
-    frames = (size_t)stb_vorbis_get_samples_float_interleaved(
-        v, ch, samples, (int)(frames * (size_t)ch));
+    samples = (float *)lub_api_frame_memory(app, (size_t)size);
+    frames = (uint64_t)stb_vorbis_get_samples_float_interleaved(
+        v, ch, samples, (int)(size / sizeof(float)));
   }
   stb_vorbis_close(v);
   if (!frames)
     return LUB_NONE;
-  size = frames * (size_t)ch * sizeof(float);
+  size = frames * (uint64_t)ch * sizeof(float);
   *out = (LubDecodedAudio){lub_api_bytes(app, samples, (int32_t)size), ch,
                            (int32_t)info.sample_rate};
   return LUB_OK;

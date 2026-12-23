@@ -2,6 +2,7 @@
 // test_vorbis_decode.ogg is 22050Hz stereo, 0.2 seconds (4410 frames); the left is a 440Hz sine wave with amplitude 0.5 and the right is silent.
 // Checks the channel count, rate, and frame count of the returned PCM, and the RMS of left and right (the RMS of the sine wave is 0.5 / sqrt(2)).
 // For bytes that are not ogg, Decode is null.
+// test_vorbis_length.ogg is the same file, but its last page tells a length of 0x20000001 frames, which needs 4 GiB and 8 bytes: Decode is null.
 using Lub;
 using Lubx;
 
@@ -9,6 +10,7 @@ class TestVorbis : IGame
 {
     const string oggPath = "data/test_vorbis_decode.ogg";
     const string notOggPath = "data/test_audio_decode.wav";
+    const string lengthPath = "data/test_vorbis_length.ogg";
 
     // Assembles a little endian f32 from its bits
     static float F32(Bytes bytes, int index)
@@ -31,7 +33,8 @@ class TestVorbis : IGame
         if (Check.Over()) return;
         var oggOrNull = Io.LoadBytes(oggPath).Data;
         var notOggOrNull = Io.LoadBytes(notOggPath).Data;
-        if (oggOrNull is not { } ogg || notOggOrNull is not { } notOgg)
+        var lengthOrNull = Io.LoadBytes(lengthPath).Data;
+        if (oggOrNull is not { } ogg || notOggOrNull is not { } notOgg || lengthOrNull is not { } length)
             return;
 
         if (Vorbis.Decode(ogg) is not { } d)
@@ -57,6 +60,7 @@ class TestVorbis : IGame
         Check.That(rightRms < 0.01f, $"right must be silent, got RMS {rightRms}");
 
         Check.That(Vorbis.Decode(notOgg) == null, "a wav must not decode as ogg");
+        Check.That(Vorbis.Decode(length) == null, "an ogg with an impossible length must not decode");
 
         Check.That(Assets.Ogg("vorbis-test", oggPath) != null, "Assets.Ogg did not declare a snd");
         Check.Pass();
