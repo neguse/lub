@@ -20,7 +20,7 @@ static class Habits
     const string Read = "write s.ToIntOrNull(), s.ToFloatOrNull() and so on";
     const string Low = "write s.ToLowerAscii()";
     const string High = "write s.ToUpperAscii()";
-    const string Spaces = "write Lists.Repeat(\" \", n).Join(\"\") for the spaces";
+    const string Spaces = "write Lists.Repeat(\" \", Math.Max(0, n - s.Chars().Count)).Join(\"\") for the spaces";
 
     // With ( ) behind it, what is said when a call gives no value for a parameter that has to have one.
     public static readonly Dictionary<string, string> Ways = [

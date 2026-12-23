@@ -6,6 +6,7 @@ using TinyInside;
 static partial class Lists
 {
     /// 同じものを `count` 個並べたもの。
+    /// オブジェクトなら、どれも同じ 1 つを指す。
     /// 負の `count` は bug である。
     [Initial]
     public static List<T> Repeat<T>(T item, int count)
@@ -112,7 +113,7 @@ static partial class Lists
 
     /// `number` の合計。
     /// 空の並びなら 0。
-    /// 先頭から足し、途中で 1 度でも `int` か `long` に入らなくなれば bug である。
+    /// 0 から始めて先頭から足し、途中で 1 度でも `int` か `long` に入らなくなれば bug である。
     /// `float` は `double` で足し、最後に 1 度だけ丸める。
     public static int Sum<T>(this List<T> list, Func<T, int> number)
     {

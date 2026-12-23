@@ -10,6 +10,7 @@ partial class Grid<T>
     List<T> cells = [];
 
     /// 全部のマスが `fill` の盤を作る。
+    /// オブジェクトなら、どのマスも同じ 1 つを指す。
     /// 負の大きさと、マスの数が `int` に入らない大きさは bug である。
     [Initial]
     public static Grid<T> Make(int width, int height, T fill)
