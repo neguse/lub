@@ -97,6 +97,16 @@ class TestGltfDamaged : IGame
             new Change(normals, """{"componentType": 5126, "count": 3,"""),
             new Change(indices, """{"componentType": 5123, "count": 3,"""),
         ], "compressed"),
+        new GltfCase("compressed normals and indices, and positions that are not", [
+            new Change(mesh, """[{"primitives": [{"extensions": {"KHR_draco_mesh_compression": {"bufferView": 0, "attributes": {"NORMAL": 0}}}, """),
+            new Change(normals, """{"componentType": 5126, "count": 3,"""),
+            new Change(indices, """{"componentType": 5123, "count": 3,"""),
+        ], "compressed"),
+        new GltfCase("indices that are compressed in another way", [
+            new Change("""CBB"}],""", """CBB"}, {"byteLength": 6}],"""),
+            new Change("""{"buffer": 0, "byteOffset": 72, "byteLength": 6}""",
+                """{"buffer": 1, "byteLength": 6, "extensions": {"EXT_meshopt_compression": {"buffer": 0, "byteLength": 6, "byteStride": 2, "count": 3, "mode": "INDICES"}}}"""),
+        ], "compressed"),
         new GltfCase("vertices that are compressed in another way", [
             new Change("""uri": "data:""", """name": "data:"""),
             new Change(firstView, """{"buffer": 0, "byteOffset": 0, "byteLength": 36, "extensions": {"EXT_meshopt_compression": {"buffer": 0, "byteLength": 36, "byteStride": 12, "count": 3, "mode": "ATTRIBUTES"}}}"""),

@@ -202,7 +202,7 @@ static bool is_damaged(const char *what, const char *path, char *err,
   return false;
 }
 
-// Whether the vertices are not in the file as they are.
+// Whether the values are not in the file as they are.
 static bool is_compressed(const cgltf_primitive *prim,
                           const cgltf_accessor *acc) {
   const cgltf_buffer_view *view = acc->buffer_view;
@@ -256,7 +256,11 @@ static bool load_primitive(GltfPrimitive *out, const cgltf_primitive *prim,
              path);
     return false;
   }
-  if (is_compressed(prim, positions)) {
+  bool has_packed = indices && is_compressed(prim, indices);
+  for (int k = 0; k < READS; ++k)
+    has_packed =
+        has_packed || (reads[k].acc && is_compressed(prim, reads[k].acc));
+  if (has_packed) {
     snprintf(err, err_size, "load_gltf: compressed vertices in %s", path);
     return false;
   }
