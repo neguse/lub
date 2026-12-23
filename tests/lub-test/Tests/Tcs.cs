@@ -20,6 +20,7 @@ public static class Tcs
         if (!site.Linux) yield break;
         // Always the same programs. Others are for whoever works on tcs
         yield return One("random", "tests/tcs/random/random.sh", arguments: ["--count", "100", "--ways", "vm,gcc-O0", "--in-c", "5"]);
+        yield return One("grow", "tests/tcs/grow.sh");
         yield return One("library", "scripts/tcs-lib-test.sh");
         yield return One("runtime", "tests/tcs/c/c.sh");
         yield return One("reload", "tests/tcs/vm/reload.sh");

@@ -109,7 +109,8 @@ static class Registers
             foreach (var to in instructions[i] is JumpIfOp ? next.Take(1) : next)
             {
                 if (!jumps.ContainsKey(to)) jumps[to] = [];
-                if (!jumps[to].Contains(i)) jumps[to].Add(i);
+                var from = jumps[to];
+                if (from.Count == 0 || from[from.Count - 1] != i) from.Add(i);
             }
         }
         return jumps;

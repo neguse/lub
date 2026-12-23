@@ -288,7 +288,7 @@ static class Expressions
         body.Here = isRight ? behind : before;
         if (!isRight) return Operands.Fail(at);
         if (body.Purpose != Purpose.Run) return body.Fail(at, "an initial value has no switch");
-        _ = Patterns.AskCovering(body, at, fits, syntax.Arms.Select(arm => arm.Pattern.At), subject.Type, "_");
+        Patterns.AskCovering(body, at, fits, syntax.Arms.Select(arm => arm.Pattern.At), subject.Type, "_");
         if (branches.All(branch => branch is StopBranch)) return body.Fail(at, "no arm gives a value; write throw as a statement");
         return Choices.SettleSwitch(body, at, new SwitchOperand(first, subject, fits, branches));
     }

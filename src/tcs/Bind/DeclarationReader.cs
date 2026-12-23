@@ -482,6 +482,8 @@ class DeclarationReader
     static void ReadEnum(DeclaredType type, EnumDeclaration d, Reading reading)
     {
         List<EnumName> names = [];
+        HashSet<string> known = [];
+        Dictionary<int, string> ofNumber = [];
         var next = 0;
         foreach (var member in d.Members)
         {
@@ -489,9 +491,14 @@ class DeclarationReader
             if (member.Number is { } number) next = NumberOf(reading, number) ?? next;
             else if (next == int.MinValue) reading.Wrong(name.At, "the name in front of it has the highest number there is; write one here too");
             if (name.Text == "value__") reading.Wrong(name.At, WrongName(name));
-            if (names.Any(other => other.Name == name.Text)) reading.Wrong(name.At, $"there is already {Words.A(name.Text)}");
-            else if (names.FirstOrNull(other => other.Number == next) is { } same) reading.Wrong(name.At, $"{same.Name} has the number {next} already, and each name has its own");
-            else names.Add(new EnumName(name.Text, next));
+            if (known.Contains(name.Text)) reading.Wrong(name.At, $"there is already {Words.A(name.Text)}");
+            else if (ofNumber.GetOrNull(next) is { } same) reading.Wrong(name.At, $"{same} has the number {next} already, and each name has its own");
+            else
+            {
+                known.Add(name.Text);
+                ofNumber[next] = name.Text;
+                names.Add(new EnumName(name.Text, next));
+            }
             next++;
         }
         type.Content = new EnumContent(names);

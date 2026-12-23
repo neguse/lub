@@ -320,7 +320,7 @@ static class Statements
         // Without a section for everything C# sees a way around them, also where all names of an enum have one.
         body.Here = fits.Any(fit => Fits.IsEverything(fit)) ? exit.Behind : before.Join(exit.Behind);
         if (!isRight) return [];
-        _ = Patterns.AskCovering(body, at, fits, syntax.Sections.Select(section => section.Pattern.At), subject.Type, "default");
+        Patterns.AskCovering(body, at, fits, syntax.Sections.Select(section => section.Pattern.At), subject.Type, "default");
         var chosen = Switches.Write(body, at, subject, fits, arms);
         if (!exit.IsLeft) return [.. code, .. chosen];
         return [.. code, Writer.Make(at, new Loop(exit.Number, [.. chosen, Writer.Make(at, new Break(exit.Number))], []))];

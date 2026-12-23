@@ -4,24 +4,24 @@ using Shapes;
 
 namespace Emit;
 
+// The instructions of a loop, from the one that is jumped back to.
+record struct Round(int First, int Last);
+
 // Puts the nameless registers of a function together: a value that is copied into a new register is made there at once, and registers of one
 // type whose lives do not meet become one. Parameters and the writer's locals stay what they are.
 //
-// A register lives from where it is set to the last instruction that can still read what was set there. Positions count twice: 2 * i is
-// before instruction number i, 2 * i + 1 behind it.
+// A register lives from where it is first set to where it is last read, or to the end of a loop that it goes around with. That is enough because
+// the instructions stand in the order in which they run, but for loops. Positions count twice: 2 * i is before instruction number i, 2 * i + 1
+// behind it.
 class RegisterPlanner
 {
     public required Routine Function;
     public required List<int?> Into;
     public required List<List<int>> Reads;
-    // For an instruction that is jumped to, the ones that do.
-    public required Dictionary<int, List<int>> JumpsTo;
     // For each register the first and the last position of its life, and the first instruction that names it.
     List<int> from = [];
     List<int> to = [];
     List<int> firstNamed = [];
-    // For each instruction the last register whose life was seen there.
-    List<int> seen = [];
     // For each register the one that it becomes.
     List<int> becomes = [];
     List<bool> isGone = [];
@@ -34,7 +34,6 @@ class RegisterPlanner
             Function = function,
             Into = instructions.Select(instruction => Registers.IntoOf(instruction)),
             Reads = instructions.Select(instruction => Registers.ReadsOf(instruction)),
-            JumpsTo = Registers.JumpsTo(instructions),
         };
         planner.FindLives();
         planner.JoinCopies();
@@ -51,51 +50,45 @@ class RegisterPlanner
             firstNamed.Add(int.MaxValue);
             becomes.Add(i);
         }
+        var lastOf = LoopsOf(instructions);
+        // The loops that instruction number i stands in.
+        List<Round> loops = [];
         for (var i = 0; i < instructions.Count; i++)
         {
-            seen.Add(-1);
             isGone.Add(instructions[i] is JumpOp jump && jump.To == i + 1);
+            while (loops.Count > 0 && loops[loops.Count - 1].Last < i) loops.RemoveAt(loops.Count - 1);
+            if (lastOf.GetOrNull(i) is { } last) loops.Add(new Round(i, last));
+            foreach (var register in Reads[i])
+            {
+                firstNamed[register] = Math.Min(firstNamed[register], i);
+                Widen(register, i * 2);
+                // What was set in front of a loop is there for the next time around.
+                foreach (var loop in loops)
+                    if (from[register] < loop.First * 2) Widen(register, loop.Last * 2);
+            }
             if (Into[i] is { } into)
             {
-                Widen(into, i * 2 + 1);
                 firstNamed[into] = Math.Min(firstNamed[into], i);
+                Widen(into, i * 2 + 1);
             }
-            foreach (var register in Reads[i]) firstNamed[register] = Math.Min(firstNamed[register], i);
         }
-        List<List<int>> readsOf = Function.Registers.Select(register => NoReads());
-        for (var i = 0; i < instructions.Count; i++)
-            foreach (var register in Reads[i]) readsOf[register].Add(i);
-        for (var register = 0; register < readsOf.Count; register++)
-            foreach (var read in readsOf[register]) FollowBack(register, read);
     }
 
-    static List<int> NoReads() => [];
+    // For each instruction that begins a loop, the last one that jumps back to it.
+    static Dictionary<int, int> LoopsOf(List<Instruction> instructions)
+    {
+        Dictionary<int, int> lastOf = [];
+        for (var i = 0; i < instructions.Count; i++)
+            if (instructions[i] is JumpOp or JumpIfOp or SwitchOp)
+                foreach (var next in Registers.NextOf(instructions[i], i))
+                    if (next <= i) lastOf[next] = i;
+        return lastOf;
+    }
 
     void Widen(int register, int position)
     {
         from[register] = Math.Min(from[register], position);
         to[register] = Math.Max(to[register], position);
-    }
-
-    // From an instruction that reads the register, against the order, to the ones that set it.
-    void FollowBack(int register, int read)
-    {
-        List<int> open = [read];
-        while (open.Count > 0)
-        {
-            var at = open[open.Count - 1];
-            open.RemoveAt(open.Count - 1);
-            while (seen[at] != register)
-            {
-                seen[at] = register;
-                Widen(register, at * 2);
-                if (JumpsTo.GetOrNull(at) is { } jumps)
-                    foreach (var jump in jumps) open.Add(jump);
-                if (at == 0 || !Registers.GoesOn(Function.Instructions[at - 1])) break;
-                at--;
-                if (Into[at] == register) break;
-            }
-        }
     }
 
     bool IsNameless(int register) => register >= Function.ParameterCount && Function.Registers[register].Name == "";
@@ -116,7 +109,7 @@ class RegisterPlanner
     Routine Finish()
     {
         List<Local> registers = [];
-        // For each old register its new number, and for each new nameless one the end of its last life.
+        // For each old register its new number.
         var numbers = becomes.Select(register => -1);
         List<int> nameless = [];
         for (var i = 0; i < becomes.Count; i++)
@@ -129,22 +122,27 @@ class RegisterPlanner
             numbers[i] = registers.Count;
             registers.Add(Function.Registers[i]);
         }
-        var busyUntil = registers.Select(register => int.MaxValue);
-        Dictionary<TypeId, List<int>> ofType = [];
+        // For each type the new ones that nothing lives in.
+        Dictionary<TypeId, List<int>> freeOf = [];
+        foreach (var register in nameless) freeOf[Function.Registers[register].Type] = [];
+        var ending = nameless.OrderBy(register => to[register]);
+        var ended = 0;
         foreach (var register in nameless.OrderBy(register => from[register]))
         {
-            var type = Function.Registers[register].Type;
-            if (!ofType.ContainsKey(type)) ofType[type] = [];
-            var same = ofType[type];
-            var free = same.FirstOrNull(other => busyUntil[other] < from[register]) ?? registers.Count;
-            if (free == registers.Count)
+            // It stops at this register at the latest.
+            while (to[ending[ended]] < from[register])
             {
-                registers.Add(Function.Registers[register]);
-                same.Add(free);
-                busyUntil.Add(0);
+                freeOf[Function.Registers[ending[ended]].Type].Add(numbers[ending[ended]]);
+                ended++;
             }
-            numbers[register] = free;
-            busyUntil[free] = to[register];
+            var free = freeOf[Function.Registers[register].Type];
+            if (free.Count == 0)
+            {
+                free.Add(registers.Count);
+                registers.Add(Function.Registers[register]);
+            }
+            numbers[register] = free[free.Count - 1];
+            free.RemoveAt(free.Count - 1);
         }
         for (var i = 0; i < becomes.Count; i++)
             if (becomes[i] != i) numbers[i] = numbers[EndOf(i)];

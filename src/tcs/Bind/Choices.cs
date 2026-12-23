@@ -95,14 +95,19 @@ static class Choices
     // What then comes to the place is a union that is there and holds nothing. The place would take the null itself, so here is no right answer.
     static void AskNulls(BodyReader body, List<Operand> values, TypeId to)
     {
+        HashSet<TypeId> asked = [];
         foreach (var value in values)
-            if (Conversions.TypeOf(body, value) is { } type && values.All(other => FallsInto(body, other, type)))
-                foreach (var other in values)
-                    if (IsLost(body, other, type, to))
-                    {
-                        body.Wrong(other.At, $"in C# this null becomes {body.A(type)} without anything in it; write the two ways with if");
-                        return;
-                    }
+        {
+            if (Conversions.TypeOf(body, value) is not { } type || asked.Contains(type)) continue;
+            asked.Add(type);
+            if (!values.All(other => FallsInto(body, other, type))) continue;
+            foreach (var other in values)
+                if (IsLost(body, other, type, to))
+                {
+                    body.Wrong(other.At, $"in C# this null becomes {body.A(type)} without anything in it; write the two ways with if");
+                    return;
+                }
+        }
     }
 
     // Whether C# may convert it to this type. More than TinyC# does, but never less.

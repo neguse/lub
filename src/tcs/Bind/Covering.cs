@@ -8,21 +8,43 @@ namespace Bind;
 class Covering
 {
     public required Contents Contents;
+    public required TypeId On;
+    // The lines so far, each side of an `or` as one of its own.
+    List<Fit> lines = [];
+    ByHead<Fit> byHead = new ByHead<Fit> { };
 
-    // Such a value as text, or null when there is none.
-    public string? Example(List<Fit> above, Fit line, TypeId on)
+    // Adds the next line. Whether it, and each side of each `or` in it, takes something that is left: by the lines above and by the sides in
+    // front of it.
+    public bool Add(Fit line)
+    {
+        if (line is EitherFit either)
+        {
+            var isNeeded = true;
+            foreach (var way in either.Ways)
+                if (!Add(way)) isNeeded = false;
+            return isNeeded;
+        }
+        // Only a line that can have its head can take some of the same.
+        var above = line is OneFit one ? byHead.Of(one.Head) : lines;
+        var takes = Example(above, line) != null && AreNeeded(above, line, fit => fit);
+        lines.Add(line);
+        byHead.Add(line, line);
+        return takes;
+    }
+
+    // A value that no line takes, as text.
+    public string? Missing() => Example(lines, Any());
+
+    // A value that fits this line and none of those above.
+    string? Example(List<Fit> above, Fit line)
     {
         var rows = above.Select(fit => new Row { First = fit, Rest = null });
-        var found = Find(rows, new Row { First = line, Rest = null }, new Column { First = on, Rest = null });
+        var found = Find(rows, new Row { First = line, Rest = null }, new Column { First = On, Rest = null });
         return found is { } values ? values[0] : null;
     }
 
-    // Whether the line, and each side of each `or` in it, takes something that is left: by the lines above and by the sides in front of it.
-    public bool IsNeeded(List<Fit> above, Fit line, TypeId on) =>
-        (line is EitherFit || Example(above, line, on) != null) && AreNeeded(above, line, fit => fit, on);
-
-    // The same for all of an `or` in this part of a line. `whole` puts something else in the place of the part and gives the line.
-    bool AreNeeded(List<Fit> above, Fit part, Func<Fit, Fit> whole, TypeId on)
+    // Whether all sides of each `or` in this part of a line are needed. `whole` puts something else in the place of the part and gives the line.
+    bool AreNeeded(List<Fit> above, Fit part, Func<Fit, Fit> whole)
     {
         switch (part)
         {
@@ -31,7 +53,7 @@ class Covering
                 List<Fit> before = [.. above];
                 foreach (var way in either.Ways)
                 {
-                    if (Example(before, whole(way), on) == null || !AreNeeded(before, way, whole, on)) return false;
+                    if (Example(before, whole(way)) == null || !AreNeeded(before, way, whole)) return false;
                     before.Add(whole(way));
                 }
                 return true;
@@ -39,7 +61,7 @@ class Covering
                 for (var i = 0; i < one.Inside.Count; i++)
                 {
                     var place = i;
-                    if (!AreNeeded(above, one.Inside[i], inside => whole(new OneFit(one.Head, With(one.Inside, place, inside))), on)) return false;
+                    if (!AreNeeded(above, one.Inside[i], inside => whole(new OneFit(one.Head, With(one.Inside, place, inside))))) return false;
                 }
                 return true;
         }
@@ -71,20 +93,18 @@ class Covering
 
     List<string>? FindAny(List<Row> above, Row? rest, Column column)
     {
-        HashSet<Head> heads = [];
-        foreach (var row in above)
-            if (row.First is OneFit one) heads.Add(one.Head);
-        if (CountOf(column.First) is { } all && heads.Count == all)
+        var rows = new ByHead<Row> { };
+        foreach (var row in above) rows.Add(row.First, row);
+        if (CountOf(column.First) is { } all && rows.Named.Count == all)
         {
-            foreach (var head in heads.Items())
-                if (FindBehind(above, head, AnyFor(head, column.First), rest, column) is { } found) return found;
+            foreach (var (head, same) in rows.Named.Pairs())
+                if (FindBehind(same, head, AnyFor(head, column.First), rest, column) is { } found) return found;
             return null;
         }
         // Some head is named nowhere, so only the lines that take everything are left.
         List<Row> open = [];
-        foreach (var row in above)
-            if (row.First is AnyFit) AddRest(open, row);
-        return Find(open, rest, column.Rest) is { } behind ? [MissingIn(heads, column.First), .. behind] : null;
+        foreach (var row in rows.Open) AddRest(open, row);
+        return Find(open, rest, column.Rest) is { } behind ? [MissingIn(rows.Named, column.First), .. behind] : null;
     }
 
     static void AddRest(List<Row> rows, Row row)
@@ -212,11 +232,11 @@ class Covering
         return $"{value.Number}";
     }
 
-    string MissingIn(HashSet<Head> heads, TypeId type)
+    string MissingIn(Dictionary<Head, List<Row>> heads, TypeId type)
     {
-        if (type == Types.Bool) return heads.Contains(Fits.Known(true)) ? "false" : "true";
+        if (type == Types.Bool) return heads.ContainsKey(Fits.Known(true)) ? "false" : "true";
         if (Contents.EnumOf(type) is { } content)
-            return content.Names.FirstOrNull(name => !heads.Contains(new Head(0, new EnumConstant(name.Number, type)))) is { } missing
+            return content.Names.FirstOrNull(name => !heads.ContainsKey(new Head(0, new EnumConstant(name.Number, type)))) is { } missing
                 ? NameOfEnum(new EnumConstant(missing.Number, type))
                 : "_";
         var isMaybe = Contents.Table.InMaybe(type) != null;
@@ -224,10 +244,32 @@ class Covering
         for (var i = 0; i < count; i++)
         {
             var head = new Head(i, null);
-            if (!heads.Contains(head)) return heads.Count == 0 ? "_" : NameOf(head, type, ["_"]);
+            if (!heads.ContainsKey(head)) return heads.Count == 0 ? "_" : NameOf(head, type, ["_"]);
         }
         return "_";
     }
+}
+
+// Lines by the head that they begin with, each in their order. One that takes everything can have any head.
+class ByHead<T>
+{
+    public Dictionary<Head, List<T>> Named = [];
+    public List<T> Open = []; // those that take everything
+
+    public void Add(Fit first, T line)
+    {
+        if (first is OneFit one)
+        {
+            if (!Named.ContainsKey(one.Head)) Named[one.Head] = [.. Open];
+            Named[one.Head].Add(line);
+            return;
+        }
+        Open.Add(line);
+        foreach (var (_, same) in Named.Pairs()) same.Add(line);
+    }
+
+    // The lines that can have this head.
+    public List<T> Of(Head head) => Named.GetOrNull(head) ?? Open;
 }
 
 class Row

@@ -177,16 +177,11 @@ static class Patterns
     }
 
     // Reads the patterns of a switch, says which lines are never reached and what is left out.
-    public static List<Fit> AskCovering(BodyReader body, Place at, List<Fit> fits, List<Place> places, TypeId on, string rest)
+    public static void AskCovering(BodyReader body, Place at, List<Fit> fits, List<Place> places, TypeId on, string rest)
     {
-        var covering = new Covering { Contents = body.Contents };
-        List<Fit> above = [];
+        var covering = new Covering { Contents = body.Contents, On = on };
         for (var i = 0; i < fits.Count; i++)
-        {
-            if (!covering.IsNeeded(above, fits[i], on)) body.Wrong(places[i], "the lines above take all of this already");
-            above.Add(fits[i]);
-        }
-        if (covering.Example(above, new AnyFit(null), on) is { } missing) body.Wrong(at, $"the switch leaves out {(missing == "_" ? rest : missing)}");
-        return above;
+            if (!covering.Add(fits[i])) body.Wrong(places[i], "the lines above take all of this already");
+        if (covering.Missing() is { } missing) body.Wrong(at, $"the switch leaves out {(missing == "_" ? rest : missing)}");
     }
 }

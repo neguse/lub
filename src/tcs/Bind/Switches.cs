@@ -51,7 +51,7 @@ static class Switches
             if (fits[i] is AnyFit || i == fits.Count - 1 && subject.Type == Types.Byte) rest = arms[i].Code;
             else numbered.Add(new Arm(NumbersOf(fits[i]), arms[i].Code));
         // Of a T?, the line for everything may be there for null alone.
-        var covering = new Covering { Contents = body.Contents };
+        var covering = new Covering { Contents = body.Contents, On = subject.Type };
         if (subject.Type != Types.Byte && covering.CountOf(subject.Type) is { } all && numbered.Sum(arm => arm.Numbers.Count) == all) rest = null;
         return [Writer.Make(at, new Switch(on, numbered, rest))];
     }
