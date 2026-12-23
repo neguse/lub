@@ -50,13 +50,16 @@ static char *joined_uri(const char *base_dir, const char *uri) {
   return s;
 }
 
-static float *unpack_floats(cgltf_accessor *acc, size_t components) {
+// False when there is no memory for it.
+static bool unpack_floats(cgltf_accessor *acc, size_t components, float **out) {
   size_t n = acc->count * components;
-  float *buf = (float *)malloc((n ? n : 1) * sizeof(float));
-  if (!buf)
-    return NULL;
-  cgltf_accessor_unpack_floats(acc, buf, n);
-  return buf;
+  *out = acc->count <= INT32_MAX / (components * sizeof(float))
+             ? (float *)malloc((n ? n : 1) * sizeof(float))
+             : NULL;
+  if (!*out)
+    return false;
+  cgltf_accessor_unpack_floats(acc, *out, n);
+  return true;
 }
 
 static const char *texture_uri(const cgltf_texture_view *view) {
@@ -133,18 +136,14 @@ static bool load_primitive(GltfPrimitive *out, cgltf_primitive *prim,
     return false;
   }
   memset(out, 0, sizeof(*out));
-  out->positions = unpack_floats(acc_pos, 3);
-  if (!out->positions) {
+  if (!unpack_floats(acc_pos, 3, &out->positions) ||
+      (acc_nrm && !unpack_floats(acc_nrm, 3, &out->normals)) ||
+      (acc_uv && !unpack_floats(acc_uv, 2, &out->uvs)) ||
+      (acc_tan && !unpack_floats(acc_tan, 4, &out->tangents))) {
     snprintf(err, err_size, "load_gltf: out of memory");
     return false;
   }
   out->vert_count = (int)acc_pos->count;
-  if (acc_nrm)
-    out->normals = unpack_floats(acc_nrm, 3);
-  if (acc_uv)
-    out->uvs = unpack_floats(acc_uv, 2);
-  if (acc_tan)
-    out->tangents = unpack_floats(acc_tan, 4);
   if (prim->indices) {
     cgltf_size n = prim->indices->count;
     out->indices = (uint32_t *)malloc((n ? n : 1) * sizeof(uint32_t));
@@ -258,6 +257,14 @@ GltfMesh *gltf_load(const FileView *view, const char *file, const void *bytes,
   if (r != cgltf_result_success) {
     snprintf(err, err_size, "load_gltf: load_buffers failed (%d): %s", (int)r,
              path);
+    cgltf_free(data);
+    return NULL;
+  }
+  // From here on every accessor lies inside of its buffer, the attributes of a
+  // primitive are of one length, and its indices stay below that.
+  r = cgltf_validate(data);
+  if (r != cgltf_result_success) {
+    snprintf(err, err_size, "load_gltf: damaged (%d): %s", (int)r, path);
     cgltf_free(data);
     return NULL;
   }

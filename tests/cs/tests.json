@@ -23,6 +23,7 @@
     "TestIoFiles",
     "TestIoText",
     "TestIoMissing",
+    "TestGltfDamaged",
     "TestPick",
     "TestPickFrame",
     "TestAtlas",

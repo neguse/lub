@@ -373,15 +373,15 @@ static void optional_str(const char *text, bool *has, LubStr *out) {
   *out = lub_str_c(text);
 }
 
-static bool gltf_build_view(IoEntry *e) {
-  const GltfMesh *m = e->gltf;
-  e->gltf_prims = (LubGltfPrimitive *)calloc(
+// NULL when there is no memory for it.
+static LubGltfPrimitive *gltf_view(const GltfMesh *m) {
+  LubGltfPrimitive *prims = (LubGltfPrimitive *)calloc(
       m->primitive_count ? m->primitive_count : 1, sizeof(LubGltfPrimitive));
-  if (!e->gltf_prims)
-    return false;
+  if (!prims)
+    return NULL;
   for (int i = 0; i < m->primitive_count; ++i) {
     const GltfPrimitive *p = &m->primitives[i];
-    LubGltfPrimitive *v = &e->gltf_prims[i];
+    LubGltfPrimitive *v = &prims[i];
     int32_t n = p->vert_count;
     v->mesh.positions = (const LubVec3 *)p->positions;
     v->mesh.positions_count = n;
@@ -425,7 +425,7 @@ static bool gltf_build_view(IoEntry *e) {
                  &to->metallic_roughness_path);
     optional_str(g->normal_path, &to->has_normal_path, &to->normal_path);
   }
-  return true;
+  return prims;
 }
 
 // Looks at the file of the entry, and reads it when it has changed.
@@ -486,9 +486,16 @@ static void io_look(App *app, IoEntry *e, const FileView *view,
                             save ? save_segments_ok : NULL, err, sizeof(err));
     if (!m)
       break;
+    LubGltfPrimitive *prims = gltf_view(m);
+    if (!prims) {
+      gltf_free(m);
+      snprintf(err, sizeof(err), "load_gltf: out of memory");
+      break;
+    }
     io_entry_retire_parsed(app, e);
     e->gltf = m;
-    e->parsed_ok = gltf_build_view(e);
+    e->gltf_prims = prims;
+    e->parsed_ok = true;
     break;
   }
   case IO_PNG: {
