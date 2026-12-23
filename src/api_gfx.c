@@ -1398,12 +1398,15 @@ static void pack_uniform_block(const ShaderUniformBlock *ub,
     for (int32_t i = 0; i < n; ++i) {
       if (!lub_str_eq(uniforms[i]->name, mem->name))
         continue;
-      int copy = uniforms[i]->count < mem->comp_count ? uniforms[i]->count
-                                                      : mem->comp_count;
-      if (mem->offset_floats + copy > UB_MAX_FLOATS)
-        copy = UB_MAX_FLOATS - mem->offset_floats;
-      for (int j = 0; j < copy; ++j)
-        dst[mem->offset_floats + j] = uniforms[i]->values[j];
+      const float *values = uniforms[i]->values;
+      int left = SDL_min(uniforms[i]->count, mem->comp_count);
+      for (int at = mem->offset_floats; left > 0 && at < size;
+           at += mem->stride_floats) {
+        int run = SDL_min(SDL_min(mem->run_floats, left), size - at);
+        memcpy(dst + at, values, (size_t)run * sizeof(float));
+        values += run;
+        left -= run;
+      }
       break;
     }
   }

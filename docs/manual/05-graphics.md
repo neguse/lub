@@ -38,6 +38,7 @@ Gfx.EndPass();
 - 描画は `BeginPass` / `EndPass` で囲む。画面へは `Target = Gfx.MainTex`、オフスクリーンへは `UseTexture(..., Target = true)`、MRT は `Targets`、深度のみは `DepthTarget` を使う。
 - `Bindings.Set(name, value)` にはバッファ・テクスチャ・数値 (`float` / `Vec2`〜`Vec4` / `Mat4` / `List<float>` / `float[]`)・`FrameBuffer` 範囲を渡せる。予約名は `indices` (indexed draw) のみ。
 - uniform はシェーダが宣言した全フィールドと名前・要素数がちょうど一致する必要がある (欠落・余分・サイズ不一致はエラー。前の draw の値は引き継がない)。フィールド名は 31 文字まで。
+- 配列と行列の uniform には、値を間を空けずに並べた `List<float>` を渡す。行列は行ごとに並べ、`column_major` を付けた行列だけは列ごとに並べる。
 - `Bindings` は `Draw` 時点の中身でスナップショットされる。同じインスタンスを使い回すほうが速く、不要な名前を外すには `Clear()` する。
 - `DrawOpts` の既定は blend なし / `Cull.Back` / `Primitive.Triangles` / `Depth = true`。
 - `Blend` は値型 (struct) で、よく使う組は `Blends.Alpha` / `Additive` / `Multiply` にある。すべてのグラフィックスバックエンドで一致する組み合わせのみ受け付ける (alpha 係数は `Zero` / `One` / `*Alpha`、`Min` / `Max` の係数は `One`)。
