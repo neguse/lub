@@ -298,7 +298,7 @@ sealed class Row
             foreach (var (name, text) in Sections(state.Text, "---- "))
             {
                 var number = files.FindIndex(file => file.Path == name);
-                if (number < 0) files.Add(new Doc(files.Count, name, false, text));
+                if (number < 0) files.Add(new Doc(files.Count, name, name.EndsWith(".ref.cs"), text));
                 else files[number] = files[number].With(text);
             }
             states.Add([.. files]);

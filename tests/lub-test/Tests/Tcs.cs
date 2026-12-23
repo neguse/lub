@@ -9,6 +9,8 @@ public static class Tcs
         yield return One("language", "scripts/tcs-test.sh");
         yield return One("spec", "scripts/tcs-spec.sh");
         yield return One("live", "tests/tcs/live/live.sh");
+        // Every fourth edit, of all programs but tcs itself. The others are for whoever works on tcs
+        yield return One("each", "tests/tcs/live/live.sh", arguments: ["--each", "--part", "1/4", "/"]);
         // Label tcs-native: what the C compiler of each system makes of the C. On Windows that is cl, in the environment of Visual Studio
         yield return One("self", "tests/tcs/self/self.sh", site.Windows ? new Dictionary<string, string?> { ["CC"] = "tests/tcs/cl.sh" } : null, native: true);
         foreach (var variant in site.Windows ? new[] { "cl", "vm-cl" } : site.Mac ? ["clang", "vm"] : ["gcc", "vm"]) yield return Programs(variant, native: true);

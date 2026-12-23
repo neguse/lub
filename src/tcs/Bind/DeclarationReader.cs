@@ -642,7 +642,12 @@ class DeclarationReader
             method.Body = body;
             if (isNew || isOther) RenewPiece(body);
         }
-        else DropPiece(method.Body);
+        else
+        {
+            // The one that had its name before may have had a body, and an empty piece would stand for a wrong one.
+            DropPiece(method.Body);
+            method.Body = null;
+        }
         Backlog.End(reading);
     }
 
