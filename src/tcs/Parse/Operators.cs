@@ -39,6 +39,10 @@ static class Operators
         _ => null,
     };
 
+    // Whether it stands on the level of `is`.
+    public static bool Compares(BinaryOperator op) =>
+        op == BinaryOperator.Less || op == BinaryOperator.LessOrEqual || op == BinaryOperator.Greater || op == BinaryOperator.GreaterOrEqual;
+
     // > or >> or >>>, but not >>= and >>>=.
     static Infix? Greater(Tokens tokens)
     {

@@ -5,7 +5,7 @@ using System.Xml.Linq;
 
 namespace TcsTests;
 
-// tcs-tests <root of the repository> [part of a name] [n: the edits below try one in n of the exchanged words, instead of one in 16]
+// tcs-tests <root of the repository> [part of a name] [n: one in n of the longer lists of edits below is tried, instead of one in 16]
 //
 //   accept/*.cs   tcs and the C# compiler take the file, and both read the same tree, with the same types, constants and methods in it
 //   refuse/*.cs   cases, each behind a line `//---- title`. A line that ends in `//! text` gives one error with that text in it, one that ends in
@@ -20,8 +20,9 @@ namespace TcsTests;
 //                 gives, as docs/manual does
 //   edits         accept/parse-*.cs with one token taken out, doubled or moved: never a crash, few errors for one mistake, and what tcs still
 //                 reads, the C# compiler reads as the same tree. The cases of refuse/, standard/ and programs/ with such an edit, with a word
-//                 exchanged for another of its kind, or with a name that C# or .NET knows instead of one of theirs, in one place and everywhere:
-//                 what tcs still takes, the C# compiler takes too, with the same meaning
+//                 exchanged for another of its kind, with a value, a type, a statement or a member put into something else, or with a name that
+//                 C# or .NET knows instead of one of theirs, in one place and everywhere: what tcs still takes, the C# compiler takes too, with
+//                 the same meaning
 //   the grammar   the rules in chapters 2, 3 and 18 of docs/tcs/language.md derive all of the above that tcs takes. Files that are made up from
 //                 the rules, tcs reads, but for what the document says in words (Sentences). The lexer cuts the tokens of parse-tokens.cs and
 //                 06-lexical.cs, with one character edited, as chapter 3 has it
@@ -60,6 +61,7 @@ static class Program
     static readonly string[] Games = ["samples", "templates", "lider/samples", "lider/src", "lider/tests", "tests/cs", "tests/vm", "tests/dotnet/Lubx", ".claude/skills/verify-lub/features"];
 
     static readonly ConcurrentQueue<string> failures = [];
+    static int given; // to the C# compiler, because tcs takes them
     static readonly Said said = new();
 
     static int Main(string[] arguments)
@@ -120,7 +122,9 @@ static class Program
             }
         // A part of the edits of one file is one test, so that a long file does not hold up the others.
         foreach (var file in accept.Where(file => file.NameIn(tests).StartsWith("accept/parse-")))
-            foreach (var edits in Edits.Of(file).Concat(Edits.InParentheses(file)).Chunk(100)) all.Add(($"edits of {file.NameIn(tests)}", name => Array.ForEach(edits, edit => Edited(name, file, edit))));
+            foreach (var edits in Edits.Of(file).Concat(Some(Edits.Wrapped(file), every)).Chunk(100)) all.Add(($"edits of {file.NameIn(tests)}", name => Array.ForEach(edits, edit => Edited(name, file, edit))));
+        // With a mistake in this file no edit that has it beside itself would be compared with C#.
+        all.Add(("what the edits put values into", name => Accept(name, Edits.Around, tcs, csharp.Value, grammar)));
         var tcsOfEdits = new Tcs(library, goesOn: true);
         foreach (var some in small.Chunk(10))
             all.Add(($"edits of {some[0].Name} and on", name =>
@@ -129,13 +133,14 @@ static class Program
                 {
                     for (var i = 0; i < files.Length; i++)
                     {
-                        var exchanged = Edits.Exchanges(files[i], files).Where((_, n) => n % every == 0);
-                        var misnamed = Edits.Misnamed(files[i]).Where((_, n) => n % (every * Rare) == 0);
-                        foreach (var edit in Edits.Of(files[i]).Concat(Edits.InParentheses(files[i])).Concat(exchanged).Concat(misnamed)) Changed(title, files, i, edit, tcsOfEdits, csharp.Value, grammar);
+                        var exchanged = Some(Edits.Exchanges(files[i], files), every);
+                        var misnamed = Some(Edits.Misnamed(files[i]), every * Rare);
+                        foreach (var edit in Edits.Of(files[i]).Concat(exchanged).Concat(misnamed)) Changed(title, files, i, edit, tcsOfEdits, csharp.Value, grammar);
+                        foreach (var edit in Some(Edits.Wrapped(files[i]), every)) Changed(title, [.. files, Edits.Around], i, edit, tcsOfEdits, csharp.Value, grammar);
                     }
                     // tcs asks the engine for its IGame by name.
                     if (files.Any(file => file.Path == "lub.ref.cs")) continue;
-                    foreach (var (word, other) in Edits.Renames(files).Where((_, n) => n % (every * Rare) == 0))
+                    foreach (var (word, other) in Some(Edits.Renames(files), every * Rare))
                         Compare($"{title}: {word} becomes {other} everywhere", [.. files.Select(file => Edits.Renamed(file, word, other))], [], tcsOfEdits, csharp.Value);
                 }
             }
@@ -226,7 +231,7 @@ static class Program
 
         foreach (var failure in failures.Order().Take(MostShown)) Console.WriteLine(failure);
         if (failures.Count > MostShown) Console.WriteLine($"and {failures.Count - MostShown} more");
-        Console.WriteLine($"{chosen.Length} tests, {failures.Count} failures, {watch.Elapsed.TotalSeconds:F1} s. tcs read the {repo.Length} files of the repo in {reading} ms, its first run");
+        Console.WriteLine($"{chosen.Length} tests, {failures.Count} failures, {watch.Elapsed.TotalSeconds:F1} s. The C# compiler was asked about {given} programs. tcs read the {repo.Length} files of the repo in {reading} ms, its first run");
         return failures.IsEmpty && chosen.Length > 0 ? 0 : 1;
     }
 
@@ -295,6 +300,7 @@ static class Program
     static IReadOnlyList<Mistake> Compare(string name, SourceText[] files, SourceText[] beside, Tcs tcs, CSharp csharp) =>
         tcs.Look(tcs.With(files), known =>
         {
+            Interlocked.Increment(ref given);
             var trees = files.Select(file => CSharp.Read(file.Text, file.Path)).ToArray();
             var program = csharp.With([.. trees, .. beside.Select(file => CSharp.Read(file.Text, file.Path))]);
             var meaning = new Semantics(known, program);
@@ -388,6 +394,9 @@ static class Program
         if (grammar.Strange(edited) is { } strange) Fail(own, strange);
     }
 
+    // One in so many of them, always the same ones, but not in step with a list that comes again and again in them.
+    static IEnumerable<T> Some<T>(IEnumerable<T> all, int every) => all.Where((_, n) => ((uint)n * 2654435761u >> 12) % every == 0);
+
     // What the grammar derives, Parse takes, and C# reads it as the same, or the document says why not.
     static void Read(string name, SourceText written, Sentences grammar)
     {
@@ -401,6 +410,8 @@ static class Program
     static string? Unlike(string text, Layers.Parsed parsed)
     {
         var tree = CSharp.Read(text);
+        // Bind finds out that the pair in ((a, b))[0] and the array in (a * [])b are no types. Parse takes them for values.
+        if (CSharp.CastsToNoName(tree)) return null;
         return CSharp.FirstSyntaxError(tree) is { } error ? $"tcs takes it, the C# compiler says\n  {error}" : Tcs.Difference(text, parsed, tree);
     }
 

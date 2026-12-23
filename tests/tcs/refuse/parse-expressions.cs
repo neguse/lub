@@ -128,7 +128,7 @@ class A
         var p = c ? 1 : ; //! expected a value
         var q = c +; //! expected a value
         var r = c c; //! expected ;
-        var s = A<int>[0]; //! as type arguments
+        var s = A<int>[0]; //! beginning of type arguments
     }
 }
 //---- is
@@ -173,11 +173,11 @@ class A
 {
     static void B(int a, int b, int c, int d, Grid<int> e)
     {
-        var (f, g, h) = (a < b, c > d, true); //! C# reads this < and > as type arguments
-        var (i, j, k) = (true, a < b, c > d); //! C# reads this < and > as type arguments
-        var (l, m, n, o) = (1, a < b, c > d, 2); //! C# reads this < and > as type arguments
-        var (p, q, r, s) = (a < b, c < d, a >> b, 1); //! C# reads this < and > as type arguments
-        var (t, u, v) = (Limits.Low < b, c > d, 1); //! C# reads this < and > as type arguments
+        var (f, g, h) = (a < b, c > d, true); //! C# reads this < as the beginning of type arguments
+        var (i, j, k) = (true, a < b, c > d); //! C# reads this < as the beginning of type arguments
+        var (l, m, n, o) = (1, a < b, c > d, 2); //! C# reads this < as the beginning of type arguments
+        var (p, q, r, s) = (a < b, c < d, a >> b, 1); //! C# reads this < as the beginning of type arguments
+        var (t, u, v) = (Limits.Low < b, c > d, 1); //! C# reads this < as the beginning of type arguments
     }
 }
 //---- from is the beginning of a query

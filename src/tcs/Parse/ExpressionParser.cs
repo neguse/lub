@@ -62,10 +62,22 @@ static class ExpressionParser
             value = new ExpressionSyntax(tokens.Since(start), form);
             steps++;
             tokens.Deeper();
+            if (Compares(form) && GoesOnComparing(tokens))
+                tokens.Refuse(tokens.Of(tokens.Now()), form is IsSyntax ? "write ( ) around the is in front of this operator" : "a comparison gives a bool, which is not compared again; write a < b && b < c");
         }
         tokens.Higher(steps);
         return value;
     }
+
+    static bool Compares(ExpressionForm form) => form switch
+    {
+        IsSyntax => true,
+        BinarySyntax binary => Operators.Compares(binary.Operator),
+        _ => false,
+    };
+
+    // Behind a pattern C# reads no such operator, or takes it for a part of the pattern.
+    static bool GoesOnComparing(Tokens tokens) => tokens.Is(TokenKind.Is) || Operators.Ahead(tokens) is { } infix && infix.Level >= Operators.RelationalLevel;
 
     // The operator that stands here and what stands to its right, or null when none from this level on does.
     static ExpressionForm? ReadOperation(Tokens tokens, ExpressionSyntax left, int level)
@@ -374,7 +386,7 @@ static class ExpressionParser
         return value > lowest || isNegative && !isHex;
     }
 
-    const string TypeArguments = "C# reads this < and > as type arguments; write ( ) around one of the two";
+    const string TypeArguments = "C# reads this < as the beginning of type arguments; write ( ) around the comparison";
 
     // The type arguments of a method, F<int>(x), or of a type in front of a static method, Grid<int>.Make(3, 3, 0). C# takes a < as the
     // beginning of type arguments when what stands behind the > fits (standard, 6.2.5), so `F(a < b, c > (d))` has one argument.

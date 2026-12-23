@@ -61,14 +61,16 @@ static class TypeParser
         if (IsBuiltIn(tokens.Kind())) return new NamedType(tokens.Next().Text, NoArguments);
         var start = tokens.Position();
         var name = tokens.ExpectName("a type");
+        var arguments = tokens.Is(TokenKind.Less) ? ReadArguments(tokens) : NoArguments;
         while (tokens.Is(TokenKind.Dot) && tokens.Ahead(1) == TokenKind.Name)
         {
             _ = tokens.Next();
             _ = tokens.Next();
             tokens.Refuse(tokens.Since(start), "a type has a name of one word that no other has; nothing stands in front of it");
             name = new Name(name.At, "");
+            if (tokens.Is(TokenKind.Less)) arguments = ReadArguments(tokens);
         }
-        return new NamedType(name.Text, tokens.Is(TokenKind.Less) ? ReadArguments(tokens) : NoArguments);
+        return new NamedType(name.Text, arguments);
     }
 
     // A named type that is a type of its own, without a ? behind it.
@@ -129,7 +131,7 @@ static class TypeParser
             if (tokens.Match(end) is not { } close) return null;
             end = close + 1;
         }
-        if (tokens.KindAt(end) == TokenKind.Star && tokens.KindAt(end + 1) == TokenKind.CloseParen) end++;
+        if (tokens.KindAt(end) == TokenKind.Star && (tokens.KindAt(end + 1) == TokenKind.CloseParen || depth > 0 && tokens.KindAt(end + 1) == TokenKind.Name)) end++;
         return end;
     }
 
@@ -139,10 +141,13 @@ static class TypeParser
     {
         if (IsBuiltIn(tokens.KindAt(from))) return from + 1;
         if (tokens.KindAt(from) != TokenKind.Name) return null;
-        var end = from + 1;
-        while (tokens.KindAt(end) == TokenKind.Dot && tokens.KindAt(end + 1) == TokenKind.Name) end += 2;
-        return tokens.KindAt(end) == TokenKind.Less ? LookArguments(tokens, end, depth) : end;
+        var end = LookOne(tokens, from, depth);
+        while (end is { } dot && tokens.KindAt(dot) == TokenKind.Dot && tokens.KindAt(dot + 1) == TokenKind.Name) end = LookOne(tokens, dot + 1, depth);
+        return end;
     }
+
+    // Behind a name and its type arguments.
+    static int? LookOne(Tokens tokens, int name, int depth) => tokens.KindAt(name + 1) == TokenKind.Less ? LookArguments(tokens, name + 1, depth) : name + 1;
 
     // The number of the token behind the type arguments that would begin with the < at token number `from`.
     public static int? BehindArguments(Tokens tokens, int from) => LookArguments(tokens, from, 0);
@@ -155,7 +160,8 @@ static class TypeParser
             if (Look(tokens, at + 1, depth + 1) is not { } end) return null;
             at = end;
         }
-        return tokens.KindAt(at) == TokenKind.Greater ? at + 1 : null;
+        // C# reads a < b* c as a<b*> c whose > has been forgotten.
+        return tokens.KindAt(at) == TokenKind.Greater ? at + 1 : tokens.KindAt(at) == TokenKind.Name ? at : null;
     }
 
     // Whether an element of a tuple begins here that C# reads as a new variable, `A<B, C> d` (standard, 6.2.5). It does so when a , comes next. Behind
@@ -163,7 +169,7 @@ static class TypeParser
     public static bool IsNewVariable(Tokens tokens, bool isFirst)
     {
         if (!tokens.Is(TokenKind.Name) || BehindNamed(tokens, tokens.Position()) is not { } end) return false;
-        if (tokens.KindAt(end - 1) != TokenKind.Greater || tokens.KindAt(end) != TokenKind.Name) return false;
+        if (tokens.KindAt(end - 1) != TokenKind.Greater && tokens.KindAt(end - 1) != TokenKind.Star || tokens.KindAt(end) != TokenKind.Name) return false;
         var next = tokens.KindAt(end + 1);
         return next == TokenKind.Comma || !isFirst && next == TokenKind.CloseParen;
     }

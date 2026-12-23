@@ -21,6 +21,7 @@ union Wide(Mark, bool);
 enum Kind { Open, Shut }
 record struct Gate(int Id, Kind? Kind = Kind.Open);
 record struct Rows(List<int> Of, int N);
+record struct Told(int N) { public static int operator +(bool a, Told b) => b.N; }
 record struct Tail(string Text) { public static string operator +(string a, Tail b) => $"{a}{b.Text}"; }
 record struct More(int N) { public static int? operator +(int? a, More b) => a is { } some ? some + b.N : null; }
 interface IFly { int Up(int by); }
@@ -115,6 +116,16 @@ static class Written
     static double Wider(int? n) => n ?? 1.5;
     static byte Given(byte? b) => b ?? (byte)'a';
     static bool IsA(byte? b) => b == 'a';
+    static int Around(int? n, Told told) => (n is { } some) + told;
+    static bool Equal(int? n) => n is { } some == true && n is not { } other != false | n is { } third;
+    static int Pairs(int a, int b, int c, int d)
+    {
+        var (on, first) = (a < b == c < d, a < (b * c));
+        var (second, n) = (a < b, c * d);
+        var (_, third) = (on, a < b + c);
+        var (fourth, _) = (a < b * 2, (a < b * c));
+        return first && second && third && fourth ? n : 0;
+    }
     static bool Bare(int? n) => n == (null) && (byte)('a') == 97;
 }
 

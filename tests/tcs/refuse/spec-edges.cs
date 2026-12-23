@@ -1,5 +1,9 @@
 //---- a comparison behind a comparison (2.5)
-static class Cells { static bool In(int a, int b, int c) => a < b < c; } //! bool and int
+static class Cells
+{
+    static bool In(int a, int b, int c) => a < b < c; //! write a < b && b < c
+    static bool Is(int? a, int b) => a < b is { } c; //! write a < b && b < c
+}
 //---- a minus that takes away from something, and one in front of a call (3)
 static class Ints { public static int Same(this int x) => x; }
 static class Cells
@@ -21,6 +25,14 @@ static class Bags
 static class Maps { static void Show() { var Grid = Grid<int>.Make(8, 8, 0); } } //! Grid
 //---- a lambda with a pattern that gives its own parameter again (4.2)
 static class Bags { static int Sum(List<int?> all) => all.Select(one => one is { } one ? 1 : 0).Count; } //! already an one
+//---- a lambda that hides a variable behind a place where it reads it (4.2)
+class Bat { public int? Hp = 3; }
+static class Bats
+{
+    static int A(int? one, List<int> xs) => xs.Select(x => one is { } one ? one : x).Count; //! one already stands for something else
+    static int B(Bat one, List<int> xs) => xs.Select(x => one.Hp is { } one ? one : x).Count; //! one already stands for something else
+    static int C(int? one, List<int> xs) => xs.Select(x => xs.Select(y => one ?? y).Count + (xs.FirstOrNull(z => z > x) is { } one ? one : x)).Count; //! already
+}
 //---- the names of type parameters (4.2)
 class Shelf<T>
 {
@@ -156,8 +168,19 @@ static class Left
     static void B(List<int> all) { foreach (var _ in all) { } } //! _
     static int C() { var a = (low: 1, high: 2); return 1; } //! names
 }
-//---- the second element of a tuple that C# reads as a variable (2.5)
-static class Pairs { static void Show(int a, int b, int c, int d) { var t = (true, a < b, c > d); } } //! type arguments
+//---- the elements of a tuple that C# reads as a variable (2.5)
+static class Pairs
+{
+    static void Show(int a, int b, int c, int d)
+    {
+        var t = (true, a < b, c > d); //! type arguments
+        var u = (a < b, c > d, true); //! type arguments
+        var v = (true, a < b * c); //! type arguments
+        var w = (a < b * c, true); //! type arguments
+        var x = (true, a < b, c * d); //! type arguments
+        var y = (true, a < b, c < d * a); //! type arguments //! type arguments
+    }
+}
 //---- one + more than there may be (2)
 static class Sums
 {
@@ -305,7 +328,13 @@ static class Asked
 }
 //---- a null beside a list, in the place of a union (11)
 union Text(List<int>, int);
-static class Texts2 { static Text? Of(bool on, List<int> xs) => on ? xs : null; } //! without anything in it
+static class Texts2
+{
+    static Text? Of(bool on, List<int> xs) => on ? xs : null; //! without anything in it
+    static Text? Deeper(bool on, List<int> xs) => on ? xs : (on ? null : null); //! without anything in it
+    static Text? InSwitch(int n, List<int> xs) => n switch { 1 => xs, 2 => null, _ => n switch { 3 => null, _ => null } }; //! without anything in it
+    static Text? OnlyDeeper(int n, List<int> xs) => n switch { 1 => xs, _ => n switch { 3 => null, _ => null } }; //! without anything in it
+}
 //---- constants that do not fit (12.1)
 static class Consts
 {
@@ -343,3 +372,12 @@ static class Other
 }
 //---- a number of .NET that is not there (20)
 static class Least { static float A() => float.Epsilon; } //! float has no Epsilon
+//---- an operator that binds closer than is, behind it (2.5)
+record struct Mark(int N) { public static int operator +(bool a, Mark b) => b.N; }
+static class Asked
+{
+    static int A(int? n, Mark mark) => n is { } some + mark; //! write ( ) around the is
+    static bool B(int? n) => n is not { } some << 2; //! write ( ) around the is
+    static bool C(int? n) => n is { } some is { } other; //! write ( ) around the is
+    static bool D(int? n) => n is { } some > 3; //! write ( ) around the is
+}

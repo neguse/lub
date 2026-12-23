@@ -102,7 +102,7 @@ sealed class Semantics
             if (!Same(our, theirs, info.Type)) Differs(node, $"has the type {our ?? "of its place"}, in C# {theirs ?? "the type of its place"}");
             CompareConstant(node, our == null ? null : known.Constant);
             var converted = info.ConvertedType is { } to ? NameOf(to) : null;
-            var into = placed.GetValueOrDefault(at);
+            var into = placed.GetValueOrDefault(at) is { } place && place != our ? place : null;
             if (into != null && !IsBesideNull(node) && !Same(into, converted, info.ConvertedType)) Differs(node, $"becomes {into}, in C# {converted ?? "nothing"}");
             if (into == null && converted != null && theirs != null && !Same(theirs, converted, info.ConvertedType) && !IsPartOfOperator(node))
                 Differs(node, $"stays {our}, in C# it becomes {converted}");
@@ -139,17 +139,29 @@ sealed class Semantics
             return node.Parent is { } around && HasNullSide(around);
         }
 
-        // Both sides of a calculation become one kind of number. The operation says it, not the operand.
-        static bool IsPartOfOperator(SyntaxNode node)
+        // Both sides of a calculation become one kind of number. The operation says it, not the operand. A ? : that is a constant is one of them, and
+        // so is a cast of a switch whose rows are constants: C# turns each of them into the kind of number, tcs the one that is chosen.
+        bool IsPartOfOperator(SyntaxNode node)
         {
+            var isConstant = model.GetConstantValue(node).HasValue;
             while (node.Parent is ParenthesizedExpressionSyntax) node = node.Parent;
-            return node.Parent is BinaryExpressionSyntax or PrefixUnaryExpressionSyntax or AssignmentExpressionSyntax or CastExpressionSyntax or InterpolationSyntax;
+            if (isConstant && node.Parent is SwitchExpressionArmSyntax) return IsCast(node.Parent.Parent!);
+            return node.Parent is BinaryExpressionSyntax or PrefixUnaryExpressionSyntax or AssignmentExpressionSyntax or CastExpressionSyntax or InterpolationSyntax
+                || node.Parent is ConditionalExpressionSyntax choice && model.GetConstantValue(choice).HasValue;
+        }
+
+        static bool IsCast(SyntaxNode node)
+        {
+            while (node.Parent is ParenthesizedExpressionSyntax or SwitchExpressionArmSyntax or SwitchExpressionSyntax) node = node.Parent;
+            return node.Parent is CastExpressionSyntax;
         }
 
         void CompareConstant(ExpressionSyntax node, Constant? ours)
         {
             var theirs = model.GetConstantValue(node);
             if (theirs.HasValue && theirs.Value == null || IsOfNoType(node)) return;
+            // null is no constant in TinyC#, so nothing with a null in it is one.
+            if (ours == null && node.DescendantNodes().Any(part => part.IsKind(SyntaxKind.NullLiteralExpression))) return;
             var our = ours is { } constant ? Show(constant) : null;
             var their = theirs.HasValue ? Show(theirs.Value!) : null;
             if (our != their) Differs(node, $"is {our ?? "no constant"}, in C# {their ?? "no constant"}");

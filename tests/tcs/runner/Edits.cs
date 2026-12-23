@@ -1,4 +1,5 @@
 using System.Text;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace TcsTests;
 
@@ -40,11 +41,61 @@ static class Edits
         }
     }
 
-    // Each value put into ( ), and each name that C# reads as one: that of a type in front of a point too.
-    public static IEnumerable<Edit> InParentheses(SourceText file)
+    // What each value, and each type, is put into. @ stands for it.
+    static readonly string[] AroundValues =
+    [
+        "(@)", "(int)@", "(double)@", "(byte)@", "(float)(@)", "(long)(@)", "(string)@", "-@", "!@", "~@", "-(@)", "!(@)", "@.Count", "@.Value", "@.X", "@[0]", "@()", "@.Items()", "@!", "@?.Count",
+        "@ ?? 0", "@ ?? null", "@ ?? @", "null ?? @", "@ is { } q9", "@ is not { } q9", "@ is not { } q9 ? 1 : 2", "@ == null", "null == @", "@ == @", "@ != @", "@ < @", "@ + @", "@ - @", "@ + 1", "1 + @", "@ * 2", "@ + \"\"", "\"\" + @",
+        "@ & @", "@ && @", "@ << 1", "1 << @", "@ with { }", "@ with { X = 1 }", "@ switch { _ => 1 }", "@ switch { _ => @ }", "@ switch { { } q9 => 1, _ => 2 }", "@ switch { null => 1, _ => 2 }", "@ switch { var q9 => q9 }",
+        "@ ? 1 : 2", "true ? @ : @", "true ? @ : null", "true ? null : @", "false ? @ : 0", "true ? 1 : @", "true ? @ : throw new Exception(\"\")", "true ? (true ? null : @) : null", "[@]", "[@, @]", "[.. @]", "[@, .. [@]]", "[null, @]",
+        "(@, 1)", "(1, @)", "(@, @)", "(A: @, B: @)", "$\"{@}\"", "$\"{(@)}\"", "$\"{@:F2}\"", "$\"{@:D3}\"", "$\"{@,3}\"", "x9 => @", "() => @", "(x9, y9) => @", "throw @", "new List<int> { @ }",
+        "Lists.Repeat(@, 2)", "Lists.Repeat(1, @)", "Math.Max(@, @)", "Math.Max(@, 1)", "Math.Max(1.5f, @)", "Math.Abs(@)", "@.Next()", "@.Long()", "Around.Same(@)", "Around.Same<int>(@)", "Around.Same<double?>(@)", "Around.Held(() => @)", "Around.Held(@)",
+        "Around.Through(@, x9 => x9)", "Around.Through(1, x9 => @)", "Around.Kept(@, @)", "Around.Kept(@, null)", "Around.Kept(null, @)", "Around.Kept(1, @)", "Around.Kept(@, 1.5)", "Around.Kept([], @)", "Around.Kept([@], [])",
+        "Around.Many([@])", "Around.Many([@, null])", "Around.Many(@)", "Around.First([@, @])", "Around.Pairs([(@, 1)])", "Around.Pairs([(1, @)])", "Around.Int(@)", "Around.Double(@)", "Around.Maybe(@)", "Around.Text(@)",
+        "@?", "List<@>", "@[]", "(@, int)", "(@ A, int B)", "Dictionary<int, @>", "HashSet<@>", "Func<@>", "Grid<@>", "@.@", "var", "object", "null", "[]", "'a'", "default", "this",
+    ];
+
+    static readonly string[] AroundStatements =
+    [
+        "", "@ @", "{ @ }", "@ { @ }", "{ @ } @", "if (true) @", "if (true) @ else @", "if (false) { @ } else { }", "while (true) @", "while (false) @", "while (true) { @ }", "while (true) { @ break; }", "for (var i9 = 0; i9 < 2; i9++) @",
+        "for (var i9 = 0; i9 < 2; i9++) { @ }", "foreach (var i9 in Lists.Repeat(1, 2)) { @ }", "foreach (var i9 in Lists.Repeat(1, 2)) @", "switch (1) { case 1: @ break; }", "switch (1) { case 1: @ break; default: @ break; }",
+        "switch (1) { default: @ }", "q9: while (true) { @ break q9; }", "return; @", "@ return;", "throw new Exception(\"\"); @", "@ throw new Exception(\"\");", "@ ;", "if (1 is var q9) @", "int? n9 = 1; if (n9 is not { } q9) @ else @",
+    ];
+
+    static readonly string[] AroundMembers = ["", "@ @", "static @", "public @", "readonly @", "required @"];
+
+    // The program beside those that AroundValues asks for.
+    public static readonly SourceText Around = new("around.cs", """
+        static class Around
+        {
+            public static T Same<T>(T a) => a;
+            public static int Next(this int a) => a + 1;
+            public static int Long<T>(this List<T> a) => a.Count;
+            public static T Held<T>(Func<T> a) => a();
+            public static R Through<T, R>(T a, Func<T, R> f) => f(a);
+            public static T Kept<T>(T a, T b) => b;
+            public static int Many<T>(List<T> all) => all.Count;
+            public static T First<T>(List<T> all) => all[0];
+            public static int Pairs<K, V>(Dictionary<K, V> map) => map.Count;
+            public static int Int(int a) => a;
+            public static double Double(double a) => a;
+            public static int? Maybe(int? a) => a;
+            public static string Text(string a) => a;
+        }
+        """, false);
+
+    // Each value, type, statement and member inside of something else, and each value kept in a variable first. The program has Around beside it.
+    public static IEnumerable<Edit> Wrapped(SourceText file)
     {
         var bytes = Encoding.UTF8.GetBytes(file.Text);
-        foreach (var at in CSharp.ExpressionsIn(file.Text)) yield return new("in ( )", at, [(byte)'(', .. bytes.AsSpan(at.Start..at.End), (byte)')']);
+        string At(Span at) => Encoding.UTF8.GetString(bytes[at.Start..at.End]);
+        IEnumerable<Edit> In(IEnumerable<Span> places, string[] around) =>
+            from at in places from one in around select new Edit($"in {one}", at, Encoding.UTF8.GetBytes(one.Replace("@", At(at))));
+        foreach (var edit in In(CSharp.PlacesOf<ExpressionSyntax>(file.Text), AroundValues)) yield return edit;
+        foreach (var edit in In(CSharp.PlacesOf<StatementSyntax>(file.Text), AroundStatements)) yield return edit;
+        foreach (var edit in In(CSharp.PlacesOf<MemberDeclarationSyntax>(file.Text), AroundMembers)) yield return edit;
+        foreach (var (statement, value) in CSharp.ValuesInStatements(file.Text))
+            yield return new($"with {At(value)} in a variable", statement, [.. Encoding.UTF8.GetBytes($"var v9 = {At(value)}; "), .. bytes[statement.Start..value.Start], .. "v9"u8, .. bytes[value.End..statement.End]]);
     }
 
     static readonly string[] Values = ["true", "false", "null", "this", "0", "1", "-1", "2147483648", "0x10", "1.5f", "1.5", "'a'", "\"a\"", "[]", "(1, 2)"];

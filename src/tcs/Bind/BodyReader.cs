@@ -119,7 +119,9 @@ class BodyReader
             if (Inference.FuncIn(Table(), Locals[own].Type) != null) To.Funcs = Few.With(To.Funcs, name);
             return own;
         }
-        return Around is { } around && around.FindLocal(name, at) is { } outer ? Keep(outer) : null;
+        if (Around is not { } around || around.FindLocal(name, at) is not { } outer) return null;
+        Scopes.Use(name);
+        return Keep(outer);
     }
 
     public void AskValue(int local, Place at)

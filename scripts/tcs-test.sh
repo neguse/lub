@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Runs the tests of tcs in tests/tcs (tests/tcs/runner says what they are). With an argument only those whose name has it in it:
 #   scripts/tcs-test.sh refuse/parse-
+# A second argument n tries one in n of the edits of the examples, instead of one in 16:
+#   scripts/tcs-test.sh "edits of" 1
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 if command -v cygpath >/dev/null 2>&1; then

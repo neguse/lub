@@ -111,6 +111,8 @@ static class Choices
             case TupleOperand tuple:
                 return table.Of(type) is Tuple parts && table.Of(table.InMaybe(to) ?? to) is Tuple wanted && parts.Types.Count == wanted.Types.Count
                     && !AllOf(tuple.Elements, (element, i) => !IsLost(body, element, parts.Types[i], wanted.Types[i]));
+            case ChoiceOperand choice: return ValuesOf([choice.Then, choice.Else]).Any(value => IsLost(body, value, type, to));
+            case SwitchOperand choice: return ValuesOf(choice.Branches).Any(value => IsLost(body, value, type, to));
             default: return false;
         }
     }
