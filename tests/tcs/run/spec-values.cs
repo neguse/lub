@@ -10,8 +10,19 @@ union Tree(Leaf, Node);
 union Id(int, long, string);
 interface IFly { }
 class Bat : IFly { public int Hp = 3; }
+union Nested(Nested, int);
+record struct Spot(double? At, List<int> Of);
+class Bag
+{
+    public List<int> Items = [1, 2, 3];
+    public bool Grow(int x)
+    {
+        Items.Add(x);
+        return x == 1;
+    }
+}
 
-static class Program
+class Program
 {
     static string Show(int? x) => x is { } some ? $"{some}" : "none";
     static string Real(float? x) => x is { } some ? $"{some}" : "none";
@@ -88,11 +99,82 @@ static class Program
         Console.WriteLine($"{sum}");
     }
 
-    static void Main()
+    static void Unusual()
+    {
+        var inf = float.PositiveInfinity;
+        var nan = float.NaN;
+        var minus = -0f;
+        Console.WriteLine($"{Math.Atan2(0, 0)} {Math.Atan2(minus, 0)} {Math.Atan2(0, -1)} {Math.Atan2(minus, -1)} {Math.Atan2(inf, inf)} {Math.Atan2(1, inf)}");
+        Console.WriteLine($"{Math.Pow(0, 0)} {Math.Pow(-8, 0.5f)} {Math.Pow(0, -1)} {Math.Pow(minus, -1)} {Math.Pow(nan, 0)} {Math.Pow(1, nan)} {Math.Pow(-1, inf)}");
+        Console.WriteLine($"{Math.Sin(inf)} {Math.Cos(inf)} {Math.Sin(minus)} {Math.Exp(-inf)} {Math.Exp(1000)} {Math.Log(minus)} {Math.Sqrt(minus)} {Math.Floor(nan)} {Math.Ceiling(-inf)}");
+        var five = 5.5;
+        var most = double.PositiveInfinity;
+        Console.WriteLine($"{five % most} {-five % most} {most % five} {-0.0 % five}");
+        // A C compiler can work these out by itself.
+        var big = 1e300;
+        var nothing = 0.0;
+        Console.WriteLine($"{big * big} {(float)big} {(float)-big} {1 / nothing} {-1 / nothing} {nothing / nothing} {five % nothing}");
+        List<double> none = [-0.0];
+        List<double> all = [1, double.NaN, 0];
+        List<double> zeros = [0.0, -0.0];
+        List<double> others = [-0.0, 0.0];
+        Console.WriteLine($"{none.Sum(x => x)} {all.MinByOrNull(x => x) ?? 7} {all.MaxByOrNull(x => x) ?? 7} {zeros.MinByOrNull(x => x) ?? 7} {others.MaxByOrNull(x => x) ?? 7}");
+        double? a = double.NaN;
+        double? b = double.NaN;
+        List<int> same = [];
+        Console.WriteLine($"{a == b} {new Spot(a, same).At == new Spot(b, same).At} {new Pair<double?>(a, a) == new Pair<double?>(b, b)}");
+        var zero = 0;
+        Console.WriteLine($"[{zero:X0}] [{zero:X2}] [{10:X1}] [{10:X4}] [{12345:D3}]");
+        Console.WriteLine($"{5e-324} {1e100} {-0.000015} {0.00012} {12345678912345678.0} {123456789012345678.0}");
+        List<string> written = ["-1e-400", "-NaN", "infinity", "1e", "1E+5", "1e+", "-.5e1", "\uFF15", "1_000", "0.1000000000000000055"];
+        Console.WriteLine(written.Select(one => one.ToDoubleOrNull() is { } some ? $"{some}" : "none").Join(" "));
+    }
+
+    static void Shared()
+    {
+        List<int> a = [1, 2];
+        var b = a;
+        b.Add(3);
+        var spot = new Spot(null, a);
+        var moved = spot with { At = 1 };
+        moved.Of.Add(4);
+        List<int> copy = [.. a];
+        copy.Add(5);
+        var rows = Lists.Repeat(a, 2);
+        rows[0].Add(6);
+        var rest = a.Skip(0);
+        rest.Add(7);
+        Console.WriteLine($"{a.Count} {copy.Count} {rows[1].Count} {rest.Count}");
+        Nested leaf = 3;
+        Nested node = leaf;
+        Console.WriteLine($"{node is Nested} {node is int}");
+    }
+
+    static void Changed()
+    {
+        List<int> all = [1, 2, 3];
+        List<int> seen = [];
+        foreach (var one in all)
+        {
+            seen.Add(one);
+            if (one > 1) continue;
+            all.RemoveAt(0);
+            all.Add(4);
+        }
+        Console.WriteLine(seen.Select(one => $"{one}").Join(" "));
+        // The answer is there before the length is looked at.
+        var bag = new Bag { };
+        Console.WriteLine($"{bag.Items.Any(x => bag.Grow(x))} {bag.Items.IndexOrNull(x => bag.Grow(x)) ?? 7} {bag.Items.All(x => !bag.Grow(x))} {bag.Items.Count}");
+    }
+
+    public static void Main()
     {
         Keys();
         Shown();
         Written();
         Counted();
+        Unusual();
+        Shared();
+        Changed();
     }
 }

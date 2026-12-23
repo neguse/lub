@@ -34,7 +34,7 @@ static class Host
     }
 
     static System.Action? MainOf(System.Type[] types) => System.Array.Find(types, type => type.Name == "Program")
-        ?.GetMethod("Main", BindingFlags.Static | BindingFlags.NonPublic)?.CreateDelegate<System.Action>();
+        ?.GetMethod("Main", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)?.CreateDelegate<System.Action>();
 
     static System.Action GameOf(System.Type[] types)
     {
