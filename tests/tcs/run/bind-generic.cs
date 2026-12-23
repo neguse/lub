@@ -104,6 +104,28 @@ static class Program
     static T Later<T>(T one, Func<T> other) => other();
     static T After<T>(T one, Func<int, T> other) => other(1);
     static R Through<A, R>(A one, Func<A, R> first, Func<R, R> second) => second(first(one));
+    // A name with type arguments is no local, whatever is called the same.
+    static int Kinds<T>() => 1;
+    static int KindsOf<T>(T one) => 2;
+    static int BesideFunc(Func<int> Kinds) => Kinds<int>() * 100 + Kinds() * 10 + Made(some => Kinds<string>() + Kinds());
+    static int BesideFuncs(Func<int, int> KindsOf) => KindsOf<int>(1) * 10 + KindsOf(1);
+    static int BesideNumber(int Kinds) => Kinds<int>() * 10 + Kinds;
+    static int BesideItself()
+    {
+        int Kinds = Kinds<int>();
+        return Kinds<int>() * 10 + Kinds;
+    }
+    static int BesideSection(int n)
+    {
+        switch (n)
+        {
+            case 0:
+                var Kinds = 9;
+                return Kinds;
+            default: return Kinds<int>();
+        }
+    }
+    static int Made(Func<int, int> make) => make(0);
     static int Even(int n) => n == 0 ? 1 : Odd(n - 1);
     static int Odd(int n) => n == 0 ? 0 : Even(n - 1);
 
@@ -146,6 +168,7 @@ static class Program
         List<List<int>?> pile = [some, [4]];
         Console.WriteLine($"{some.Count(x => x > 1)} {pile.Take(1).Count} {pile.Skip(1).Count}");
         Console.WriteLine($"{Later(small, () => 300)} {After(small, n => n + 300)} {Later(0.5f, () => 0.1)} {Through(small, n => n, n => n)}");
+        Console.WriteLine($"{BesideFunc(() => 5)} {BesideFuncs(x => 7)} {BesideNumber(3)} {BesideItself()} {BesideSection(0)} {BesideSection(1)}");
         Console.WriteLine($"{Even(10)} {Odd(10)} {Math.Max(1, 2L)} {Math.Max(1f, 2)} {Math.Min((byte)3, (byte)4)}");
     }
 }

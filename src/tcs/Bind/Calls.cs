@@ -39,7 +39,8 @@ static class Calls
     {
         var name = syntax.Name;
         if (name == "") return Lost(body, at, arguments);
-        if (body.FindLocal(name, nameAt) is { } local) return ReadFunc(body, at, name, body.Load(local), arguments);
+        // A name with type arguments is no local, whatever is called the same.
+        if (syntax.TypeArguments.Count == 0 && body.FindLocal(name, nameAt) is { } local) return ReadFunc(body, at, name, body.Load(local), arguments);
         if (Lookup.OwnMember(body, name) is not { } member) return Wrong(body, nameAt, $"there is no method {name} here", arguments);
         body.UseElsewhere(name);
         if (member is not MethodMember methods) return Wrong(body, nameAt, WhyValue(name), arguments);
