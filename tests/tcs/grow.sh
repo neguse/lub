@@ -43,11 +43,13 @@ blocks() { # <what to run>...: how many blocks it needs
 
 failed=0
 # <name> <the text before> <what stands there many times, with & for its number> <the text behind> <what the program prints>
+# TOP is what stands as many times above all that.
 shape() {
   local name=$1 before=$2 each=$3 after=$4 prints=$5 size counts=()
   [[ $name == *"$only"* ]] || return 0
   for size in 1000 2000 4000; do
     {
+      [ -z "${TOP:-}" ] || seq 1 "$size" | sed "s/.*/$TOP/"
       printf '%s\n' "$before"
       seq 1 "$size" | sed "s/.*/$each/"
       printf '%s\nstatic class Program { static void Main() { Console.WriteLine($"{%s}"); } }\n' "$after" "$prints"
@@ -92,4 +94,5 @@ shape fields "class Big {" 'public int F& = &;' '}' 'new Big { }.F3'
 shape names "enum Kind {" 'K&,' 'Last }' 'Kind.K3'
 shape classes "" 'class C& { public int X = &; public int Of() => X + 1; }' "" 'new C3 { }.Of()'
 shape implementers "interface IThing { int Of(); } $data int Run(IThing x) => x.Of(); }" 'class C& : IThing { public int Of() => &; }' "" 'Data.Run(new C3 { })'
+TOP='record struct C&(Tree? Next, int X);' shape cases "$data int Of(Tree tree) => tree is C3 x ? x.X : 0; } union Tree(" 'C&,' 'int);' 'Data.Of(new C3(null, 3))'
 exit $failed

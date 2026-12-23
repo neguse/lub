@@ -478,6 +478,7 @@ C# の keyword のうち、ここにない次のものは、TinyC# では使わ�
 - 値の中に、自分をそのまま含めることはできない。`T?`、ほかの `record struct`、型引数を通しても同じである。`record struct A(B? Next);` と `record struct B(A Back);` は、どちらも error である。`List`、クラス、`union` を通せば含められる。
 - 部品の型が、型引数の付いた `record struct` か `union` なら、`< >` の中に書いた型も、その値が持たなくても部品と同じに数える。`record struct Held<T>(int Id);` は `T` を持たないが、`record struct A(Held<A?> Next);` は書けない。.NET が読み込めないからである。`Held<A>` のように、自分だけを書くのはよい。型引数のある型の自分は、型引数も同じものである。`record struct H<T>(Held<H<T>> Next);` は書けるが、`record struct H<T>(Held<H<int>> Next);` は書けない。
 - 1 つの値が持てる値は 4096 個までで、入れ子は深さ 100 までである。それより大きい `record struct` と `union` は、宣言するだけで error である。その値自身を 1 つ目と数え、深さも 1 とする。`record struct`、タプル、値の `T?` は、それ自身と、その中を数える。`union` は、それ自身と、いちばん多く持つケースを数え、深さはいちばん深いケースで決まる。その `union` にまた戻るケースは 1 つと数え、その中は数えない。数、`bool`、`string`、`enum`、オブジェクト (`?` が付いても) も 1 つと数え、その中は数えない。だから、`record struct Cell(int X);` は 2 個で深さ 2 であり、`int` だけなら部品は 4095 個まで書ける。
+- 1 つの値の中に立てる型は、`union` ならどのケースの中も合わせて、65536 種類までである。型引数の違うものは別の種類に数える。だから、型引数を並べ替えて自分を持つ型は、型引数が多いと error になる。`union U<A, B>(int, U<B, A>);` は 2 種類だが、9 個の型引数をどの順にも並べ替えられる形なら 362880 種類になる。
 - 部品のない値 `record struct Title();` も書ける。
 
 ### 6.4 `union`

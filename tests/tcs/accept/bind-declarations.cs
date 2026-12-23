@@ -28,6 +28,14 @@ record struct Look(int X, string? Name = null, Kind Kind = Kind.Slime);
 record struct Leaf(List<Leaf> Below, Node? Up, Tree Around);
 class Node { public Leaf? Leaf = null; public Node? Next = null; }
 union Tree(int, Leaf, Pair<Tree>);
+// Its cases lead back to it through all the ways in which the types can stand.
+union Turned<A, B, C, D, E, F, G, H>(int, Turned<B, A, C, D, E, F, G, H>, Turned<B, C, D, E, F, G, H, A>);
+// The one that is as large as a value may be is behind a pointer in the other, whichever of them stands first.
+record struct Two<T>(T A, T B);
+union First(Large, int);
+union Large(First, Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<byte>>>>>>>>>>>);
+union Larger(Last, Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<byte>>>>>>>>>>>);
+union Last(Larger, int);
 class Pair<T> { public required T Left; public required T Right; public Pair<T>? Next = null; }
 record struct Money(long Cents)
 {

@@ -111,11 +111,11 @@ class Steps
         if (Declared.HasOtherGrowth || growing.Count > 0) growing = Growth.Find(Declared);
         Declared.HasOtherGrowth = false;
         foreach (var error in growing) errors.Add(error);
+        // Whoever looks at larger and larger types would never end.
+        if (growing.Count > 0) return new Refused(errors);
         Types.Update();
         HashSet<TypeId> said = [];
         if (Types.HasWrong()) Types.AddErrors(Readings(), errors, said);
-        // What fills in larger and larger types would never end.
-        if (growing.Count > 0) return new Refused(errors);
         return Gatherer.Gather(files, main, games, said, errors);
     }
 

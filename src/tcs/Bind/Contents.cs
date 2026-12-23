@@ -77,6 +77,18 @@ class Contents
         _ => null,
     };
 
+    // The parts of a record struct or the cases of a union, as the declaration has them.
+    public List<TypeId> HeldBy(TypeNumber type)
+    {
+        if (HeadOf(type) is not { } head || head.Kind != TypeKind.Value && head.Kind != TypeKind.Union) return [];
+        return ContentOf(type) switch
+        {
+            ValueContent x => x.Parts.Select(part => part.Type),
+            UnionContent x => x.Cases,
+            ClassContent or EnumContent or InterfaceContent or null => [],
+        };
+    }
+
     // The types that the language treats in a way of its own.
     public ContainerKind ContainerOf(TypeId type)
     {
@@ -121,17 +133,6 @@ class Contents
         if (Table.InMaybe(type) is { } inside) return HasOnlyValues(inside, seen);
         if ((PartsOf(type) ?? CasesOf(type)) is { } held) return held.All(one => HasOnlyValues(one, seen));
         return Table.Of(type) is Plain || IsEnum(type);
-    }
-
-    // Whether this case can hold a value of its union again. Such a one is only pointed to.
-    public bool LeadsBack(TypeId one, TypeId whole) => Holds(one, whole, []);
-
-    bool Holds(TypeId type, TypeId other, List<TypeId> seen)
-    {
-        if (type == other) return true;
-        if (!IsNew(type, seen)) return false;
-        if (Table.InMaybe(type) is { } inside) return Holds(inside, other, seen);
-        return (PartsOf(type) ?? CasesOf(type) ?? []).Any(one => Holds(one, other, seen));
     }
 
     // A union can hold itself, and a wrong record struct too, so whoever goes into a type remembers where it has been. One that holds ever larger

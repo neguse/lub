@@ -221,6 +221,49 @@ union Ten<T>(byte, Or<Or<Or<Or<Or<Or<Or<Or<Or<T>>>>>>>>>);
 union Room(byte, Ten<Ten<Ten<Ten<Ten<Ten<Ten<Ten<Ten<Or<Or<Or<Or<Or<Or<Or<Or<int>>>>>>>>>>>>>>>>>);
 union Hall(byte, Ten<Ten<Ten<Ten<Ten<Ten<Ten<Ten<Ten<Or<Or<Or<Or<Or<Or<Or<Or<Or<int>>>>>>>>>>>>>>>>>>); //! a Hall would have values more than 100 deep
 class Bag { List<Ten<Ten<Ten<Ten<Ten<Ten<Ten<Ten<Ten<Or<Or<Or<Or<Or<Or<Or<Or<Or<int>>>>>>>>>>>>>>>>>>> all = []; }
+//---- unions that hold ever larger types
+union Json<T>(int, Json<List<T>>, Json<Dictionary<string, T>>); //! end
+union Half<T>(int, Other<T>);
+record struct Other<T>(Half<List<T>> Next); //! end
+//---- values with more types in them than there may be, made of what stands for the T's
+union Many<A, B, C, D, E, F, G, H, I>(int, Many<B, A, C, D, E, F, G, H, I>, Many<B, C, D, E, F, G, H, I, A>); //! more than 65536 types
+record struct Holder(Many<byte, int, long, float, double, bool, string, List<int>, List<long>> Of); //! a Holder would hold too much //! a Many<byte, int
+record struct A1<T>(A2<List<T>> A, A2<HashSet<T>> B, A2<Queue<T>> C, A2<Grid<T>> D); //! more than 65536 types
+record struct A2<T>(A3<List<T>> A, A3<HashSet<T>> B, A3<Queue<T>> C, A3<Grid<T>> D); //! it is more than 4096
+record struct A3<T>(A4<List<T>> A, A4<HashSet<T>> B, A4<Queue<T>> C, A4<Grid<T>> D); //! it is more than 4096
+record struct A4<T>(A5<List<T>> A, A5<HashSet<T>> B, A5<Queue<T>> C, A5<Grid<T>> D);
+record struct A5<T>(A6<List<T>> A, A6<HashSet<T>> B, A6<Queue<T>> C, A6<Grid<T>> D);
+record struct A6<T>(A7<List<T>> A, A7<HashSet<T>> B, A7<Queue<T>> C, A7<Grid<T>> D);
+record struct A7<T>(A8<List<T>> A, A8<HashSet<T>> B, A8<Queue<T>> C, A8<Grid<T>> D);
+record struct A8<T>(A9<List<T>> A, A9<HashSet<T>> B, A9<Queue<T>> C, A9<Grid<T>> D);
+record struct A9<T>(T Of);
+//---- a union and its case lead to each other, and both hold too much for one reason
+record struct Two<T>(T A, T B);
+record struct Most(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> A, Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> B);
+union Tree(int, Fork, More);
+record struct Fork(Tree? Left, int Right);
+record struct More(Most Of, int N); //! a More would hold too much
+record struct Around(Tree Of);
+//---- the same, and it is the union that adds the last one
+record struct Two<T>(T A, T B);
+record struct Most(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> A, Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> B);
+record struct Fork(Tree? Left, int Right);
+union Tree(int, Fork, More); //! a Tree would hold too much
+record struct More(Most Of);
+record struct Around(Fork Of);
+static class Uses
+{
+    static Tree? tree = null;
+    static int Ask() => Both().Left is { } left && left is int number ? number : 0;
+    static (Tree? Left, Fork Right) Both() => (tree, new Fork(null, 1));
+}
+//---- what makes it too much comes with the T, and nothing in the source names it
+record struct Two<T>(T A, T B);
+static class Uses
+{
+    static int Ask<T>(T one) { Two<Two<T>>? two = null; return two == null ? 1 : 0; }
+    static int More(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> most) => Ask(1) + Ask(most); //! would hold too much
+}
 //---- the cases of a union
 interface IActor { void Act(); }
 union B(int, int); //! already

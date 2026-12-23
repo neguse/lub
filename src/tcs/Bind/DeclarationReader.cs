@@ -473,13 +473,18 @@ class DeclarationReader
     void ReadCases(DeclaredType type, UnionDeclaration d, TypeReader reader)
     {
         List<TypeId> cases = [];
+        HashSet<TypeId> bare = [];
         foreach (var syntax in d.Cases)
         {
             var one = reader.Read(syntax, TypeUse.Case);
             if (one == TypeTable.Unknown) continue;
             if (reader.Contents.NoCase(one) is { } why) reader.Contents.For.Wrong(syntax.At, why);
-            else if (cases.Any(other => reader.Contents.Bare(other) == reader.Contents.Bare(one))) reader.Contents.For.Wrong(syntax.At, $"{Table.Show(one)} is a case already");
-            else cases.Add(one);
+            else if (bare.Contains(reader.Contents.Bare(one))) reader.Contents.For.Wrong(syntax.At, $"{Table.Show(one)} is a case already");
+            else
+            {
+                cases.Add(one);
+                bare.Add(reader.Contents.Bare(one));
+            }
         }
         type.Content = new UnionContent(cases);
         AskSelf(type, d.Heading, reader.Contents.For);
