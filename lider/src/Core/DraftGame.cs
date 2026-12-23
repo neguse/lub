@@ -53,43 +53,41 @@ class DraftGame
         return true;
     }
 
-    // Gives the app the unsaved texts whose typing has paused for Settle seconds, and the files on the disk again once they are saved.
+    // Gives the app the unsaved texts whose typing has paused for Settle seconds, and the files on the disk again once no doc has an unsaved text for them:
+    // it was saved, also under another name, or the file was deleted.
     // dir is the directory of the game
     public void PassTexts(string dir, float dt, List<Document> docs)
     {
         if (Version.Ref is not { } app)
             return;
+        Dictionary<string, DraftText> unsaved = [];
         foreach (var doc in docs)
         {
             var path = doc.Path();
             // A doc without a name is no source of the game
-            if (path == "")
+            if (path == "" || !doc.Dirty())
                 continue;
-            // The path as the build of the game names it
-            var source = Paths.From(dir, path);
-            if (!doc.Dirty())
-            {
-                if (texts.GetOrNull(path) is { } last && last.Passed)
-                    App.Edit(app, source, null);
-                texts.Remove(path);
-                continue;
-            }
             var text = doc.Lines().Join("\n");
             if (texts.GetOrNull(path) is not { } typed)
             {
-                texts[path] = new DraftText { Text = text };
+                unsaved[path] = new DraftText { Text = text };
                 continue;
             }
+            unsaved[path] = typed;
             typed.Quiet = typed.Text == text ? typed.Quiet + dt : 0;
             if (typed.Text != text)
                 typed.Pending = true;
             typed.Text = text;
             if (typed.Quiet < Settle || !typed.Pending)
                 continue;
-            App.Edit(app, source, text);
+            App.Edit(app, Paths.From(dir, path), text);
             typed.Pending = false;
             typed.Passed = true;
         }
+        foreach (var (path, last) in texts.Pairs())
+            if (last.Passed && !unsaved.ContainsKey(path))
+                App.Edit(app, Paths.From(dir, path), null);
+        texts = unsaved;
     }
 }
 
