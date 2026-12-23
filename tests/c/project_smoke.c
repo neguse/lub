@@ -245,6 +245,20 @@ static void sources(void) {
         "a file of the project above");
   project_free(project);
 
+  // An editor may be there before the first look
+  project = project_new(at("above/game/Under.csproj"));
+  project_edit(project, "../Shared.cs", "draft");
+  project_edit(project, "../../X.cs", "draft");
+  project_edit(project, "cs-lib/Lub.ref.cs", "draft");
+  project_change(project, true);
+  expect_text("a draft from the start",
+              source_of(project, "../Shared.cs")->text, "draft");
+  check(!source_of(project, "../../X.cs")->text, "a draft of another program");
+  check(source_of(project, "cs-lib/Lub.ref.cs")->is_library &&
+            strcmp(source_of(project, "cs-lib/Lub.ref.cs")->text, "draft") != 0,
+        "a draft of the library");
+  project_free(project);
+
   // What would make it another program on .NET
   write_file("chosen/Chosen.csproj",
              "<Project>\n  <Compile Remove=\"old/**\" />\n"
@@ -359,6 +373,27 @@ static void changes(void) {
   write_file("more/More.cs", "2");
   expect_text("a file of another project", change_of(project),
               "../more/More.cs");
+  project_edit(project, "../more/More.cs", "draft");
+  expect_text("a draft of it", change_of(project), "../more/More.cs");
+  project_edit(project, "../more/New.cs", "draft");
+  expect_text("a draft of a new one", change_of(project), "../more/New.cs");
+
+  // On the disk these would not be of the program either
+  static const char *const others[] = {
+      ".",
+      "",
+      "notes.txt",
+      "obj/X.cs",
+      "sub/.hidden/X.cs",
+      "../X.cs",
+      "../elsewhere/X.cs",
+      "cs-lib/Lub.ref.cs",
+      "../more/bin/X.cs",
+  };
+  for (size_t i = 0; i < SDL_arraysize(others); i++) {
+    project_edit(project, others[i], "draft");
+    expect_text(others[i], change_of(project), "");
+  }
 
   // Nothing happens now, and asking costs next to nothing
   while (project_may_have_changed(project))

@@ -2,6 +2,7 @@
 //   - The backdrop screen is split evenly into left and right, with the saved version on the left and the draft version on the right
 //   - The draft version copies the saved version's state when it starts, and afterwards advances by the same frames (the counts match)
 //   - Text rewritten without saving goes only into the draft version (the saved version and the file on disk do not change)
+//   - Unsaved text of a file that is none of the game's sources does not reach it
 //   - While the game is paused, the picture of the draft version stays as it was drawn, also when its window takes another number of px
 //   - If the draft version cannot be compiled, its tag says it is showing "最後に通った版"
 //   - The version whose values lider looks at becomes the version of the game image window that last had focus
@@ -65,6 +66,9 @@ class TestCompare : IGame
             w.FocusOn(Options.TestFile);
             doc = w.Focus();
             Ed.Retype(doc ?? throw new Exception("no doc"), "return 1;", "1", "100");
+            List<string> others = ["work/notes.txt", "work/TestCompare.cs"];
+            foreach (var other in others)
+                Ed.Retype(w.Open(other), "TestCompare", "TestCompare", "not a program");
             stage = 3;
         }
         else if (stage == 3 && lider.DraftStatus().Reloads > 0)

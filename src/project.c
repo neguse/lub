@@ -19,9 +19,15 @@ typedef struct Known {
   bool is_certain; // the same stat means the same bytes
   // As the disk has it now
   FileStat found;
-  uint32_t seen; // the look that found it
-  char *draft;
+  uint32_t seen;     // the look that found it
+  const char *draft; // stands in front of the file. NULL: none
 } Known;
+
+// A text that an editor has, for the file with this absolute path.
+typedef struct Draft {
+  char *file;
+  char *text;
+} Draft;
 
 // What lub carries is always there.
 #define CARRIED UINT32_MAX
@@ -43,6 +49,8 @@ struct Project {
   int32_t count, space;
   int32_t next; // a look finds the sources in the same order each time
   int32_t changed_count;
+  Draft *drafts;
+  int32_t draft_count;
   // The .csproj files of the program, as this look has read them
   char **projects;
   int32_t project_count;
@@ -255,9 +263,44 @@ static void find_sources(Project *p, const char *dir, const char *library,
   files_list_free(&list);
 }
 
+// Whether find_sources finds a file with this path once it is there.
+static bool is_in_program(const Project *p, const char *file) {
+  bool is_in = false;
+  for (int32_t i = 0; i < p->project_count && !is_in; i++) {
+    char dir[FILES_PATH_MAX], way[FILES_PATH_MAX];
+    path_dirname(p->projects[i], dir, sizeof dir);
+    path_relative(dir, file, way, sizeof way);
+    is_in = !path_is_absolute(way) && ends_with(way, ".cs");
+    // Out of the directory a way begins with ..
+    const char *name = way;
+    for (const char *end; is_in && (end = SDL_strchr(name, '/'));
+         name = end + 1)
+      is_in = !is_left_out(name, (size_t)(end - name));
+  }
+  return is_in;
+}
+
+// A draft counts as the same text on the disk would: not where the program has
+// no files, and not for a library.
+static void take_drafts(Project *p) {
+  for (int32_t i = 0; i < p->count; i++)
+    p->known[i].draft = NULL;
+  for (int32_t i = 0; i < p->draft_count; i++) {
+    const Draft *draft = &p->drafts[i];
+    if (!is_in_program(p, draft->file))
+      continue;
+    char name[FILES_PATH_MAX];
+    path_relative(p->dir, draft->file, name, sizeof name);
+    int32_t number = source_of(p, name, draft->file, false);
+    if (!p->sources[number].is_library)
+      p->known[number].draft = draft->text;
+  }
+}
+
 static void read_source(Project *p, int32_t number) {
   Known *known = &p->known[number];
   if (known->draft) {
+    known->is_certain = false;
     put_text(p, number, (char *)checked(SDL_strdup(known->draft)),
              SDL_strlen(known->draft));
     return;
@@ -343,6 +386,7 @@ ProjectChange project_change(Project *p, bool all) {
     path_dirname(p->projects[i], dir, sizeof dir);
     find_sources(p, dir, NULL, false, 0);
   }
+  take_drafts(p);
   for (int32_t i = 0; i < p->count; i++)
     read_source(p, i);
   if (all) {
@@ -375,9 +419,13 @@ void project_free(Project *p) {
   for (int32_t i = 0; i < p->count; i++) {
     SDL_free((void *)p->sources[i].path);
     files_free((void *)p->sources[i].text);
-    SDL_free(p->known[i].draft);
     SDL_free(p->known[i].file);
   }
+  for (int32_t i = 0; i < p->draft_count; i++) {
+    SDL_free(p->drafts[i].file);
+    SDL_free(p->drafts[i].text);
+  }
+  SDL_free(p->drafts);
   SDL_free(p->sources);
   SDL_free(p->known);
   SDL_free(p->changed);
@@ -396,24 +444,24 @@ bool project_may_have_changed(Project *p) {
          (p->is_due && SDL_GetTicks() - p->looked >= AGAIN_MS);
 }
 
-// The source that an editor means. A path that leads to no source yet is one of
-// a new file.
-static int32_t source_to_edit(Project *p, const char *path) {
-  for (int32_t i = 0; i < p->count; i++)
-    if (SDL_strcmp(p->sources[i].path, path) == 0)
-      return i;
+void project_edit(Project *p, const char *path, const char *text) {
   char joined[FILES_PATH_MAX * 2], file[FILES_PATH_MAX];
   SDL_snprintf(joined, sizeof joined, "%s/%s", p->dir, path);
   files_normalize(joined, file, sizeof file);
-  path_relative(p->dir, file, joined, sizeof joined);
-  return source_of(p, joined, file, false);
-}
-
-void project_edit(Project *p, const char *path, const char *text) {
-  Known *known = &p->known[source_to_edit(p, path)];
-  SDL_free(known->draft);
-  known->draft = text ? (char *)checked(SDL_strdup(text)) : NULL;
-  known->is_certain = false;
+  int32_t at = 0;
+  while (at < p->draft_count && SDL_strcmp(p->drafts[at].file, file) != 0)
+    at++;
+  if (at < p->draft_count) {
+    SDL_free(p->drafts[at].file);
+    SDL_free(p->drafts[at].text);
+    p->drafts[at] = p->drafts[--p->draft_count];
+  }
+  if (text) {
+    p->drafts = (Draft *)checked(
+        SDL_realloc(p->drafts, sizeof(Draft) * (size_t)(p->draft_count + 1)));
+    p->drafts[p->draft_count++] = (Draft){(char *)checked(SDL_strdup(file)),
+                                          (char *)checked(SDL_strdup(text))};
+  }
   p->is_asked = true;
 }
 

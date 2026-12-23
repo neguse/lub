@@ -1,0 +1,1 @@
+TestCompare opens this file, which is none of the game.

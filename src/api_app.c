@@ -9,6 +9,7 @@
 // same frame.
 #include "api_internal.h"
 #include "backend.h"
+#include "path_util.h"
 #include "pick.h"
 #include "ui.h"
 #include <stdlib.h>
@@ -446,6 +447,11 @@ LubStatus lub_app_edit(LubContext *ctx, LubAppRef ref, LubStr path,
   if (path.len <= 0 || !lub_str_copy(path, name, sizeof(name)))
     return lub_api_fail(app, "app_edit: path must be 1 to %d bytes",
                         FILES_PATH_MAX - 1);
+  if (path_is_absolute(name) || !path_ends_with(name, ".cs"))
+    return lub_api_fail(app,
+                        "app_edit: path must be that of a .cs file from the "
+                        "directory of the .csproj, not %s",
+                        name);
   if (text && !(copied = SDL_strndup(text->ptr, (size_t)text->len)))
     return lub_api_fail(app, "app_edit: out of memory");
   app->host.apps->edit(o->player, name, copied);
