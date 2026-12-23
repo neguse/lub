@@ -9,6 +9,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
 
 // Text that grows. {0} is an empty one.
 typedef struct Text {
@@ -131,8 +136,8 @@ static bool find_game(const Player *p, const TcsProgram *program,
 
 // ---- Calls into the game
 
-// The call that runs, for a crash. An app that the game opened runs inside a
-// call of the game.
+// The call that runs in player_thread, for a crash. An app that the game opened
+// runs inside a call of the game.
 static const Player *running;
 static const char *running_what;
 
@@ -465,22 +470,56 @@ void player_call_sites(void *player, char *out, size_t size) {
     p->program->ops->stack(p->heap, put_site, &(Sites){out, size, 0});
 }
 
+// ---- When the process crashes
+
+// Below here no function takes memory or a lock, which may be what is broken or
+// what the crash holds.
+
+static SDL_ThreadID player_thread;
+
+static void print(const char *text) {
+#ifdef _WIN32
+  _write(2, text, (unsigned)strlen(text));
+#else
+  ssize_t written = write(2, text, strlen(text));
+  (void)written;
+#endif
+}
+
+static void print_number(int32_t number) {
+  char digits[12];
+  char *at = digits + sizeof digits - 1;
+  *at = 0;
+  do
+    *--at = (char)('0' + number % 10);
+  while ((number /= 10) > 0);
+  print(at);
+}
+
 static void print_caller(void *context, const TcsCaller *caller,
                          uint32_t self) {
   (void)context;
   (void)self;
-  if (caller->at.line > 0) // as in put_site
-    fprintf(stderr, "  at %s (%s:%d)\n", caller->function, caller->at.path,
-            (int)caller->at.line);
+  if (caller->at.line <= 0) // as in put_site
+    return;
+  print("  at ");
+  print(caller->function);
+  print(" (");
+  print(caller->at.path);
+  print(":");
+  print_number(caller->at.line);
+  print(")\n");
 }
 
-// Prints more than a signal handler may: the process ends anyway.
 static void crashed(int number) {
-  fprintf(stderr, "lub: crashed (signal %d) %s%s\n", number,
-          running ? "in " : "outside of the game", running ? running_what : "");
-  if (running && running->program->ops)
-    running->program->ops->stack(running->heap, print_caller, NULL);
-  fflush(stderr);
+  const Player *p = SDL_GetCurrentThreadID() == player_thread ? running : NULL;
+  print("lub: crashed (signal ");
+  print_number(number);
+  print(p ? ") in " : ") outside of the game");
+  print(p ? running_what : "");
+  print("\n");
+  if (p && p->program->ops)
+    p->program->ops->stack(p->heap, print_caller, NULL);
   raise(number);
 }
 
@@ -500,6 +539,7 @@ static void catch_crash(int number) {
 }
 
 void player_catch_crashes(void) {
+  player_thread = SDL_GetCurrentThreadID();
   catch_crash(SIGSEGV);
   catch_crash(SIGFPE);
   catch_crash(SIGILL);

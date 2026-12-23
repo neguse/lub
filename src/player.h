@@ -125,5 +125,6 @@ Observer *player_observer(const Player *player);
 // Where in the game the call that runs was made (CallSites of game_host.h).
 void player_call_sites(void *player, char *out, size_t size);
 
-// A crash of the process says where in the game it was.
+// A crash of the process says where in the game it was. The thread that asks is
+// the one that plays.
 void player_catch_crashes(void);
