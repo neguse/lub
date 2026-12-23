@@ -52,6 +52,9 @@ sealed partial class Trial
     // How many calls tcs refused as it should, see Compiler.MaySet.
     public int Copies => compiler.Copies;
 
+    // How many bugs stopped the programs on .NET, and of how many of them it does not know the line.
+    public (int All, int Hidden) Stops => (dotnet.Places, dotnet.HiddenPlaces);
+
     T Timed<T>(string what, Func<T> run)
     {
         var clock = Stopwatch.StartNew();
@@ -112,7 +115,7 @@ sealed partial class Trial
         void Compare(string way, IReadOnlyList<Source> some, Dictionary<string, string> printed)
         {
             foreach (var source in some)
-                if (expected.TryGetValue(source.Name, out var right) && right != printed.GetValueOrDefault(source.Name, "")) Add(source, $"{way} differs", Difference(way, right, printed.GetValueOrDefault(source.Name, "")), way.Split(',')[0]);
+                if (expected.TryGetValue(source.Name, out var right) && !IsSame(right, printed.GetValueOrDefault(source.Name, ""))) Add(source, $"{way} differs", Difference(way, right, printed.GetValueOrDefault(source.Name, "")), way.Split(',')[0]);
         }
         foreach (var way in ways.Where(Native.IsVm))
         {
@@ -135,6 +138,15 @@ sealed partial class Trial
             }
         }
         return [.. finds.Values];
+    }
+
+    // Where .NET does not know the line of a bug, any will do.
+    static bool IsSame(string right, string printed)
+    {
+        const string Unknown = $"  at {DotNet.Hidden}";
+        if (!right.Contains(Unknown)) return right == printed;
+        var (lines, others) = (right.Split('\n'), printed.Split('\n'));
+        return lines.Length == others.Length && lines.Zip(others).All(pair => pair.First == pair.Second || pair.First == Unknown && pair.Second.StartsWith("  at "));
     }
 
     string CTextOf(IReadOnlyList<Source> sources) => Timed("writing C", () => Compiler.COf(compiler.Compile(sources, [])!.Value.Module));

@@ -72,6 +72,7 @@ static class Program
             Console.WriteLine($"{first + sources.Count} programs, {finds.Count} finds, {clock.Elapsed.TotalSeconds:F0} s");
         }
         Console.WriteLine($"{trial.Copies} calls on a field that may change are made on a copy, as tcs asks for it");
+        Console.WriteLine($"{trial.Stops.All} bugs stopped a program on .NET, which does not know the line of {trial.Stops.Hidden}");
         foreach (var find in finds.DistinctBy(find => find.Kind).Take(shorten))
         {
             var small = new Shorter(trial).Shorten(find);

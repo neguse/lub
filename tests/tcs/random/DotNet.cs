@@ -1,5 +1,9 @@
+using System.Diagnostics;
 using System.Text.RegularExpressions;
 using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using System.Text;
 using Microsoft.CodeAnalysis;
@@ -15,6 +19,11 @@ sealed class DotNet
     const string Program = "random";
 
     static readonly EmitOptions WithPlaces = new(debugInformationFormat: DebugInformationFormat.PortablePdb);
+
+    // What PlaceOf says where the C# compiler hides the line, and how often it did so and in all.
+    public const string Hidden = "?";
+    public int HiddenPlaces, Places;
+    static readonly ConditionalWeakTable<Assembly, MetadataReader> placesOf = [];
 
     // A program without a file yet. The library is an assembly beside it, so it is compiled once.
     readonly CSharpCompilation empty;
@@ -57,6 +66,8 @@ sealed class DotNet
             {
                 var context = new AssemblyLoadContext(null, true);
                 var assembly = context.LoadFromStream(code, places);
+                places.Position = 0;
+                placesOf.Add(assembly, MetadataReaderProvider.FromPortablePdbStream(places).GetMetadataReader());
                 var printed = sources.ToDictionary(source => source.Name, source => assembly.GetType($"{source.Name}.Game") is { } game && game.GetInterface("IGame") != null ? Play(game, frames, seconds) : "");
                 context.Unload();
                 return (printed, refused);
@@ -112,7 +123,7 @@ sealed class DotNet
         for (var i = 0; i < frames; i++) Goes(() => frame(0.125f), heard);
     }
 
-    static bool Goes(Action run, StringBuilder heard)
+    bool Goes(Action run, StringBuilder heard)
     {
         try
         {
@@ -121,7 +132,10 @@ sealed class DotNet
         }
         catch (Exception stop)
         {
-            heard.Append($"stopped: {TextOf(stop)}\n  at {PlaceOf(stop)}\n");
+            var place = PlaceOf(stop);
+            Interlocked.Increment(ref Places);
+            if (place == Hidden) Interlocked.Increment(ref HiddenPlaces);
+            heard.Append($"stopped: {TextOf(stop)}\n  at {place}\n");
             return false;
         }
     }
@@ -138,8 +152,21 @@ sealed class DotNet
     static string PlaceOf(Exception stop)
     {
         foreach (Match line in Regex.Matches(stop.StackTrace ?? "", @" in (.*):line (\d+)"))
-            if (!line.Groups[1].Value.Contains("/dotnet/")) return $"{Path.GetFileName(line.Groups[1].Value)}:{line.Groups[2].Value}";
+            if (!line.Groups[1].Value.Contains("/dotnet/"))
+            {
+                var place = $"{Path.GetFileName(line.Groups[1].Value)}:{line.Groups[2].Value}";
+                return IsHidden(stop, place) ? Hidden : place;
+            }
         return "nowhere";
+    }
+
+    // The C# compiler gives no line to some of its own IL, as in front of a switch whose names a lambda uses. .NET then has the line before it.
+    static bool IsHidden(Exception stop, string place)
+    {
+        var frame = new StackTrace(stop, true).GetFrames().FirstOrDefault(frame => $"{Path.GetFileName(frame.GetFileName())}:{frame.GetFileLineNumber()}" == place);
+        if (frame?.GetMethod() is not { } method || !placesOf.TryGetValue(method.Module.Assembly, out var places)) return false;
+        var lines = places.GetMethodDebugInformation(((MethodDefinitionHandle)MetadataTokens.EntityHandle(method.MetadataToken)).ToDebugInformationHandle()).GetSequencePoints();
+        return lines.LastOrDefault(line => line.Offset <= frame.GetILOffset()).IsHidden;
     }
 
     // Everything that a thread of a game writes goes to that game.
