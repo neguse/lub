@@ -38,6 +38,8 @@ static void print_usage(void) {
       "options:\n"
       "  --entry CLASS              the class of the game, when the program "
       "has several\n"
+      "                             (Cave.Game where another namespace has a "
+      "Game too)\n"
       "  --backend B[:D]            draw with backend B on device D (no D = "
       "the GPU),\n"
       "                             over the Backend of App.Config\n"

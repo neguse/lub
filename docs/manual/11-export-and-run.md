@@ -20,7 +20,7 @@
 | `lub export <プラットフォーム> Game.csproj -o dist` | 配る形に書き出す (下の「配る」) |
 
 `.csproj` のあるディレクトリから下の `.cs` が、すべて 1 つのプログラムになる。`bin`、`obj`、`.` で始まるディレクトリは除く。
-動くのは `: IGame` と書いたクラスである。2 つ以上あれば `.csproj` と同じ名前のクラスが動き、ほかのクラスは `--entry` で選ぶ。
+動くのは `: IGame` と書いたクラスである。2 つ以上あれば `.csproj` と同じ名前のクラスが動き、ほかのクラスは `--entry` で選ぶ。名前空間は、同じ名前のクラスがほかに無ければ省ける。`Cave.Game` と `Forest.Game` があれば、`--entry Cave.Game` と書く。
 
 `lub Game.csproj` と `lub edit Game.csproj` には、次のオプションを付けられる。
 
@@ -218,6 +218,8 @@ lub は `Init` と、`App.Exporting()` が `true` の `Frame` を 1 回だけ動
 | `Io` や `Assets` で読んだファイル | 元と同じパスに置く |
 | `cache/shader/` | そのプラットフォームの形にコンパイルしたシェーダ |
 | `index.html` | `web` のとき。プレイヤーと上のものすべてを中に持ち、これだけで動く |
+
+`--entry` を付けて書き出すと、`.tcsb` と `.csproj` は、`--entry` に書いた名前になる (`--entry Cave.Game` なら `Cave.Game.tcsb`)。その `.tcsb` を起動すると、そのクラスが動く。
 
 この 1 フレームで使わなかったファイルとシェーダは入らない。先の場面で使うものがあれば、`App.Exporting()` のときにまとめて読む。
 

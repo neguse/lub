@@ -101,9 +101,15 @@ void program_drop(Program *program) {
   free(program);
 }
 
-static bool is_called(const TcsGame *game, const char *name) {
+// The name that says which game a start gives (player_new).
+static const char *asked_name(const Player *p) {
+  return p->entry[0] ? p->entry : p->name;
+}
+
+// The name is that of the game without its namespace.
+static bool is_short_for(const char *name, const TcsGame *game) {
   const char *dot = strrchr(game->name, '.');
-  return strcmp(game->name, name) == 0 || (dot && strcmp(dot + 1, name) == 0);
+  return dot && strcmp(dot + 1, name) == 0;
 }
 
 // The game that runs, in a later program.
@@ -119,20 +125,24 @@ static bool find_running(const Player *p, const TcsProgram *program,
   return false;
 }
 
-// The game that a start gives.
-static bool find_game(const Player *p, const TcsProgram *program,
-                      TcsGame *out) {
-  int32_t count;
+// How many games a start could give. *out is the one when it is 1.
+static int32_t find_games(const Player *p, const TcsProgram *program,
+                          TcsGame *out) {
+  int32_t count, found = 0;
   const TcsGame *games = tcs_games(program, &count);
-  const char *name = p->entry[0] ? p->entry : p->name;
+  const char *name = asked_name(p);
   bool is_only = count == 1 && !p->entry[0];
-  for (int32_t i = 0; i < count; i++) {
-    if (!is_only && !is_called(&games[i], name))
-      continue;
-    *out = games[i];
-    return true;
-  }
-  return false;
+  for (int32_t i = 0; i < count; i++)
+    if (is_only || strcmp(games[i].name, name) == 0) {
+      *out = games[i];
+      return 1;
+    }
+  for (int32_t i = 0; i < count; i++)
+    if (is_short_for(name, &games[i])) {
+      *out = games[i];
+      found++;
+    }
+  return found;
 }
 
 // ---- Calls into the game
@@ -287,23 +297,36 @@ static void forget_restart(Player *p) {
   p->restart_why = NULL;
 }
 
-// Why find_game finds none. NULL without memory.
+// Why find_games does not find one. NULL without memory.
 static char *why_no_game(const Player *p, const TcsProgram *program) {
   int32_t count;
   const TcsGame *games = tcs_games(program, &count);
+  const char *name = asked_name(p);
+  TcsGame game;
+  bool are_several = find_games(p, program, &game) > 1;
   Text why = {0};
   if (!count)
     add_text(&why, "there is no game in the program, a class : IGame");
+  else if (are_several)
+    add_text(&why,
+             "there are several classes %s : IGame, and --entry says which one "
+             "to run: ",
+             name);
   else if (p->entry[0])
-    add_text(&why, "there is no class %s : IGame. The games of the program: ",
-             p->entry);
+    add_text(&why,
+             "there is no class %s : IGame. The games of the program: ", name);
   else
     add_text(&why,
              "the program has several games, and none is called %s: --entry "
              "says which one to run: ",
-             p->name);
-  for (int32_t i = 0; i < count; i++)
-    add_text(&why, "%s%s", i ? ", " : "", games[i].name);
+             name);
+  const char *between = "";
+  for (int32_t i = 0; i < count; i++) {
+    if (are_several && !is_short_for(name, &games[i]))
+      continue;
+    add_text(&why, "%s%s", between, games[i].name);
+    between = ", ";
+  }
   return why.text;
 }
 
@@ -311,7 +334,7 @@ bool player_take(Player *p, Program *program, const char *changed,
                  uint64_t began, char **why) {
   TcsGame game;
   if (!find_running(p, program->tcs, &game) &&
-      !find_game(p, program->tcs, &game)) {
+      find_games(p, program->tcs, &game) != 1) {
     *why = why_no_game(p, program->tcs);
     return false;
   }
@@ -396,7 +419,7 @@ void player_restart(Player *p) {
   if (!p->newest)
     return;
   TcsGame game;
-  if (!find_game(p, p->newest->tcs, &game)) {
+  if (find_games(p, p->newest->tcs, &game) != 1) {
     char *why = why_no_game(p, p->newest->tcs);
     player_refuse(p, RELOAD_FAILED,
                   &(BuildError){"", 0, 0, why ? why : "out of memory"}, 1);

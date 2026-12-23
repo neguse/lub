@@ -171,7 +171,7 @@ static partial class App
 
     /// 別の app を key で宣言する。
     /// module は、ゲームの .csproj か、`lub export` などが作る .tcsb の path。
-    /// entry は、その中の `IGame` の class の名前。
+    /// entry は、その中の `IGame` の class の名前。名前空間は、同じ名前の class がほかに無ければ省ける。
     /// 空なら、プログラムに 1 つだけある `IGame` か、いくつかあれば module の file と同じ名前のもの。
     /// .csproj は lub が build し、`lub Game.csproj` と同じに、ソースが変わると次の `Step` の始めに、動いている app に当てる。
     /// build が通らないときは、当てずに前のまま動く (`Status` の BuildErrors)。

@@ -45,9 +45,17 @@ public static class Backends
             await Prepare.CsTests(run);
             await AppArgs(run, run.Site.Lub, [Prepare.AllTcsb(run.Site), "--entry", "TestArgs"]);
         });
+        yield return new Test("backend.entry.vm", Labels, async run =>
+        {
+            await Prepare.Lub(run);
+            await Prepare.CsTests(run);
+            await Entries(run, run.Site.Lub, [Prepare.AllTcsb(run.Site)]);
+        });
         // .NET execution shares the C runtime with the tcs VM player, so it is run on one OS
         if (site.Linux)
         {
+            yield return new Test("backend.entry.dotnet", Labels, async run => await Entries(run, await Prepare.CsTestsOnDotnet(run), [], Prepare.NativeLib(run.Site)));
+            yield return new Test("backend.entry.c", Labels, async run => await Entries(run, await Prepare.CsTestsInC(run), [])) { Timeout = TimeSpan.FromHours(1) };
             yield return new Test("backend.app-args.dotnet", Labels, async run =>
             {
                 await AppArgs(run, await Prepare.CsTestsOnDotnet(run), ["--entry", "TestArgs"], Prepare.NativeLib(run.Site));
@@ -89,6 +97,23 @@ public static class Backends
             var bad = await run.Exec(player, ["--backend", "--headless"], noDisplay, run.Temp, TimeSpan.FromMinutes(10));
             run.Check(bad.ExitCode == 1 && bad.Text.Contains("lub: --backend needs <backend>[:<device>]", StringComparison.Ordinal),
                 $"--backend --headless: expected exit code 1 and `lub: --backend needs <backend>[:<device>]`, got {bad.ExitCode}");
+        });
+        // The .tcsb of an export has the name of the class that --entry gave, so that the player beside it runs that one, and no other that is called so
+        yield return new Test("backend.exported-entry", Labels, async run =>
+        {
+            await Prepare.Lub(run);
+            await Prepare.CsTests(run);
+            foreach (var (entry, game) in new[] { ("South.TestNamed", "South.TestNamed"), ("TestNamedAlone", "South.TestNamedAlone") })
+            {
+                var snapshot = Path.Combine(run.Temp, entry);
+                await run.Must(site.Lub, ["export", site.Os, Prepare.AllTcsb(site), "--entry", entry, "-o", snapshot]);
+                foreach (var file in new[] { entry + ".tcsb", entry + ".csproj" })
+                    run.Check(File.Exists(Path.Combine(snapshot, file)) == file.EndsWith(".tcsb", StringComparison.Ordinal), $"--entry {entry}: {file}");
+                await Runs(run, CopyPlayer(site, snapshot), [], game);
+            }
+            var both = Path.Combine(run.Temp, "both");
+            var output = await run.Exec(site.Lub, ["export", site.Os, Prepare.AllTcsb(site), "--entry", "TestNamed", "-o", both]);
+            run.Check(output.ExitCode == 1 && output.Text.Contains("there are several classes TestNamed : IGame", StringComparison.Ordinal), "--entry TestNamed: exported one of the two");
         });
         // lub export draws nothing (its one frame runs without a device), so a --backend it would not use is refused rather than ignored
         yield return new Test("backend.export", Labels, async run =>
@@ -217,6 +242,39 @@ public static class Backends
         run.Check(output.Stdout.Contains("args: [one] [two words] [] [--window]\n", StringComparison.Ordinal), "the game did not get its arguments as given");
         var none = await run.Headless(exe, args, env: env);
         run.Check(none.Ok && none.Stdout.Contains("args:\n", StringComparison.Ordinal), "a game run without \"--\" got arguments");
+    }
+
+    /// <summary>--entry names the class with its namespace, or without where only one is called so (tests/cs/NamedNorth.cs, NamedSouth.cs). A class that has no namespace comes first.</summary>
+    private static async Task Entries(Run run, string exe, string[] args, IDictionary<string, string?>? env = null)
+    {
+        foreach (var (entry, game) in new[]
+        {
+            ("North.TestNamed", "North.TestNamed"), ("South.TestNamed", "South.TestNamed"), ("TestNamedAlone", "South.TestNamedAlone"),
+            ("South.TestArgs", "South.TestArgs"), ("TestArgs", null),
+        })
+            await Runs(run, exe, [.. args, "--entry", entry], game, env);
+        foreach (var (entry, error, isAny) in new[]
+        {
+            ("TestNamed", "there are several classes TestNamed : IGame, and --entry says which one to run: ", false),
+            ("West.TestNamed", "there is no class West.TestNamed : IGame. The games of the program: ", true),
+            ("Named", "there is no class Named : IGame. The games of the program: ", true),
+            ("testnamedalone", "there is no class testnamedalone : IGame. The games of the program: ", true),
+        })
+        {
+            var output = await run.Headless(exe, [.. args, "--entry", entry], env: env);
+            var line = output.Text.Split('\n').FirstOrDefault(line => line.Contains(error, StringComparison.Ordinal)) ?? "";
+            run.Check(output.ExitCode == 1 && line != "", $"--entry {entry}: expected exit code 1 and `{error}`, got {output.ExitCode}");
+            var named = line[(line.IndexOf(error, StringComparison.Ordinal) + error.Length)..].Split(", ");
+            run.Check(named.Contains("North.TestNamed") && named.Contains("South.TestNamed") && named.Contains("TestArgs") == isAny, $"--entry {entry}: the error names {named.Length} classes");
+        }
+    }
+
+    /// <summary>The class of NamedNorth.cs or NamedSouth.cs says that it is the one, or with null none of them does.</summary>
+    private static async Task Runs(Run run, string exe, string[] args, string? game, IDictionary<string, string?>? env = null)
+    {
+        var output = await run.Headless(exe, args, env: env);
+        var named = output.Stdout.Split('\n').Where(line => line.StartsWith("named: ", StringComparison.Ordinal)).ToList();
+        run.Check(output.Ok && named.SequenceEqual(game == null ? [] : ["named: " + game]), $"{string.Join(" ", args)}: exited with {output.ExitCode}, and {string.Join(", ", named)} runs, not {game}");
     }
 
     /// <summary>lub refuses each value at startup: it exits with 1 and an error that names the device, and starts no backend.</summary>

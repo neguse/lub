@@ -175,17 +175,23 @@ static unsafe class LubHost
         }
     }
 
-    // The class that is an IGame: the one that --entry names, or the one with the name of the project, or the only one. The result is what is wrong.
+    // The game to run: the class that --entry names, or else the only one, or with several the one that is called as the project. A class of that name comes before one that has it in a
+    // namespace, and of those there may be only one. The rule and the errors are those of the player (src/player.c). The result is what is wrong.
     static string? Entry(string? given, string? project, out System.Type? game)
     {
         var all = System.Array.FindAll(typeof(LubHost).Assembly.GetTypes(), type => type.IsClass && typeof(IGame).IsAssignableFrom(type));
-        game = given != null ? System.Array.Find(all, type => type.FullName == given)
-            : System.Array.Find(all, type => type.Name == project) ?? (all.Length == 1 ? all[0] : null);
+        var name = given ?? project;
+        var found = given == null && all.Length == 1 ? all : System.Array.FindAll(all, type => type.FullName == name);
+        if (found.Length == 0) found = System.Array.FindAll(all, type => type.Name == name);
+        game = found.Length == 1 ? found[0] : null;
         if (game != null) return null;
-        if (given != null) return $"no IGame is named {given}";
-        return all.Length == 0 ? "no class is an IGame"
-            : "several classes are an IGame, choose one with --entry: " + string.Join(", ", System.Array.ConvertAll(all, type => type.FullName));
+        if (all.Length == 0) return "there is no game in the program, a class : IGame";
+        if (found.Length > 1) return $"there are several classes {name} : IGame, and --entry says which one to run: {Names(found)}";
+        return given != null ? $"there is no class {name} : IGame. The games of the program: {Names(all)}"
+            : $"the program has several games, and none is called {name}: --entry says which one to run: {Names(all)}";
     }
+
+    static string Names(System.Type[] games) => string.Join(", ", System.Array.ConvertAll(games, game => game.FullName));
 
     // Reads the arguments into options, with the rule and the errors of the player (src/player_args.c). The result is what is wrong.
     static string? Read(string[] args, LubCall call, ref LubNative.LubHostOpts options, ref string? entry, ref bool isControlled)

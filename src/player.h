@@ -57,9 +57,11 @@ struct Origin {
 };
 
 // The origin becomes the player's. The game is the class with the name `entry`,
-// with or without its namespace. "": the only one, or with several the one that
-// is called as the file `module`. That is where the program is from, as whoever
-// opened it says it, and the log names it so.
+// or without one of that name the only class that is called so in a namespace.
+// "": the only game, or with several the one that is called, by the same rule,
+// as the file `module`. That is where the program is from, as whoever opened it
+// says it, and the log names it so. .NET follows the same rule
+// (dotnet/Lub/LubHost.cs).
 Player *player_new(App *app, Origin *origin, const char *entry,
                    const char *module);
 void player_free(Player *player);

@@ -12,8 +12,9 @@
 #include <SDL3/SDL.h>
 #include <string.h>
 
-// What the files of the game are called: its class when --entry names it, so
-// that whoever runs the module runs the same game, and else as they were.
+// What the files of the game are called: as --entry says it, with the namespace
+// if it has one, so that whoever runs the module runs the same game, and else
+// as they were.
 static char name[256];
 
 // The module of a project, which is built here. NULL after its errors.
@@ -108,11 +109,9 @@ SDL_AppResult launch_export(RunOptions *options) {
     return SDL_APP_FAILURE;
   const char *program = options->words[1] = launch_find(options->words[1]);
   launch_place(&options->host, program);
-  if (options->entry) {
-    const char *dot = strrchr(options->entry, '.');
-    SDL_strlcpy(name, dot ? dot + 1 : options->entry, sizeof name);
-  } else {
+  if (options->entry)
+    SDL_strlcpy(name, options->entry, sizeof name);
+  else
     path_basename_noext(program, name, sizeof name);
-  }
   return run_begin(options, &kind);
 }
