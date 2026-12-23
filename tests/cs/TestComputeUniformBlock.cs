@@ -15,21 +15,11 @@ class TestComputeUniformBlock : IGame
     {
     }
 
-    // lub export draws 1 frame and records the shaders and files used (the dispatch that checks the error is not run)
-    void DrawForExport()
-    {
-        omitted = true;
-        Frame(0);
-    }
-
     public void Frame(float dt)
     {
         if (Check.Over()) return;
-        if (App.Exporting())
-        {
-            DrawForExport();
-            return;
-        }
+        // lub export draws 1 frame and records the shaders and files used. The dispatch that checks the error would stop it.
+        if (App.Exporting()) omitted = true;
         frames++;
         Check.That(frames < 300, "test_compute_uniform_block: readback never became ready");
 

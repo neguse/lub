@@ -73,8 +73,9 @@ public static class Prepare
         var exe = Path.Combine(build, site.Windows ? name + ".exe" : name);
         await site.Need("c:" + name, async () =>
         {
-            Directory.CreateDirectory(build);
-            var written = Path.Combine(build, name + ".c");
+            // Until its turn to become game.c, the C of a game stands apart: the template is named game itself.
+            var written = Path.Combine(build, "written", name + ".c");
+            Directory.CreateDirectory(Path.GetDirectoryName(written)!);
             await run.MustTcs(["c", written, .. Sources(site, directory)]);
             await site.WithCmake(async () =>
             {

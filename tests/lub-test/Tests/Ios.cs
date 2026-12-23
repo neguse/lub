@@ -22,11 +22,17 @@ public static class Ios
 
     public static IEnumerable<Test> All(Site site)
     {
-        if (!site.Mac) yield break;
         using var doc = JsonDocument.Parse(File.ReadAllText(site.Path_("tests", "cs", "tests.json")));
         var ios = doc.RootElement.GetProperty("ios");
         string[] Names(string key) => [.. ios.GetProperty(key).EnumerateArray().Select(e => e.GetString()!)];
         string[] capture = Names("capture"), exit = Names("exit");
+        // Only a Mac has the simulator, but every machine can write what goes into the app
+        yield return new Test("cs.export.ios", ["cs", "cs-steps", "export"], async run =>
+        {
+            await Prepare.Lub(run);
+            foreach (var name in (string[])[.. capture, .. exit]) await Export(run, name);
+        });
+        if (!site.Mac) yield break;
         foreach (var name in capture)
             yield return new Test($"ios.{name}.capture", ["ios"], run => OnSimulator(run, [.. capture, .. exit], () => Capture(run, name))) { Timeout = TimeSpan.FromHours(1) };
         foreach (var name in exit)
@@ -49,6 +55,14 @@ public static class Ios
 
     private static Task<Output> Simctl(Run run, params string[] args) => run.Exec("xcrun", ["simctl", .. args], timeout: TimeSpan.FromMinutes(20));
 
+    /// <summary>What `lub export ios` writes for a test: the directory of the snapshot.</summary>
+    private static async Task<string> Export(Run run, string name)
+    {
+        var snapshot = Path.Combine(run.Temp, "ios-" + name);
+        await run.Must(run.Site.Lub, ["export", "ios", Prepare.CsProject(run.Site, name), "-o", snapshot]);
+        return snapshot;
+    }
+
     /// <summary>Puts the test module, the files the tests read and the shader caches into the app, boots a simulator and installs the app.</summary>
     private static async Task Install(Run run, string[] tests)
     {
@@ -63,9 +77,7 @@ public static class Ios
         Directory.CreateDirectory(cache);
         foreach (var name in tests)
         {
-            var snapshot = Path.Combine(run.Temp, "ios-" + name);
-            await run.Must(site.Lub, ["export", "ios", Prepare.CsProject(site, name), "-o", snapshot]);
-            var shaders = Path.Combine(snapshot, "cache", "shader");
+            var shaders = Path.Combine(await Export(run, name), "cache", "shader");
             foreach (var file in Directory.Exists(shaders) ? Directory.GetFiles(shaders) : [])
                 File.Copy(file, Path.Combine(cache, Path.GetFileName(file)), overwrite: true);
         }
