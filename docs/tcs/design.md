@@ -33,7 +33,7 @@ flowchart LR
 | WriteC | Module | C のソース | 命令ごとに C を書く。大きな値は場所で渡し、置く所で作る |
 
 - layer の間を渡るのは、AST (`src/tcs/Contract/Syntax.cs`)、IL (`Il.cs`)、Module (`Code.cs`) だけである。型のデータ (`Shapes.cs`) は IL と Module が共有する。入口の一覧は `Layers.cs` にある。
-- error にできるのは Parse と Bind だけである。Bind を通ったプログラムは、その先のどこでも止まらない。IL がいつも守っていることは `Sound.cs` に code で書いてあり、テストは Bind のたびに調べる。
+- error にできるのは Parse と Bind だけである。Bind を通ったプログラムは、その先のどこでも止まらない。例外は、VM が大きすぎて読まない関数だけである (`src/tcs-vm/vm_code.c` の `MOST_BITS` と `MOST_FRAME`)。たとえば、ループを 1 万個並べた関数がそうなる。IL がいつも守っていることは `Sound.cs` に code で書いてあり、テストは Bind のたびに調べる。
 - 型引数は Bind が消す。IL に `T` はなく、使った型ごとに別の関数がある。
 - VM も C も、同じ Module から作る。2 つが違ってよいのは、1 つの命令をどう実行するかだけである。
 
