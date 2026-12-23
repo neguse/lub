@@ -10,11 +10,24 @@ static class CText
     public static string Quoted(string text) => $"\"{text.Chars().Select(one => AsTheyAre.Contains(one) ? one : Octal(one)).Join("")}\"";
 
     // Three digits always, so that a digit behind them is not taken for one of them.
-    static string Octal(string text)
+    static string Octal(string text) => text.Utf8().Select(one => OctalByte(one)).Join("");
+    static string OctalByte(byte one) => $"\\{one / 64}{one / 8 % 8}{one % 8}";
+
+    // C promises no more bytes in one string, and MSVC has a limit of 16380. A longer one is written byte by byte.
+    public const int MostInQuotes = 4095;
+    const int InLine = 32;
+
+    // The lines of an array with these bytes.
+    public static List<string> EachByte(List<byte> bytes)
     {
-        List<string> bytes = [];
-        foreach (var b in text.Utf8()) bytes.Add($"\\{b / 64}{b / 8 % 8}{b % 8}");
-        return bytes.Join("");
+        List<string> lines = [];
+        for (var start = 0; start < bytes.Count; start += InLine)
+        {
+            var line = "";
+            for (var i = start; i < bytes.Count && i < start + InLine; i++) line = $"{line}'{OctalByte(bytes[i])}',";
+            lines.Add($"  {line}");
+        }
+        return lines;
     }
 
     public static string OfInt(int value) => value == int.MinValue ? "INT32_MIN" : $"{value}";

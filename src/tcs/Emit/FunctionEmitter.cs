@@ -303,7 +303,7 @@ class FunctionEmitter
                 break;
             case NewCase x: Add(new NewCaseOp(into, x.Case, Value(x.Of))); break;
             case NewObject x: PutObject(x, into, isNew); break;
-            case NewList x: Add(new NewListOp(into, Values(x.Items))); break;
+            case NewList x: PutList(x, into, isNew); break;
             case NewFilled x:
                 var item = Value(x.Item);
                 Add(new NewFilledOp(into, item, Value(x.Count)));
@@ -339,6 +339,28 @@ class FunctionEmitter
         var made = isNew ? into : NewRegister(form.Type);
         Add(new NewObjectOp(made));
         foreach (var field in form.Fields) Add(new StoreFieldOp(made, field.Field, Value(field.Value)));
+        if (made != into) Add(new CopyOp(into, made));
+    }
+
+    // The items that a list is made with all live at once. A longer one is made in parts, so that no frame is as large as a table.
+    const int MostAtOnce = 256;
+
+    void PutList(NewList form, int into, bool isNew)
+    {
+        if (form.Items.Count <= MostAtOnce)
+        {
+            Add(new NewListOp(into, Values(form.Items)));
+            return;
+        }
+        var made = isNew ? into : NewRegister(form.Type);
+        for (var start = 0; start < form.Items.Count; start += MostAtOnce)
+        {
+            List<int> items = [];
+            for (var i = start; i < form.Items.Count && i < start + MostAtOnce; i++) items.Add(Value(form.Items[i]));
+            var part = start == 0 ? made : NewRegister(form.Type);
+            Add(new NewListOp(part, items));
+            if (part != made) Add(new AddItemsOp(made, part));
+        }
         if (made != into) Add(new CopyOp(into, made));
     }
 
