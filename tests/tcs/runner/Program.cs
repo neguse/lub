@@ -23,6 +23,8 @@ namespace TcsTests;
 //                 exchanged for another of its kind, with a value, a type, a statement or a member put into something else, or with a name that
 //                 C# or .NET knows instead of one of theirs, in one place and everywhere: what tcs still takes, the C# compiler takes too, with
 //                 the same meaning
+//   one name      accept/*.cs, run/*.cs and the right ones of standard/ and programs/, in which one thing gets the name of another that stands beside it in some
+//                 member: what tcs still takes, the C# compiler takes too, with the same meaning
 //   cut short     accept/parse-*.cs and the cases of refuse/parse-*.cs, up to each of their characters, as a file that is still being written: what tcs reads
 //                 and what it says stands inside of the text
 //   the grammar   the rules in chapters 2, 3 and 18 of docs/tcs/language.md derive all of the above that tcs takes. Files that are made up from
@@ -48,7 +50,7 @@ static class Program
     // So many files are written by the grammar.
     const int Written = 4000;
 
-    // One in so many of the edits that take a name out of a long list is tried, for one of the others.
+    // One in so many of the edits that take a name out of a long list, and of those of the long files, is tried, for one of the others.
     const int Rare = 8;
 
     // Longer cases of refuse/ and standard/ are not edited.
@@ -102,6 +104,7 @@ static class Program
             all.Add(($"{file.NameIn(tests)} as a program", name => Accept(name, [.. toy, file], toyInNet, tcs, csharp.Value)));
         foreach (var file in accept) all.Add((file.NameIn(tests), name => Accept(name, file, tcs, csharp.Value, grammar)));
         var small = new List<(string Name, SourceText[] Files)>();
+        var right = new List<(string Name, SourceText[] Files)>(); // those that both compilers take
         foreach (var file in Files(Path.Combine(tests, "refuse"), "").Concat(Files(Path.Combine(tests, "standard"), "")))
             foreach (var one in Case.Split(file))
             {
@@ -115,6 +118,7 @@ static class Program
                 }
                     ));
                 if (!Path.GetFileName(file.Path).StartsWith("parse-") && Tcs.TokensOf(one.Text).Count < MostTokens) small.Add((title, [alone]));
+                if (one.Expected.Count == 0) right.Add((title, [alone]));
             }
         foreach (var file in Files(Path.Combine(tests, "programs"), ""))
             foreach (var one in Case.Split(file))
@@ -123,6 +127,7 @@ static class Program
                 var title = $"{file.NameIn(tests)}: {one.Title}";
                 all.Add((title, name => Play(name, files, one.Expected, tcs, csharp.Value)));
                 small.Add((title, files));
+                if (one.Expected.Count == 0) right.Add((title, files));
             }
         foreach (var file in accept.Concat(Files(Path.Combine(tests, "refuse"), "")).Where(file => Path.GetFileName(file.Path).StartsWith("parse-")))
         {
@@ -159,6 +164,15 @@ static class Program
                 }
             }
             ));
+        void Namesakes(string title, SourceText[] files, SourceText[] engine, SourceText[] inNet, int every) => all.Add(($"one name for two in {title}", name =>
+        {
+            foreach (var one in Some(csharp.Value.Namesakes(files, [.. engine, .. inNet]), every))
+                Compare($"{name}: {one.Name} becomes {one.Other}", [.. engine, .. one.In(files)], inNet, tcsOfEdits, csharp.Value);
+        }
+        ));
+        foreach (var (title, files) in right) Namesakes(title, files, [], [], 1);
+        foreach (var file in accept.Where(file => !Path.GetFileName(file.Path).StartsWith("parse-"))) Namesakes(file.NameIn(tests), [file], [], [], every * Rare);
+        foreach (var file in Files(Path.Combine(tests, "run"), "").Where(file => !file.IsLibrary)) Namesakes(file.NameIn(tests), [file], toy, toyInNet, every * Rare);
         foreach (var seeds in Enumerable.Range(0, Written).Chunk(500))
             all.Add(($"written by the grammar with {seeds[0]} and on", name =>
             {

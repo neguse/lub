@@ -76,6 +76,12 @@ class Bat
     int Left(int hit) { var rest = hp - hit; return ((rest)) * (most + (Twice<int>(hit))); }
     static int Twice<T>(int hit) => hit * 2;
 }
+//---- 12.8.4, 12.8.10.4: a Func is called with what a method with type arguments gives
+static class Dice
+{
+    static T Same<T>(T one) => one;
+    static int Roll(Func<int, int> twice) => twice(Same<int>(3));
+}
 //---- 12.8.6: a tuple
 static class Dice
 {

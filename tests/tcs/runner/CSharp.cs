@@ -65,6 +65,46 @@ sealed class CSharp
             .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error && !diagnostic.IsWarningAsError)
             .Select(diagnostic => $"{Path.GetFileName(diagnostic.Location.SourceTree?.FilePath)} {Show(diagnostic)}");
 
+    // Each thing that the files declare, with each name that stands beside it somewhere: in a member that names the thing, too.
+    public IEnumerable<Namesake> Namesakes(SourceText[] files, SourceText[] beside)
+    {
+        var trees = files.Select(file => Read(file.Text, file.Path)).ToArray();
+        var program = With([.. trees, .. beside.Select(file => Read(file.Text, file.Path))]);
+        var places = new Dictionary<ISymbol, List<(int File, SyntaxToken Token)>>(SymbolEqualityComparer.Default);
+        var names = new Dictionary<SyntaxNode, HashSet<string>>();
+        for (var i = 0; i < trees.Length; i++)
+        {
+            var model = program.GetSemanticModel(trees[i]);
+            foreach (var token in trees[i].GetRoot().DescendantTokens().Where(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText != "var" && char.IsLetter(token.ValueText[0])))
+            {
+                if (!names.TryGetValue(MemberWith(token), out var known)) names[MemberWith(token)] = known = [];
+                known.Add(token.ValueText);
+                if (NamedBy(token, model) is not { } thing || thing.Name != token.ValueText || !thing.Locations.Any(place => trees.Contains(place.SourceTree))) continue;
+                if (!places.TryGetValue(thing, out var own)) places[thing] = own = [];
+                own.Add((i, token));
+            }
+        }
+        return from pair in places
+               from other in pair.Value.Select(place => MemberWith(place.Token)).Distinct().SelectMany(member => names[member]).Distinct()
+               where other != pair.Key.Name
+               select new Namesake(pair.Key.Name, other, [.. pair.Value.Select(place => (place.File, place.Token.SpanStart))]);
+    }
+
+    // The member that the token stands in: not the type of it, whose own are the names in front of its members.
+    static SyntaxNode MemberWith(SyntaxToken token) => token.Parent!.AncestorsAndSelf().First(node => node is MemberDeclarationSyntax or CompilationUnitSyntax);
+
+    static ISymbol? NamedBy(SyntaxToken token, SemanticModel model)
+    {
+        var node = token.Parent!;
+        if (node.Parent is NameEqualsSyntax { Parent: UsingDirectiveSyntax declared }) return model.GetDeclaredSymbol(declared);
+        if (node is IdentifierNameSyntax name && model.GetAliasInfo(name) is { } alias) return alias;
+        var thing = (model.GetDeclaredSymbol(node) ?? model.GetSymbolInfo(node).Symbol)?.OriginalDefinition;
+        if (thing is IMethodSymbol { ReducedFrom: { } extension }) return extension.OriginalDefinition;
+        // The part of a record struct is a property, too.
+        return thing is IParameterSymbol { ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.Constructor } made }
+            && made.ContainingType.GetMembers(thing.Name).OfType<IPropertySymbol>().FirstOrDefault() is { } part ? part : thing;
+    }
+
     // Every name in the texts that can be the one of a type, with the type parameters that it stands with: "" or "<A, B>".
     public static Dictionary<string, string> TypeNames(IEnumerable<string> texts)
     {
@@ -96,4 +136,16 @@ sealed class CSharp
     static string NameOf(TypeDeclarationSyntax type) => $"{type.Identifier.ValueText}{type.TypeParameterList}";
 
     static string Show(Diagnostic diagnostic) => $"line {diagnostic.Location.GetLineSpan().StartLinePosition.Line + 1}: {diagnostic.Id} {diagnostic.GetMessage()}";
+}
+
+// A thing of a program, whose name stands at these places (the number of the file, and of the character in it), and a name that something else has.
+record Namesake(string Name, string Other, (int File, int At)[] Places)
+{
+    // The files in which the thing has the other name.
+    public SourceText[] In(SourceText[] files) =>
+        [.. files.Select((file, number) => file with
+        {
+            Text = Places.Where(place => place.File == number).OrderByDescending(place => place.At)
+                .Aggregate(file.Text, (text, place) => $"{text[..place.At]}{Other}{text[(place.At + Name.Length)..]}")
+        })];
 }
