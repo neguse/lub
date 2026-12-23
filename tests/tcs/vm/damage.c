@@ -316,11 +316,18 @@ static void run_whole(const TcsProgram *program) {
   tcs_heap_free(heap);
 }
 
+// A C function of a game, for steps/Wrong.cs.
+static void take_all(TcsHeap *heap, void *into, void *const *arguments,
+                     const TcsSignature *types) {
+  (void)heap, (void)into, (void)arguments, (void)types;
+}
+
 // A program, and patches to the last one that was taken.
 static int run_wrong(void) {
   FILE *file = fopen(file_name, "rb");
   if (!file)
     return 2;
+  const TcsExternal game = {"Game_Take", take_all};
   TcsProgram *program = NULL;
   size_t size;
   while (fscanf(file, "patch %zu", &size) == 1) {
@@ -330,7 +337,7 @@ static int run_wrong(void) {
       return 2;
     char *why = NULL;
     TcsProgram *next = program ? tcs_vm_patch(program, bytes, size, &why)
-                               : tcs_vm_load(bytes, size, NULL, 0, &why);
+                               : tcs_vm_load(bytes, size, &game, 1, &why);
     free(bytes);
     if (next) {
       tcs_vm_unload(program);

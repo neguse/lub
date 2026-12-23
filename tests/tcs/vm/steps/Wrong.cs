@@ -67,6 +67,18 @@ static class Wrong
                 new ReturnOp(1)),
             Routine("Take", [Fourth, .. Enumerable.Repeat(Second, 513)], None, [None],
                 new ReturnOp(514))))]),
+        ("a call that hands over more to C than there is room for", [("stopped: Main hands over too much in one call", Of(
+            [],
+            [new() { Name = "Game_Take", IsRuntime = false, Parameters = [.. Enumerable.Repeat(Int, (1 << 21) + 1)], Result = None }],
+            Routine("Main", [], None, [None, Int],
+                new IntOp(1, 3), new CallExternalOp(0, 0, [.. Enumerable.Repeat(1, (1 << 21) + 1)]), new ReturnOp(0))))]),
+        ("a C function gives a Func, or what may be one",
+        [
+            ("refused: Game_Take gives a Func", Of([new() { Name = "Func<int>", Shape = new FuncShape([], Int) }],
+                [new() { Name = "Game_Take", IsRuntime = false, Parameters = [], Result = First }], Idle)),
+            ("refused: Game_Take gives a Func", Of([new() { Name = "Func<int>", Shape = new FuncShape([], Int) }, new() { Name = "Func<int>?", Shape = new MaybeShape(First) }],
+                [new() { Name = "Game_Take", IsRuntime = false, Parameters = [], Result = Second }], Idle)),
+        ]),
         ("a C function has a type that an earlier patch took away",
         [
             ("it runs", Of([new() { Name = "IThing", Shape = new InterfaceShape([]) }], Idle)),
