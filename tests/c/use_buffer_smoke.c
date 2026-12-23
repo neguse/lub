@@ -3,7 +3,8 @@
 // Verified deterministically by making the data page unreadable on the
 // matching-version call: any read faults immediately.
 // A buffer or a texture that the backend cannot make is an error, and the next
-// declaration tries again.
+// declaration tries again. The room that a buffer gets as it grows is not
+// needed for that.
 #include "api_internal.h"
 #include "backend.h"
 #include <stdint.h>
@@ -29,6 +30,7 @@ static int failures;
 
 static BackendBuffer next_buf = 1;
 static bool out_of_memory;
+static size_t largest = SIZE_MAX;
 static int make_calls;
 static int update_calls;
 static uint32_t uploaded[8];
@@ -37,7 +39,7 @@ static size_t uploaded_bytes;
 static BackendBuffer fake_make_buffer(SglBufferType type, const void *data,
                                       size_t bytes) {
   (void)type;
-  if (out_of_memory)
+  if (out_of_memory || bytes > largest)
     return 0;
   make_calls++;
   uploaded_bytes = bytes;
@@ -213,6 +215,27 @@ int main(void) {
   CHECK(lub_gfx_use_texture_empty(ctx, lub_str_c("tex"), 8, 4,
                                   LUB_GFX_PIXEL_FORMAT_RGBA8, &image,
                                   &texture) == LUB_OK);
+
+  // From 3 values to 5: with room for 8, or without where that is too much
+  data[4] = 9;
+  app.resource_frame = 6;
+  app.declare_epoch = 6;
+  CHECK(lub_gfx_use_buffer(ctx, lub_str_c("new"), data, 5, 4, 2, &again) ==
+        LUB_OK);
+  data[4] = 8;
+  largest = 5 * sizeof(int32_t);
+  CHECK(lub_gfx_use_buffer(ctx, lub_str_c("sb"), data, 5, 4, 2, &again) ==
+        LUB_OK);
+  CHECK(uploaded_bytes == 5 * sizeof(int32_t) && uploaded[4] == 8);
+  app.resource_frame = 7;
+  app.declare_epoch = 7;
+  update_calls = 0;
+  CHECK(lub_gfx_use_buffer(ctx, lub_str_c("new"), data, 6, 4, 3, &again) ==
+        LUB_OK);
+  CHECK(update_calls == 1);
+  CHECK(lub_gfx_use_buffer(ctx, lub_str_c("sb"), data, 6, 4, 3, &again) ==
+        LUB_ERROR);
+  CHECK(strstr(lub_last_error(ctx), "a buffer of 24 bytes cannot be made"));
 
   res_table_shutdown(&app.res);
   g_backend = saved_backend;

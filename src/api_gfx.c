@@ -333,6 +333,10 @@ static LubStatus use_buffer(App *app, const char *fn, LubStr key,
     // change.
     cap = resizable ? next_pow2(bytes) : bytes;
     e->u.buf.h = g_backend->make_buffer(type, cap == bytes ? data : NULL, cap);
+    if (e->u.buf.h == 0 && cap != bytes) {
+      cap = bytes;
+      e->u.buf.h = g_backend->make_buffer(type, data, cap);
+    }
     if (e->u.buf.h == 0)
       return lub_api_fail(app,
                           "%s: a buffer of %zu bytes cannot be made (see the "
