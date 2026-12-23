@@ -211,10 +211,18 @@ static bool ends_with(const char *text, const char *end) {
   return size >= of && SDL_strcmp(text + size - of, end) == 0;
 }
 
+// Whether the program has nothing of what is in a directory with this name.
+static bool is_left_out(const char *name, size_t size) {
+  return name[0] == '.' || (size == 3 && (SDL_strncmp(name, "bin", 3) == 0 ||
+                                          SDL_strncmp(name, "obj", 3) == 0));
+}
+
 // Finds the sources below a directory of the disk, or of what lub carries.
-// `path` is what the program calls the directory.
-static void find_sources(Project *p, const char *dir, const char *path,
-                         bool is_library, bool is_carried, int depth) {
+// `library` is what the program calls the directory. NULL: it is one of a
+// project, and its files are called by the way from the game's .csproj, so that
+// a file below two projects is one.
+static void find_sources(Project *p, const char *dir, const char *library,
+                         bool is_carried, int depth) {
   if (depth > 32)
     return; // a link that leads back up
   watch_directory(p->watch, dir);
@@ -223,21 +231,22 @@ static void find_sources(Project *p, const char *dir, const char *path,
     return;
   for (int i = 0; i < list.count; i++) {
     const FileEntry *entry = &list.entries[i];
-    char below[FILES_PATH_MAX], below_path[FILES_PATH_MAX];
+    char below[FILES_PATH_MAX], name[FILES_PATH_MAX] = "";
     if (SDL_snprintf(below, sizeof below, "%s/%s", dir, entry->name) >=
             (int)sizeof below ||
-        SDL_snprintf(below_path, sizeof below_path, "%s%s%s", path,
-                     path[0] ? "/" : "", entry->name) >= (int)sizeof below_path)
+        (library && SDL_snprintf(name, sizeof name, "%s/%s", library,
+                                 entry->name) >= (int)sizeof name))
       continue;
     if (entry->stat.kind == FILE_DIRECTORY) {
-      if (entry->name[0] != '.' && SDL_strcmp(entry->name, "bin") != 0 &&
-          SDL_strcmp(entry->name, "obj") != 0)
-        find_sources(p, below, below_path, is_library, is_carried, depth + 1);
+      if (!is_left_out(entry->name, SDL_strlen(entry->name)))
+        find_sources(p, below, library ? name : NULL, is_carried, depth + 1);
     } else if (entry->stat.kind == FILE_REGULAR &&
                ends_with(entry->name, ".cs")) {
+      if (!library)
+        path_relative(p->dir, below, name, sizeof name);
       int32_t number =
-          source_of(p, below_path, is_carried ? NULL : below, is_library);
-      if (p->sources[number].is_library && !is_library)
+          source_of(p, name, is_carried ? NULL : below, library != NULL);
+      if (p->sources[number].is_library && !library)
         continue; // it belongs to the library when both have it
       p->known[number].found = entry->stat;
       p->known[number].seen = is_carried ? CARRIED : p->look;
@@ -325,15 +334,14 @@ ProjectChange project_change(Project *p, bool all) {
   bool is_first = p->look++ == 0;
   if (is_first)
     take_standard_library(p);
-  char dir[FILES_PATH_MAX], path[FILES_PATH_MAX];
+  char dir[FILES_PATH_MAX];
   if (files_real_path(NULL, "cs-lib", dir, sizeof dir))
-    find_sources(p, dir, "cs-lib", true, false, 0);
+    find_sources(p, dir, "cs-lib", false, 0);
   else if (is_first)
-    find_sources(p, "cs-lib", "cs-lib", true, true, 0);
+    find_sources(p, "cs-lib", "cs-lib", true, 0);
   for (int32_t i = 0; i < p->project_count; i++) {
     path_dirname(p->projects[i], dir, sizeof dir);
-    path_relative(p->dir, dir, path, sizeof path);
-    find_sources(p, dir, path, false, false, 0);
+    find_sources(p, dir, NULL, false, 0);
   }
   for (int32_t i = 0; i < p->count; i++)
     read_source(p, i);

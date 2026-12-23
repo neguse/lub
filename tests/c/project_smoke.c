@@ -19,6 +19,8 @@ static void check(bool ok, const char *what) {
 }
 
 static void expect_text(const char *what, const char *got, const char *want) {
+  if (!got)
+    got = "(none)";
   if (strcmp(got, want) == 0)
     return;
   SDL_Log("FAIL: %s: got \"%s\", want \"%s\"", what, got, want);
@@ -225,6 +227,22 @@ static void sources(void) {
   change = project_change(project, true);
   check(change.error_count == 0 && count_of(&change, "../A&B/AB.cs") == 1,
         "the sources of another project");
+  project_free(project);
+
+  // A project in the directory above has the files of the game as well
+  write_file("above/game/Under.csproj",
+             "<Project><ProjectReference Include=\"../Shared.csproj\" "
+             "Lub=\"Source\" /></Project>\n");
+  write_file("above/game/Under.cs", "");
+  write_file("above/Shared.csproj", "<Project />\n");
+  write_file("above/Shared.cs", "");
+  project = project_new(at("above/game/Under.csproj"));
+  change = project_change(project, true);
+  check(count_of(&change, "Under.cs") == 1 &&
+            source_of(project, "Under.cs")->text,
+        "a file of the game that the project above has too");
+  check(source_of(project, "../Shared.cs")->text != NULL,
+        "a file of the project above");
   project_free(project);
 
   // What would make it another program on .NET
