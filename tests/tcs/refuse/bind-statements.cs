@@ -42,6 +42,8 @@ static class Tools
         Bat.Hp++; //! Hp belongs to a value of the type Bat, not to the type
         Bat = bat; //! Bat
         Size.Small = Size.Big; //! Small is a name of an enum
+        Enum.Small = 3; //! Enum has only Enum.GetValues<E>()
+        Enum.Small++; //! Enum has only Enum.GetValues<E>()
     }
 }
 //---- += with a kind of number that does not fit

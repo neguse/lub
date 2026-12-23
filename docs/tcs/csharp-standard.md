@@ -226,7 +226,7 @@ C# 規格 (`third_party/csharpstandard`) の見出し全部に、TinyC# に入�
 | 9.4.4.33 Rules for variables in local functions | 入らない | メソッドの中のメソッドはない |
 | 9.4.4.34 is-pattern expressions | 入る | [12](language.md#12-定数と流れ) |
 | 9.4.4.35 ?. expressions | 入らない | `?.` はない。`is { } x` で取り出す |
-| 9.4.4.36 Boolean constant expressions | 一部 | `while (true)` のほかは、`true` や `false` と書いた条件も追わない [12](language.md#12-定数と流れ) |
+| 9.4.4.36 Boolean constant expressions | 一部 | `while (true)` のほかは、`true` や `false` と書いた条件も追わない。抜ける `break` のない `while (true)` の後ろは、ループの前と同じに読む [12](language.md#12-定数と流れ) |
 | 9.4.4.37 ==/!= expressions | 入らない | `(x is A a) == true` の `a` は読めない。`== true` を書かない |
 | 9.4.4.38 is operator and is pattern expressions | 一部 | `is` で問えるのはケースと有無だけなので、`(x is { } v) is true` とは書けない [12](language.md#12-定数と流れ) |
 | 9.5 Variable references | 一部 | 代入できる所 [8](language.md#8-文)。`ref` で渡すことはない |

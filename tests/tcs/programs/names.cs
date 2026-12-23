@@ -207,6 +207,15 @@ interface IGame { void Init(); void Frame(float dt); }
 //-- game.cs
 using Lub;
 class Game : IGame { public required int Hp; public void Init() { } public void Frame(float dt) { } } //! no field is required
+//---- the games of a library
+//-- lub.ref.cs
+namespace Lub;
+interface IGame { void Init(); void Frame(float dt); }
+class First : IGame { public required int Hp; public void Init() { } public void Frame(float dt) { } } //! no field is required
+class Second<T> : IGame { public void Init() { } public void Frame(float dt) { } } //! the class of a game has no type parameters
+//-- game.cs
+using Lub;
+class Third : IGame { public void Init() { } public void Frame(float dt) { } }
 //---- an IGame of the game itself, beside that of the engine
 //-- lub.ref.cs
 namespace Lub;

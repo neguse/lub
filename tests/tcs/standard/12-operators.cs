@@ -360,6 +360,12 @@ static class Bats
         _ = One(Find(bat) ?? other); //! write One<Bat?>( )
     }
 }
+//---- 12.18, 12.19: throw behind ?? leaves the type inside of the ?
+static class Bytes
+{
+    static List<T> One<T>(T one) => [one];
+    static List<byte> Of(byte? a) => One(a ?? throw new Exception("nothing"));
+}
 //---- 12.19: the places where an expression throws
 static class Rules
 {
@@ -413,4 +419,13 @@ static class Bytes
     static byte Of(bool isBat) => isBat switch { true => 1, false => 2 };
     static byte Of2(bool isBat) => (byte)(isBat ? 1 : 2);
     static byte Of3(bool isBat) => isBat ? 1 : 2; //! write (byte) in front
+}
+//---- 12.21: null beside a T? has its type
+class Bat { }
+static class Bats
+{
+    static List<T> One<T>(T item) => [item];
+    static int? Of(int? hp, bool isIt) { var left = isIt ? null : hp; return left; }
+    static List<Bat?> Of2(Bat? bat, bool isIt) => One(isIt ? bat : null);
+    static List<Bat> Of3(Bat bat, bool isIt) => One(isIt ? bat : null); //! the two sides are of different types
 }

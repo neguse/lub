@@ -122,7 +122,7 @@ static class Calls
     static Operand ReadGetValues(BodyReader body, Place at, MemberSyntax syntax, List<ArgumentSyntax> arguments)
     {
         if (syntax.Name.Text != "GetValues" || syntax.TypeArguments.Count != 1 || arguments.Count > 0)
-            return Wrong(body, at, "Enum has only Enum.GetValues<E>()", arguments);
+            return Wrong(body, at, Lookup.OnlyValues, arguments);
         var type = body.Reader.Read(syntax.TypeArguments[0], TypeUse.Argument);
         if (type == TypeTable.Unknown) return Operands.Fail(at);
         if (body.Contents.EnumOf(type) is not { } content) return body.Fail(syntax.TypeArguments[0].At, $"{body.Show(type)} is no enum");

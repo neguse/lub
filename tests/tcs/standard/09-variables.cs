@@ -389,6 +389,13 @@ static class Cave
         return sum + left; //! left
     }
 }
+//---- 9.4.4.2, 9.4.4.36: behind while (true) without a break it is as in front of it
+static class Ways
+{
+    static int Of(int? a) { if (a is not { } b) { while (true) { } } return b; }
+    static int Of2(int? a) { if (a is { } b) { } while (true) { b = 3; break; } return b; }
+    static int Of3(int? a) { if (a is { } b) { } while (true) { b = 3; } return b; } //! b has no value here
+}
 //---- 9.4.4.22, 9.4.4.32: what a switch looks at goes in front of its lines
 static class Bats
 {

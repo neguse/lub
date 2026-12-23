@@ -74,6 +74,50 @@ static class Edits
         }
     }
 
+    // Names that C# or .NET knows, or TinyC# itself.
+    static readonly string[] Known = """
+        Exception Enum Func System Microsoft TinySystem TinyInside Lub Lubx Main ToString Equals GetHashCode GetType Value HasValue GetValueOrDefault
+        Item1 Item2 Rest Length Count LongLength List Dictionary HashSet Queue Grid Lists Texts Invoke Add GetEnumerator MoveNext Current Deconstruct
+        PrintMembers Clone Finalize MemberwiseClone ReferenceEquals CompareTo EqualityContract field value async await dynamic nameof record when args
+        file scoped global alias partial yield from select where join on equals into orderby ascending descending let group by get set init add remove
+        managed unmanaged notnull nint nuint var extension allows required with and or not union op_Addition op_Equality get_Item set_Item Item Dispose
+        IDisposable Console Math String Int32 Object Attribute Nullable Span Index Range Task ValueTuple Action Type Array Random Initial T Program
+        Reverse Contains Where Select Sum First Any All Append IndexOf Slice GetSubArray Create Empty Parse GetPinnableReference GetAwaiter GetResult
+        IsCompleted Key Result Default Name Pairs Items
+        """.Split([' ', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries);
+
+    static bool IsName(string word) => char.IsLetter(word[0]) && !Sentences.Keywords.Contains(word);
+
+    // A name of the program, and a known one that it could have instead.
+    public static IEnumerable<(string Name, string Other)> Renames(SourceText[] program) =>
+        from name in program.SelectMany(file => Tcs.TokensOf(file.Text).Select(token => TextAt(file, token))).Where(IsName).Distinct()
+        from other in Known
+        where other != name
+        select (name, other);
+
+    // The file with the other name in every place of this one.
+    public static SourceText Renamed(SourceText file, string name, string other)
+    {
+        var bytes = Encoding.UTF8.GetBytes(file.Text);
+        var made = new List<byte>();
+        var at = 0;
+        foreach (var token in Tcs.TokensOf(file.Text).Where(token => TextAt(file, token) == name))
+        {
+            made.AddRange([.. bytes[at..token.Start], .. Encoding.UTF8.GetBytes(other)]);
+            at = token.End;
+        }
+        return file with { Text = Encoding.UTF8.GetString([.. made, .. bytes[at..]]) };
+    }
+
+    // One name of the file becomes a known one in one place.
+    public static IEnumerable<Edit> Misnamed(SourceText file) =>
+        from token in Tcs.TokensOf(file.Text)
+        let word = TextAt(file, token)
+        where IsName(word)
+        from other in Known
+        where other != word
+        select new Edit($"becomes {other}", token, Encoding.UTF8.GetBytes(other));
+
     const string Characters = "\"'\\{}_019aefuxLUXFz.-+ $@/\n\r\té、";
 
     // The token with one character taken out, put in, or exchanged for another.

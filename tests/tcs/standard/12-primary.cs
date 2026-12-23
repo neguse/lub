@@ -201,7 +201,7 @@ static class Marks
     static int Sum(int n) { n += 'a'; return n + 'a' * 2 - 'b'; }
     static bool Is(int n) => n == 'a' || n < '0' && 'a' != 'b';
     static int Get(List<int> all, int n) => all[' '] + Sum('b') + Math.Max(n, 'c') + (n >> '\0');
-    static int Name(int n) => n switch { 'a' => 1, _ => -'a' };
+    static int Name(int n) => n switch { 'a' => 1, _ => -'a' + ~'a' };
     static int First(int? n) => n ?? 'a';
     static List<int> All() => ['a', 'b'];
 }

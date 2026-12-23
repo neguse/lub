@@ -164,6 +164,7 @@ static class Assignments
         var name = syntax.Name;
         var owner = Lookup.ReadOwner(body, syntax.Of);
         if (name.Text == "" || owner is Operand failed && failed.Form is Failed) return null;
+        if (owner is EnumOwner) return Wrong(body, name.At, Lookup.OnlyValues);
         Typed? value = owner is Operand read ? Conversions.Settle(body, read) : null;
         var type = owner switch
         {

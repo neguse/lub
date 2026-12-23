@@ -8,6 +8,8 @@ namespace Bind;
 // What a name in an expression means (docs/tcs/language.md, chapter 4): a local, a member of the own type, then a type.
 static class Lookup
 {
+    public const string OnlyValues = "Enum has only Enum.GetValues<E>()";
+
     public static bool IsMemberOrLocal(BodyReader body, string name) => body.HasLocal(name) || OwnMember(body, name) != null;
 
     // Whether it is a method with so many T's of its own. C# reads such a name with < > behind it as the method, and not as a type.
@@ -156,7 +158,7 @@ static class Lookup
         {
             case Operand value: return Conversions.Settle(body, value) is { } typed ? ReadMember(body, at, typed, name) : Operands.Fail(at);
             case TypeOwner x: return ReadStaticMember(body, at, x.Type, name);
-            case EnumOwner: return body.Fail(name.At, "Enum has only Enum.GetValues<E>()");
+            case EnumOwner: return body.Fail(name.At, OnlyValues);
             case EitherOwner x:
                 // The member decides: one of the type itself, or one of the value.
                 var isOfType = MemberIn(body, x.Type, name.Text) is { } member && member is StaticMember or ConstMember or EnumNameMember;

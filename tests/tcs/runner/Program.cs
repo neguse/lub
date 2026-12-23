@@ -19,8 +19,9 @@ namespace TcsTests;
 //                 every folder that its .csproj refers to with Lub="Source" (src/project.c). One that does not compile says which error it
 //                 gives, as docs/manual does
 //   edits         accept/parse-*.cs with one token taken out, doubled or moved: never a crash, few errors for one mistake, and what tcs still
-//                 reads, the C# compiler reads as the same tree. The cases of refuse/, standard/ and programs/ with such an edit, or with a word
-//                 exchanged for another of its kind: what tcs still takes, the C# compiler takes too, with the same meaning
+//                 reads, the C# compiler reads as the same tree. The cases of refuse/, standard/ and programs/ with such an edit, with a word
+//                 exchanged for another of its kind, or with a name that C# or .NET knows instead of one of theirs, in one place and everywhere:
+//                 what tcs still takes, the C# compiler takes too, with the same meaning
 //   the grammar   the rules in chapters 2, 3 and 18 of docs/tcs/language.md derive all of the above that tcs takes. Files that are made up from
 //                 the rules, tcs reads, but for what the document says in words (Sentences). The lexer cuts the tokens of parse-tokens.cs and
 //                 06-lexical.cs, with one character edited, as chapter 3 has it
@@ -41,6 +42,9 @@ static class Program
 
     // So many files are written by the grammar.
     const int Written = 4000;
+
+    // One in so many of the edits that take a name out of a long list is tried, for one of the others.
+    const int Rare = 8;
 
     // Longer cases of refuse/ and standard/ are not edited.
     const int MostTokens = 150;
@@ -122,9 +126,18 @@ static class Program
             all.Add(($"edits of {some[0].Name} and on", name =>
             {
                 foreach (var (title, files) in some)
+                {
                     for (var i = 0; i < files.Length; i++)
-                        foreach (var edit in Edits.Of(files[i]).Concat(Edits.Exchanges(files[i], files).Where((_, n) => n % every == 0)))
-                            Changed(title, files, i, edit, tcsOfEdits, csharp.Value, grammar);
+                    {
+                        var exchanged = Edits.Exchanges(files[i], files).Where((_, n) => n % every == 0);
+                        var misnamed = Edits.Misnamed(files[i]).Where((_, n) => n % (every * Rare) == 0);
+                        foreach (var edit in Edits.Of(files[i]).Concat(exchanged).Concat(misnamed)) Changed(title, files, i, edit, tcsOfEdits, csharp.Value, grammar);
+                    }
+                    // tcs asks the engine for its IGame by name.
+                    if (files.Any(file => file.Path == "lub.ref.cs")) continue;
+                    foreach (var (word, other) in Edits.Renames(files).Where((_, n) => n % (every * Rare) == 0))
+                        Compare($"{title}: {word} becomes {other} everywhere", [.. files.Select(file => Edits.Renamed(file, word, other))], [], tcsOfEdits, csharp.Value);
+                }
             }
             ));
         foreach (var seeds in Enumerable.Range(0, Written).Chunk(500))
