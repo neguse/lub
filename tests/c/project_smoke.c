@@ -10,6 +10,10 @@
 #ifndef _WIN32
 #include <unistd.h>
 #endif
+#ifdef __linux__
+#include <sys/syscall.h>
+#include <sys/wait.h>
+#endif
 
 static int failures;
 static char root[512];
@@ -293,6 +297,92 @@ static void sources(void) {
   project_free(project);
 }
 
+// How many files of a program are none of what lub carries.
+static int own_of(Project *project) {
+  int32_t count;
+  const SourceText *sources = project_sources(project, &count);
+  int own = 0;
+  for (int32_t i = 0; i < count; i++)
+    own += sources[i].text && !sources[i].is_library;
+  return own;
+}
+
+// Projects in a root of the machine. drive is what is in front of its /.
+static void in_root(const char *drive) {
+  char path[64];
+  SDL_snprintf(path, sizeof path, "%s/low/Low.csproj", drive);
+  Project *project = project_new(path);
+  ProjectChange change = project_change(project, true);
+  check(change.error_count == 0, "a project in the root");
+  check(own_of(project) == 3, "a file below the root is one");
+  expect_text("the game below", source_of(project, "Low.cs")->text, "low");
+  expect_text("the root above", source_of(project, "../Top.cs")->text, "top");
+  expect_text("beside it", source_of(project, "../side/Side.cs")->text, "side");
+  project_edit(project, "../Top.cs", "draft");
+  project_change(project, false);
+  expect_text("a draft in the root", source_of(project, "../Top.cs")->text,
+              "draft");
+  check(own_of(project) == 3, "a draft in the root is no other file");
+  project_free(project);
+
+  SDL_snprintf(path, sizeof path, "%s/Top.csproj", drive);
+  project = project_new(path);
+  project_change(project, true);
+  check(own_of(project) == 3, "a game in the root");
+  project_edit(project, "low/Low.cs", "draft");
+  project_change(project, false);
+  expect_text("a draft below the root", source_of(project, "low/Low.cs")->text,
+              "draft");
+  check(own_of(project) == 3, "a draft below the root is no other file");
+  project_free(project);
+}
+
+// A directory as a root: for a process of its own on Linux, and by the letter
+// of a drive on Windows. The other OS let only an administrator do so.
+static void roots(void) {
+  write_file("top/Top.csproj",
+             "<Project><ProjectReference Include=\"side/Side.csproj\" "
+             "Lub=\"Source\" /></Project>\n");
+  write_file("top/Top.cs", "top");
+  write_file("top/side/Side.csproj", "<Project />\n");
+  write_file("top/side/Side.cs", "side");
+  write_file("top/low/Low.csproj",
+             "<Project><ProjectReference Include=\"../Top.csproj\" "
+             "Lub=\"Source\" /></Project>\n");
+  write_file("top/low/Low.cs", "low");
+#if defined(__linux__)
+  enum { NEW_USER = 0x10000000, NOT_ALLOWED = 77 };
+  pid_t child = fork();
+  if (child == 0) {
+    if (syscall(SYS_unshare, NEW_USER) != 0 || chroot(at("top")) != 0 ||
+        chdir("/") != 0)
+      _exit(NOT_ALLOWED);
+    failures = 0;
+    in_root("");
+    _exit(failures ? 1 : 0);
+  }
+  int status = 0;
+  check(child > 0 && waitpid(child, &status, 0) == child && WIFEXITED(status),
+        "a process with a root of its own");
+  if (WEXITSTATUS(status) == NOT_ALLOWED)
+    SDL_Log("this system gives a process no root of its own");
+  else
+    check(WEXITSTATUS(status) == 0, "projects in the root");
+#elif defined(_WIN32)
+  char drive[] = "Z:", command[1200];
+  while (drive[0] > 'D' && SDL_GetPathInfo(drive, NULL))
+    drive[0]--;
+  SDL_snprintf(command, sizeof command, "subst %s \"%s\"", drive, at("top"));
+  for (char *c = strchr(command, '"'); *c; c++)
+    if (*c == '/')
+      *c = '\\';
+  check(system(command) == 0, "a drive");
+  in_root(drive);
+  SDL_snprintf(command, sizeof command, "subst %s /D", drive);
+  check(system(command) == 0, "no drive");
+#endif
+}
+
 // ---- What changes while the game runs
 
 static void changes(void) {
@@ -536,6 +626,7 @@ int main(void) {
   attributes();
   mounts();
   sources();
+  roots();
   changes();
   links();
   checkout();

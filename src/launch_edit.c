@@ -168,7 +168,7 @@ SDL_AppResult launch_edit(RunOptions *options, const LubPlayer *player) {
     files_host(&source, dir);
     if (!find_app(&source, given, name, sizeof name))
       return SDL_APP_FAILURE;
-    SDL_snprintf(app, sizeof app, "%s/%s", dir, name);
+    path_join(dir, name, app, sizeof app);
     launch_place(host, app);
   } else {
     FileError error;

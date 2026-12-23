@@ -45,6 +45,13 @@ void path_dirname(const char *path, char *out, size_t outsz) {
   out[n] = '\0';
 }
 
+bool path_join(const char *dir, const char *name, char *out, size_t outsz) {
+  size_t size = strlen(dir);
+  bool is_open = size > 0 && dir[size - 1] != '/';
+  return SDL_snprintf(out, outsz, "%s%s%s", dir, is_open ? "/" : "", name) <
+         (int)outsz;
+}
+
 void path_relative(const char *dir, const char *path, char *out, size_t outsz) {
   // What both begin with, up to the end of a name
   size_t same = 0;

@@ -76,14 +76,8 @@ void files_project_dir(const char *entry, char *out, size_t cap) {
 static bool host_path(const FileSource *s, const char *path, char *out,
                       size_t cap) {
   char joined[FILES_PATH_MAX * 2];
-  size_t n = SDL_strlen(s->host.dir);
-  // A root directory ("/", "C:/") already ends with its separator
-  if (n)
-    SDL_snprintf(joined, sizeof(joined), "%s%s%s", s->host.dir,
-                 s->host.dir[n - 1] == '/' ? "" : "/", path);
-  else
-    SDL_strlcpy(joined, path, sizeof(joined));
-  if (SDL_strlen(joined) >= cap)
+  if (!path_join(s->host.dir, path, joined, sizeof(joined)) ||
+      SDL_strlen(joined) >= cap)
     return false;
   files_normalize(joined, out, cap);
   return true;
@@ -142,7 +136,7 @@ static SDL_EnumerationResult SDLCALL host_entry(void *user, const char *dir,
   (void)dir;
   HostListing *h = (HostListing *)user;
   char full[FILES_PATH_MAX * 2];
-  SDL_snprintf(full, sizeof(full), "%s/%s", h->dir, name);
+  path_join(h->dir, name, full, sizeof(full));
   SDL_PathInfo info;
   if (!SDL_GetPathInfo(full, &info))
     return SDL_ENUM_CONTINUE;

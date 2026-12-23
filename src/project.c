@@ -107,11 +107,11 @@ static bool take_reference(void *user, const char *tag, size_t size) {
          include);
     return true;
   }
-  char dir[FILES_PATH_MAX], joined[FILES_PATH_MAX * 2], path[FILES_PATH_MAX];
-  bool is_absolute = path_is_absolute(include);
-  path_dirname(r->path, dir, sizeof dir);
-  SDL_snprintf(joined, sizeof joined, "%s%s%s", is_absolute ? "" : dir,
-               is_absolute ? "" : "/", include);
+  char dir[FILES_PATH_MAX] = "", joined[FILES_PATH_MAX * 2];
+  char path[FILES_PATH_MAX];
+  if (!path_is_absolute(include))
+    path_dirname(r->path, dir, sizeof dir);
+  path_join(dir, include, joined, sizeof joined);
   files_normalize(joined, path, sizeof path);
   FileStat stat;
   if (!files_stat(NULL, path, &stat) || stat.kind != FILE_REGULAR)
@@ -240,10 +240,8 @@ static void find_sources(Project *p, const char *dir, const char *library,
   for (int i = 0; i < list.count; i++) {
     const FileEntry *entry = &list.entries[i];
     char below[FILES_PATH_MAX], name[FILES_PATH_MAX] = "";
-    if (SDL_snprintf(below, sizeof below, "%s/%s", dir, entry->name) >=
-            (int)sizeof below ||
-        (library && SDL_snprintf(name, sizeof name, "%s/%s", library,
-                                 entry->name) >= (int)sizeof name))
+    if (!path_join(dir, entry->name, below, sizeof below) ||
+        (library && !path_join(library, entry->name, name, sizeof name)))
       continue;
     if (entry->stat.kind == FILE_DIRECTORY) {
       if (!is_left_out(entry->name, SDL_strlen(entry->name)))
@@ -447,7 +445,7 @@ bool project_may_have_changed(Project *p) {
 
 void project_edit(Project *p, const char *path, const char *text) {
   char joined[FILES_PATH_MAX * 2], file[FILES_PATH_MAX];
-  SDL_snprintf(joined, sizeof joined, "%s/%s", p->dir, path);
+  path_join(p->dir, path, joined, sizeof joined);
   files_normalize(joined, file, sizeof file);
   int32_t at = 0;
   while (at < p->draft_count && SDL_strcmp(p->drafts[at].file, file) != 0)
