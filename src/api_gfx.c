@@ -333,7 +333,12 @@ static LubStatus use_buffer(App *app, const char *fn, LubStr key,
     // change.
     cap = resizable ? next_pow2(bytes) : bytes;
     e->u.buf.h = g_backend->make_buffer(type, cap == bytes ? data : NULL, cap);
-    if (e->u.buf.h != 0 && cap != bytes)
+    if (e->u.buf.h == 0)
+      return lub_api_fail(app,
+                          "%s: a buffer of %zu bytes cannot be made (see the "
+                          "log)",
+                          fn, cap);
+    if (cap != bytes)
       g_backend->update_buffer(e->u.buf.h, data, bytes);
     e->u.buf.type = type;
     e->u.buf.capacity_bytes = cap;
@@ -568,10 +573,13 @@ static LubStatus use_texture(App *app, const char *fn, LubStr key, int32_t w,
     if (bpp == 0)
       return lub_api_fail(app, "%s: %s cannot be given as bytes", fn,
                           pixel_format_name(fmt));
-    bytes = (size_t)w * (size_t)h * (size_t)bpp;
-    if ((size_t)pixels_len != bytes)
-      return lub_api_fail(app, "%s: byte size mismatch: got %d, expected %zu",
-                          fn, pixels_len, bytes);
+    int64_t area = (int64_t)w * h;
+    if (area > INT32_MAX || pixels_len != area * bpp)
+      return lub_api_fail(app,
+                          "%s: byte size mismatch: got %d, expected %d x %d x "
+                          "%d",
+                          fn, pixels_len, w, h, bpp);
+    bytes = (size_t)pixels_len;
   }
 
   // If Gfx.Pick uses it to replay this frame's draws, hand it over and create a
@@ -594,6 +602,10 @@ static LubStatus use_texture(App *app, const char *fn, LubStr key, int32_t w,
         .storage = o->storage,
     };
     e->u.tex.h = g_backend->make_image(&id);
+    if (e->u.tex.h == 0)
+      return lub_api_fail(app,
+                          "%s: a %dx%d %s texture cannot be made (see the log)",
+                          fn, w, h, pixel_format_name(fmt));
     e->u.tex.w = w;
     e->u.tex.h_ = h;
     e->u.tex.fmt = fmt;
@@ -1396,9 +1408,11 @@ LubStatus lub_gfx_draw(LubContext *ctx, LubShaderRef shader, int32_t count,
     return LUB_ERROR;
   if (check_uniforms(app, "draw", sh, &bs, true) != LUB_OK)
     return LUB_ERROR;
-  // For 0 or less, validation and digest run as usual and only the backend draw
-  // is skipped.
-  bool skip_draw = instances <= 0;
+  if (count < 0)
+    return lub_api_fail(app, "draw: count is %d", (int)count);
+  // Then validation and digest run as usual and only the backend draw is
+  // skipped.
+  bool skip_draw = instances <= 0 || count == 0;
   SglBlend blend = {0};
   if (d->has_blend && to_blend(app, &d->blend, &blend) != LUB_OK)
     return LUB_ERROR;
@@ -1424,6 +1438,9 @@ LubStatus lub_gfx_draw(LubContext *ctx, LubShaderRef shader, int32_t count,
       if (bb->type != SGL_BUFFER_INDEX)
         return lub_api_fail(app, "draw: 'indices' must be made by UseIndices "
                                  "or FrameIndices");
+      if ((size_t)count > bb->bytes / 4)
+        return lub_api_fail(app, "draw: count is %d, but 'indices' has %zu",
+                            (int)count, bb->bytes / 4);
       bind.ibuf = bb->buf;
       bind.ibuf_offset = bb->offset;
       bind.ibuf_bytes = bb->bytes;
@@ -1541,6 +1558,10 @@ LubStatus lub_gfx_pick_result(LubContext *ctx, LubAppRef of, LubPickHit *out) {
   return LUB_OK;
 }
 
+// What every backend can do: the limit of D3D12 and WebGPU, and the least that
+// Vulkan guarantees.
+#define DISPATCH_MAX_GROUPS 65535
+
 LubStatus lub_gfx_dispatch(LubContext *ctx, LubShaderRef shader, int32_t x,
                            int32_t y, int32_t z, const LubBinding *bindings,
                            int32_t bindings_count) {
@@ -1569,6 +1590,13 @@ LubStatus lub_gfx_dispatch(LubContext *ctx, LubShaderRef shader, int32_t x,
     return LUB_ERROR;
   if (check_uniforms(app, "dispatch", sh, &bs, false) != LUB_OK)
     return LUB_ERROR;
+  const int32_t groups[] = {x, y, z};
+  for (int i = 0; i < 3; ++i)
+    if (groups[i] < 0 || groups[i] > DISPATCH_MAX_GROUPS)
+      return lub_api_fail(app,
+                          "dispatch: %d x %d x %d groups; each is from 0 "
+                          "to %d",
+                          (int)x, (int)y, (int)z, DISPATCH_MAX_GROUPS);
   const ShaderReflection *refl = &sh->u.sh.refl;
   BackendPipeline pip = pipeline_cache_get_compute(&app->pip_cache, sh->u.sh.h,
                                                    refl, app->resource_frame);
@@ -1665,7 +1693,8 @@ LubStatus lub_gfx_dispatch(LubContext *ctx, LubShaderRef shader, int32_t x,
       dd.uniform_count++;
     }
   }
-  g_backend->dispatch(app->proc, &dd);
+  if (x && y && z)
+    g_backend->dispatch(app->proc, &dd);
   return LUB_OK;
 }
 

@@ -487,7 +487,7 @@ static partial class Gfx
     public static partial TextureRef? KeepTexture(string key, int version);
 
     /// 描く。
-    /// count は頂点の数で、bindings に `indices` があれば index の数。
+    /// count は頂点の数で、bindings に `indices` があれば index の数。0 なら描かない。
     /// 同じものを instances 個描き、shader は `SV_InstanceID` で見分ける。
     /// instances が 0 以下なら描かない。
     /// 値はこの呼び出しの時点のものが使われる。
@@ -495,6 +495,7 @@ static partial class Gfx
         int instances = 1);
 
     /// compute shader を x × y × z 組動かす。
+    /// どれも 0 から 65535 で、0 があれば動かさない。
     /// pass の外で呼ぶ。
     public static partial void Dispatch(ShaderRef shader, int x, int y, int z, List<Binding> bindings);
 
