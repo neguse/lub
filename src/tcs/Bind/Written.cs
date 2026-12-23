@@ -10,7 +10,7 @@ namespace Bind;
 class Written
 {
     public bool IsTaken = false;
-    public required Home Home; // where its name stood when it was read
+    public required Place Name; // where it stood when the piece was read
     public List<Use> Uses = [];
     public List<Template> Functions = []; // the piece itself, then its lambdas
     public List<string> Consts = []; // the names and the values of those in an initial value, in the order in which they stand there

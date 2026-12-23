@@ -40,7 +40,7 @@ class BodyReader
     {
         var body = new BodyReader
         {
-            To = new Written { Home = new Home(name.File, name.Start), Findings = isTold ? [] : null },
+            To = new Written { Name = name, Findings = isTold ? [] : null },
             Purpose = purpose,
             Around = null,
             Result = result,

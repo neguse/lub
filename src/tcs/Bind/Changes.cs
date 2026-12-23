@@ -48,7 +48,7 @@ class Changes
                 break;
             case InitialSource x:
                 if (now is not { } initial) break;
-                entry.Draft = new DraftStatic(entry.Name, to.Type(x.Field.Type, x.Field.Syntax.Name.At), x.Field.Syntax.Kind == FieldKind.StaticReadonly, InitialText.Of(Declared, x.Field, initial));
+                entry.Draft = new DraftStatic(entry.Name, to.Type(x.Field.Type, initial.Name), x.Field.Syntax.Kind == FieldKind.StaticReadonly, InitialText.Of(Declared, x.Field, initial));
                 var name = $"initial({entry.Name})";
                 Specializer.Write(to, initial, Entries.Functions.NumberOf(name), name);
                 break;

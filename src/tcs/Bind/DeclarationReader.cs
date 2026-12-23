@@ -763,7 +763,7 @@ class DeclarationReader
                 fields.Add(new MakerField(field.Number, reading, field.Syntax.Name.At.Start - at.Start));
         var maker = type.Maker ?? new Piece { Of = type };
         type.Maker = maker;
-        if (maker.Reading is { } made && maker.Written is { } written && written.Home.File == at.File && Alike.All(type.MakerFields, fields, (one, other) => one == other))
+        if (maker.Reading is { } made && maker.Written is { } written && written.Name.File == at.File && Alike.All(type.MakerFields, fields, (one, other) => one == other))
         {
             made.Move(at.Start);
             return;

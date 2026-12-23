@@ -41,14 +41,21 @@ class Specializer
     Function Function(string name, Template template)
     {
         order = template.Order;
-        if (template.Body.Count > 0) at = PlaceOf(template.Body[0]);
         var locals = Lists.Repeat(new Local("", Types.None), template.Locals.Count);
-        for (var i = 0; i < locals.Count; i++) locals[Place(i)] = new Local(template.Locals[i].Name, Type(template.Locals[i].Type));
+        // What stands in the heading has its place at the name. The type of a local has it where the local gets its value, so the body comes first.
+        at = Written.Name;
+        for (var i = 0; i < locals.Count; i++)
+            if (Place(i) < template.ParameterCount) locals[Place(i)] = LocalOf(template.Locals[i]);
         var result = Type(template.Result);
-        return new Function { Name = name, Locals = locals, ParameterCount = template.ParameterCount, Result = result, Body = All(template.Body) };
+        var code = All(template.Body);
+        for (var i = 0; i < locals.Count; i++)
+            if (Place(i) >= template.ParameterCount) locals[Place(i)] = LocalOf(template.Locals[i]);
+        return new Function { Name = name, Locals = locals, ParameterCount = template.ParameterCount, Result = result, Body = code };
     }
 
-    Place PlaceOf(Statement statement) => new Place(Written.Home.File, statement.At.Start, statement.At.End);
+    Local LocalOf(Local local) => new Local(local.Name, Type(local.Type));
+
+    Place PlaceOf(Statement statement) => new Place(Written.Name.File, statement.At.Start, statement.At.End);
 
     int Place(int local) => order.Count == 0 ? local : order[local];
 
@@ -72,7 +79,7 @@ class Specializer
     Statement Copy(Statement statement)
     {
         at = PlaceOf(statement);
-        var start = Written.Home.Start;
+        var start = Written.Name.Start;
         return new Statement(new Span(at.Start - start, at.End - start), statement.Form switch
         {
             StoreLocal x => new StoreLocal(Place(x.Local), Value(x.Value)),

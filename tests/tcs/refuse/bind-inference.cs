@@ -215,3 +215,37 @@ static class Bats
     }
     static List<Bat> Again(List<Bat> bats) => Sorted(bats); //! Bat has no order
 }
+//---- what can not be a key, inside of another type: the place is where that is used
+class Group<T> { public HashSet<T> Items = []; public List<T> All = []; public bool Has(T item) => All.Contains(item); }
+class Holder { public Group<List<int>>? Group = null; }
+static class Groups
+{
+    static int Count(Group<List<int>> group) //! compared
+    {
+        var n = 1;
+        return n + group.Items.Count;
+    }
+}
+//---- the same of a local, of a field and behind a call
+class Group<T> { public HashSet<T> Items = []; }
+class Holder { public Group<List<string>>? Group = null; }
+static class Groups
+{
+    static Group<T> Make<T>(T first) => new Group<T> { };
+    static void Show(List<double> some)
+    {
+        Console.WriteLine("three");
+        var one = new Group<List<int>> { }; //! compared
+        var two = Make(some); //! compared
+        var three = new Holder { }; //! compared
+    }
+}
+//---- a method of a type that goes on for ever
+class Tree<T>
+{
+    public int Down(int n)
+    {
+        var below = new Tree<List<T>> { };
+        return n > 0 ? below.Down(n - 1) : 0; //! without an end
+    }
+}

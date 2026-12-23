@@ -191,5 +191,5 @@ class Gatherer
             : [];
 
     static Home? HomeOf(Piece? piece) =>
-        piece is { } source && source.Written is { } written && source.Reading is { } reading ? new Home(written.Home.File, written.Home.Start + reading.Shift) : null;
+        piece is { } source && source.Written is { } written && source.Reading is { } reading ? new Home(written.Name.File, written.Name.Start + reading.Shift) : null;
 }

@@ -24,7 +24,7 @@ sealed class Semantics
     {
         this.program = program;
         table = known.Table;
-        pieces = known.Pieces().Where(piece => piece.Written is not null).ToLookup(piece => piece.Written!.Home.File);
+        pieces = known.Pieces().Where(piece => piece.Written is not null).ToLookup(piece => piece.Written!.Name.File);
     }
 
     public IReadOnlyList<string> Differences(int file, string text, SyntaxTree tree)
