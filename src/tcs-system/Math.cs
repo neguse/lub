@@ -16,6 +16,7 @@ static partial class Math
     public static int Sign(double x) => x < 0 ? -1 : x > 0 ? 1 : x == 0 ? 0 : throw new Exception("NaN has no sign");
 
     /// `low` から `high` までの数のうち、`x` に最も近いもの。
+    /// `x` がその中か端なら、`x` そのもの (`-0` も) になる。
     /// `low` が `high` より大きければ bug である。
     /// `x` が `NaN` なら `NaN`。
     /// `low` か `high` が `NaN` なら、その側では抑えない。

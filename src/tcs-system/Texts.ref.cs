@@ -48,15 +48,16 @@ static partial class Texts
 
     /// 10 進の整数として読む。
     /// 書けるのは、先頭の `+` か `-` と、数字だけである。
-    /// 空白が付いているとき、型に入らないときは `null`。
+    /// 数字が 1 つもないとき、空白が付いているとき、型に入らないときは `null`。
     public static partial int? ToIntOrNull(this string text);
     /// 10 進の整数として読む。
     /// 決まりは `ToIntOrNull` と同じ。
     public static partial long? ToLongOrNull(this string text);
     /// 小数として読む。
     /// 書けるのは、先頭の `+` か `-`、数字、小数点、`e10` や `E-3` のような指数と、`$"{x}"` が書く `NaN` `Infinity` `-Infinity` である。
-    /// 空白が付いているときは `null`。
-    /// 大きすぎる数は `Infinity` になる。
+    /// 小数点の前か後ろの数字は、片方だけなら省ける (`.5` `5.`)。
+    /// 数字が 1 つもないとき、空白が付いているときは `null`。
+    /// 大きすぎる数は `Infinity` に、負の側では `-Infinity` になる。
     public static partial float? ToFloatOrNull(this string text);
     /// 小数として読む。
     /// 決まりは `ToFloatOrNull` と同じ。

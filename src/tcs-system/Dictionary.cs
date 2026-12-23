@@ -5,6 +5,8 @@ using TinyInside;
 /// キーから値を引く。
 /// 並びは、キーを最初に足した順である。
 /// ほかのキーを取り除いても、残りの順は変わらない。
+/// 取り除いてから足し直したキーは、最後になる。
+/// 等しいキーに入れれば値だけが変わり、キーは前のものが残る (`0` に続けて `-0` に入れても `0`)。
 partial class Dictionary<K, V> : IRehash
 {
     // By the low bits of the hash, the number + 1 of the first entry. Always a power of two, and never fewer than the entries.

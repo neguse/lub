@@ -1,5 +1,6 @@
 #!/bin/bash
-# tests/tcs/run/run.sh [names ...]: each program here (or those named) on .NET, through C and on the tcs VM, which have to say the same.
+# tests/tcs/run/run.sh [names ...]: each program here (or those named) on .NET, through C and on the tcs VM, which have to say the same. Where
+# there is a .txt beside the program, it is what .NET has to say.
 #
 # It runs in every way that VARIANTS names, and a warning of the C compiler counts as a failure:
 #   gcc clang                -O2
@@ -74,6 +75,11 @@ for name in "${names[@]}"; do
   space=$(sed -n 's,^namespace \([A-Za-z]*\);.*,\1,p' "$here/$name.cs")
   dotnet "$out/dotnet/run.dll" "$space" "$times" >"$out/$name.expected" 2>"$out/$name.expected-stops"
   end=$?
+  if [ -f "$here/$name.txt" ]; then
+    for ((i = 0; i < times; i++)); do cat "$here/$name.txt"; done | same - "$out/$name.expected" >"$out/$name.log" || {
+      fail "$name: .NET says something else than $name.txt" && head -10 "$out/$name.log"
+    }
+  fi
   $tcs c "$out/$name.c" "${libraries[@]}" "$here/$name.cs" >"$out/$name.log" 2>&1 || {
     fail "$name: not compiled" && head -5 "$out/$name.log"
     continue

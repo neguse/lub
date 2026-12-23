@@ -4,11 +4,13 @@ using System.Text.RegularExpressions;
 namespace LibraryTest;
 
 // The tables of chapter 19 of docs/tcs/language.md whose first line is Head. They have every public method and field of the library, and what stands
-// behind the /// in front of it. The heading above a table names the types that it is for.
+// behind the /// in front of it. The heading above a table names the types that it is for. The sentence with Hidden in front of its names has the
+// types that only the library itself sees.
 static class Chapter
 {
     const string Head = "| 宣言 | 働き |";
     const string Line = "| --- | --- |";
+    const string Hidden = "そういう型は ";
 
     // What an internal interface asks for has to be public in C#. A game has no use for it.
     static readonly string[] OfTheReload = ["Dictionary.Rehash"];
@@ -47,9 +49,22 @@ static class Chapter
         }
         foreach (var type in forgotten.Order()) System.Console.Error.WriteLine($"no heading of chapter 19 with a table names {type}");
         System.Console.WriteLine($"{rows} rows of chapter 19, {wrong} tables that are not as the library has it");
-        if (!writes) return wrong + forgotten.Count + (rows == 0 ? 1 : 0);
+        var unknown = CompareHidden(library, lines) ? 0 : 1;
+        if (!writes) return wrong + forgotten.Count + unknown + (rows == 0 ? 1 : 0);
         System.IO.File.WriteAllText(specification, string.Join('\n', lines) + "\n");
-        return forgotten.Count;
+        return forgotten.Count + unknown;
+    }
+
+    static bool CompareHidden(string library, System.Collections.Generic.List<string> lines)
+    {
+        var sentence = lines.SelectMany(line => line.Split('。')).Single(sentence => sentence.StartsWith(Hidden));
+        var said = Regex.Matches(sentence, @"`(\w+)`").Select(name => name.Groups[1].Value);
+        var declared = new[] { library, System.IO.Path.Combine(library, "tcs") }.SelectMany(folder => System.IO.Directory.GetFiles(folder, "*.cs"))
+            .SelectMany(System.IO.File.ReadLines).Select(line => Regex.Match(line, @"^internal [\w ]*(?:class|union|record struct|enum|interface) (\w+)"))
+            .Where(type => type.Success).Select(type => type.Groups[1].Value).Distinct().Order(System.StringComparer.Ordinal).ToArray();
+        if (said.SequenceEqual(declared)) return true;
+        System.Console.Error.WriteLine($"chapter 19 does not say what only the library sees: {string.Join(" ", declared.Select(type => $"`{type}`"))}");
+        return false;
     }
 
     static string[] Table(Row[] declared, string[] types) =>

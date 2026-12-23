@@ -8,6 +8,7 @@ static partial class Texts
         part == "" ? throw new Exception("an empty text cannot be replaced") : Replaced(text, part, other);
 
     /// 位置 `at` のバイト。
+    /// ここだけは、文字の途中を指してもよい。
     /// 範囲の外は bug である。
     public static byte ByteAt(this string text, int at) =>
         at >= 0 && at < text.ByteCount() ? Byte(text, at) : throw new Exception($"{at} is outside a text of {text.ByteCount()} bytes");
@@ -37,7 +38,7 @@ static partial class Texts
 
     /// 位置 `from` から `count` バイトの文字列。
     /// `count` を書かなければ、終わりまで。
-    /// 負の `count` と、終わりより後ろに届く `count` は bug である。
+    /// 負の `count` と、終わりより後ろか文字の途中に届く `count` は bug である。
     public static string Slice(this string text, int from, int? count = null)
     {
         var start = Edge(text, from);
@@ -64,7 +65,7 @@ static partial class Texts
     }
 
     /// 番号 (Unicode のコードポイント) の文字。
-    /// 文字のない番号は bug である。
+    /// 文字のない番号 (`0xD800` から `0xDFFF` まで、負の数、`0x10FFFF` より大きい数) は bug である。
     public static string CharOf(int code) =>
         code >= 0 && code < 0xD800 || code >= 0xE000 && code < 0x110000 ? OfCode(code) : throw new Exception($"no character has the number {code}");
 

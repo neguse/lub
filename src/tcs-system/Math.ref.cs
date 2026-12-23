@@ -36,10 +36,12 @@ static partial class Math
     public static partial float Floor(float x);
     public static partial double Floor(double x);
     /// `x` 以上で最も小さい整数。
+    /// -1 と 0 の間の数は `-0` になる。
     public static partial float Ceiling(float x);
     public static partial double Ceiling(double x);
     /// `x` に最も近い整数。
     /// ちょうど真ん中なら偶数のほうになる。
+    /// 負の数が 0 になるときは `-0` である。
     public static partial float Round(float x);
     public static partial double Round(double x);
 
