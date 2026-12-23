@@ -164,7 +164,7 @@ static partial class App
     /// ゲームを作り直すよう求める。
     /// `Quitting` が true の frame を 1 回動かしてから、`Init` から始める (hot reload が状態を引き継げないときの作り直しと同じ)。
     /// ゲームが動きながら作ったものは始めに戻る。変数は初期値に、物理の world と `App.Use` で開いた app は無くなり、`App.Config` の設定と `Audio.MasterVolume` も既定に戻る。
-    /// 残るのは、key で宣言した GPU の資源と音だけ。
+    /// 残るのは、shader と、`Io` か `Png` の Version で宣言した GPU の資源と音だけ。ほかの資源と音は、次に宣言したときに中身を渡し直す。
     /// .NET で動かしているときは何もしない。
     /// `App.Use` で開いた app なら、次の `Step` が `Quitting` の frame になり、その後に作り直す。閉じた app では何もしない。
     public static partial void Restart(AppRef app);
@@ -219,6 +219,7 @@ static partial class App
     /// 控えを書いた後にコードを変えた app にも、同じゲームを開いた別の app にも読み込める。
     /// 型や変数が変わっていれば、hot reload と同じ決まりで値を引き継ぐ。
     /// 物理の world、音、file は読み込む前のまま。
+    /// ゲームが数える version で宣言した資源と音と、列で渡す物理の形は、次に宣言したときに中身を渡し直す。控えを書いた app に読み込んだときは、控えを書いた後に宣言したものだけ。
     /// 資源の ref は控えを書いた app のもので、別の app に読み込むと、宣言し直すまで使えない。
     /// まだ `Step` していない app は、build して `Init` を呼んでから読み込む。
     /// 読み込めたら null。読み込めなければ理由で、app の状態は変わらない。
@@ -419,6 +420,8 @@ record struct PickHit(int Draw, List<PickCaller> Callers);
 /// 資源は毎 frame key で宣言し、宣言が途切れると破棄される (`ConfigOptions.ResourceSweepAfterFrames`)。
 /// buffer と texture の version は中身の番号で、同じ番号は同じ中身という約束。
 /// 前と同じ version なら data を読まず、違えば作り直す。
+/// ゲームが数える version は、0 から上にする。`App.Restart` と `App.Load` は変数を前に戻し、同じ番号がまたほかの中身に付くので、lub は前の番号を忘れ、次の宣言で data を読む。
+/// `Io` と `Png` の Version は中身から決まる負の番号で、忘れない。
 /// shader に番号は無く、ソースが前と違えば作り直す。
 /// data を作るのが重いときは、`KeepBuffer` と `KeepTexture` で前のものが残っているかを先に見る。
 /// 同じ key の buffer を同じ frame に違う version で、または shader を違うソースで宣言すると error。
@@ -721,7 +724,7 @@ enum IoKind { Missing = 0, File = 1, Directory = 2 }
 
 /// `Io.LoadText` の結果。
 /// Text は、まだ読めていなければ null。
-/// Version は中身が変わると変わる番号で、この Text から作る buffer などの version に使える。
+/// Version は中身から決まる負の番号 (Text が null なら 0) で、この Text から作る buffer などの version に使える。
 /// Error は Status が Error のときの理由で、ほかは null。
 /// 読み直しに失敗したときは、Status が Error のまま、前の Text が残る。
 record struct LoadedText(string? Text, int Version, IoStatus Status, string? Error);

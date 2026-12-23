@@ -103,6 +103,8 @@ void api_gfx_drop_reads(App *app);
 // it.
 void api_input_release_mouse(App *app);
 void api_audio_shutdown(App *app);
+// See app_forget_versions
+void api_audio_forget_versions(App *app, int64_t after);
 // Sweep of apps opened with App.Use, and the cleanup that closes all of them
 // (api_app.c). The app the inspection APIs look at: the app itself for
 // App.Self, otherwise the app opened with App.Use (NULL if closed)

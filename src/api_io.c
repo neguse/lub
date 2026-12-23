@@ -299,8 +299,10 @@ static bool exporting(void) {
 #endif
 }
 
+// Below 0, which tells it from the numbers that a game counts (see
+// res_version_is_counted).
 static int32_t version_of(uint64_t hash) {
-  return (int32_t)(uint32_t)(hash ^ (hash >> 32));
+  return (int32_t)((uint32_t)(hash ^ (hash >> 32)) | 0x80000000u);
 }
 
 // What a look at the file came to.

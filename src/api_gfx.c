@@ -354,6 +354,7 @@ static LubStatus use_buffer(App *app, const char *fn, LubStr key,
   }
   e->u.buf.size_bytes = bytes;
   e->version = version;
+  e->given_epoch = data ? (int64_t)app->declare_epoch : 0;
   return LUB_OK;
 }
 
@@ -624,6 +625,7 @@ static LubStatus use_texture(App *app, const char *fn, LubStr key, int32_t w,
   e->u.tex.is_target = o->target;
   e->u.tex.storage = o->storage;
   e->version = version;
+  e->given_epoch = pixels ? (int64_t)app->declare_epoch : 0;
   return LUB_OK;
 }
 

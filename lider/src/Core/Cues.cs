@@ -27,7 +27,7 @@ class Cues
     Dictionary<string, List<float>> waves = [];
     Dictionary<string, SoundRef> sounds = [];
     Random random = new Random { Seed = 54321 };
-    // Bump when the waveforms change (lub does not reload a sound with the same key and version, even when lider starts over)
+    // Bump when the waveforms change (lub does not reload a sound with the same key and version)
     const int WaveVersion = 2;
 
     // Called every frame while lider is shown (sounds are discarded when the declaration lapses)

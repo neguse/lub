@@ -14,6 +14,13 @@ typedef enum { RES_NONE = 0, RES_BUFFER, RES_TEXTURE, RES_SHADER } ResKind;
 #define RES_VERSION_NONE INT64_MIN
 #define RES_VERSION_EMPTY (INT64_MIN + 1)
 
+// The numbers below 0 are the ones that Io makes from the contents of a file:
+// one of them stands for the same contents always. The others are counted by
+// the game, in variables that a restart and App.Load set back.
+static inline bool res_version_is_counted(int64_t version) {
+  return version >= 0 || version < INT32_MIN;
+}
+
 typedef struct ResEntry {
   char *key; // strdup'd
   ResKind kind;
@@ -23,6 +30,9 @@ typedef struct ResEntry {
   // int32 maximum, it wraps back to 1, skipping live values.
   int32_t handle;
   int64_t version;
+  // The App.declare_epoch in which the game gave the contents, 0 when it gave
+  // none (Use*Empty)
+  int64_t given_epoch;
   int64_t last_seen_frame;
   // The App.declare_epoch of the last declaration, and the version at that
   // time, which differs from version when the declaration failed. A shader has
@@ -106,6 +116,8 @@ ResEntry *res_table_get_by_handle(ResTable *t, int32_t handle);
 const ResSwept *res_table_find_swept(const ResTable *t, int32_t handle);
 ResEntry *res_table_get_or_create(ResTable *t, const char *key, ResKind kind);
 void res_table_touch(ResEntry *e, int64_t frame_index);
+// See app_forget_versions
+void res_table_forget_versions(ResTable *t, int64_t after);
 
 // Callback invoked just before a RES_SHADER entry is destroyed, so the caller
 // (typically app.c) can invalidate pipelines that hold the now-stale handle.

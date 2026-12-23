@@ -236,8 +236,17 @@ bool app_init(App *app, Process *proc);
 // of another. What a game makes while it runs is as in the beginning: the
 // settings of App.Config, the physics worlds, the apps it opened and the states
 // it saved of them, the master volume, the mouse. The resources and sounds
-// declared by a key stay, so that they need not be made again.
+// declared by a key stay, but only those with a number of Io need not be given
+// again.
 void app_begin(App *app);
+// The variables of the game are set back, and with them the numbers it counts
+// for the version of its textures, buffers, sounds and lists of a physics form:
+// a number that it gives next may be one that it gave before, for other
+// contents. Forgets the numbers that were given after the frame `after`
+// (App.declare_epoch), so that the next declaration gives the contents again. 0
+// is every number, and with -1 the textures and buffers made by Use*Empty are
+// made anew, too. The numbers of Io stay, which are made from the contents.
+void app_forget_versions(App *app, int64_t after);
 bool app_backend_init(App *app); // call after Init has run; returns false
                                  // on backend init failure
 // A screen frame starts with process_frame_begin; after the context callbacks,

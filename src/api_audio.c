@@ -18,7 +18,8 @@ static AudioState *audio_lazy(App *app) {
 typedef struct AudioSndEntry {
   char key[AUDIO_KEY_MAX];
   int32_t snd;
-  int32_t version;
+  // As those of ResEntry
+  int64_t version, given_epoch;
   int64_t last_seen_frame;
 } AudioSndEntry;
 
@@ -55,6 +56,13 @@ static void snd_release(App *app, struct AudioSnds *s, int32_t snd) {
       return;
   if (app->audio)
     audio_snd_retire(app->audio, snd);
+}
+
+void api_audio_forget_versions(App *app, int64_t after) {
+  struct AudioSnds *s = app->audio_snds;
+  for (int i = 0; s && i < s->n; ++i)
+    if (s->e[i].given_epoch > after && res_version_is_counted(s->e[i].version))
+      s->e[i].version = RES_VERSION_NONE;
 }
 
 LubStatus lub_audio_keep_sound(LubContext *ctx, LubStr key, int32_t version,
@@ -127,6 +135,7 @@ LubStatus lub_audio_use_sound(LubContext *ctx, LubStr key,
     snd_release(app, s, old);
   }
   e->version = version;
+  e->given_epoch = (int64_t)app->declare_epoch;
   e->last_seen_frame = app->resource_frame;
   out->id = id;
   return LUB_OK;

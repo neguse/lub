@@ -15,3 +15,5 @@ typedef struct PhysState {
 
 void phys2d_state_init(PhysState *state);
 void phys2d_state_shutdown(PhysState *state);
+// See app_forget_versions
+void phys2d_state_forget_versions(PhysState *state, int64_t after);

@@ -225,6 +225,13 @@ void res_table_touch(ResEntry *e, int64_t frame_index) {
   e->last_seen_frame = frame_index;
 }
 
+void res_table_forget_versions(ResTable *t, int64_t after) {
+  for (int i = 0; i < RES_BUCKETS; ++i)
+    for (ResEntry *e = t->buckets[i]; e; e = e->next)
+      if (e->given_epoch > after && res_version_is_counted(e->version))
+        e->version = RES_VERSION_NONE;
+}
+
 void res_table_sweep(ResTable *t, int64_t current_frame,
                      int64_t max_unused_frames,
                      ResShaderInvalidateFn on_shader_release, void *ctx) {

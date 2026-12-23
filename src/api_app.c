@@ -39,8 +39,11 @@ typedef struct OpenApp {
 // What App.Save and StepInput.Keep wrote
 typedef struct StateSlot {
   int32_t slot;
-  // What App.Save has written, of the player of the opener (NULL if none)
+  // What App.Save has written, of the player of the opener (NULL if none), and
+  // of which app (OpenApp.id) behind which of its frames (App.declare_epoch)
   void *state;
+  int32_t saved_id;
+  int64_t saved_epoch;
   // Input written by StepInput.Keep (NULL if none)
   InputState *input;
   LubInputEvent *events;
@@ -484,6 +487,8 @@ LubStatus lub_app_save(LubContext *ctx, LubAppRef ref, int32_t slot,
       if (st->state)
         app->host.apps->drop(st->state);
       st->state = state;
+      st->saved_id = o->id;
+      st->saved_epoch = (int64_t)o->app->declare_epoch;
       return LUB_NONE;
     }
   }
@@ -503,8 +508,10 @@ LubStatus lub_app_load(LubContext *ctx, LubAppRef ref, int32_t slot,
     SDL_snprintf(error, sizeof(error), "slot %d is empty", (int)slot);
   } else {
     open_app_update(app, o);
-    if (app->host.apps->load(o->player, st->state, error, sizeof(error)))
+    if (app->host.apps->load(o->player, st->state, error, sizeof(error))) {
+      app_forget_versions(o->app, st->saved_id == o->id ? st->saved_epoch : 0);
       return LUB_NONE;
+    }
   }
   *out = lub_api_frame_str(app, error);
   return LUB_OK;

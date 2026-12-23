@@ -97,6 +97,7 @@
     "TestGpuPassTime",
     "TestOpenApp",
     "TestAppState",
+    "TestAppVersions",
     "TestAppInput",
     "TestAppXr",
     "TestAppObserve",
@@ -135,6 +136,7 @@
   "dotnetSkip": {
     "TestOpenApp": "App.Use is available only on the tcs VM player",
     "TestAppState": "App.Use is available only on the tcs VM player",
+    "TestAppVersions": "App.Use is available only on the tcs VM player",
     "TestAppInput": "App.Use is available only on the tcs VM player",
     "TestAppXr": "App.Use is available only on the tcs VM player",
     "TestAppObserve": "App.Use is available only on the tcs VM player",

@@ -172,6 +172,14 @@ void app_begin(App *app) {
   if (app->audio)
     audio_master_volume(app->audio, 1.0f);
   api_input_release_mouse(app);
+  app_forget_versions(app, -1);
+}
+
+void app_forget_versions(App *app, int64_t after) {
+  res_table_forget_versions(&app->res, after);
+  api_audio_forget_versions(app, after);
+  phys2d_state_forget_versions(&app->phys, after);
+  phys3d_state_forget_versions(&app->phys3, after);
 }
 
 bool app_backend_init(App *app) {

@@ -1,5 +1,6 @@
 // App.Restart: one more frame that knows it is the last one, and then Init with a new game. What the game made while it ran is gone, its bodies
-// and the app that it opened, and what is declared under a key stays.
+// and the app that it opened, and what is declared under a key stays, if it has the number of a file. The numbers that the game counts begin again, for
+// other contents.
 using Lub;
 
 class Game : IGame
@@ -21,8 +22,14 @@ class Game : IGame
         var isSecond = Io.LoadText("first").Status == IoStatus.Ready;
         if (App.JustLoaded() != (frames == 1)) Fail($"frame {frames} is {(App.JustLoaded() ? "" : "not ")}the first one");
         if (App.Quitting() != (frames == 4)) Fail($"frame {frames} is {(App.Quitting() ? "" : "not ")}the last one");
-        if (frames == 1 && isSecond && Gfx.KeepBuffer("kept", 1) == null) Fail("the buffer is gone");
-        if (!isSecond) _ = Gfx.UseBuffer<float>("kept", [1.0f, 2.0f, 3.0f], 1);
+        var file = Io.LoadText("test/child/Child.cs").Version;
+        if (frames == 1 && isSecond && Gfx.KeepBuffer("kept", file) == null) Fail("the buffer is gone");
+        if (frames == 1 && isSecond && Gfx.KeepBuffer("counted", 1) != null) Fail("the new game has not declared version 1 yet");
+        if (!isSecond)
+        {
+            _ = Gfx.UseBuffer<float>("kept", [1.0f, 2.0f, 3.0f], file);
+            _ = Gfx.UseBuffer<float>("counted", [1.0f, 2.0f, 3.0f], 1);
+        }
         Fall(dt);
         StepChild(dt);
 
