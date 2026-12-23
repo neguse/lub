@@ -10,7 +10,7 @@ if command -v cygpath >/dev/null 2>&1; then
 fi
 dll="$root/build-tcs/tcs.dll"
 newer() {
-  find "$root/src/tcs" "$root/src/tcs-system" "$root/Directory.Build.props" "$root/global.json" \
+  find "$root/src/tcs" "$root/src/tcs-system" "$root/Directory.Build.props" "$root/global.json" "$root/scripts/build-tcs-dotnet.sh" \
     \( -name bin -o -name obj \) -prune -o -type f -newer "$dll" -print -quit
 }
 if [[ ! -f "$dll" || -n "$(newer)" ]]; then
