@@ -26,8 +26,10 @@ class TestTiled : IGame
     public void Frame(float dt)
     {
         Test.CheckError();
+        var before = stage;
         TestFrame(dt);
         lider.Frame(dt);
+        if (stage != before) next = Sys.Seconds() + 0.5f;
     }
 
     void TestFrame(float dt)
@@ -35,7 +37,6 @@ class TestTiled : IGame
         opening -= dt;
         if (Test.Failed || opening > 0 || Sys.Seconds() < next)
             return;
-        next = Sys.Seconds() + 0.5f;
         var (sw, sh) = Gfx.Size();
         var w = lider.Work();
         if (stage == 0)
@@ -117,7 +118,6 @@ class TestTiled : IGame
         else
         {
             Test.Pass();
-            return;
         }
         stage++;
     }

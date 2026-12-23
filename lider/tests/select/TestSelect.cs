@@ -24,8 +24,11 @@ class TestSelect : IGame
     public void Frame(float dt)
     {
         Test.CheckError();
+        var before = stage;
         TestFrame(dt);
         lider.Frame(dt);
+        // Wait longer than 0.4 seconds so it does not count as a press in a row with the press of the previous stage
+        if (stage != before) next = Sys.Seconds() + 0.5f;
     }
 
     void TestFrame(float dt)
@@ -33,8 +36,6 @@ class TestSelect : IGame
         opening -= dt;
         if (Test.Failed || opening > 0 || Sys.Seconds() < next)
             return;
-        // Wait longer than 0.4 seconds so it does not count as a press in a row with the press of the previous stage
-        next = Sys.Seconds() + 0.5f;
         var (sw, sh) = Gfx.Size();
         float cx = sw / 2;
         float cy = sh / 2;
@@ -72,7 +73,6 @@ class TestSelect : IGame
         else
         {
             Test.Pass();
-            return;
         }
         stage++;
     }

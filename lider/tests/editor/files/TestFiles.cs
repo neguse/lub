@@ -25,7 +25,6 @@ class TestFiles : IGame
         Test.CheckError();
         if (Test.Failed || Sys.Seconds() < next)
             return;
-        next = Sys.Seconds() + 0.4f;
         if (stage == 0)
         {
             var crlf = Ed.Open(Ed.Write("crlf.txt", "a\r\nb\r\n"));
@@ -117,8 +116,9 @@ class TestFiles : IGame
             Ed.SaveAs(view, "Other.cs");
             Test.Check(Ed.Path(view) == "Other.cs" && !Ed.Dirty(view) && Ed.Notice() == "", $"saved as '{Ed.Path(view)}': '{Ed.Notice()}'");
             Test.Pass();
-            return;
         }
         stage++;
+        // Edits close to each other are undone as one
+        next = Sys.Seconds() + 0.4f;
     }
 }

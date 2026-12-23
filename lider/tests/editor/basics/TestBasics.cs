@@ -29,7 +29,6 @@ class TestBasics : IGame
         Test.CheckError();
         if (Test.Failed || Sys.Seconds() < next)
             return;
-        next = Sys.Seconds() + 0.4f;
         if (stage == 0)
         {
             path = Ed.Write("Target.cs", Original);
@@ -97,9 +96,10 @@ class TestBasics : IGame
         {
             Measure();
             Test.Pass();
-            return;
         }
         stage++;
+        // Edits close to each other are undone as one
+        next = Sys.Seconds() + 0.4f;
     }
 
     // Text command of line 1: right of the gutter, at the height of line 1, with a width of the 7 columns of "// abc " plus the 4 characters of "日ほんご" x 2 columns

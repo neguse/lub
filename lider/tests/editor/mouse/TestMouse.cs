@@ -35,8 +35,6 @@ class TestMouse : IGame
         Test.CheckError();
         if (Test.Failed || Sys.Seconds() < next)
             return;
-        // Wait longer than 0.4 seconds so it does not count as a press in a row with the press of the previous stage
-        next = Sys.Seconds() + 0.5f;
         if (stage == 0)
         {
             var text = "";
@@ -80,8 +78,9 @@ class TestMouse : IGame
             Ed.Step();
             Test.Check(Ed.FirstLine(view) == 10, $"the click scrolled to line {Ed.FirstLine(view)}");
             Test.Pass();
-            return;
         }
         stage++;
+        // Wait longer than 0.4 seconds so it does not count as a press in a row with the press of the previous stage
+        next = Sys.Seconds() + 0.5f;
     }
 }

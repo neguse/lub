@@ -20,15 +20,16 @@ class TestAsset : IGame
     public void Frame(float dt)
     {
         Test.CheckError();
+        var before = stage;
         TestFrame(dt);
         lider.Frame(dt);
+        if (stage != before) next = Sys.Seconds() + 0.3f;
     }
 
     void TestFrame(float dt)
     {
         if (Test.Failed || Sys.Seconds() < next)
             return;
-        next = Sys.Seconds() + 0.3f;
         var w = lider.Work();
         var s = lider.Search();
         var board = lider.AssetBoard();
