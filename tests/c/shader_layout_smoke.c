@@ -28,15 +28,16 @@ static const char *kFs =
     "[shader(\"fragment\")] float4 fs_main() : SV_Target {\n"
     "  return float4(1.0, 0.5, 0.0, 1.0); }\n";
 
-static const char *vs_with(const char *members, char *buf, size_t cap) {
+// `types` declares V, which has a pos.
+static const char *vs_with(const char *types, char *buf, size_t cap) {
   snprintf(
       buf, cap,
-      "struct V { %s };\n"
+      "%s\n"
       "StructuredBuffer<V> verts;\n"
       "struct VSOut { float4 pos : SV_Position; };\n"
       "[shader(\"vertex\")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {\n"
       "  VSOut o; o.pos = float4(verts[vid].pos.xy, 0.0, 1.0); return o; }\n",
-      members);
+      types);
   return buf;
 }
 
@@ -75,12 +76,20 @@ static void expect_vs(const char *label, const char *vs, int should_pass,
          ok ? "" : " -> ", ok ? "" : err);
 }
 
+// The buffer holds the V that these types declare.
+static void expect_types(const char *label, const char *types, int should_pass,
+                         int stride, const char *err_needle) {
+  char vs[1024];
+  vs_with(types, vs, sizeof(vs));
+  expect_vs(label, vs, should_pass, stride, err_needle);
+}
+
 // The buffer holds structs of these members.
 static void expect(const char *label, const char *members, int should_pass,
                    int stride, const char *err_needle) {
-  char vs[1024];
-  vs_with(members, vs, sizeof(vs));
-  expect_vs(label, vs, should_pass, stride, err_needle);
+  char types[512];
+  snprintf(types, sizeof(types), "struct V { %s };", members);
+  expect_types(label, types, should_pass, stride, err_needle);
 }
 
 // The buffer holds this type itself.
@@ -108,7 +117,39 @@ static void run_target(ShaderTargetBackend target) {
   expect("float3 array", "float3 p[2]; float2 pos;", 0, 0, "stride");
   expect("float4x4 and int4", "float4 pos; float4x4 bind; int4 joints;", 1, 96,
          NULL);
-  expect("rows of 3", "float4x3 bind; float4 pos;", 0, 0, "stride");
+  expect("rows of 3", "float4x3 bind; float4 pos;", 0, 0, "rows");
+  expect("columns of 3", "column_major float3x4 bind; float4 pos;", 0, 0,
+         "columns");
+  expect("columns of 4", "column_major float4x3 bind; float4 pos;", 1, 64,
+         NULL);
+  expect("columns of 2", "column_major float2x4 bind; float2 pos;", 1, 40,
+         NULL);
+  expect_types("fields of a base",
+               "struct P { float4 pos; }; struct V : P { float4 uv; };", 1, 32,
+               NULL);
+  expect_types("a float after a base",
+               "struct P { float4 pos; }; struct V : P { float b; };", 0, 0,
+               "multiple of 16");
+  expect_types("a base that ends short",
+               "struct A { float2 a; }; struct B : A { float b; };\n"
+               "struct V : B { float2 pos; };",
+               0, 0, "verts.$base");
+  expect_types("a float4 after a base",
+               "struct P { float2 a; }; struct V : P { float4 pos; };", 0, 0,
+               "verts.pos");
+  expect_types("only a base", "struct P { float4 pos; }; struct V : P { };", 1,
+               16, NULL);
+  expect_types("a base of nothing",
+               "struct P { }; struct V : P { float4 pos; };", 1, 16, NULL);
+  expect_types("an enum",
+               "enum Kind : uint { A, B };\n"
+               "struct V { float2 pos; Kind kind; uint n; };",
+               1, 16, NULL);
+  if (target != SHADER_TARGET_WGSL) // Slang has no bytes there, and says so
+    expect_types("an enum of bytes",
+                 "enum Kind : uint8_t { A, B };\n"
+                 "struct V { float2 pos; Kind kind; uint n; };",
+                 0, 0, "verts.kind");
   expect("struct in a struct", "float4 pos; struct { float2 a; uint b; } in;",
          0, 0, "in");
   expect("bool", "float2 pos; bool on; int n;", 0, 0, "verts.on");

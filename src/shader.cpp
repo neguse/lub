@@ -245,16 +245,47 @@ static bool storage_format_of_element(bool float32, int components,
 }
 
 // The element of a StructuredBuffer<T> or a part of it, as both readers of the
-// reflection give it. It is numbers of 32 bits (width of them, 1 to 4), or an
-// array, or a struct. A matrix is an array of its rows. A type that is none of
-// these has no parts and no width.
+// reflection give it.
 struct BufferType {
+  enum class Kind {
+    Other,   // what a buffer does not hold
+    Numbers, // 1 to 4 of 32 bits
+    Array,   // of parts[0]
+    Struct,  // of the parts. What it has from its base is the first of them
+  };
+  Kind kind = Kind::Other;
   std::string name; // of the field
-  int width = 0;
-  bool is_array = false;
-  size_t count = 0;              // of an array
-  std::vector<BufferType> parts; // the element of an array, the fields
+  size_t count = 0; // of the numbers, of the elements
+  const char *elements = "elements";
+  std::vector<BufferType> parts;
 };
+
+static BufferType buffer_numbers(bool of_32_bits, size_t count) {
+  BufferType out;
+  if (of_32_bits) {
+    out.kind = BufferType::Kind::Numbers;
+    out.count = count;
+  }
+  return out;
+}
+
+static BufferType buffer_array(BufferType element, size_t count) {
+  BufferType out;
+  out.kind = BufferType::Kind::Array;
+  out.count = count;
+  out.parts.push_back(std::move(element));
+  return out;
+}
+
+// A matrix lies as an array of its rows, a column_major one of its columns.
+static BufferType buffer_matrix(bool of_32_bits, size_t rows, size_t columns,
+                                bool column_major) {
+  BufferType out =
+      buffer_array(buffer_numbers(of_32_bits, column_major ? rows : columns),
+                   column_major ? columns : rows);
+  out.elements = column_major ? "columns" : "rows";
+  return out;
+}
 
 static bool buffer_layout_error(char *err, size_t errsz, const char *format,
                                 ...) {
@@ -269,6 +300,11 @@ static bool buffer_layout_error(char *err, size_t errsz, const char *format,
 
 static size_t round_up(size_t n, size_t to) { return (n + to - 1) / to * to; }
 
+// Where SPIR-V and WGSL place so many numbers: at a multiple of this.
+static size_t numbers_align(size_t count) {
+  return count == 1 ? 4 : count == 2 ? 8 : 16;
+}
+
 // A game gives the elements of a buffer as numbers of 4 bytes with nothing
 // between them, the same on every target. DXIL and MSL read them so. SPIR-V and
 // WGSL place them by the rules of std430: a float2 at a multiple of 8, a float3
@@ -278,28 +314,28 @@ static size_t round_up(size_t n, size_t to) { return (n + to - 1) / to * to; }
 // this works it out from the type, and every target gives the same answer.
 static bool check_layout(const BufferType &t, const std::string &path,
                          size_t *size, size_t *align, char *err, size_t errsz) {
-  if (t.width) {
-    *size = 4 * (size_t)t.width;
-    *align = t.width == 1 ? 4 : t.width == 2 ? 8 : 16;
-    return true;
-  }
-  if (t.parts.empty())
+  if (t.kind == BufferType::Kind::Other)
     return buffer_layout_error(
         err, errsz,
         "%s is not made of 32-bit numbers (float, int, uint), which is all "
         "that a buffer holds; use uint for a bool",
         path.c_str());
-  if (t.is_array) {
+  if (t.kind == BufferType::Kind::Numbers) {
+    *size = 4 * t.count;
+    *align = numbers_align(t.count);
+    return true;
+  }
+  if (t.kind == BufferType::Kind::Array) {
     size_t element = 0;
     if (!check_layout(t.parts[0], path, &element, align, err, errsz))
       return false;
     if (element % *align != 0)
       return buffer_layout_error(
           err, errsz,
-          "the elements or rows of %s are %zu bytes, but SPIR-V and WGSL read "
-          "them with a stride of %zu; use float4, or a struct with a float "
-          "behind the float3",
-          path.c_str(), element, round_up(element, *align));
+          "the %s of %s are %zu bytes, but SPIR-V and WGSL read them with a "
+          "stride of %zu; use float4, or a struct with a float behind the "
+          "float3",
+          t.elements, path.c_str(), element, round_up(element, *align));
     *size = t.count * element;
     return true;
   }
@@ -330,16 +366,26 @@ static bool check_layout(const BufferType &t, const std::string &path,
   return true;
 }
 
-// Fills in the stride of the elements. `buffer` is what the shader calls it.
+// Fills in the stride of the elements. `buffer` is what the shader calls it,
+// and `reads` the stride that Slang gives it on this target. That is the same
+// number, or what is worked out here is not what the shader does.
 static bool check_element_layout(BufferType element, const char *buffer,
-                                 int *stride, char *err, size_t errsz) {
-  BufferType all;
-  all.is_array = true;
-  all.count = 1;
-  all.parts.push_back(std::move(element));
+                                 size_t reads, int *stride, char *err,
+                                 size_t errsz) {
+  if (!buffer)
+    buffer = "?";
   size_t size = 0, align = 0;
-  if (!check_layout(all, buffer ? buffer : "?", &size, &align, err, errsz))
+  if (!check_layout(buffer_array(std::move(element), 1), buffer, &size, &align,
+                    err, errsz))
     return false;
+  if (size == 0)
+    return buffer_layout_error(err, errsz, "%s holds nothing", buffer);
+  if (size != reads)
+    return buffer_layout_error(
+        err, errsz,
+        "%s is %zu bytes by its fields, but the shader reads it with a stride "
+        "of %zu",
+        buffer, size, reads);
   *stride = (int)size;
   return true;
 }
@@ -765,46 +811,46 @@ static bool refl_stex_exists(const ShaderReflection *refl, SglShaderStage stage,
   return false;
 }
 
-// The type of a buffer element for check_element_layout.
-static BufferType buffer_type_of(TypeReflection *t, std::string name) {
-  BufferType out;
-  out.name = std::move(name);
+static bool is_32_bits(TypeReflection *t) {
+  if (!t || t->getKind() != TypeReflection::Kind::Scalar)
+    return false;
+  TypeReflection::ScalarType s = t->getScalarType();
+  return s == TypeReflection::ScalarType::Float32 ||
+         s == TypeReflection::ScalarType::Int32 ||
+         s == TypeReflection::ScalarType::UInt32;
+}
+
+// An element of a buffer for check_element_layout. This reads the layout, as
+// the type alone leaves out the fields of a base, what numbers an enum is, and
+// that a matrix is column_major.
+static BufferType buffer_type_of(TypeLayoutReflection *l) {
+  TypeReflection *t = l ? l->getType() : nullptr;
   switch (t ? t->getKind() : TypeReflection::Kind::None) {
-  case TypeReflection::Kind::Scalar: {
-    TypeReflection::ScalarType s = t->getScalarType();
-    if (s == TypeReflection::ScalarType::Float32 ||
-        s == TypeReflection::ScalarType::Int32 ||
-        s == TypeReflection::ScalarType::UInt32)
-      out.width = 1;
-    break;
-  }
+  case TypeReflection::Kind::Scalar:
+    return buffer_numbers(is_32_bits(t), 1);
   case TypeReflection::Kind::Vector:
-    if (buffer_type_of(t->getElementType(), "").width)
-      out.width = (int)t->getElementCount();
-    break;
+    return buffer_numbers(is_32_bits(t->getElementType()),
+                          t->getElementCount());
   case TypeReflection::Kind::Matrix:
-    out.is_array = true;
-    out.count = t->getRowCount();
-    out.parts.emplace_back();
-    if (buffer_type_of(t->getElementType(), "").width)
-      out.parts[0].width = (int)t->getColumnCount();
-    break;
+    return buffer_matrix(
+        is_32_bits(t->getElementType()), t->getRowCount(), t->getColumnCount(),
+        l->getMatrixLayoutMode() == SLANG_MATRIX_LAYOUT_COLUMN_MAJOR);
   case TypeReflection::Kind::Array:
-    out.is_array = true;
-    out.count = t->getElementCount();
-    out.parts.push_back(buffer_type_of(t->getElementType(), ""));
-    break;
-  case TypeReflection::Kind::Struct:
-    for (unsigned i = 0; i < t->getFieldCount(); ++i) {
-      slang::VariableReflection *f = t->getFieldByIndex(i);
-      out.parts.push_back(
-          buffer_type_of(f->getType(), f->getName() ? f->getName() : "?"));
+    return buffer_array(buffer_type_of(l->getElementTypeLayout()),
+                        t->getElementCount());
+  case TypeReflection::Kind::Struct: {
+    BufferType out;
+    out.kind = BufferType::Kind::Struct;
+    for (unsigned i = 0; i < l->getFieldCount(); ++i) {
+      VariableLayoutReflection *f = l->getFieldByIndex(i);
+      out.parts.push_back(buffer_type_of(f->getTypeLayout()));
+      out.parts.back().name = f->getName() ? f->getName() : "?";
     }
-    break;
-  default:
-    break;
+    return out;
   }
-  return out;
+  default:
+    return BufferType();
+  }
 }
 
 // Whether the entry point that `md` describes reads parameter `p`. Reflection
@@ -885,9 +931,9 @@ bool fill_global_param(VariableLayoutReflection *p, ShaderReflection *out,
         sb->elem_stride = 0;
         TypeLayoutReflection *element =
             p->getTypeLayout()->getElementTypeLayout();
-        if (element &&
-            !check_element_layout(buffer_type_of(element->getType(), ""),
-                                  p->getName(), &sb->elem_stride, err, errsz))
+        if (element && !check_element_layout(buffer_type_of(element),
+                                             p->getName(), element->getStride(),
+                                             &sb->elem_stride, err, errsz))
           return false;
       }
       return true;
@@ -2127,36 +2173,48 @@ static bool storage_format_from_json(const json &param, const json &type,
       vector ? rt.value("elementCount", 1) : 1, out);
 }
 
+// What the reflection JSON says of the bytes of a type: its size ("value") or
+// its "alignment".
+static size_t json_bytes(const json &t, const char *what) {
+  for (const auto &s : t.value("sizes", json::array()))
+    if (s.value("kind", std::string("")) == "uniform")
+      return s.value(what, (size_t)0);
+  return 0;
+}
+
 // The same as buffer_type_of, from the reflection JSON.
-BufferType buffer_type_from_json(const json &t, std::string name) {
-  BufferType out;
-  out.name = std::move(name);
+BufferType buffer_type_from_json(const json &t) {
   std::string kind = t.value("kind", std::string(""));
-  auto element = [&]() -> BufferType {
-    auto at = t.find("elementType");
-    return at != t.end() && at->is_object() ? buffer_type_from_json(*at, "")
-                                            : BufferType();
+  json element = t.value("elementType", json::object());
+  auto is_32_bits = [](const json &scalar) {
+    std::string s = scalar.value("scalarType", std::string(""));
+    return s == "float32" || s == "int32" || s == "uint32";
   };
-  if (kind == "scalar") {
-    std::string s = t.value("scalarType", std::string(""));
-    out.width = s == "float32" || s == "int32" || s == "uint32";
-  } else if (kind == "vector") {
-    if (element().width)
-      out.width = t.value("elementCount", 0);
-  } else if (kind == "matrix") {
-    out.is_array = true;
-    out.count = t.value("rowCount", 0);
-    out.parts.emplace_back();
-    if (element().width)
-      out.parts[0].width = t.value("columnCount", 0);
-  } else if (kind == "array") {
-    out.is_array = true;
-    out.count = t.value("elementCount", 0);
-    out.parts.push_back(element());
-  } else if (kind == "struct" && t.contains("fields")) {
-    for (const auto &f : t["fields"])
-      out.parts.push_back(buffer_type_from_json(
-          f.value("type", json::object()), f.value("name", std::string("?"))));
+  if (kind == "scalar")
+    return buffer_numbers(is_32_bits(t), 1);
+  if (kind == "vector")
+    return buffer_numbers(is_32_bits(element), t.value("elementCount", 0));
+  if (kind == "matrix") {
+    // The JSON leaves out which way the matrix lies, but WGSL does not give it
+    // the same place both ways
+    size_t rows = t.value("rowCount", 0), columns = t.value("columnCount", 0);
+    size_t align = numbers_align(rows);
+    bool column_major =
+        json_bytes(t, "alignment") == align &&
+        json_bytes(t, "value") == columns * round_up(4 * rows, align);
+    return buffer_matrix(is_32_bits(element), rows, columns, column_major);
+  }
+  if (kind == "array")
+    return buffer_array(buffer_type_from_json(element),
+                        t.value("elementCount", 0));
+  BufferType out;
+  if (kind == "struct") {
+    out.kind = BufferType::Kind::Struct;
+    for (const auto &f : t.value("fields", json::array())) {
+      out.parts.push_back(
+          buffer_type_from_json(f.value("type", json::object())));
+      out.parts.back().name = f.value("name", std::string("?"));
+    }
   }
   return out;
 }
@@ -2228,10 +2286,13 @@ bool process_global_parameter(const json &p, ShaderReflection *out,
       // access="readWrite" => writable; absent or "read" => readonly.
       sb->readonly = (t->value("access", std::string("")) != "readWrite");
       sb->elem_stride = 0;
-      if (t->contains("resultType") && (*t)["resultType"].is_object() &&
-          !check_element_layout(buffer_type_from_json((*t)["resultType"], ""),
-                                sb->name, &sb->elem_stride, err, errsz))
-        return false;
+      if (t->contains("resultType") && (*t)["resultType"].is_object()) {
+        const json &element = (*t)["resultType"];
+        if (!check_element_layout(buffer_type_from_json(element), sb->name,
+                                  json_bytes(element, "value"),
+                                  &sb->elem_stride, err, errsz))
+          return false;
+      }
       return true;
     }
     std::string access = t->value("access", std::string(""));
