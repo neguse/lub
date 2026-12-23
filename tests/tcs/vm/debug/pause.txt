@@ -311,6 +311,67 @@ no: nothing is at 0:hero
 > go
 Cell { X = 7, Y = 2 } 8 Ann True Bob 9 Cell { X = 1, Y = 5 }
 done
+==== a path that leads beside what is there, and a number that does not fit
+namespace Cave;
+static class Game
+{
+    static List<int> all = [10, 20, 30];
+    static Queue<int> coming = [];
+    static Grid<int> floor = Grid<int>.Make(3, 2, 0);
+    static Dictionary<int, int> byId = [];
+    static byte light = 200;
+    static int count = 5;
+    static void Main()
+    {
+        coming.Enqueue(40);
+        for (var i = 0; i < 6; i++) floor[i % 3, i / 3] = i;
+        byId[-1] = 60;
+        Console.WriteLine($"{all[0]} {all[1]} {all[2]} {light} {count}");
+    }
+}
+----
+> main
+10 20 30 200 5
+done
+> look Cave.Game.all[2]
+Cave.Game.all[2] = 30 (int)
+> look Cave.Game.all[-1]
+no: nothing is at Cave.Game.all[-1]
+> look Cave.Game.all[-9]
+no: nothing is at Cave.Game.all[-9]
+> look Cave.Game.all[3]
+no: nothing is at Cave.Game.all[3]
+> look Cave.Game.all[4294967296]
+no: nothing is at Cave.Game.all[4294967296]
+> look Cave.Game.all[18446744073709551615]
+no: nothing is at Cave.Game.all[18446744073709551615]
+> look Cave.Game.coming[-1]
+no: nothing is at Cave.Game.coming[-1]
+> look Cave.Game.floor[2, 1]
+Cave.Game.floor[2, 1] = 5 (int)
+> look Cave.Game.floor[4, 0]
+no: nothing is at Cave.Game.floor[4, 0]
+> look Cave.Game.floor[-1, 1]
+no: nothing is at Cave.Game.floor[-1, 1]
+> look Cave.Game.floor[1, -1]
+no: nothing is at Cave.Game.floor[1, -1]
+> look Cave.Game.byId[-1]
+Cave.Game.byId[-1] = 60 (int)
+> set Cave.Game.all[-1] 7
+no: nothing is at Cave.Game.all[-1]
+> set Cave.Game.light -1
+no: -1 is no value of the type byte
+> set Cave.Game.light 256
+no: 256 is no value of the type byte
+> set Cave.Game.light -0
+> set Cave.Game.count -2147483648
+> set Cave.Game.count 2147483648
+no: 2147483648 is no value of the type int
+> set Cave.Game.count -2147483649
+no: -2147483649 is no value of the type int
+> main
+10 20 30 0 -2147483648
+done
 ==== a pause that somebody asks for comes at the next statement
 using Host;
 namespace Cave;

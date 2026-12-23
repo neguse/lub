@@ -13,7 +13,7 @@ bool tcs_parse_long(const char *text, size_t length, int64_t low, int64_t high,
     i++;
   if (i == length)
     return false;
-  uint64_t most = is_negative ? 0 - (uint64_t)low : (uint64_t)high;
+  uint64_t most = (uint64_t)INT64_MAX + is_negative;
   uint64_t value = 0;
   for (; i < length; i++) {
     if (!is_digit(text[i]))
@@ -23,7 +23,10 @@ bool tcs_parse_long(const char *text, size_t length, int64_t low, int64_t high,
       return false;
     value = value * 10 + digit;
   }
-  *out = is_negative ? (int64_t)(0 - value) : (int64_t)value;
+  int64_t number = (int64_t)(is_negative ? 0 - value : value);
+  if (number < low || number > high)
+    return false;
+  *out = number;
   return true;
 }
 
