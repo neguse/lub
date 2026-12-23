@@ -41,6 +41,9 @@ void files_normalize(const char *in, char *out, size_t cap) {
     len += SDL_snprintf(out + len, cap - len, "%s%s", i ? "/" : "", seg[i]);
   if (n == 0 && !absolute)
     SDL_strlcpy(out, ".", cap);
+  // "C:" is the directory that the drive is in, and not its root
+  if (n == 1 && out[1] == ':' && !out[2])
+    SDL_strlcat(out, "/", cap);
 }
 
 // Whether a relative path goes above its root
@@ -61,23 +64,10 @@ void files_from_cwd(const char *arg, char *out, size_t cap) {
   files_normalize(joined, out, cap);
 }
 
-// The directory part of an absolute, normalized path ("/a/b" -> "/a", "/a" ->
-// "/")
-static void parent_of(const char *path, char *out, size_t cap) {
-  SDL_strlcpy(out, path, cap);
-  char *slash = SDL_strrchr(out, '/');
-  if (!slash)
-    return;
-  if (slash == out || (slash == out + 1 && out[0] == '/'))
-    slash[1] = '\0';
-  else
-    *slash = '\0';
-}
-
 void files_project_dir(const char *entry, char *out, size_t cap) {
   char abs[FILES_PATH_MAX];
   files_from_cwd(entry, abs, sizeof(abs));
-  parent_of(abs, out, cap);
+  path_dirname(abs, out, cap);
 }
 
 // ---- Host directories ----
@@ -207,7 +197,7 @@ static bool host_real_path(const FileSource *s, const char *path, char *out,
 
 static bool make_parents(const char *full, FileError *err) {
   char parent[FILES_PATH_MAX];
-  parent_of(full, parent, sizeof(parent));
+  path_dirname(full, parent, sizeof(parent));
   if (SDL_strcmp(parent, full) == 0 || SDL_CreateDirectory(parent))
     return true;
   host_error(err, "cannot make the directory", parent);

@@ -182,7 +182,7 @@ public static class Backends
     internal static readonly (string Option, string Needs)[] HostValues =
         [("--backend", "<backend>[:<device>]"), ("--fixed-dt", "S"), ("--capture", "PNG"), ("--capture-frame", "N"), ("--mount", "PREFIX=DIR")];
 
-    /// <summary>Every host refuses at startup, with exit code 1 and an error that says why, an option without its value and a --backend given twice, rather than choosing one of the two.
+    /// <summary>Every host refuses at startup, with exit code 1 and an error that says why, an option without its value, a number that the option does not take, and a --backend given twice, rather than choosing one of the two.
     /// A value that starts with '-' is missing too: a script whose variable is unset leaves the next option where the value goes (`--backend $B --headless`).
     /// args are what the host needs to start a game that ends by itself, without --backend. values are the options with a value that the host takes.</summary>
     internal static async Task BadArgs(Run run, string exe, string[] args, (string Option, string Needs)[] values, IDictionary<string, string?>? env = null)
@@ -197,6 +197,8 @@ public static class Backends
         };
         // Before args, where lub looks for the entry after the option
         foreach (var (option, what) in values) cases.Add(([option, "--digest", .. args], $"lub: {option} needs {what}"));
+        foreach (var bad in (string[])["0", "0.3", "0.1s", "x"]) cases.Add(([.. args, "--fixed-dt", bad], $"lub: --fixed-dt needs 0 < S <= 0.25, not {bad}"));
+        foreach (var bad in (string[])["0", "3x", "x"]) cases.Add(([.. args, "--capture-frame", bad], $"lub: --capture-frame needs N > 0, not {bad}"));
         foreach (var (bad, error) in cases)
         {
             var output = await run.Exec(exe, bad, env, run.Temp, TimeSpan.FromMinutes(10));

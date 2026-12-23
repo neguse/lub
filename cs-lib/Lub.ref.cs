@@ -185,11 +185,11 @@ static partial class App
     public static partial AppRef Use(string key, string module, string entry);
 
     /// 開いた app の .csproj のソース 1 つを、disk の file の代わりに text にする (エディタの、まだ保存していない文字)。
-    /// path は、その .csproj の directory からの path で、`BuildError` の Path と同じ書き方。
+    /// path は、その .csproj の directory からの .cs の path で、`BuildError` の Path と同じ書き方。
     /// 無い file を渡すと、その file が足されたのと同じになる。
     /// null を渡すと、disk の file に戻る。
     /// 次の `Step` の始めに、file を保存したときと同じに build して当てる。
-    /// cs-lib のソースと、.tcsb で開いた app では何もしない。
+    /// 保存しても app に入らない file (どの project の directory にも無い file や、bin と obj の中の file) と、cs-lib のソースと、.tcsb で開いた app では何もしない。
     public static partial void Edit(AppRef app, string path, string? text);
 
     /// 開いた app を 1 frame 進める。

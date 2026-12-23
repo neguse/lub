@@ -8,12 +8,20 @@
 #include <string.h>
 
 #define TICK_US 250
+#define MOST_TICK_US 1000000
 #define PAUSES 64
 
 typedef struct Pin {
   char *key;
   uint32_t id;
 } Pin;
+
+// The thread that measures the lines, and all that it may look at.
+typedef struct Ticker {
+  SDL_Thread *thread;
+  TcsHeap *heap;
+  SDL_AtomicInt ends;
+} Ticker;
 
 // What is wanted from the program of a player. The VM is told in front of the
 // next call into the game: nobody can tell it while a call is under way, as
@@ -32,8 +40,7 @@ typedef struct Debug {
   LubGcPause pauses[PAUSES]; // a ring
   int32_t pause_count, pause_first;
   uint64_t collecting; // since when
-  SDL_Thread *ticker;
-  SDL_AtomicInt ends;
+  Ticker ticker;
 } Debug;
 
 static void forget_pins(Debug *d) {
@@ -64,24 +71,35 @@ static void collects(void *host, bool begins) {
 // ---- The time of the lines
 
 static int SDLCALL tick(void *data) {
-  Debug *d = (Debug *)data;
+  Ticker *t = (Ticker *)data;
   uint64_t told = SDL_GetTicksNS();
-  while (!SDL_GetAtomicInt(&d->ends)) {
+  while (!SDL_GetAtomicInt(&t->ends)) {
     SDL_DelayPrecise(TICK_US * SDL_NS_PER_US);
-    int32_t gone = (int32_t)((SDL_GetTicksNS() - told) / SDL_NS_PER_US);
-    told += (uint64_t)gone * SDL_NS_PER_US;
-    tcs_vm_tick(d->heap, gone);
+    uint64_t gone = (SDL_GetTicksNS() - told) / SDL_NS_PER_US;
+    told += gone * SDL_NS_PER_US;
+    // Whoever is later than this stood still with the whole process, as in a
+    // debugger or a laptop that sleeps, and no line ran so long
+    tcs_vm_tick(t->heap, (int32_t)SDL_min(gone, MOST_TICK_US));
   }
   return 0;
 }
 
-static void end_ticker(Debug *d) {
-  if (!d->ticker)
+static void end_ticker(Ticker *t) {
+  if (!t->thread)
     return;
-  SDL_SetAtomicInt(&d->ends, 1);
-  SDL_WaitThread(d->ticker, NULL);
-  SDL_SetAtomicInt(&d->ends, 0);
-  d->ticker = NULL;
+  SDL_SetAtomicInt(&t->ends, 1);
+  SDL_WaitThread(t->thread, NULL);
+  *t = (Ticker){0};
+}
+
+static void begin_ticker(Ticker *t, TcsHeap *heap) {
+  end_ticker(t);
+#ifndef __EMSCRIPTEN__
+  t->heap = heap;
+  t->thread = SDL_CreateThread(tick, "lub profiler", t);
+#else
+  (void)heap;
+#endif
 }
 
 // ---- The observer of the player
@@ -99,17 +117,16 @@ static void before(Observer *observer, TcsHeap *heap) {
   d->heap = heap;
   d->program = program;
   d->is_told = true;
-  end_ticker(d);
-#ifndef __EMSCRIPTEN__
   if (counts)
-    d->ticker = SDL_CreateThread(tick, "lub profiler", d);
-#endif
+    begin_ticker(&d->ticker, heap);
+  else
+    end_ticker(&d->ticker);
 }
 
 static void ends(Observer *observer, TcsHeap *heap) {
   Debug *d = (Debug *)observer;
   (void)heap;
-  end_ticker(d);
+  end_ticker(&d->ticker);
   forget_pins(d);
   d->only = 0;
   d->heap = NULL;

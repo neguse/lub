@@ -31,18 +31,18 @@ void path_dirname(const char *path, char *out, size_t outsz) {
   const char *cut = slash;
   if (bs && (!cut || bs > cut))
     cut = bs;
-  if (cut && cut > path) {
-    size_t n = (size_t)(cut - path);
-    if (n >= outsz)
-      n = outsz - 1;
-    memcpy(out, path, n);
-    out[n] = '\0';
-  } else if (cut == path) {
-    // path begins with "/" — dirname is "/"
-    SDL_snprintf(out, outsz, "/");
-  } else {
+  if (!cut) {
     SDL_snprintf(out, outsz, ".");
+    return;
   }
+  size_t n = (size_t)(cut - path);
+  // A root is none without its last separator: "/", "//", "C:/"
+  if (n == 0 || (n == 1 && cut[-1] == *cut) || (n == 2 && path[1] == ':'))
+    n++;
+  if (n >= outsz)
+    n = outsz - 1;
+  memcpy(out, path, n);
+  out[n] = '\0';
 }
 
 void path_relative(const char *dir, const char *path, char *out, size_t outsz) {

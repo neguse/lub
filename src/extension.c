@@ -34,18 +34,19 @@ static bool add_library(Externals *to, const char *path) {
       library
           ? (LubExtensionOpen)SDL_LoadFunction(library, LUB_EXTENSION_SYMBOL)
           : NULL;
-  if (!open) {
-    SDL_Log("lub: %s is no extension: %s", path, SDL_GetError());
-    return false;
-  }
   int32_t count = 0;
-  const TcsExternal *items = open(&api, &count);
-  if (!items) {
+  const TcsExternal *items = open ? open(&api, &count) : NULL;
+  if (!open)
+    SDL_Log("lub: %s is no extension: %s", path, SDL_GetError());
+  else if (!items)
     SDL_Log("lub: %s was built for another version of lub", path);
-    return false;
-  }
-  add(to, items, count);
-  return true;
+  else
+    add(to, items, count);
+  // The OS gives a library that is still loaded again, whatever its file has
+  // become
+  if (!items)
+    SDL_UnloadObject(library);
+  return items != NULL;
 }
 
 void extension_link(const TcsExternal *items, int32_t count) {

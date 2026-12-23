@@ -884,7 +884,7 @@
                   "name": "Edit",
                   "kind": "method",
                   "signature": "static void Edit(AppRef app, string path, string? text)",
-                  "doc": "開いた app の .csproj のソース 1 つを、disk の file の代わりに text にする (エディタの、まだ保存していない文字)。\npath は、その .csproj の directory からの path で、`BuildError` の Path と同じ書き方。\n無い file を渡すと、その file が足されたのと同じになる。\nnull を渡すと、disk の file に戻る。\n次の `Step` の始めに、file を保存したときと同じに build して当てる。\ncs-lib のソースと、.tcsb で開いた app では何もしない。"
+                  "doc": "開いた app の .csproj のソース 1 つを、disk の file の代わりに text にする (エディタの、まだ保存していない文字)。\npath は、その .csproj の directory からの .cs の path で、`BuildError` の Path と同じ書き方。\n無い file を渡すと、その file が足されたのと同じになる。\nnull を渡すと、disk の file に戻る。\n次の `Step` の始めに、file を保存したときと同じに build して当てる。\n保存しても app に入らない file (どの project の directory にも無い file や、bin と obj の中の file) と、cs-lib のソースと、.tcsb で開いた app では何もしない。"
                 },
                 {
                   "name": "Step",

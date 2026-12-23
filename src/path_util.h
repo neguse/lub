@@ -12,7 +12,8 @@ bool path_ends_with(const char *path, const char *end);
 // Copy the basename without its extension to out and return it
 // ("a/b/Game.csproj" → "Game").
 const char *path_basename_noext(const char *path, char *out, size_t outsz);
-// Copy the dirname to out ("a/b/x" → "a/b", "x" → ".").
+// Copy the dirname to out ("a/b/x" → "a/b", "x" → ".", "/x" → "/",
+// "C:/x" → "C:/").
 void path_dirname(const char *path, char *out, size_t outsz);
 // How to say the absolute path from the absolute directory dir: "a.cs",
 // "../b/c.cs". The path itself where there is no way, as to another drive.
