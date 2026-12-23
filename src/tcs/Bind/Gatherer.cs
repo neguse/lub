@@ -112,8 +112,7 @@ class Gatherer
         PutStatics();
         Entries.Finish();
         Changes.Settle();
-        Declared.Backlog.MovedPieces = [];
-        Declared.Backlog.MovedValues = [];
+        Declared.Backlog.ForgetMoved();
         return program;
     }
 

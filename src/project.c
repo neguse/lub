@@ -19,9 +19,15 @@ typedef struct Known {
   bool is_certain; // the same stat means the same bytes
   // As the disk has it now
   FileStat found;
-  uint32_t seen; // the look that found it
-  char *draft;
+  uint32_t seen;     // the look that found it
+  const char *draft; // stands in front of the file. NULL: none
 } Known;
+
+// A text that an editor has, for the file with this absolute path.
+typedef struct Draft {
+  char *file;
+  char *text;
+} Draft;
 
 // What lub carries is always there.
 #define CARRIED UINT32_MAX
@@ -43,6 +49,8 @@ struct Project {
   int32_t count, space;
   int32_t next; // a look finds the sources in the same order each time
   int32_t changed_count;
+  Draft *drafts;
+  int32_t draft_count;
   // The .csproj files of the program, as this look has read them
   char **projects;
   int32_t project_count;
@@ -211,10 +219,18 @@ static bool ends_with(const char *text, const char *end) {
   return size >= of && SDL_strcmp(text + size - of, end) == 0;
 }
 
+// Whether the program has nothing of what is in a directory with this name.
+static bool is_left_out(const char *name, size_t size) {
+  return name[0] == '.' || (size == 3 && (SDL_strncmp(name, "bin", 3) == 0 ||
+                                          SDL_strncmp(name, "obj", 3) == 0));
+}
+
 // Finds the sources below a directory of the disk, or of what lub carries.
-// `path` is what the program calls the directory.
-static void find_sources(Project *p, const char *dir, const char *path,
-                         bool is_library, bool is_carried, int depth) {
+// `library` is what the program calls the directory. NULL: it is one of a
+// project, and its files are called by the way from the game's .csproj, so that
+// a file below two projects is one.
+static void find_sources(Project *p, const char *dir, const char *library,
+                         bool is_carried, int depth) {
   if (depth > 32)
     return; // a link that leads back up
   watch_directory(p->watch, dir);
@@ -223,21 +239,22 @@ static void find_sources(Project *p, const char *dir, const char *path,
     return;
   for (int i = 0; i < list.count; i++) {
     const FileEntry *entry = &list.entries[i];
-    char below[FILES_PATH_MAX], below_path[FILES_PATH_MAX];
+    char below[FILES_PATH_MAX], name[FILES_PATH_MAX] = "";
     if (SDL_snprintf(below, sizeof below, "%s/%s", dir, entry->name) >=
             (int)sizeof below ||
-        SDL_snprintf(below_path, sizeof below_path, "%s%s%s", path,
-                     path[0] ? "/" : "", entry->name) >= (int)sizeof below_path)
+        (library && SDL_snprintf(name, sizeof name, "%s/%s", library,
+                                 entry->name) >= (int)sizeof name))
       continue;
     if (entry->stat.kind == FILE_DIRECTORY) {
-      if (entry->name[0] != '.' && SDL_strcmp(entry->name, "bin") != 0 &&
-          SDL_strcmp(entry->name, "obj") != 0)
-        find_sources(p, below, below_path, is_library, is_carried, depth + 1);
+      if (!is_left_out(entry->name, SDL_strlen(entry->name)))
+        find_sources(p, below, library ? name : NULL, is_carried, depth + 1);
     } else if (entry->stat.kind == FILE_REGULAR &&
                ends_with(entry->name, ".cs")) {
+      if (!library)
+        path_relative(p->dir, below, name, sizeof name);
       int32_t number =
-          source_of(p, below_path, is_carried ? NULL : below, is_library);
-      if (p->sources[number].is_library && !is_library)
+          source_of(p, name, is_carried ? NULL : below, library != NULL);
+      if (p->sources[number].is_library && !library)
         continue; // it belongs to the library when both have it
       p->known[number].found = entry->stat;
       p->known[number].seen = is_carried ? CARRIED : p->look;
@@ -246,14 +263,50 @@ static void find_sources(Project *p, const char *dir, const char *path,
   files_list_free(&list);
 }
 
+// Whether find_sources finds a file with this path once it is there.
+static bool is_in_program(const Project *p, const char *file) {
+  bool is_in = false;
+  for (int32_t i = 0; i < p->project_count && !is_in; i++) {
+    char dir[FILES_PATH_MAX], way[FILES_PATH_MAX];
+    path_dirname(p->projects[i], dir, sizeof dir);
+    path_relative(dir, file, way, sizeof way);
+    is_in = !path_is_absolute(way) && ends_with(way, ".cs");
+    // Out of the directory a way begins with ..
+    const char *name = way;
+    for (const char *end; is_in && (end = SDL_strchr(name, '/'));
+         name = end + 1)
+      is_in = !is_left_out(name, (size_t)(end - name));
+  }
+  return is_in;
+}
+
+// A draft counts as the same text on the disk would: not where the program has
+// no files, and not for a library.
+static void take_drafts(Project *p) {
+  for (int32_t i = 0; i < p->count; i++)
+    p->known[i].draft = NULL;
+  for (int32_t i = 0; i < p->draft_count; i++) {
+    const Draft *draft = &p->drafts[i];
+    if (!is_in_program(p, draft->file))
+      continue;
+    char name[FILES_PATH_MAX];
+    path_relative(p->dir, draft->file, name, sizeof name);
+    int32_t number = source_of(p, name, draft->file, false);
+    if (!p->sources[number].is_library)
+      p->known[number].draft = draft->text;
+  }
+}
+
 static void read_source(Project *p, int32_t number) {
   Known *known = &p->known[number];
   if (known->draft) {
+    known->is_certain = false;
     put_text(p, number, (char *)checked(SDL_strdup(known->draft)),
              SDL_strlen(known->draft));
     return;
   }
   if (known->seen != p->look && known->seen != CARRIED) {
+    known->is_certain = false;
     put_text(p, number, NULL, 0);
     return;
   }
@@ -325,16 +378,16 @@ ProjectChange project_change(Project *p, bool all) {
   bool is_first = p->look++ == 0;
   if (is_first)
     take_standard_library(p);
-  char dir[FILES_PATH_MAX], path[FILES_PATH_MAX];
+  char dir[FILES_PATH_MAX];
   if (files_real_path(NULL, "cs-lib", dir, sizeof dir))
-    find_sources(p, dir, "cs-lib", true, false, 0);
+    find_sources(p, dir, "cs-lib", false, 0);
   else if (is_first)
-    find_sources(p, "cs-lib", "cs-lib", true, true, 0);
+    find_sources(p, "cs-lib", "cs-lib", true, 0);
   for (int32_t i = 0; i < p->project_count; i++) {
     path_dirname(p->projects[i], dir, sizeof dir);
-    path_relative(p->dir, dir, path, sizeof path);
-    find_sources(p, dir, path, false, false, 0);
+    find_sources(p, dir, NULL, false, 0);
   }
+  take_drafts(p);
   for (int32_t i = 0; i < p->count; i++)
     read_source(p, i);
   if (all) {
@@ -367,9 +420,13 @@ void project_free(Project *p) {
   for (int32_t i = 0; i < p->count; i++) {
     SDL_free((void *)p->sources[i].path);
     files_free((void *)p->sources[i].text);
-    SDL_free(p->known[i].draft);
     SDL_free(p->known[i].file);
   }
+  for (int32_t i = 0; i < p->draft_count; i++) {
+    SDL_free(p->drafts[i].file);
+    SDL_free(p->drafts[i].text);
+  }
+  SDL_free(p->drafts);
   SDL_free(p->sources);
   SDL_free(p->known);
   SDL_free(p->changed);
@@ -388,24 +445,24 @@ bool project_may_have_changed(Project *p) {
          (p->is_due && SDL_GetTicks() - p->looked >= AGAIN_MS);
 }
 
-// The source that an editor means. A path that leads to no source yet is one of
-// a new file.
-static int32_t source_to_edit(Project *p, const char *path) {
-  for (int32_t i = 0; i < p->count; i++)
-    if (SDL_strcmp(p->sources[i].path, path) == 0)
-      return i;
+void project_edit(Project *p, const char *path, const char *text) {
   char joined[FILES_PATH_MAX * 2], file[FILES_PATH_MAX];
   SDL_snprintf(joined, sizeof joined, "%s/%s", p->dir, path);
   files_normalize(joined, file, sizeof file);
-  path_relative(p->dir, file, joined, sizeof joined);
-  return source_of(p, joined, file, false);
-}
-
-void project_edit(Project *p, const char *path, const char *text) {
-  Known *known = &p->known[source_to_edit(p, path)];
-  SDL_free(known->draft);
-  known->draft = text ? (char *)checked(SDL_strdup(text)) : NULL;
-  known->is_certain = false;
+  int32_t at = 0;
+  while (at < p->draft_count && SDL_strcmp(p->drafts[at].file, file) != 0)
+    at++;
+  if (at < p->draft_count) {
+    SDL_free(p->drafts[at].file);
+    SDL_free(p->drafts[at].text);
+    p->drafts[at] = p->drafts[--p->draft_count];
+  }
+  if (text) {
+    p->drafts = (Draft *)checked(
+        SDL_realloc(p->drafts, sizeof(Draft) * (size_t)(p->draft_count + 1)));
+    p->drafts[p->draft_count++] = (Draft){(char *)checked(SDL_strdup(file)),
+                                          (char *)checked(SDL_strdup(text))};
+  }
   p->is_asked = true;
 }
 

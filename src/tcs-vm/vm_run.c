@@ -123,15 +123,20 @@ TCS_STOPS static void pause_here(Vm *vm) {
 
 // ---- The loop
 
+// Values of the usual sizes, whatever they are made of. One that is made of
+// bytes can stand at any address.
+typedef struct Bytes4 {
+  unsigned char of[4];
+} Bytes4;
+typedef struct Bytes8 {
+  unsigned char of[8];
+} Bytes8;
 typedef struct Bytes12 {
-  uint32_t of[3];
+  unsigned char of[12];
 } Bytes12;
 typedef struct Bytes16 {
-  uint32_t of[4];
+  unsigned char of[16];
 } Bytes16;
-typedef struct Bytes8 {
-  uint32_t of[2];
-} Bytes8;
 
 // A value of any size. Most of those that are not one of the usual ones lie
 // between two and four times 8 bytes, and a call for them would take longer
@@ -183,7 +188,7 @@ static inline void copy_bytes(void *to, const void *from, uint32_t size) {
 
 #define SIZED(OP)                                                              \
   OP(1, uint8_t)                                                               \
-  OP(4, uint32_t)                                                              \
+  OP(4, Bytes4)                                                                \
   OP(8, Bytes8)                                                                \
   OP(12, Bytes12)                                                              \
   OP(16, Bytes16)

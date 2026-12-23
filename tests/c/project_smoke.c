@@ -7,6 +7,9 @@
 #include <SDL3/SDL.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 static int failures;
 static char root[512];
@@ -19,6 +22,8 @@ static void check(bool ok, const char *what) {
 }
 
 static void expect_text(const char *what, const char *got, const char *want) {
+  if (!got)
+    got = "(none)";
   if (strcmp(got, want) == 0)
     return;
   SDL_Log("FAIL: %s: got \"%s\", want \"%s\"", what, got, want);
@@ -227,6 +232,36 @@ static void sources(void) {
         "the sources of another project");
   project_free(project);
 
+  // A project in the directory above has the files of the game as well
+  write_file("above/game/Under.csproj",
+             "<Project><ProjectReference Include=\"../Shared.csproj\" "
+             "Lub=\"Source\" /></Project>\n");
+  write_file("above/game/Under.cs", "");
+  write_file("above/Shared.csproj", "<Project />\n");
+  write_file("above/Shared.cs", "");
+  project = project_new(at("above/game/Under.csproj"));
+  change = project_change(project, true);
+  check(count_of(&change, "Under.cs") == 1 &&
+            source_of(project, "Under.cs")->text,
+        "a file of the game that the project above has too");
+  check(source_of(project, "../Shared.cs")->text != NULL,
+        "a file of the project above");
+  project_free(project);
+
+  // An editor may be there before the first look
+  project = project_new(at("above/game/Under.csproj"));
+  project_edit(project, "../Shared.cs", "draft");
+  project_edit(project, "../../X.cs", "draft");
+  project_edit(project, "cs-lib/Lub.ref.cs", "draft");
+  project_change(project, true);
+  expect_text("a draft from the start",
+              source_of(project, "../Shared.cs")->text, "draft");
+  check(!source_of(project, "../../X.cs")->text, "a draft of another program");
+  check(source_of(project, "cs-lib/Lub.ref.cs")->is_library &&
+            strcmp(source_of(project, "cs-lib/Lub.ref.cs")->text, "draft") != 0,
+        "a draft of the library");
+  project_free(project);
+
   // What would make it another program on .NET
   write_file("chosen/Chosen.csproj",
              "<Project>\n  <Compile Remove=\"old/**\" />\n"
@@ -341,6 +376,45 @@ static void changes(void) {
   write_file("more/More.cs", "2");
   expect_text("a file of another project", change_of(project),
               "../more/More.cs");
+  project_edit(project, "../more/More.cs", "draft");
+  expect_text("a draft of it", change_of(project), "../more/More.cs");
+  project_edit(project, "../more/New.cs", "draft");
+  expect_text("a draft of a new one", change_of(project), "../more/New.cs");
+
+  // On the disk these would not be of the program either
+  static const char *const others[] = {
+      ".",
+      "",
+      "notes.txt",
+      "obj/X.cs",
+      "sub/.hidden/X.cs",
+      "../X.cs",
+      "../elsewhere/X.cs",
+      "cs-lib/Lub.ref.cs",
+      "../more/bin/X.cs",
+  };
+  for (size_t i = 0; i < SDL_arraysize(others); i++) {
+    project_edit(project, others[i], "draft");
+    expect_text(others[i], change_of(project), "");
+  }
+
+  // Nothing reads a file again that has been as it is for some seconds
+  SDL_Delay(3500);
+  write_file("edit/notes.txt", "2");
+  expect_text("a look at old files", change_of(project), "");
+  SDL_RenamePath(at("edit/sub/D.cs"), at("edit/sub/D.txt"));
+  expect_text("a file that goes away", change_of(project), "-sub/D.cs");
+  SDL_RenamePath(at("edit/sub/D.txt"), at("edit/sub/D.cs"));
+  expect_text("and comes back", change_of(project), "sub/D.cs");
+  expect_text("its text", source_of(project, "sub/D.cs")->text, "1");
+  // The same before anyone looks. It is still watched then
+  SDL_RenamePath(at("edit/sub/D.cs"), at("edit/sub/D.txt"));
+  SDL_RenamePath(at("edit/sub/D.txt"), at("edit/sub/D.cs"));
+  expect_text("away and back at once", change_of(project), "");
+  write_file("edit/sub/D.cs", "2");
+  expect_text("in place after it was away", change_of(project), "sub/D.cs");
+  write_file("edit/sub/D.cs", "");
+  expect_text("a file that is made empty", change_of(project), "sub/D.cs");
 
   // Nothing happens now, and asking costs next to nothing
   while (project_may_have_changed(project))
@@ -353,6 +427,49 @@ static void changes(void) {
                 (double)SDL_GetPerformanceFrequency();
   check(told == 0, "a change while nothing happens");
   SDL_Log("a question while nothing happens: %.2f us", each);
+  project_free(project);
+}
+
+// A link to a directory. On Windows a junction, which needs no right that not
+// everybody has.
+static bool link_directory(const char *to, const char *from) {
+#ifdef _WIN32
+  char command[2200];
+  SDL_snprintf(command, sizeof command, "mklink /J \"%s\" \"%s\" > nul", from,
+               to);
+  for (char *c = strchr(command, '"'); *c; c++)
+    if (*c == '/')
+      *c = '\\';
+  return system(command) == 0;
+#else
+  return symlink(to, from) == 0;
+#endif
+}
+
+// A source that a link leads to is written at another place.
+static void links(void) {
+  write_file("links/Links.csproj", "<Project />\n");
+  write_file("elsewhere/dir/A.cs", "1");
+  check(link_directory(at("elsewhere/dir"), at("links/dir")), "a link");
+  Project *project = project_new(at("links/Links.csproj"));
+  project_change(project, true);
+  expect_text("a file in a directory by a link",
+              source_of(project, "dir/A.cs")->text, "1");
+  SDL_Delay(150);
+  while (project_may_have_changed(project))
+    project_change(project, false);
+  write_file("elsewhere/dir/A.cs", "2");
+  expect_text("written where the link leads", change_of(project), "dir/A.cs");
+#ifndef _WIN32
+  write_file("elsewhere/B.cs", "1");
+  check(symlink(at("elsewhere/B.cs"), at("links/B.cs")) == 0, "a link");
+  expect_text("a file by a link", change_of(project), "B.cs");
+  SDL_Delay(150);
+  while (project_may_have_changed(project))
+    project_change(project, false);
+  write_file("elsewhere/B.cs", "2");
+  expect_text("written where that leads", change_of(project), "B.cs");
+#endif
   project_free(project);
 }
 
@@ -420,6 +537,7 @@ int main(void) {
   mounts();
   sources();
   changes();
+  links();
   checkout();
   remove_tree(root);
   if (failures) {

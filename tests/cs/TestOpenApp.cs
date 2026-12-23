@@ -89,6 +89,16 @@ class TestOpenApp : IGame
             _ = App.Step(child, rt, dt, new StepInput { });
         }
         if (frame == frames + 1)
+        {
+            Check.Error("a text for a file that is no source", "app_edit: path must be that of a .cs file");
+            App.Edit(child, "notes.txt", "");
+        }
+        if (frame == frames + 2)
+        {
+            Check.Error("a text for a path of the machine", "app_edit: path must be that of a .cs file");
+            App.Edit(child, "/Child.cs", "");
+        }
+        if (frame == frames + 3)
             Check.Pass();
     }
 }

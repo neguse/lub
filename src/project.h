@@ -40,8 +40,10 @@ bool project_may_have_changed(Project *project);
 // has nothing yet.
 ProjectChange project_change(Project *project, bool all);
 
-// What an editor has for the source with this path, which stands in front of
-// what the disk has. NULL: the disk counts again.
+// What an editor has for the file with this path from the directory of the
+// .csproj. It stands in front of what the disk has, and does what it would do
+// there: nothing for a file that is none of the program or one of a library.
+// NULL: the disk counts again.
 void project_edit(Project *project, const char *path, const char *text);
 
 // The sources as they were given last. One without a text is gone.

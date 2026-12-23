@@ -109,8 +109,11 @@ static class Arguments
         for (var i = 1; i < placed.Count; i++)
             if (placed[i].Slot < placed[i - 1].Slot) isInOrder = false;
         foreach (var one in placed)
-            values[one.Slot] = isInOrder || one.Code is NewFunc ? one.Code : body.Hold(first, one.At, one.Code);
+            values[one.Slot] = isInOrder || IsFunc(one.Code) ? one.Code : body.Hold(first, one.At, one.Code);
     }
+
+    // A function is made nowhere but in an argument, also where it may be left out. Nothing runs when it is made, so its order does not matter.
+    static bool IsFunc(Expression code) => code is NewFunc || code is NewCase some && some.Of is NewFunc;
 }
 
 // An argument as it is written.

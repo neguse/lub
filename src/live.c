@@ -170,21 +170,28 @@ static TcsProgram *next_program(Live *live, const Build *build, char **why) {
                      live->externals.count, why);
 }
 
+// Looks at the files, for the compiler that is there now. false when the
+// .csproj has mistakes, which are kept then.
+static bool look(Live *live, ProjectChange *change) {
+  *change = project_change(live->project, compiler_is_new(live->compiler));
+  bool was_broken = live->is_broken;
+  live->is_broken = change->error_count > 0;
+  // A project that is broken is looked at again and again
+  if (live->is_broken && was_broken && is_known(live, change))
+    return false;
+  if (live->is_broken || change->count)
+    live->looked = SDL_GetTicks();
+  if (live->is_broken)
+    keep_errors(live, RELOAD_BUILD_FAILED, change->errors, change->error_count);
+  return !live->is_broken;
+}
+
 // Builds what has changed. NULL when there are errors, which are kept then.
 static Program *build(Live *live) {
-  bool is_new = compiler_is_new(live->compiler);
-  ProjectChange change = project_change(live->project, is_new);
-  bool was_broken = live->is_broken;
-  live->is_broken = change.error_count > 0;
-  // A project that is broken is looked at again and again
-  if (live->is_broken && was_broken && is_known(live, &change))
+  bool is_new = compiler_is_new(live->compiler), was_broken = live->is_broken;
+  ProjectChange change;
+  if (!look(live, &change))
     return NULL;
-  if (live->is_broken || change.count)
-    live->looked = SDL_GetTicks();
-  if (live->is_broken) {
-    keep_errors(live, RELOAD_BUILD_FAILED, change.errors, change.error_count);
-    return NULL;
-  }
   if (!change.count)
     return was_broken ? live->newest : NULL;
   name_changed(live, &change);
@@ -205,7 +212,8 @@ static Program *build(Live *live) {
     free(why);
     why = NULL;
     begin_anew(live);
-    change = project_change(live->project, true);
+    if (!look(live, &change))
+      return NULL;
     made = compiler_build(live->compiler, change.files, change.count);
     tcs = made.bytes ? next_program(live, &made, &why) : NULL;
   }

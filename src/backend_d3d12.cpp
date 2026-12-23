@@ -2489,9 +2489,7 @@ void dx_dispatch(Process *proc, const ComputeDispatchDesc *d) {
   if (t->uav_root >= 0)
     g.cl->SetComputeRootDescriptorTable((UINT)t->uav_root, uav_gpu);
 
-  g.cl->Dispatch((UINT)(d->groups_x > 0 ? d->groups_x : 1),
-                 (UINT)(d->groups_y > 0 ? d->groups_y : 1),
-                 (UINT)(d->groups_z > 0 ? d->groups_z : 1));
+  g.cl->Dispatch((UINT)d->groups_x, (UINT)d->groups_y, (UINT)d->groups_z);
 
   // Order the storage writes against whatever reads them next.
   dx_global_barrier(g.cl.Get());

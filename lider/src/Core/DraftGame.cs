@@ -64,8 +64,8 @@ class DraftGame
         foreach (var doc in docs)
         {
             var path = doc.Path();
-            // A doc without a name is no source of the game
-            if (path == "" || !doc.Dirty())
+            // Only a .cs file can be a source of the game. A doc without a name is none
+            if (!path.EndsWith(".cs") || !doc.Dirty())
                 continue;
             var text = doc.Lines().Join("\n");
             if (texts.GetOrNull(path) is not { } typed)

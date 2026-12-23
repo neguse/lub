@@ -1,6 +1,7 @@
 // Damages programs, patches and saved states, and looks at what the VM makes of
 // them: `damage <steps> <first round> <rounds>`. The programs are those that
-// steps/Steps.cs wrote.
+// steps/Steps.cs wrote. `damage <module>` runs one that steps/Wrong.cs wrote,
+// and prints what the VM says to it.
 //
 // Bytes that are damaged are refused, or they are another program or state,
 // which then runs, is looked at and is changed like any other. Nothing but the
@@ -291,10 +292,35 @@ static bool read_programs(FILE *file) {
   return program_count > 0;
 }
 
+static int run_wrong(void) {
+  FILE *file = fopen(file_name, "rb");
+  if (!file)
+    return 2;
+  static uint8_t bytes[1 << 16];
+  size_t size = fread(bytes, 1, sizeof bytes, file);
+  fclose(file);
+  char *why = NULL;
+  TcsProgram *program = tcs_vm_load(bytes, size, NULL, 0, &why);
+  if (!program) {
+    printf("refused: %s\n", why);
+    free(why);
+    return 0;
+  }
+  TcsHeap *heap = tcs_heap_new(program, NULL);
+  bool is_good = tcs_start(heap) && tcs_main(heap);
+  printf("%s%s\n", is_good ? "it runs" : "stopped: ",
+         is_good ? "" : tcs_stopped(heap)->text);
+  tcs_heap_free(heap);
+  tcs_vm_unload(program);
+  return 0;
+}
+
 int main(int argc, char **argv) {
-  if (argc < 4)
+  if (argc < 2)
     return 2;
   file_name = argv[1];
+  if (argc < 4)
+    return run_wrong();
   FILE *file = fopen(file_name, "rb");
   if (!file || !read_programs(file))
     return 2;

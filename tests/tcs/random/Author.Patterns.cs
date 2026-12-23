@@ -77,11 +77,22 @@ sealed partial class Author
             int[][] got = [.. open.Select(mix => AtomsOf(mix, columns)).Where(atoms => atoms.Zip(parts).All(one => one.Second.Atoms.Contains(one.First)))];
             if (got.Length == 0) continue;
             open.RemoveWhere(mix => AtomsOf(mix, columns).Zip(parts).All(one => one.Second.Atoms.Contains(one.First)));
-            // Of an `or`, each side has to get something.
-            string[] patterns = [.. parts.Select((part, i) => part.Pattern ?? string.Join(" or ", part.Atoms.Where(atom => got.Any(atoms => atoms[i] == atom)).Select(atom => columns[i].Atoms[atom].Text)))];
+            // Of an `or`, each side has to get something. Behind a name, C# reads `or -1` in another way, so numbers below 0 stand first.
+            string[] patterns = [.. parts.Select((part, i) => part.Pattern ?? string.Join(" or ", part.Atoms.Where(atom => got.Any(atoms => atoms[i] == atom)).Select(atom => Spelled(b, columns[i], columns[i].Atoms[atom])).OrderBy(text => text[0] != '-')))];
             rows.Add(new(columns.Count == 1 ? patterns[0] : $"({string.Join(", ", patterns)})", [.. parts.Select(part => part.Variable).OfType<Variable>()]));
         }
         return (rows, open.Count == 0);
+    }
+
+    // A value as it is written, or the name of a new constant for it.
+    string Spelled(Body b, Column column, Atom atom)
+    {
+        var type = column.Type.Kind == Kind.Maybe ? column.Type.Of[0] : column.Type;
+        if (atom.Text == "null" || atom.Case != null || b.In is not { Variables.Count: 0 } owner || !chance.Is(0.25)) return atom.Text!;
+        var name = $"K{owner.Statics.Count}";
+        owner.Statics.Add(new Static(name, type, atom.Text!, true, false));
+        constants.UnionWith([owner.Name, name]);
+        return name;
     }
 
     // One atom of each column.

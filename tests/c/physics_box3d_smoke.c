@@ -529,7 +529,7 @@ static void test_forms(void) {
   static const LubVec3 corners[] = {
       {0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0.1f, 0.1f, 0.1f}};
   LubShape3d hull = {.which = LUB_SHAPE3D_HULL_SHAPE3D,
-                     .of.hull_shape3d = {corners, 5, 255}};
+                     .of.hull_shape3d = {corners, 5, 128}};
   m = mass_of(w, hull, LUB_PHYS3D_SHAPE_KIND_HULL);
   NEAR(m.mass, 1 / 6.0f, 1e-4f);
   NEAR3(m.local_center, 0.25f, 0.25f, 0.25f, 1e-3f);
@@ -1236,6 +1236,25 @@ static void test_time(void) {
   CHECK(info.steps == 3 && info.alpha == 0 && info.dropped);
   info = step_dt(w, -1);
   CHECK(info.steps == 0 && info.alpha == 0);
+  // Ten parts of 1/60 are one step, though their sum is a little less.
+  LubWorldRef3d parts = world("parts", world_options(v3(0, 0, 0)));
+  for (int i = 1; i <= 10; ++i) {
+    info = step_dt(parts, DT / 10);
+    CHECK(info.steps == (i == 10));
+  }
+  CHECK(info.alpha == 0);
+  OK(lub_phys3d_world_info(ctx, parts, &wi));
+  CHECK(wi.accumulator == 0);
+  // A world that is made anew has done no Step yet.
+  o.version = 1;
+  w = world("time", o);
+  step_dt(w, 1);
+  OK(lub_phys3d_step_info(ctx, w, &info));
+  CHECK(info.steps == 3 && info.dropped);
+  o.version = 2;
+  w = world("time", o);
+  OK(lub_phys3d_step_info(ctx, w, &info));
+  CHECK(info.steps == 0 && !info.dropped);
   LubStatus status = step_and_info(ctx, w, NAN, NULL, NULL, NULL, NULL, NULL,
                                    NULL, NULL, NULL, &info);
   FAILS(status, "dt must be finite");
@@ -2106,6 +2125,9 @@ static void test_mistakes(void) {
   FAILS(lub_phys3d_world(ctx, S(""), &wo, &w), "key is empty");
   wo.fixed_dt = 0;
   FAILS(lub_phys3d_world(ctx, S("x"), &wo, &w), "FixedDt");
+  wo = world_options(v3(0, 0, 0));
+  wo.hit_event_threshold = -1;
+  FAILS(lub_phys3d_world(ctx, S("x"), &wo, &w), "HitEventThreshold");
   w = new_world(v3(0, 0, 0));
   LubBodyOptions3d bo = body_options(DYNAMIC, v3(0, 0, 0));
   LubBodyRef3d b;
@@ -2132,8 +2154,12 @@ static void test_mistakes(void) {
   so.density = 1;
   static const LubVec3 flat[] = {{0, 0, 0}, {1, 0, 0}, {1, 0, 1}, {0, 0, 1}};
   LubShape3d hull = {.which = LUB_SHAPE3D_HULL_SHAPE3D,
-                     .of.hull_shape3d = {flat, 4, 255}};
+                     .of.hull_shape3d = {flat, 4, 128}};
   FAILS(shape_and_find(ctx, b, S("s"), &hull, &so, &s), "plane");
+  hull.of.hull_shape3d.max_vertices = 3;
+  FAILS(shape_and_find(ctx, b, S("s"), &hull, &so, &s), "4 to 128");
+  hull.of.hull_shape3d.max_vertices = 129;
+  FAILS(shape_and_find(ctx, b, S("s"), &hull, &so, &s), "4 to 128");
   static const int32_t wrong[] = {0, 1, 4};
   LubShape3d mesh = {.which = LUB_SHAPE3D_MESH_SHAPE3D,
                      .of.mesh_shape3d = {.positions = flat,
@@ -2157,7 +2183,20 @@ static void test_mistakes(void) {
   jo.kind.of.revolute_joint3d.has_limit = true;
   jo.kind.of.revolute_joint3d.limit = (LubJointLimit){1, -1};
   FAILS(joint_and_find(ctx, w, S("j"), &jo, &j), "limit");
+  jo.kind.of.revolute_joint3d.limit = (LubJointLimit){-4, 0};
+  FAILS(joint_and_find(ctx, w, S("j"), &jo, &j), "-pi to pi");
+  jo.kind =
+      (LubJointKind3d){.which = LUB_JOINT_KIND3D_DISTANCE_JOINT3D,
+                       .of.distance_joint3d = {
+                           .length = 1, .has_limit = true, .limit = {-1, 1}}};
+  FAILS(joint_and_find(ctx, w, S("j"), &jo, &j), "the Lower of a distance");
+
+  // Between Step and the next declaration of the body, what is put on it would
+  // go without a word.
+  step(w);
+  FAILS(shape_and_find(ctx, b, S("s"), &form, &so, &s), "Begin");
   begin(w);
+  FAILS(shape_and_find(ctx, b, S("s"), &form, &so, &s), "body 'b'");
   jo.body_a = body(w, "b", bo);
   FAILS(joint_and_find(ctx, w, S("j"), &jo, &j), "declare body 'other'");
 }

@@ -3,6 +3,7 @@
 namespace Lub;
 
 using System.IO;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using TinySystem;
@@ -24,6 +25,21 @@ static unsafe partial class LubNative
 
     [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
     internal static extern byte* lub_last_error(void* ctx);
+}
+
+// Whether a value lies in memory as the same numbers in every way to run a game.
+static class LubNumbers<T>
+{
+    internal static readonly bool Are = Of(typeof(T));
+
+    static bool Of(System.Type type)
+    {
+        if (type.IsPrimitive) return type != typeof(bool);
+        if (type.IsEnum) return true;
+        // .NET puts the parts of a tuple in an order of its own. A T? has a bool among its fields, and a union an object.
+        if (!type.IsValueType || typeof(System.Runtime.CompilerServices.ITuple).IsAssignableFrom(type)) return false;
+        return System.Array.TrueForAll(type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic), field => Of(field.FieldType));
+    }
 }
 
 static class LubLibrary

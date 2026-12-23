@@ -7,6 +7,20 @@
 
 #define POLL_MS 100
 
+// Polls from here on. What was open for the OS is given back, so that the files
+// can be read when nothing more can be opened.
+static void give_up(Watch *watch);
+
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+#include <sys/stat.h>
+
+// What a link leads to changes at another place, and so does where it leads.
+static bool is_link(const char *path) {
+  struct stat about;
+  return lstat(path, &about) == 0 && S_ISLNK(about.st_mode);
+}
+#endif
+
 #if defined(__linux__)
 #include <errno.h>
 #include <sys/inotify.h>
@@ -59,12 +73,13 @@ void watch_directory(Watch *w, const char *path) {
                 IN_MOVED_TO | IN_MOVE_SELF | IN_DELETE_SELF | IN_ONLYDIR;
   if (is_remote(path) ||
       (inotify_add_watch(w->queue, path, of) < 0 && errno == ENOSPC))
-    w->polls = true;
+    give_up(w);
 }
 
+// Its directory tells of a file, but not of one that a link in it leads to.
 void watch_file(Watch *w, const char *path) {
-  (void)w;
-  (void)path;
+  if (!w->polls && is_link(path))
+    give_up(w);
 }
 
 static bool ask(Watch *w) {
@@ -102,7 +117,7 @@ static bool ask(Watch *w) {
 // each directory is open for as long as it is watched.
 typedef struct Opened {
   char *path;
-  int file; // -1: it is gone, and the place is free
+  int file; // -1: there was nothing with this path
 } Opened;
 
 struct Watch {
@@ -135,58 +150,69 @@ static void close_watch(Watch *w) {
     SDL_free(w->opened[i].path);
   }
   SDL_free(w->opened);
+  w->opened = NULL;
+  w->count = 0;
   if (w->queue >= 0)
     close(w->queue);
 }
 
-static void add(Watch *w, const char *path) {
-  if (w->polls)
+// Watches what has the path now, if anything has.
+static void open_path(Watch *w, Opened *opened) {
+  int file = open(opened->path, O_EVTONLY | O_CLOEXEC);
+  if (file < 0 && errno != EMFILE && errno != ENFILE)
     return;
-  int place = -1;
-  for (int i = 0; i < w->count; i++) {
-    int at = (w->next + i) % w->count;
-    if (strcmp(w->opened[at].path, path) != 0)
-      continue;
-    w->next = at + 1;
-    if (w->opened[at].file >= 0)
-      return;
-    place = at;
-    break;
-  }
-  int file = open(path, O_EVTONLY | O_CLOEXEC);
-  if (file < 0) {
-    if (errno == EMFILE || errno == ENFILE)
-      w->polls = true;
+  if (file < 0 || is_link(opened->path)) {
+    if (file >= 0)
+      close(file);
+    give_up(w);
     return;
   }
+  opened->file = file;
   bool is_told = true;
 #ifdef __APPLE__
   struct statfs about;
   is_told = fstatfs(file, &about) != 0 || (about.f_flags & MNT_LOCAL) != 0;
 #endif
-  if (place < 0) {
-    if (w->count == w->space) {
-      int space = w->space ? w->space * 2 : 64;
-      Opened *more =
-          (Opened *)SDL_realloc(w->opened, sizeof(Opened) * (size_t)space);
-      if (!more) {
-        close(file);
-        w->polls = true;
-        return;
-      }
-      w->opened = more;
-      w->space = space;
-    }
-    place = w->count++;
-    w->opened[place].path = SDL_strdup(path);
-  }
-  w->opened[place].file = file;
+  // To make a file empty is no write, but a change of its attributes
   struct kevent wanted;
   EV_SET(&wanted, file, EVFILT_VNODE, EV_ADD | EV_CLEAR,
-         NOTE_WRITE | NOTE_EXTEND | NOTE_DELETE | NOTE_RENAME | NOTE_REVOKE, 0,
-         NULL);
+         NOTE_WRITE | NOTE_EXTEND | NOTE_ATTRIB | NOTE_DELETE | NOTE_RENAME |
+             NOTE_REVOKE,
+         0, NULL);
   if (!is_told || kevent(w->queue, &wanted, 1, NULL, 0, NULL) != 0)
-    w->polls = true;
+    give_up(w);
+}
+
+static void add(Watch *w, const char *path) {
+  if (w->polls)
+    return;
+  for (int i = 0; i < w->count; i++) {
+    int at = (w->next + i) % w->count;
+    if (strcmp(w->opened[at].path, path) != 0)
+      continue;
+    w->next = at + 1;
+    if (w->opened[at].file < 0)
+      open_path(w, &w->opened[at]);
+    return;
+  }
+  if (w->count == w->space) {
+    int space = w->space ? w->space * 2 : 64;
+    Opened *more =
+        (Opened *)SDL_realloc(w->opened, sizeof(Opened) * (size_t)space);
+    if (!more) {
+      give_up(w);
+      return;
+    }
+    w->opened = more;
+    w->space = space;
+  }
+  char *copy = SDL_strdup(path);
+  if (!copy) {
+    give_up(w);
+    return;
+  }
+  w->opened[w->count] = (Opened){copy, -1};
+  open_path(w, &w->opened[w->count++]);
 }
 
 void watch_directory(Watch *w, const char *path) { add(w, path); }
@@ -202,7 +228,6 @@ static bool ask(Watch *w) {
     for (int i = 0; i < count; i++) {
       if (!(events[i].fflags & (NOTE_DELETE | NOTE_RENAME | NOTE_REVOKE)))
         continue;
-      // Another file has the path now, or none
       for (int k = 0; k < w->count; k++) {
         if (w->opened[k].file != (int)events[i].ident)
           continue;
@@ -211,6 +236,11 @@ static bool ask(Watch *w) {
       }
     }
   }
+  // Another file may have the path of one that is gone. Whoever looks and finds
+  // it as it was does not ask for it again
+  for (int i = 0; changed && i < w->count; i++)
+    if (w->opened[i].file < 0)
+      open_path(w, &w->opened[i]);
   return changed;
 }
 
@@ -257,15 +287,22 @@ static void close_watch(Watch *w) {
   for (int i = 0; i < w->count; i++)
     close_tree(w->trees[i]);
   SDL_free(w->trees);
+  w->trees = NULL;
+  w->count = 0;
 }
 
 static bool wait_for(Tree *tree) {
   ResetEvent(tree->waiting.hEvent);
-  return ReadDirectoryChangesW(
-      tree->directory, tree->told, sizeof tree->told, TRUE,
-      FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME |
-          FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE,
-      NULL, &tree->waiting, NULL);
+  if (ReadDirectoryChangesW(
+          tree->directory, tree->told, sizeof tree->told, TRUE,
+          FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME |
+              FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE,
+          NULL, &tree->waiting, NULL))
+    return true;
+  // Nothing is on its way that close_tree could wait for
+  CloseHandle(tree->directory);
+  tree->directory = INVALID_HANDLE_VALUE;
+  return false;
 }
 
 static bool is_below(const char *path, const char *tree) {
@@ -281,48 +318,69 @@ static bool is_remote(const wchar_t *path) {
          GetDriveTypeW(drive) == DRIVE_REMOTE;
 }
 
-void watch_directory(Watch *w, const char *path) {
-  if (w->polls)
-    return;
+static bool is_link(const wchar_t *path) {
+  WIN32_FIND_DATAW about;
+  HANDLE found = FindFirstFileW(path, &about);
+  if (found == INVALID_HANDLE_VALUE)
+    return false;
+  FindClose(found);
+  return (about.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
+         IsReparseTagNameSurrogate(about.dwReserved0);
+}
+
+// Whether the system tells of what is in the directory.
+static bool watch_tree(Watch *w, const char *path, const wchar_t *wide) {
+  // It goes down to a link, and not to where that leads
   for (int i = 0; i < w->count; i++)
     if (is_below(path, w->trees[i]->path))
-      return;
-  Tree **more =
-      (Tree **)SDL_realloc(w->trees, sizeof(Tree *) * (size_t)(w->count + 1));
-  Tree *tree = (Tree *)SDL_calloc(1, sizeof(Tree));
-  wchar_t *wide = (wchar_t *)SDL_iconv_string("UTF-16LE", "UTF-8", path,
-                                              SDL_strlen(path) + 1);
-  if (more)
-    w->trees = more;
-  if (!more || !tree || !wide || is_remote(wide)) {
-    w->polls = true;
-    SDL_free(wide);
-    SDL_free(tree);
-    return;
-  }
-  tree->path = SDL_strdup(path);
-  tree->waiting.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
-  tree->directory = CreateFileW(
+      return !is_link(wide);
+  if (is_remote(wide))
+    return false;
+  HANDLE directory = CreateFileW(
       wide, FILE_LIST_DIRECTORY,
       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
       OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, NULL);
-  SDL_free(wide);
-  if (tree->directory == INVALID_HANDLE_VALUE || !wait_for(tree)) {
-    // One that is not there yet: whoever lists it sees that too
-    if (tree->directory != INVALID_HANDLE_VALUE) {
-      CloseHandle(tree->directory);
-      tree->directory = INVALID_HANDLE_VALUE;
-      w->polls = true;
-    }
-    close_tree(tree);
-    return;
+  // One that is not there yet: whoever lists it sees that too
+  if (directory == INVALID_HANDLE_VALUE)
+    return true;
+  Tree **more =
+      (Tree **)SDL_realloc(w->trees, sizeof(Tree *) * (size_t)(w->count + 1));
+  if (more)
+    w->trees = more;
+  Tree *tree = (Tree *)SDL_calloc(1, sizeof(Tree));
+  if (!more || !tree) {
+    SDL_free(tree);
+    CloseHandle(directory);
+    return false;
   }
+  tree->path = SDL_strdup(path);
+  tree->directory = directory;
+  tree->waiting.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
   w->trees[w->count++] = tree;
+  return wait_for(tree) && tree->path;
+}
+
+static wchar_t *widen(const char *path) {
+  return (wchar_t *)SDL_iconv_string("UTF-16LE", "UTF-8", path,
+                                     SDL_strlen(path) + 1);
+}
+
+void watch_directory(Watch *w, const char *path) {
+  if (w->polls)
+    return;
+  wchar_t *wide = widen(path);
+  if (!wide || !watch_tree(w, path, wide))
+    give_up(w);
+  SDL_free(wide);
 }
 
 void watch_file(Watch *w, const char *path) {
-  (void)w;
-  (void)path;
+  if (w->polls)
+    return;
+  wchar_t *wide = widen(path);
+  if (!wide || is_link(wide))
+    give_up(w);
+  SDL_free(wide);
 }
 
 static bool ask(Watch *w) {
@@ -337,8 +395,6 @@ static bool ask(Watch *w) {
         wait_for(tree))
       continue;
     // The directory is gone. One that comes back is watched anew
-    CloseHandle(tree->directory);
-    tree->directory = INVALID_HANDLE_VALUE;
     close_tree(tree);
     w->trees[i--] = w->trees[--w->count];
   }
@@ -382,17 +438,23 @@ static bool ask(Watch *w) {
 }
 #endif
 
+static void give_up(Watch *w) {
+  close_watch(w);
+  w->polls = true;
+}
+
 Watch *watch_new(void) {
   Watch *w = (Watch *)SDL_calloc(1, sizeof(Watch));
-  if (w)
-    w->polls = !open_watch(w);
+  if (w && !open_watch(w))
+    give_up(w);
   return w;
 }
 
 void watch_free(Watch *w) {
   if (!w)
     return;
-  close_watch(w);
+  if (!w->polls)
+    close_watch(w);
   SDL_free(w);
 }
 

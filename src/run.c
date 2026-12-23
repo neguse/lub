@@ -37,6 +37,7 @@ bool run_options(RunOptions *out, int argc, char **argv, int first) {
   LubHostOpts *host = &out->host;
   PlayerArgs args = {.argc = argc, .argv = argv, .next = first};
   const char *value;
+  char *end;
   for (PlayerArg arg;
        (arg = player_arg_next(&args, &value)) != PLAYER_ARG_END;) {
     switch (arg) {
@@ -75,11 +76,21 @@ bool run_options(RunOptions *out, int argc, char **argv, int first) {
       if (!host->capture_frame)
         host->capture_frame = 30;
       break;
-    case PLAYER_ARG_CAPTURE_FRAME:
-      host->capture_frame = atoi(value);
+    case PLAYER_ARG_CAPTURE_FRAME: {
+      long frame = strtol(value, &end, 10);
+      if (*end || frame <= 0 || frame > INT32_MAX) {
+        SDL_Log("lub: --capture-frame needs N > 0, not %s", value);
+        return false;
+      }
+      host->capture_frame = (int32_t)frame;
       break;
+    }
     case PLAYER_ARG_FIXED_DT:
-      host->fixed_dt = strtof(value, NULL);
+      host->fixed_dt = strtof(value, &end);
+      if (*end || !(host->fixed_dt > 0 && host->fixed_dt <= 0.25f)) {
+        SDL_Log("lub: --fixed-dt needs 0 < S <= 0.25, not %s", value);
+        return false;
+      }
       break;
     case PLAYER_ARG_DIGEST:
       host->digest = true;

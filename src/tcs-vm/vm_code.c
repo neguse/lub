@@ -1113,7 +1113,8 @@ static void write_instruction(Writer *w, const Instruction *it,
     uint32_t into = place(w, v[0]);
     simple(w, NEW_OBJECT_OPERATION, into, (uint32_t)number_of(w, type),
            type->object_size);
-    if (w->is_watched)
+    // A pause in the initial values shows the object as it is by then.
+    if (w->vm->is_watching)
       simple(w, ZERO_OBJECT_OPERATION, into, type->object_size, 0);
     copy(w, w->out + maker->offsets[0], into, sizeof(void *));
     call_function(w, maker, w->out);
@@ -1237,6 +1238,8 @@ static void write_instruction(Writer *w, const Instruction *it,
     break;
   case RETURN_OP: {
     const TcsType *type = type_at(w, w->routine->result);
+    if (is_func(type))
+      bad(&w->reader, "%s gives a Func", w->routine->name);
     uint32_t from = read_type_of(w, v[0], type);
     if (type->kind == TCS_NONE) {
       step(w, RETURN_NONE_OPERATION);
@@ -1404,10 +1407,9 @@ static void check_uses(Writer *w) {
   memset(is_reached, 0, (size_t)blocks);
   for (int32_t i = 0; i < routine->parameter_count; i++) {
     set_bit(all, i);
-    if (w->made[i] >= 0)
-      for (int32_t k = 0; k < field_count(w, i); k++)
-        if (!(w->is_maker && i == 0) || is_required(w, i, k))
-          set_bit(all, w->made[i] + k);
+    bool is_whole = w->made[i] >= 0 && !(w->is_maker && i == 0);
+    for (int32_t k = 0; is_whole && k < field_count(w, i); k++)
+      set_bit(all, w->made[i] + k);
   }
   is_reached[0] = true;
   // Once more only when a jump back has brought something new.
@@ -2502,8 +2504,7 @@ static void mark_statement(Writer *w) {
 
 static void note_value(Writer *w, const char *name, int32_t number) {
   const TcsType *type = any(w, number);
-  if (type->kind == TCS_FUNC || type->kind == TCS_NONE ||
-      (type->kind == TCS_MAYBE && type->of->kind == TCS_FUNC) ||
+  if (is_func(type) || type->kind == TCS_NONE ||
       w->values_size + type->size > MOST_VALUES)
     return;
   int64_t need = (int64_t)w->site_count + 1;
@@ -2536,7 +2537,7 @@ static void watch_instruction(Writer *w, const Instruction *it, int32_t into) {
     note_value(w, w->program->base.statics[v[0]].name, v[1]);
     break;
   case STORE_FIELD_OP:
-    note_value(w, member(w, any(w, v[0]), v[1])->name, v[2]);
+    note_value(w, member(w, any(w, v[0]), field_of(w, v[0], v[1]))->name, v[2]);
     break;
   case STORE_ITEM_OP:
     note_value(w, "[]", v[2]);

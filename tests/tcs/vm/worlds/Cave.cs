@@ -14,6 +14,9 @@ record struct Leaf(int Value);
 record struct Branch(Tree Left, Tree Right);
 union Tree(Leaf, Branch, string);
 union Key(Cell, Kind, string);
+// Nothing below names all of its cases, so one more or one less is an edit that goes through.
+union Mark(int, byte, Cell, double);
+record struct Slot(Mark Mark, int Number);
 
 interface INamed { string Name(); }
 interface ISized { string Name(); int Size(int times); }
@@ -48,6 +51,8 @@ class Room
     public List<Way> Path = [];
     public HashSet<Key> Seen = [];
     public List<INamed> Things = [];
+    public List<Slot> Slots = [];
+    public Dictionary<Mark, int> ByMark = [];
 }
 
 static class Game
@@ -67,6 +72,8 @@ static class Game
     static Tree tree = new Leaf(1);
     static Tree? spare = null;
     static Key key = Kind.Bat;
+    static Mark mark = 0;
+    static Mark? lastMark = null;
     static ISized? largest = null;
     static Cell camera = Start;
     static int left = Most;
@@ -92,6 +99,10 @@ static class Game
         room.Coming.Enqueue(frame % 2 == 0 ? new Idle() : new Hurt(1.5f, new Item("rope")));
         if (room.Coming.Count > 4) _ = room.Coming.Dequeue();
         room.Path.Add(Way.West);
+        lastMark = mark;
+        mark = (frame % 3) switch { 0 => new Cell(frame, 1), 1 => (byte)frame, _ => frame };
+        room.Slots.Add(new Slot(mark, frame));
+        room.ByMark[mark] = frame;
         Say();
     }
 
@@ -137,8 +148,11 @@ static class Game
         };
     }
 
+    static string Marked(Mark mark) => mark is int x ? $"{x}" : mark is byte y ? $"byte {y}" : mark is Cell z ? $"{z}" : "another";
+
     static void Say()
     {
+        Console.WriteLine($"{Marked(mark)} {(lastMark is { } last ? Marked(last) : "none")} {room.Slots.Select(slot => $"{Marked(slot.Mark)} {slot.Number}").Join(", ")} {room.ByMark.Count}");
         foreach (var thing in room.Things) Console.WriteLine(thing.Name());
         Console.WriteLine($"{frame} {left} {camera} {(largest is { } most ? most.Size(2) : -1)} {onFloor.Count} {kinds.Contains(Kind.Troll)} {isOver} {light} {seed} {gravity} {Coin.Name}");
     }

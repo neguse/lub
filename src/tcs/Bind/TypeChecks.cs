@@ -9,7 +9,8 @@ class TypeChecks
 {
     public required DeclarationReader Declared;
     List<TypeCheck?> checks = []; // by TypeId; null where nobody has asked
-    int wrong = 0;
+    // Whether one that is written somewhere may be wrong. What is wrong stays in `checks` when nobody writes it any more.
+    bool hasWrong = false;
 
     // Asks for the types that are written in what has been read since the last time, and again where a fact is another one.
     public void Update()
@@ -22,20 +23,23 @@ class TypeChecks
         Declared.Backlog.Read = [];
         foreach (var reading in readings)
             if (!reading.IsGone)
-                foreach (var mention in reading.Mentions ?? []) _ = WhyNot(mention.Type);
+                foreach (var mention in reading.Mentions ?? [])
+                    if (WhyNot(mention.Type) != null) hasWrong = true;
     }
 
     static bool IsStale(TypeCheck check) => check.Reading is not { } reading || reading.IsStale;
 
-    public bool HasWrong() => wrong > 0;
+    public bool HasWrong() => hasWrong;
 
-    // The types that can not be, wherever they are written. `said` gets them.
+    // The types that can not be, wherever they are written in all that has been read. `said` gets them.
     public void AddErrors(List<Reading> readings, List<Error> errors, HashSet<TypeId> said)
     {
+        hasWrong = false;
         foreach (var reading in readings)
             foreach (var mention in reading.Mentions ?? [])
                 if (WhyNot(mention.Type) is { } why)
                 {
+                    hasWrong = true;
                     said.Add(mention.Type);
                     errors.Add(new Error(reading.Placed(mention.At), why));
                 }
@@ -62,25 +66,23 @@ class TypeChecks
         var reading = Declared.Backlog.Begin(check, 0);
         check.Reading = reading;
         var before = check.Why;
-        if (check.Why != null) wrong--;
         check.Why = Ask(new Contents { Table = Declared.Table, Facts = Declared.Facts, For = reading }, check.Type);
-        if (check.Why != null) wrong++;
+        if (check.Why != null) hasWrong = true;
         if (before != check.Why) Declared.HasOtherNames = true;
     }
 
-    // How many values one holds, and how deep they stand in each other. .NET runs no method that has a value of 64 KB, and the VM goes no deeper.
-    const int Most = 4096;
-    const int Deepest = 100;
-    const int TooDeep = int.MaxValue;
-
-    // `count` and all values in this one, itself too. It stops when there are too many, or at one that stands too deep. The outermost is at depth 1.
-    static int CountIn(Contents contents, TypeId type, int count, int depth)
+    // `outside` is how many values it stands in. At the deepest one it looks no further.
+    static Bulk BulkOf(Contents contents, TypeId type, Dictionary<TypeId, Bulk> known, int outside)
     {
-        if (count > Most) return count;
-        if (depth > Deepest) return TooDeep;
-        if (contents.Table.InMaybe(type) is { } inside && !contents.IsObject(inside)) return CountIn(contents, inside, count + 1, depth + 1);
-        var all = count + 1;
-        foreach (var part in contents.PartsOf(type) ?? []) all = CountIn(contents, part, all, depth + 1);
+        if (known.GetOrNull(type) is { } there) return there;
+        var alone = new Bulk(1, 1);
+        if (outside == Bulk.Deepest) return alone;
+        List<TypeId> parts = contents.Table.InMaybe(type) is { } inside && !contents.IsObject(inside) ? [inside] : contents.PartsOf(type) ?? [];
+        var all = alone;
+        foreach (var part in parts) all = all.With(BulkOf(contents, part, known, outside + 1));
+        // A union has room for one of its cases at a time.
+        foreach (var one in contents.CasesOf(type) ?? []) all = all.Or(alone.With(contents.LeadsBack(one, type) ? alone : BulkOf(contents, one, known, outside + 1)));
+        known[type] = all;
         return all;
     }
 
@@ -89,7 +91,7 @@ class TypeChecks
     {
         var table = contents.Table;
         if (table.Of(type) is not Declared declared || contents.HeadOf(declared.Type) is not { } head) return false;
-        return (contents.PartsOf(head.Self) ?? []).Any(part => !table.IsOpen(part) && WhyNot(table.InMaybe(part) ?? part) != null);
+        return (contents.PartsOf(head.Self) ?? contents.CasesOf(head.Self) ?? []).Any(part => !table.IsOpen(part) && WhyNot(table.InMaybe(part) ?? part) != null);
     }
 
     string? Ask(Contents contents, TypeId type)
@@ -98,11 +100,11 @@ class TypeChecks
         var kind = contents.ContainerOf(type);
         if (kind == ContainerKind.Dictionary || kind == ContainerKind.HashSet)
             if (contents.NoAnswer(Ability.Same, contents.ArgumentsOf(type)[0]) is { } why) return $"no {table.Show(type)}: {why}";
-        var count = CountIn(contents, type, 0, 1);
-        if (count > Most && !HasWrongPart(contents, type))
-            return count == TooDeep
-                ? $"{table.A(type)} would have values more than {Deepest} deep in each other; put a List or a class between"
-                : $"{table.A(type)} would hold too much: with those inside of its values it is more than {Most}; put a List or a class between";
+        var bulk = BulkOf(contents, type, [], 0);
+        if ((bulk.Count > Bulk.Most || bulk.Depth > Bulk.Deepest) && !HasWrongPart(contents, type))
+            return bulk.Depth > Bulk.Deepest
+                ? $"{table.A(type)} would have values more than {Bulk.Deepest} deep in each other; put a List or a class between"
+                : $"{table.A(type)} would hold too much: with those inside of its values it is more than {Bulk.Most}; put a List or a class between";
         if (contents.CasesOf(type) is not { } cases) return null;
         for (var i = 0; i < cases.Count; i++)
         {
@@ -111,6 +113,18 @@ class TypeChecks
         }
         return null;
     }
+}
+
+// How many values one is made of, itself too, and how deep they stand in each other. .NET runs no method that has a value of 64 KB, and the VM goes
+// no deeper.
+record struct Bulk(int Count, int Depth)
+{
+    public const int Most = 4096;
+    public const int Deepest = 100;
+
+    // With this one inside as well. It counts no further than to one too many.
+    public Bulk With(Bulk inside) => new Bulk(Math.Min(Count + inside.Count, Most + 1), Math.Max(Depth, inside.Depth + 1));
+    public Bulk Or(Bulk other) => new Bulk(Math.Max(Count, other.Count), Math.Max(Depth, other.Depth));
 }
 
 class TypeCheck

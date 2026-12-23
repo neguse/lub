@@ -503,8 +503,6 @@ sealed class Edits(Random random, Doc[] first)
     Doc[]? ChangeInterfaces(Doc[] now)
     {
         if (Type(now, type => type is ClassDeclaration x && !x.IsStatic) is not var (file, type, at) || type is not ClassDeclaration made) return null;
-        if (file.Outline.Brackets(file.Outline.TokenAt(at.Start), TokenKind.OpenBrace, TokenKind.CloseBrace) is not var (open, _)) return null;
-        var brace = file.Outline.Tokens[open].Start;
         var texts = made.Interfaces.Select(one => file.Of(one.At)).ToList();
         if (texts.Count > 0 && Chance(0.6)) texts.RemoveAt(random.Next(texts.Count));
         else
@@ -512,8 +510,16 @@ sealed class Edits(Random random, Doc[] first)
             var known = now.SelectMany(doc => doc.Outline.Types).Where(one => one.Type is InterfaceDeclaration).Select(one => one.At.Name).Distinct().ToList();
             texts.Add(Any(known) ?? "IExtra");
         }
+        return WithInterfaces(file, made, at, texts) is { } edit ? With(now, file.With(edit)) : null;
+    }
+
+    // The edit after which a class names these interfaces and no others.
+    public static (int Start, int End, string Text)? WithInterfaces(Doc file, ClassDeclaration made, Piece at, List<string> texts)
+    {
+        if (file.Outline.Brackets(file.Outline.TokenAt(at.Start), TokenKind.OpenBrace, TokenKind.CloseBrace) is not var (open, _)) return null;
+        var brace = file.Outline.Tokens[open].Start;
         var start = made.Interfaces.Count > 0 ? file.Outline.Tokens.FindLast(token => token.Kind == TokenKind.Colon && token.End <= made.Interfaces[0].At.Start).Start : brace;
-        return With(now, file.With((start, brace, $"{(texts.Count == 0 ? "" : $" : {string.Join(", ", texts)}")}\n")));
+        return (start, brace, $"{(texts.Count == 0 ? "" : $" : {string.Join(", ", texts)}")}\n");
     }
 
     Doc[]? ChangeVariables(Doc[] now)

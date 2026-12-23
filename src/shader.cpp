@@ -25,6 +25,7 @@
 
 #include <regex>
 #include <set>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -240,6 +241,106 @@ static bool storage_format_of_element(bool float32, int components,
     *out = SGL_PF_R32F;
   else
     return false;
+  return true;
+}
+
+// The element of a StructuredBuffer<T> or a part of it, as both readers of the
+// reflection give it. It is numbers of 32 bits (width of them, 1 to 4), or an
+// array, or a struct. A matrix is an array of its rows. A type that is none of
+// these has no parts and no width.
+struct BufferType {
+  std::string name; // of the field
+  int width = 0;
+  bool is_array = false;
+  size_t count = 0;              // of an array
+  std::vector<BufferType> parts; // the element of an array, the fields
+};
+
+static bool buffer_layout_error(char *err, size_t errsz, const char *format,
+                                ...) {
+  int n = snprintf(err, errsz, "buffer layout: ");
+  va_list args;
+  va_start(args, format);
+  if (n >= 0 && (size_t)n < errsz)
+    vsnprintf(err + n, errsz - (size_t)n, format, args);
+  va_end(args);
+  return false;
+}
+
+static size_t round_up(size_t n, size_t to) { return (n + to - 1) / to * to; }
+
+// A game gives the elements of a buffer as numbers of 4 bytes with nothing
+// between them, the same on every target. DXIL and MSL read them so. SPIR-V and
+// WGSL place them by the rules of std430: a float2 at a multiple of 8, a float3
+// and a float4 at one of 16, and the size of a struct is a multiple of the
+// largest of these in it. So a T must come out the same by both. What Slang
+// says of a layout shows that only for the target that it compiles for, so
+// this works it out from the type, and every target gives the same answer.
+static bool check_layout(const BufferType &t, const std::string &path,
+                         size_t *size, size_t *align, char *err, size_t errsz) {
+  if (t.width) {
+    *size = 4 * (size_t)t.width;
+    *align = t.width == 1 ? 4 : t.width == 2 ? 8 : 16;
+    return true;
+  }
+  if (t.parts.empty())
+    return buffer_layout_error(
+        err, errsz,
+        "%s is not made of 32-bit numbers (float, int, uint), which is all "
+        "that a buffer holds; use uint for a bool",
+        path.c_str());
+  if (t.is_array) {
+    size_t element = 0;
+    if (!check_layout(t.parts[0], path, &element, align, err, errsz))
+      return false;
+    if (element % *align != 0)
+      return buffer_layout_error(
+          err, errsz,
+          "the elements or rows of %s are %zu bytes, but SPIR-V and WGSL read "
+          "them with a stride of %zu; use float4, or a struct with a float "
+          "behind the float3",
+          path.c_str(), element, round_up(element, *align));
+    *size = t.count * element;
+    return true;
+  }
+  *size = 0;
+  *align = 4;
+  for (const BufferType &f : t.parts) {
+    std::string at = path + "." + f.name;
+    size_t field = 0, field_align = 4;
+    if (!check_layout(f, at, &field, &field_align, err, errsz))
+      return false;
+    if (*size % field_align != 0)
+      return buffer_layout_error(
+          err, errsz,
+          "%s comes at byte %zu, but SPIR-V and WGSL read it at byte %zu; pad "
+          "the member before it (a float3 is followed by a float)",
+          at.c_str(), *size, round_up(*size, field_align));
+    *size += field;
+    if (field_align > *align)
+      *align = field_align;
+  }
+  if (*size % *align != 0)
+    return buffer_layout_error(
+        err, errsz,
+        "%s is %zu bytes, but SPIR-V and WGSL read it as %zu; pad it to a "
+        "multiple of %zu%s",
+        path.c_str(), *size, round_up(*size, *align), *align,
+        *align == 16 ? " (it has a float3 or float4)" : "");
+  return true;
+}
+
+// Fills in the stride of the elements. `buffer` is what the shader calls it.
+static bool check_element_layout(BufferType element, const char *buffer,
+                                 int *stride, char *err, size_t errsz) {
+  BufferType all;
+  all.is_array = true;
+  all.count = 1;
+  all.parts.push_back(std::move(element));
+  size_t size = 0, align = 0;
+  if (!check_layout(all, buffer ? buffer : "?", &size, &align, err, errsz))
+    return false;
+  *stride = (int)size;
   return true;
 }
 
@@ -664,190 +765,46 @@ static bool refl_stex_exists(const ShaderReflection *refl, SglShaderStage stage,
   return false;
 }
 
-// --- portable buffer layouts -------------------------------------------------
-// lub fills StructuredBuffer<T> from one flat float list on every target, so
-// the layout Slang computes for T must equal tight packing: 4-byte scalars,
-// vectors of N*4 bytes, members back to back, no implicit padding. SPIR-V and
-// WGSL use std430, which pads float3 / float4 members up to 16-byte offsets
-// and rounds the struct size up; DXIL packs tightly. A struct that already
-// satisfies std430 when packed tightly is identical everywhere, and that is
-// what this check enforces (the manual states the rule as: a float3 is
-// followed by a float, and the struct size is a multiple of 16 when it holds
-// float3 / float4 members, of 8 when float2 is the widest).
-static size_t tight_size_of(TypeReflection *t) {
-  if (!t)
-    return 0;
-  switch (t->getKind()) {
-  case TypeReflection::Kind::Scalar:
-    return 4;
+// The type of a buffer element for check_element_layout.
+static BufferType buffer_type_of(TypeReflection *t, std::string name) {
+  BufferType out;
+  out.name = std::move(name);
+  switch (t ? t->getKind() : TypeReflection::Kind::None) {
+  case TypeReflection::Kind::Scalar: {
+    TypeReflection::ScalarType s = t->getScalarType();
+    if (s == TypeReflection::ScalarType::Float32 ||
+        s == TypeReflection::ScalarType::Int32 ||
+        s == TypeReflection::ScalarType::UInt32)
+      out.width = 1;
+    break;
+  }
   case TypeReflection::Kind::Vector:
-    return 4 * (size_t)t->getElementCount();
+    if (buffer_type_of(t->getElementType(), "").width)
+      out.width = (int)t->getElementCount();
+    break;
   case TypeReflection::Kind::Matrix:
-    return 4 * (size_t)t->getRowCount() * (size_t)t->getColumnCount();
+    out.is_array = true;
+    out.count = t->getRowCount();
+    out.parts.emplace_back();
+    if (buffer_type_of(t->getElementType(), "").width)
+      out.parts[0].width = (int)t->getColumnCount();
+    break;
   case TypeReflection::Kind::Array:
-    return (size_t)t->getElementCount() * tight_size_of(t->getElementType());
-  case TypeReflection::Kind::Struct: {
-    size_t n = 0;
-    for (unsigned i = 0; i < t->getFieldCount(); ++i)
-      n += tight_size_of(t->getFieldByIndex(i)->getType());
-    return n;
-  }
-  default:
-    return 0;
-  }
-}
-
-static bool check_tight_layout(TypeLayoutReflection *tl, const char *name,
-                               char *err, size_t errsz) {
-  TypeReflection *t = tl ? tl->getType() : nullptr;
-  if (!t)
-    return true;
-  const char *nm = name ? name : "?";
-  switch (t->getKind()) {
-  case TypeReflection::Kind::Struct: {
-    size_t off = 0;
-    for (unsigned i = 0; i < tl->getFieldCount(); ++i) {
-      VariableLayoutReflection *fl = tl->getFieldByIndex(i);
-      size_t got = fl->getOffset(SLANG_PARAMETER_CATEGORY_UNIFORM);
-      if (got != off) {
-        if (err && errsz)
-          snprintf(err, errsz,
-                   "buffer layout: %s.%s sits at byte %zu on this target but "
-                   "%zu when packed tightly; pad the member before it (a "
-                   "float3 is followed by a float) so every target agrees",
-                   nm, fl->getName() ? fl->getName() : "?", got, off);
-        return false;
-      }
-      if (!check_tight_layout(fl->getTypeLayout(), fl->getName(), err, errsz))
-        return false;
-      off += tight_size_of(fl->getType());
-    }
-    size_t size = tl->getSize(SLANG_PARAMETER_CATEGORY_UNIFORM);
-    if (size != off) {
-      if (err && errsz)
-        snprintf(err, errsz,
-                 "buffer layout: struct %s is %zu bytes on this target but %zu "
-                 "when packed tightly; pad it to a multiple of 16 (8 when "
-                 "float2 is the widest member)",
-                 nm, size, off);
-      return false;
-    }
-    return true;
-  }
-  case TypeReflection::Kind::Array: {
-    size_t stride = tl->getElementStride(SLANG_PARAMETER_CATEGORY_UNIFORM);
-    size_t tight = tight_size_of(t->getElementType());
-    if (stride != tight) {
-      if (err && errsz)
-        snprintf(err, errsz,
-                 "buffer layout: array %s has element stride %zu on this "
-                 "target but %zu when packed tightly; use float4 (or pad) "
-                 "elements",
-                 nm, stride, tight);
-      return false;
-    }
-    return check_tight_layout(tl->getElementTypeLayout(), nm, err, errsz);
-  }
-  default: {
-    size_t size = tl->getSize(SLANG_PARAMETER_CATEGORY_UNIFORM);
-    size_t tight = tight_size_of(t);
-    if (size != tight) {
-      if (err && errsz)
-        snprintf(err, errsz,
-                 "buffer layout: %s is %zu bytes on this target but %zu when "
-                 "packed tightly (use 32-bit scalars, float4 matrix rows)",
-                 nm, size, tight);
-      return false;
-    }
-    return true;
-  }
-  }
-}
-
-// Metal variant of the same rule. Slang packs buffer elements tightly in MSL
-// (packed_float3), so its layout always agrees with tight packing and doesn't
-// show what the std430 targets make of the same struct. The check computes
-// std430 alignment from the types alone. Returns the std430 alignment of `t`
-// through out_align.
-static bool check_tight_std430(TypeReflection *t, const char *name,
-                               size_t *out_align, char *err, size_t errsz) {
-  *out_align = 4;
-  if (!t)
-    return true;
-  const char *nm = name ? name : "?";
-  switch (t->getKind()) {
-  case TypeReflection::Kind::Vector: {
-    size_t n = t->getElementCount();
-    *out_align = n <= 1 ? 4 : n == 2 ? 8 : 16;
-    return true;
-  }
-  case TypeReflection::Kind::Matrix: {
-    size_t cols = t->getColumnCount();
-    size_t align = cols <= 1 ? 4 : cols == 2 ? 8 : 16;
-    *out_align = align;
-    if ((4 * cols) % align != 0) {
-      if (err && errsz)
-        snprintf(err, errsz,
-                 "buffer layout: %s is %zu bytes on this target but %zu when "
-                 "packed tightly (use 32-bit scalars, float4 matrix rows)",
-                 nm, (size_t)t->getRowCount() * align, tight_size_of(t));
-      return false;
-    }
-    return true;
-  }
-  case TypeReflection::Kind::Array: {
-    TypeReflection *el = t->getElementType();
-    if (!check_tight_std430(el, nm, out_align, err, errsz))
-      return false;
-    size_t tight = tight_size_of(el);
-    size_t stride = (tight + *out_align - 1) / *out_align * *out_align;
-    if (stride != tight) {
-      if (err && errsz)
-        snprintf(err, errsz,
-                 "buffer layout: array %s has element stride %zu on this "
-                 "target but %zu when packed tightly; use float4 (or pad) "
-                 "elements",
-                 nm, stride, tight);
-      return false;
-    }
-    return true;
-  }
-  case TypeReflection::Kind::Struct: {
-    size_t off = 0, max_align = 4;
+    out.is_array = true;
+    out.count = t->getElementCount();
+    out.parts.push_back(buffer_type_of(t->getElementType(), ""));
+    break;
+  case TypeReflection::Kind::Struct:
     for (unsigned i = 0; i < t->getFieldCount(); ++i) {
       slang::VariableReflection *f = t->getFieldByIndex(i);
-      size_t align = 4;
-      if (!check_tight_std430(f->getType(), f->getName(), &align, err, errsz))
-        return false;
-      if (off % align != 0) {
-        if (err && errsz)
-          snprintf(err, errsz,
-                   "buffer layout: %s.%s sits at byte %zu on this target but "
-                   "%zu when packed tightly; pad the member before it (a "
-                   "float3 is followed by a float) so every target agrees",
-                   nm, f->getName() ? f->getName() : "?",
-                   (off + align - 1) / align * align, off);
-        return false;
-      }
-      off += tight_size_of(f->getType());
-      if (align > max_align)
-        max_align = align;
+      out.parts.push_back(
+          buffer_type_of(f->getType(), f->getName() ? f->getName() : "?"));
     }
-    *out_align = max_align;
-    if (off % max_align != 0) {
-      if (err && errsz)
-        snprintf(err, errsz,
-                 "buffer layout: struct %s is %zu bytes on this target but %zu "
-                 "when packed tightly; pad it to a multiple of 16 (8 when "
-                 "float2 is the widest member)",
-                 nm, (off + max_align - 1) / max_align * max_align, off);
-      return false;
-    }
-    return true;
-  }
+    break;
   default:
-    return true;
+    break;
   }
+  return out;
 }
 
 // Whether the entry point that `md` describes reads parameter `p`. Reflection
@@ -871,9 +828,8 @@ static bool param_used(slang::IMetadata *md, VariableLayoutReflection *p) {
 // `ss` for pair_samplers, so callers must feed a stage's parameters in
 // declaration order. `md` is the stage's entry-point metadata (may be null).
 bool fill_global_param(VariableLayoutReflection *p, ShaderReflection *out,
-                       SglShaderStage stage, ShaderTargetBackend target,
-                       StageSamplers *ss, slang::IMetadata *md, char *err,
-                       size_t errsz) {
+                       SglShaderStage stage, StageSamplers *ss,
+                       slang::IMetadata *md, char *err, size_t errsz) {
   {
     SlangParameterCategory cat = (SlangParameterCategory)p->getCategory();
     TypeReflection *t =
@@ -927,22 +883,12 @@ bool fill_global_param(VariableLayoutReflection *p, ShaderReflection *out,
         sb->stage = stage;
         sb->readonly = readonly;
         sb->elem_stride = 0;
-        if (TypeLayoutReflection *tl = p->getTypeLayout()) {
-          if (TypeLayoutReflection *el = tl->getElementTypeLayout()) {
-            if (target == SHADER_TARGET_METAL) {
-              size_t align = 4;
-              sb->elem_stride = (int)tight_size_of(el->getType());
-              if (!check_tight_std430(el->getType(), p->getName(), &align, err,
-                                      errsz))
-                return false;
-            } else {
-              sb->elem_stride =
-                  (int)el->getSize(SLANG_PARAMETER_CATEGORY_UNIFORM);
-              if (!check_tight_layout(el, p->getName(), err, errsz))
-                return false;
-            }
-          }
-        }
+        TypeLayoutReflection *element =
+            p->getTypeLayout()->getElementTypeLayout();
+        if (element &&
+            !check_element_layout(buffer_type_of(element->getType(), ""),
+                                  p->getName(), &sb->elem_stride, err, errsz))
+          return false;
       }
       return true;
     }
@@ -1053,8 +999,8 @@ bool fill_global_param(VariableLayoutReflection *p, ShaderReflection *out,
 }
 
 bool fill_global_reflection(ProgramLayout *layout, ShaderReflection *out,
-                            SglShaderStage stage, ShaderTargetBackend target,
-                            slang::IMetadata *md, char *err, size_t errsz) {
+                            SglShaderStage stage, slang::IMetadata *md,
+                            char *err, size_t errsz) {
   if (!layout)
     return false;
   StageSamplers ss;
@@ -1063,7 +1009,7 @@ bool fill_global_reflection(ProgramLayout *layout, ShaderReflection *out,
     VariableLayoutReflection *p = layout->getParameterByIndex(i);
     if (!p)
       continue;
-    if (!fill_global_param(p, out, stage, target, &ss, md, err, errsz))
+    if (!fill_global_param(p, out, stage, &ss, md, err, errsz))
       return false;
   }
   return pair_samplers(out, stage, ss, err, errsz);
@@ -1598,8 +1544,8 @@ bool compile_d3d12_graphics(const char *vs_src, const char *fs_src,
       VariableLayoutReflection *p = layout->getParameterByIndex(i);
       if (!p || !p->getName())
         continue;
-      if (!fill_global_param(p, out_refl, stage, SHADER_TARGET_D3D12, &ss,
-                             md.get(), err_buf, err_buf_size))
+      if (!fill_global_param(p, out_refl, stage, &ss, md.get(), err_buf,
+                             err_buf_size))
         return false;
     }
     if (!pair_samplers(out_refl, stage, ss, err_buf, err_buf_size))
@@ -1797,8 +1743,8 @@ static bool compile_native_stage(ShaderTargetBackend target,
   }
   ComPtr<slang::IMetadata> md;
   made.linked->getEntryPointMetadata(0, 0, md.writeRef(), diag.writeRef());
-  if (!fill_global_reflection(layout, &out->refl, stage, target, md.get(),
-                              err_buf, err_buf_size))
+  if (!fill_global_reflection(layout, &out->refl, stage, md.get(), err_buf,
+                              err_buf_size))
     return false;
 
   out->code.assign((const char *)made.code->getBufferPointer(),
@@ -2181,35 +2127,38 @@ static bool storage_format_from_json(const json &param, const json &type,
       vector ? rt.value("elementCount", 1) : 1, out);
 }
 
-// Size of the type when tightly packed (reflection JSON version of
-// tight_size_of). 0 for unknown types.
-int json_tight_size(const json &t) {
+// The same as buffer_type_of, from the reflection JSON.
+BufferType buffer_type_from_json(const json &t, std::string name) {
+  BufferType out;
+  out.name = std::move(name);
   std::string kind = t.value("kind", std::string(""));
+  auto element = [&]() -> BufferType {
+    auto at = t.find("elementType");
+    return at != t.end() && at->is_object() ? buffer_type_from_json(*at, "")
+                                            : BufferType();
+  };
   if (kind == "scalar") {
     std::string s = t.value("scalarType", std::string(""));
-    return s == "float32" || s == "int32" || s == "uint32" ? 4 : 0;
+    out.width = s == "float32" || s == "int32" || s == "uint32";
+  } else if (kind == "vector") {
+    if (element().width)
+      out.width = t.value("elementCount", 0);
+  } else if (kind == "matrix") {
+    out.is_array = true;
+    out.count = t.value("rowCount", 0);
+    out.parts.emplace_back();
+    if (element().width)
+      out.parts[0].width = t.value("columnCount", 0);
+  } else if (kind == "array") {
+    out.is_array = true;
+    out.count = t.value("elementCount", 0);
+    out.parts.push_back(element());
+  } else if (kind == "struct" && t.contains("fields")) {
+    for (const auto &f : t["fields"])
+      out.parts.push_back(buffer_type_from_json(
+          f.value("type", json::object()), f.value("name", std::string("?"))));
   }
-  if (kind == "vector" || kind == "array" || kind == "matrix") {
-    if (!t.contains("elementType") || !t["elementType"].is_object())
-      return 0;
-    int n = kind == "matrix"
-                ? t.value("rowCount", 0) * t.value("columnCount", 0)
-                : t.value("elementCount", 0);
-    return n * json_tight_size(t["elementType"]);
-  }
-  if (kind == "struct" && t.contains("fields") && t["fields"].is_array()) {
-    int total = 0;
-    for (const auto &f : t["fields"]) {
-      int size = f.contains("type") && f["type"].is_object()
-                     ? json_tight_size(f["type"])
-                     : 0;
-      if (size == 0)
-        return 0;
-      total += size;
-    }
-    return total;
-  }
-  return 0;
+  return out;
 }
 
 // Top-level parameters[] walker. Each entry is either a UB, a texture, a
@@ -2279,8 +2228,10 @@ bool process_global_parameter(const json &p, ShaderReflection *out,
       // access="readWrite" => writable; absent or "read" => readonly.
       sb->readonly = (t->value("access", std::string("")) != "readWrite");
       sb->elem_stride = 0;
-      if (t->contains("resultType") && (*t)["resultType"].is_object())
-        sb->elem_stride = json_tight_size((*t)["resultType"]);
+      if (t->contains("resultType") && (*t)["resultType"].is_object() &&
+          !check_element_layout(buffer_type_from_json((*t)["resultType"], ""),
+                                sb->name, &sb->elem_stride, err, errsz))
+        return false;
       return true;
     }
     std::string access = t->value("access", std::string(""));

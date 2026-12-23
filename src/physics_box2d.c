@@ -406,6 +406,7 @@ static void unmake_world(PhysWorld *w) {
   w->accumulator = 0.0;
   w->begun = false;
   w->begin_missed = false;
+  w->last = (LubStepInfo){0};
 }
 
 // Only the entry and its lists.
@@ -479,6 +480,16 @@ static PhysWorld *check_begun(App *app, LubWorldRef2d ref, const char *fn) {
     return w;
   lub_api_fail(app, "%s: call Phys2d.Begin(world) first", fn);
   return NULL;
+}
+
+// What is put on a body stays only with it, and without a new declaration the
+// body goes in the next Step.
+static bool check_declared(App *app, const PhysBody *b, const char *fn) {
+  if (b->world->begun && b->entry.seen == b->world->generation)
+    return true;
+  lub_api_fail(app, "%s: declare body '%s' first, after Phys2d.Begin(world)",
+               fn, b->entry.key);
+  return false;
 }
 
 static bool check_key(App *app, LubStr key, char out[PHYS_KEY_MAX],
@@ -922,7 +933,7 @@ LubStatus lub_phys2d_shape(LubContext *ctx, LubBodyRef2d body, LubStr key,
   const char *fn = "phys2d.shape";
   char name[PHYS_KEY_MAX];
   PhysBody *b = check_body(app, body, fn);
-  if (!b || !check_key(app, key, name, fn) ||
+  if (!b || !check_declared(app, b, fn) || !check_key(app, key, name, fn) ||
       !CHECK_NOT_NEGATIVE(app, fn, "Density, Friction and Restitution",
                           options->density, options->friction,
                           options->restitution))
@@ -1070,7 +1081,7 @@ LubStatus lub_phys2d_chain(LubContext *ctx, LubBodyRef2d body, LubStr key,
   const char *fn = "phys2d.chain";
   char name[PHYS_KEY_MAX];
   PhysBody *b = check_body(app, body, fn);
-  if (!b || !check_key(app, key, name, fn) ||
+  if (!b || !check_declared(app, b, fn) || !check_key(app, key, name, fn) ||
       !CHECK_NOT_NEGATIVE(app, fn, "Friction and Restitution",
                           options->friction, options->restitution))
     return LUB_ERROR;
@@ -1126,6 +1137,15 @@ static bool check_spring(App *app, const char *fn, LubJointSpring s) {
                             s.hertz, s.damping_ratio);
 }
 
+// Box2D knows no turns, so an angle outside of these is never reached.
+static bool check_angle(App *app, const char *fn, const char *what,
+                        float angle) {
+  if (fabsf(angle) <= B2_PI)
+    return true;
+  lub_api_fail(app, "%s: %s must be from -pi to pi", fn, what);
+  return false;
+}
+
 static bool check_parts(App *app, const char *fn, const JointParts *p) {
   if (!check_spring(app, fn, p->spring) ||
       !CHECK_FINITE(app, fn, "Limit and Speed", p->limit.lower, p->limit.upper,
@@ -1171,6 +1191,9 @@ static bool check_joint_kind(App *app, const char *fn, const LubJointKind2d *k,
       lub_api_fail(app, "%s: Length must be above 0", fn);
       return false;
     }
+    if (!CHECK_NOT_NEGATIVE(app, fn, "the Limit of a distance", p.limit.lower,
+                            p.limit.upper))
+      return false;
     h = phys_hash_f32(h, o->length);
     break;
   }
@@ -1205,8 +1228,10 @@ static bool check_joint_kind(App *app, const char *fn, const LubJointKind2d *k,
     break;
   case LUB_JOINT_KIND2D_REVOLUTE_JOINT2D:
     p = JOINT_PARTS(k->of.revolute_joint2d);
-    if (!CHECK_FINITE(app, fn, "TargetAngle",
-                      k->of.revolute_joint2d.target_angle))
+    if (!check_angle(app, fn, "TargetAngle",
+                     k->of.revolute_joint2d.target_angle) ||
+        !check_angle(app, fn, "Lower of a limit", p.limit.lower) ||
+        !check_angle(app, fn, "Upper of a limit", p.limit.upper))
       return false;
     h = phys_hash_f32(h, k->of.revolute_joint2d.target_angle);
     break;
@@ -1456,12 +1481,7 @@ static PhysBody *joint_body(App *app, const char *fn, const char *what,
     lub_api_fail(app, "%s: body '%s' is of another world", fn, b->entry.key);
     return NULL;
   }
-  if (b->entry.seen != w->generation) {
-    lub_api_fail(app, "%s: declare body '%s' before the joint", fn,
-                 b->entry.key);
-    return NULL;
-  }
-  return b;
+  return check_declared(app, b, fn) ? b : NULL;
 }
 
 LubStatus lub_phys2d_joint(LubContext *ctx, LubWorldRef2d world, LubStr key,
@@ -1869,7 +1889,8 @@ static void step_world(PhysWorld *w, float dt, StepFunctions *functions) {
   while (w->accumulator + slack >= (double)w->fixed_dt &&
          steps < w->max_steps) {
     fixed_step(w, functions);
-    w->accumulator -= (double)w->fixed_dt;
+    // The step can come up to that much too early.
+    w->accumulator = SDL_max(w->accumulator - (double)w->fixed_dt, 0.0);
     steps++;
   }
   bool dropped = w->accumulator + slack >= (double)w->fixed_dt;

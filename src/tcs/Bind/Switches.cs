@@ -60,7 +60,7 @@ static class Switches
     {
         AnyFit => [],
         OneFit one => [NumberOf(one.Head)],
-        EitherFit either => either.Ways.Select(way => NumbersOf(way)[0]),
+        EitherFit either => either.Ways.Select(way => NumberOf(way.Head)),
     };
 
     static int NumberOf(Head head) => head.Value is not { } value ? head.Case : value switch
@@ -112,7 +112,7 @@ static class Switches
                     if (InsideOf(way) is not { } inside) return null;
                     ways.Add(inside);
                 }
-                return new EitherFit(ways);
+                return Fits.Either(ways);
         }
         throw new Exception("a fit that is none of the three");
     }

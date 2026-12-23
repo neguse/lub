@@ -10,13 +10,14 @@ namespace VmTests;
 
 // tcs-vm-tests rules <root of the repository> <folder>
 // tcs-vm-tests debug <root> <folder>
+// tcs-vm-tests wrong <root> <folder>
 // tcs-vm-tests rows <root> <folder> [--check program] [--jobs n] [--edits n] [--rows n] [--seed n] [part of a name]
 // tcs-vm-tests measure <root> <folder>
 //
 // Writes files for reload.c, debug.c and measure.c: a program, and what each edit makes of it. For each step there is a line `step <bytes> <bytes>` and behind it a
 // Patch from the Session that has seen all steps so far, and one with everything, which owes nothing to them.
 //
-// `rules` takes tests/tcs/vm/rules/*.txt, and `debug` tests/tcs/vm/debug/*.txt. `rows` takes the programs in worlds and in tests/tcs/run through random edits
+// `rules` takes tests/tcs/vm/rules/*.txt, and `debug` tests/tcs/vm/debug/*.txt. `wrong` writes the modules of Wrong.cs for damage.c. `rows` takes the programs in worlds and in tests/tcs/run through random edits
 // (tests/tcs/live/Edits.cs). A file of a row is large, so with --check the program gets each as soon as it is written, and what it takes is
 // deleted at once. `measure` makes one edit of each kind in a program of the size of tcs, and takes it back.
 static class Steps
@@ -29,6 +30,7 @@ static class Steps
         {
             "rules" => Rules(root, folder),
             "debug" => Debug(root, folder),
+            "wrong" => Wrong.Write(folder),
             "rows" => Rows(root, folder, arguments[3..]),
             "measure" => Measure(root, folder),
             _ => throw new ArgumentException(arguments[0]),
@@ -48,7 +50,8 @@ static class Steps
     }
 
     // The same with debug/*.txt, but `----` stands between the programs, each an edit of the one before, and in front of what debug.c is to do and
-    // writes then. One that begins with `// wrong` is refused, and is no step.
+    // writes then. One that begins with `// wrong` is refused, and is no step. Behind a line `//---- Other.cs` stands another file, which debug.c does
+    // not watch.
     static int Debug(string root, string folder)
     {
         var debug = Path.Combine(root, "tests", "tcs", "vm", "debug");
@@ -70,9 +73,10 @@ static class Steps
                 var writer = new Writer(Path.Combine(folder, name + ".steps"));
                 foreach (var text in programs)
                 {
-                    var file = new Doc(system.Length, "Cave.cs", false, text);
+                    var files = text.Split("//---- ").Select((part, i) =>
+                        new Doc(system.Length + i, i == 0 ? "Cave.cs" : part[..part.IndexOf('\n')], false, i == 0 ? part : part[(part.IndexOf('\n') + 1)..]));
                     var isWrong = text.StartsWith("// wrong");
-                    if (writer.Add([.. system, file]) != isWrong) continue;
+                    if (writer.Add([.. system, .. files]) != isWrong) continue;
                     Console.Error.WriteLine($"{name} ({title}): {(isWrong ? "nothing is wrong" : writer.Why)}");
                     refused++;
                 }

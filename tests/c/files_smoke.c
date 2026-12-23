@@ -33,6 +33,8 @@ static void test_normalize(void) {
   expect_str("three slashes", out, "/a");
   files_normalize("a/./b/../../..", out, sizeof(out));
   expect_str("relative", out, "..");
+  files_normalize("C:\\game\\..", out, sizeof(out));
+  expect_str("the root of a drive", out, "C:/");
 }
 
 static void test_project_dir(void) {
@@ -41,6 +43,10 @@ static void test_project_dir(void) {
   expect_str("csproj", out, "/g");
   files_project_dir("/g/Game.tcsb", out, sizeof(out));
   expect_str("tcsb", out, "/g");
+  files_project_dir("/Game.csproj", out, sizeof(out));
+  expect_str("a game at the root", out, "/");
+  files_project_dir("C:/Game.csproj", out, sizeof(out));
+  expect_str("a game at the root of a drive", out, "C:/");
 }
 
 // a/x.txt, deflated (method 8)

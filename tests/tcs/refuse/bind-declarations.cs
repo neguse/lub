@@ -205,6 +205,22 @@ record struct Row(One<One<One<One<One<One<One<One<One<One<One<One<One<One<One<On
 record struct Room(Ten<Ten<Ten<Ten<Ten<Ten<Ten<Ten<Ten<One<One<One<One<One<One<One<One<int>>>>>>>>>>>>>>>>> All);
 record struct Hall(Ten<Ten<Ten<Ten<Ten<Ten<Ten<Ten<Ten<One<One<One<One<One<One<One<One<One<int>>>>>>>>>>>>>>>>>> All); //! a Hall would have values more than 100 deep
 class Bag { List<Ten<Ten<Ten<Ten<Ten<Ten<Ten<Ten<Ten<One<One<One<One<One<One<One<One<One<int>>>>>>>>>>>>>>>>>>> all = []; }
+//---- a union holds as much as the case that holds most, and not all of them together
+record struct Two<T>(T A, T B);
+record struct Most(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> A, Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> B);
+union Room(int, Most, Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<byte>>>>>>>>>>>);
+union Hall(int, Room); //! a Hall would hold too much
+//---- a case that leads back to its union is only pointed to
+record struct Two<T>(T A, T B);
+union Tree(int, Fork);
+record struct Fork(Tree Left, Tree Right, Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> More);
+record struct Wood(Fork Left, Fork Right); //! a Wood would hold too much
+//---- unions as deep as values may stand in each other, and one deeper
+union Or<T>(byte, T);
+union Ten<T>(byte, Or<Or<Or<Or<Or<Or<Or<Or<Or<T>>>>>>>>>);
+union Room(byte, Ten<Ten<Ten<Ten<Ten<Ten<Ten<Ten<Ten<Or<Or<Or<Or<Or<Or<Or<Or<int>>>>>>>>>>>>>>>>>);
+union Hall(byte, Ten<Ten<Ten<Ten<Ten<Ten<Ten<Ten<Ten<Or<Or<Or<Or<Or<Or<Or<Or<Or<int>>>>>>>>>>>>>>>>>>); //! a Hall would have values more than 100 deep
+class Bag { List<Ten<Ten<Ten<Ten<Ten<Ten<Ten<Ten<Ten<Or<Or<Or<Or<Or<Or<Or<Or<Or<int>>>>>>>>>>>>>>>>>>> all = []; }
 //---- the cases of a union
 interface IActor { void Act(); }
 union B(int, int); //! already

@@ -461,6 +461,93 @@ paused at 0 Cave.Game.Count 23:9
 1:who = Hero { At = Cell { Y = 2, X = 4, Depth = 5 }, Name = "Ann", Hp = 3 } (Cave.Hero) id 1
 > go
 done
+==== a field is gone, and those behind it keep their names
+namespace Cave;
+class Hero
+{
+    public int Old = 1;
+    public int Hp = 2;
+    public string Name = "Ann";
+}
+static class Game
+{
+    static Hero hero = new Hero { };
+    static void Main()
+    {
+        hero.Hp = 5;
+        hero.Name = "Bob";
+    }
+}
+----
+namespace Cave;
+class Hero
+{
+    public int Hp = 2;
+    public string Name = "Ann";
+}
+static class Game
+{
+    static Hero hero = new Hero { };
+    static void Main()
+    {
+        hero.Hp = 6;
+        hero.Name = "Cid";
+    }
+}
+----
+> watch lines
+> main
+done
+> values
+13:9 Hp = 5
+14:9 Name = "Bob"
+> edit
+> main
+done
+> values
+12:9 Hp = 6
+13:9 Name = "Cid"
+==== an object that has no values yet, made in a file that nobody watches
+namespace Cave;
+class Hero
+{
+    public required string Name;
+    public required List<int> Items;
+    public int Hp = 3;
+    public Hero? Friend = null;
+}
+static class Game
+{
+    static void Main() => Console.WriteLine($"{Maker.Made("Ann").Name}");
+}
+//---- Other.cs
+namespace Cave;
+static class Maker
+{
+    public static Hero Made(string name)
+    {
+        var old = new Hero { Name = $"old {name}", Items = [1, 2] };
+        return new Hero { Name = name, Items = [], Friend = old };
+    }
+}
+----
+> watch
+> break 6
+line 6
+> main
+paused at 0 new(Cave.Hero) 6:21 of 1
+1 Cave.Maker.Made 6:9
+2 Cave.Game.Main 11:27
+> inside 0:this
+0:this.Name = - (string)
+0:this.Items = - (TinySystem.List<int>)
+0:this.Hp = 0 (int)
+0:this.Friend = null (Cave.Hero?)
+> unbreak 6
+line 6
+> go
+Ann
+done
 ==== nothing can be changed under a call that has paused
 namespace Cave;
 static class Game

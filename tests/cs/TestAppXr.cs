@@ -1,6 +1,7 @@
 // StepInput.Eyes / Xr of App.Step: the opener prepares the XR eyes shown to the opened app.
 // Even when advanced with Lubx.AppTimeline, the passed eyes are visible to the opened app as is.
 // If XR is running, TestAppXrChild fills each eye with a color made from the first value of the view-projection and the eye width; if not, it fills main with blue.
+// A Step with wrong eyes is an error and leaves nothing of them behind: TestAppXrInitChild still finds no XR in its Init.
 using Lub;
 using Lubx;
 
@@ -25,6 +26,23 @@ class TestAppXrChild : IGame
             Gfx.BeginPass(new PassOptions { Target = view.Target, ClearColor = new Color(view.ViewProjection.M00, view.Width / 16.0f, view.Orientation.W * 0.25f) });
             Gfx.EndPass();
         }
+    }
+}
+
+// Paints main red if XR was running in its Init, green if not.
+class TestAppXrInitChild : IGame
+{
+    bool wasActive = false;
+
+    public void Init()
+    {
+        wasActive = Xr.Active();
+    }
+
+    public void Frame(float dt)
+    {
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = wasActive ? new Color(1, 0, 0) : new Color(0, 1, 0) });
+        Gfx.EndPass();
     }
 }
 
@@ -81,7 +99,27 @@ class TestAppXr : IGame
             }
         }
         frame++;
-        if (frame == frames)
-            Check.Pass();
+        if (frame > frames)
+            WrongEyes(rt, left, dt);
+    }
+
+    void WrongEyes(TextureRef rt, TextureRef left, float dt)
+    {
+        var other = App.Use("other", "all.tcsb", "TestAppXrInitChild");
+        if (frame == frames + 1)
+        {
+            Check.Error("a single eye", "Eyes must have 2 items");
+            _ = App.Step(other, rt, dt, new StepInput { Eyes = [new StepEye(left, Mat4.Identity)] });
+            return;
+        }
+        // Init runs here, before a Step that is right
+        if (frame == frames + 2)
+            Check.That(App.Save(other, 300) == null, "Save failed");
+        Check.That(App.Step(other, rt, dt, new StepInput { }), "Step failed after one that was an error");
+        Gfx.RequestRead("app_xr_init", rt, frame);
+        if (Gfx.TakeRead("app_xr_init") is not { } taken)
+            return;
+        Check.That(taken.Pixels.At(0) == 0 && taken.Pixels.At(1) == 255, "the eyes of a Step that was an error are there in Init");
+        Check.Pass();
     }
 }
