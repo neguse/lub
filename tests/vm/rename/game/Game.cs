@@ -1,4 +1,5 @@
-// What becomes of a running game (../child/Child.cs) whose class gets another name, or is no game for a while. It starts again and lub says why (../expect.txt), or it goes on.
+// What becomes of a running game (../child/Child.cs) whose class gets another name, or is no game for a while, or no longer the only one of its name. It starts
+// again and lub says why (../expect.txt), or it goes on.
 using Lub;
 
 class Game : IGame
@@ -34,6 +35,11 @@ class Game : IGame
             // There is another one too, which has the name of the project
             case 16: App.Edit(child, File, $"{text.Replace("class Child", "class Kid")}{second}"); break;
             case 20: App.Restart(child); break;
+            // The only game, in a namespace
+            case 24: App.Edit(child, File, text.Replace("class Child", "namespace Cave;\nclass Child")); break;
+            // Another one is called so too, and the name of the project does not say which of them is meant
+            case 28: App.Edit(child, "Forest.cs", $"using Lub;\nnamespace Forest;\n{second}"); break;
+            case 32: App.Restart(child); break;
             default: break;
         }
         var went = App.Step(child, target, dt, new StepInput { });
@@ -46,8 +52,11 @@ class Game : IGame
             case 11: Expect(got, "Kid 7, 1 restarts, there is no game in the program, a class : IGame"); break;
             case 15: Expect(got, "Kid 11, 1 restarts, "); break;
             case 19: Expect(got, "Kid 15, 1 restarts, "); break;
-            case 23:
-                Expect(got, "Child 3, 2 restarts, ");
+            case 23: Expect(got, "Child 3, 2 restarts, "); break;
+            case 27: Expect(got, "Cave.Child 3, 3 restarts, "); break;
+            case 31: Expect(got, "Cave.Child 7, 3 restarts, "); break;
+            case 35:
+                Expect(got, "Cave.Child 3, 4 restarts, ");
                 if (!failed) Console.WriteLine("PASS");
                 App.Quit(failed ? 1 : 0);
                 break;
@@ -60,7 +69,7 @@ class Game : IGame
     // The class that runs, and the frames that its object has counted
     static string Root(AppRef app)
     {
-        List<string> names = ["Child", "Kid"];
+        List<string> names = ["Child", "Kid", "Cave.Child"];
         foreach (var name in names)
             foreach (var node in Sys.Inspect(app, $"game({name})", 0, 10))
                 if (node.Name == "frames") return $"{name} {node.Text}";

@@ -163,6 +163,7 @@ static partial class App
 
     /// ゲームを作り直すよう求める。
     /// `Quitting` が true の frame を 1 回動かしてから、`Init` から始める (hot reload が状態を引き継げないときの作り直しと同じ)。
+    /// 始める class は起動のときと同じに選び、コードを変えて名前だけでは決まらなくなっていれば、いま動いている class にする。
     /// ゲームが動きながら作ったものは始めに戻る。変数は初期値に、物理の world と `App.Use` で開いた app は無くなり、`App.Config` の設定と `Audio.MasterVolume` も既定に戻る。
     /// 残るのは、shader と、`Io` か `Png` の Version で宣言した GPU の資源と音だけ。ほかの資源と音は、次に宣言したときに中身を渡し直す。
     /// .NET で動かしているときは何もしない。

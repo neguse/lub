@@ -418,8 +418,11 @@ bool player_frame(Player *p, float dt) {
 void player_restart(Player *p) {
   if (!p->newest)
     return;
+  // The one that a start gives. If that is not clear, because the program got
+  // another class of that name since, it is the one that runs.
   TcsGame game;
-  if (find_games(p, p->newest->tcs, &game) != 1) {
+  if (find_games(p, p->newest->tcs, &game) != 1 &&
+      !find_running(p, p->newest->tcs, &game)) {
     char *why = why_no_game(p, p->newest->tcs);
     player_refuse(p, RELOAD_FAILED,
                   &(BuildError){"", 0, 0, why ? why : "out of memory"}, 1);
