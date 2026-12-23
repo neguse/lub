@@ -228,11 +228,11 @@ static unsafe class LubHost
                 case "--mount": mounts += value + "\n"; break;
                 case "--backend": options.backend = call.Text(value); break;
                 case "--fixed-dt":
-                    if (!float.TryParse(value, CultureInfo.InvariantCulture, out options.fixed_dt) || !(options.fixed_dt > 0)) return "--fixed-dt needs S > 0";
+                    if (!float.TryParse(value, CultureInfo.InvariantCulture, out options.fixed_dt) || !(options.fixed_dt > 0 && options.fixed_dt <= 0.25f)) return $"--fixed-dt needs 0 < S <= 0.25, not {value}";
                     break;
                 case "--capture": options.capture_path = call.Text(value); break;
                 case "--capture-frame":
-                    if (!int.TryParse(value, CultureInfo.InvariantCulture, out options.capture_frame) || options.capture_frame <= 0) return "--capture-frame needs N > 0";
+                    if (!int.TryParse(value, CultureInfo.InvariantCulture, out options.capture_frame) || options.capture_frame <= 0) return $"--capture-frame needs N > 0, not {value}";
                     break;
                 case "--state-dir": options.state_dir = call.Text(value); break;
                 case "--digest": options.digest = true; break;
