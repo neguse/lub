@@ -41,72 +41,67 @@ static const TcsExternal *load(const char *name, int32_t *count) {
     SDL_Log("lub: %s is no extension: %s", name, SDL_GetError());
   else if (!items)
     SDL_Log("lub: %s was built for another version of lub", name);
-  // The OS gives a library that is still loaded again, whatever its file has
-  // become
   if (!items)
     SDL_UnloadObject(library);
   return items;
 }
 
-// A library beside a X.ref.cs that has been loaded. It stays loaded: the
-// program that runs calls it until another one has its place, and it may have
-// begun something that goes on.
+// A library beside a X.ref.cs, as it was built once. One with functions stays
+// loaded: the program that runs calls it until another one has its place, and
+// it may have begun something that goes on.
 typedef struct Library {
   struct Library *next;
   char *path;
-  FileStat file; // what it was made of
-  const TcsExternal *items;
+  char *name; // what the OS knows it by
+  FileStat file;
+  const TcsExternal *items; // NULL: it has none
   int32_t count;
 } Library;
 
 static Library *libraries; // the last one is the first
 
-// While a library is loaded, the OS gives it to whoever asks for its name. So a
-// file that has been built again is asked for by another one, with as many ./
-// in it as there were libraries before.
-static bool name_anew(const char *path, char *name, size_t size) {
-  const char *slash = strrchr(path, '/'), *base = slash ? slash + 1 : path;
-  size_t used = (size_t)(base - path);
-  if (used >= size)
-    return false;
-  memcpy(name, path, used);
-  name[used] = 0;
-  for (const Library *l = libraries; l; l = l->next)
-    if (strcmp(l->path, path) == 0)
-      SDL_strlcat(name, "./", size);
-  return SDL_strlcat(name, base, size) < size;
+// While a library is loaded, the OS gives it to whoever asks for its name, and
+// some it never lets go. So the file that was built after it is asked for by
+// another name, with one more ./ in it.
+static Library *remember(const Library *before, const char *path,
+                         const FileStat *file) {
+  const char *name = before ? before->name : path;
+  const char *slash = strrchr(name, '/');
+  int dir = slash ? (int)(slash + 1 - name) : 0;
+  Library *library = (Library *)SDL_calloc(1, sizeof(Library));
+  if (!library)
+    return NULL;
+  *library = (Library){libraries, SDL_strdup(path), NULL, *file, NULL, 0};
+  SDL_asprintf(&library->name, "%.*s%s%s", dir, name, before ? "./" : "",
+               name + dir);
+  if (!library->path || !library->name) {
+    SDL_free(library->path);
+    SDL_free(library->name);
+    SDL_free(library);
+    return NULL;
+  }
+  libraries = library;
+  return library;
 }
 
 static const Library *library_of(const char *path, const FileStat *file) {
-  Library *known = libraries;
-  while (known && strcmp(known->path, path) != 0)
-    known = known->next;
-  if (known && known->file.version == file->version &&
-      known->file.size == file->size)
-    return known;
-  char name[FILES_PATH_MAX];
-  int32_t count = 0;
-  const TcsExternal *items =
-      name_anew(path, name, sizeof name) ? load(name, &count) : NULL;
-  if (!items)
+  Library *before = libraries;
+  while (before && strcmp(before->path, path) != 0)
+    before = before->next;
+  bool is_known = before && before->file.version == file->version &&
+                  before->file.size == file->size;
+  if (is_known && before->items)
+    return before;
+  Library *library = is_known ? before : remember(before, path, file);
+  if (!library)
     return NULL;
-  if (known && known->items == items) {
+  library->items = load(library->name, &library->count);
+  if (library != before && before && library->items &&
+      library->items == before->items)
     SDL_Log("lub: %s was built again, but the one from before stays loaded "
             "until lub starts again",
             path);
-    known->file = *file;
-    return known;
-  }
-  Library *library = (Library *)calloc(1, sizeof(Library));
-  char *own = SDL_strdup(path);
-  if (!library || !own) {
-    free(library);
-    SDL_free(own);
-    return NULL;
-  }
-  *library = (Library){libraries, own, *file, items, count};
-  libraries = library;
-  return library;
+  return library->items ? library : NULL;
 }
 
 void extension_link(const TcsExternal *items, int32_t count) {
