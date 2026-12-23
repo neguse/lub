@@ -5,15 +5,12 @@ using Syntax;
 namespace Bind;
 
 // Whether there can be a type. What stands for its T's has to be good for it, which its declaration alone can not say, and its values must not hold too
-// much. How much they hold follows from all types that stand in them, so each is found once and stays until one of those holds something else.
+// much. How much they hold follows from all types that stand in them. It is found when somebody asks for one of those, and stays until one in it holds
+// something else.
 class TypeChecks
 {
-    // So many types may stand in the values of one. What stands for the T's can make more of them than anybody would wait for.
-    const int MostTypes = 65536;
-
     public required DeclarationReader Declared;
     List<TypeCheck?> checks = []; // by TypeId; null where nobody has asked
-    int count = 0; // how many are not null
     int turn = 0; // see TypeCheck.Turn
     // Whether one that is written somewhere may be wrong. What is wrong stays in `checks` when nobody writes it any more.
     bool hasWrong = false;
@@ -57,8 +54,10 @@ class TypeChecks
     public string? WhyNot(TypeId type)
     {
         var check = CheckOf(type);
-        if (check.Bulk == null) Find([check]);
-        return check.Unfit ?? check.TooMuch;
+        check.IsAsked = true;
+        if (check.Bulk == null) Find(check);
+        if (check.Unfit is { } why) return why;
+        return check.TooMuch is { } much ? $"{Declared.Table.A(type)} would {much}; put a List or a class between" : null;
     }
 
     TypeCheck CheckOf(TypeId type)
@@ -67,7 +66,6 @@ class TypeChecks
         if (checks[type.Number] is { } known) return known;
         var check = new TypeCheck { Type = type };
         checks[type.Number] = check;
-        count++;
         // One that holds nothing is found with that.
         if (!Read(check)) check.Bulk = Bulk.Alone;
         return check;
@@ -100,6 +98,7 @@ class TypeChecks
     static string? Ask(Contents contents, TypeId type)
     {
         var table = contents.Table;
+        if (table.IsTooLong(type)) return $"no {table.Show(type)}: it would have more than {TypeTable.MostInName} types in its name, or types more than {TypeTable.DeepestInName} deep in each other";
         var kind = contents.ContainerOf(type);
         if (kind == ContainerKind.Dictionary || kind == ContainerKind.HashSet)
             if (contents.NoAnswer(Ability.Same, contents.ArgumentsOf(type)[0]) is { } why) return $"no {table.Show(type)}: {why}";
@@ -114,7 +113,7 @@ class TypeChecks
         return null;
     }
 
-    static List<Inner> HeldBy(Contents contents, TypeId type) => contents.Table.Of(type) switch
+    static List<Inner> HeldBy(Contents contents, TypeId type) => contents.Table.IsTooLong(type) ? [] : contents.Table.Of(type) switch
     {
         Maybe x => contents.IsObject(x.Of) ? [] : [new Inner(x.Of, true)],
         Tuple x => x.Types.Select(part => new Inner(part, true)),
@@ -124,7 +123,7 @@ class TypeChecks
 
     // ---- How much they hold
 
-    // These hold something else now, and so does everything that has them in its values.
+    // These hold something else now, and so does everything that has them in its values. Only what somebody asks for is found again.
     void FindAgain(List<TypeCheck> others)
     {
         HashSet<TypeId> seen = [];
@@ -136,133 +135,101 @@ class TypeChecks
                 seen.Add(holder);
                 others.Add(CheckOf(holder));
             }
-        var before = others.Select<TypeCheck, string?>(check => check.TooMuch);
-        foreach (var check in others)
+        var asked = others.Where(check => check.IsAsked);
+        var before = asked.Select<TypeCheck, string?>(check => check.TooMuch);
+        foreach (var check in others) check.Bulk = null;
+        for (var i = 0; i < asked.Count; i++)
         {
-            check.Bulk = null;
-            check.TooMuch = null;
-        }
-        Find(others);
-        for (var i = 0; i < others.Count; i++)
-            if (others[i].TooMuch != before[i]) SetOther();
-    }
-
-    void Find(List<TypeCheck> some)
-    {
-        // With no more than that altogether, none of them can have more.
-        if (Collect(some) is { } all && count <= MostTypes)
-        {
-            Measure(all);
-            return;
-        }
-        foreach (var check in some)
-        {
-            if (check.Bulk != null) continue;
-            if (Collect([check]) is { } own && !HasTooMany(check)) Measure(own);
-            else Set(check, new Bulk(1, 1, true), false);
+            if (asked[i].Bulk == null) Find(asked[i]);
+            if (asked[i].TooMuch != before[i]) SetOther();
         }
     }
 
-    // These and those in them that are not found yet, or null when they are too many.
-    List<TypeCheck>? Collect(List<TypeCheck> some)
+    // And with it each that stands in it.
+    void Find(TypeCheck check)
     {
         turn++;
-        List<TypeCheck> all = [];
-        foreach (var check in some) Enter(all, check);
-        for (var i = 0; i < all.Count; i++)
-        {
-            if (all.Count > MostTypes) return null;
-            foreach (var held in all[i].Held)
+        List<TypeCheck> open = [];
+        List<TypeCheck> found = []; // what stands in those and is found already
+        Enter(open, check);
+        for (var i = 0; i < open.Count && open.Count <= Bulk.Most; i++)
+            foreach (var held in open[i].Held)
             {
                 var inner = CheckOf(held.Type);
-                inner.Holders.Add(all[i].Type);
-                Enter(all, inner);
+                inner.Holders.Add(open[i].Type);
+                Enter(inner.Bulk == null ? open : found, inner);
             }
+        var types = TypesIn(open, found);
+        if (types > Bulk.Most)
+        {
+            check.Bulk = Bulk.TooMany;
+            check.TooMuch = Bulk.TooMany.TooMuch();
+            return;
         }
-        return all;
+        for (var i = 0; i < open.Count; i++) open[i].Number = i;
+        Measure(open, types);
+    }
+
+    // How many types these are with all that stands in them. When that can not be too many, no fewer than that: a type that has a large union in it is
+    // found without going through the union again.
+    int TypesIn(List<TypeCheck> open, List<TypeCheck> found)
+    {
+        var types = open.Count;
+        foreach (var one in found)
+        {
+            var own = one.Bulk is { } bulk ? bulk.Types : 1;
+            if (own > Bulk.Most) return own;
+            types += own;
+        }
+        if (types <= Bulk.Most) return types;
+        List<TypeCheck> all = [.. open, .. found];
+        for (var i = open.Count; i < all.Count && all.Count <= Bulk.Most; i++)
+            foreach (var held in all[i].Held) Enter(all, CheckOf(held.Type));
+        return all.Count;
     }
 
     void Enter(List<TypeCheck> all, TypeCheck check)
     {
-        if (check.Bulk != null || check.Turn == turn) return;
+        if (check.Turn == turn) return;
         check.Turn = turn;
-        check.Number = all.Count;
+        check.Number = -1;
         all.Add(check);
     }
 
-    // Counts those that are found as well.
-    bool HasTooMany(TypeCheck check)
-    {
-        HashSet<TypeId> seen = [];
-        seen.Add(check.Type);
-        List<TypeCheck> all = [check];
-        for (var i = 0; i < all.Count; i++)
-        {
-            if (all.Count > MostTypes) return true;
-            foreach (var held in all[i].Held)
-            {
-                if (seen.Contains(held.Type)) continue;
-                seen.Add(held.Type);
-                all.Add(CheckOf(held.Type));
-            }
-        }
-        return false;
-    }
-
     // Each after all that stand in it.
-    void Measure(List<TypeCheck> all)
+    void Measure(List<TypeCheck> open, int types)
     {
-        var edges = all.Select(check => EdgesOf(check));
+        var edges = open.Select(check => EdgesOf(check));
         // Those that can hold each other have the same number here. A union has such a case elsewhere and only points to it.
         var circles = Components.Find(edges);
-        for (var i = 0; i < all.Count; i++)
-            if (all[i].IsUnion) edges[i] = Others(edges[i], circles, i);
+        for (var i = 0; i < open.Count; i++)
+            if (open[i].IsUnion) edges[i] = Others(edges[i], circles, i);
         // A record struct can not hold itself, so there is no circle left, and each has a number of its own.
         var places = Components.Find(edges);
-        var order = Lists.Repeat(0, all.Count);
-        for (var i = 0; i < all.Count; i++) order[places[i]] = i;
-        foreach (var number in order) Weigh(all[number], circles);
+        var order = Lists.Repeat(0, open.Count);
+        for (var i = 0; i < open.Count; i++) order[places[i]] = i;
+        foreach (var number in order) Weigh(open[number], circles, types);
     }
 
-    List<int> EdgesOf(TypeCheck check)
-    {
-        List<int> to = [];
-        foreach (var held in check.Held)
-        {
-            var inner = CheckOf(held.Type);
-            if (inner.Turn == turn) to.Add(inner.Number);
-        }
-        return to;
-    }
+    List<int> EdgesOf(TypeCheck check) => check.Held.Select(held => CheckOf(held.Type).Number).Where(number => number >= 0);
 
     static List<int> Others(List<int> numbers, List<int> circles, int own) => numbers.Where(number => circles[number] != circles[own]);
 
-    void Weigh(TypeCheck check, List<int> circles)
+    void Weigh(TypeCheck check, List<int> circles, int types)
     {
         // A union has room for one of its cases at a time, or for what points to it.
         var bulk = check.IsUnion ? Bulk.Alone.With(Bulk.Alone) : Bulk.Alone;
-        var isSaid = false;
+        var isSaid = false; // whether that is said where one of those in it is declared
         foreach (var held in check.Held)
         {
             var inner = CheckOf(held.Type);
-            if (check.IsUnion && inner.Turn == turn && circles[inner.Number] == circles[check.Number]) continue;
+            if (check.IsUnion && inner.Number >= 0 && circles[inner.Number] == circles[check.Number]) continue;
             var inside = inner.Bulk ?? Bulk.Alone;
             bulk = check.IsUnion ? bulk.Or(Bulk.Alone.With(inside)) : bulk.With(inside);
-            if (held.IsAsked && CheckOf(Declared.Table.InMaybe(held.Type) ?? held.Type).Bulk is { } asked && asked.IsTooMuch()) isSaid = true;
+            if (held.IsAsked && CheckOf(Declared.Table.InMaybe(held.Type) ?? held.Type).Bulk is { } asked && asked.TooMuch() != null) isSaid = true;
         }
-        Set(check, bulk, isSaid);
-    }
-
-    // `isSaid`: whether that is said where one of those in it is declared.
-    void Set(TypeCheck check, Bulk bulk, bool isSaid)
-    {
-        check.Bulk = bulk;
-        if (!bulk.IsTooMuch() || isSaid && !bulk.HasTooMany) return;
-        var a = Declared.Table.A(check.Type);
-        var why = bulk.HasTooMany ? $"{a} would hold too much: more than {MostTypes} types stand in its values"
-            : bulk.Depth > Bulk.Deepest ? $"{a} would have values more than {Bulk.Deepest} deep in each other"
-            : $"{a} would hold too much: with those inside of its values it is more than {Bulk.Most}";
-        check.TooMuch = $"{why}; put a List or a class between";
+        check.Bulk = bulk with { Types = types };
+        check.TooMuch = isSaid ? null : bulk.TooMuch();
     }
 }
 
@@ -273,13 +240,13 @@ class TypeCheck
     public string? Unfit = null; // why there can be no such type, whatever its values hold
     public bool IsUnion = false;
     public List<Inner> Held = []; // what stands in its values
+    public bool IsAsked = false; // whether somebody has asked for it, and not only for one that has it in its values
     // How much that is. Not known until somebody needs it, and again when one of them holds something else.
     public Bulk? Bulk = null;
-    public string? TooMuch = null; // why there can be no such type because of that, when it is said here
+    public string? TooMuch = null; // see Bulk.TooMuch. null also when that is said where one of those in it is declared
     public HashSet<TypeId> Holders = []; // those that have it in their values, or had it once
-    // Its place in the list of the last Collect that has come to it.
-    public int Turn = 0;
-    public int Number = 0;
+    public int Turn = 0; // the last Find that has come to it
+    public int Number = 0; // its place among those that this has to find, or -1
 }
 
 // IsAsked: whether somebody asks for it as well, so that what is wrong with it is said there: a declaration names it with no T in it, or it stands in a

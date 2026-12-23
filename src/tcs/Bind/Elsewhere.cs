@@ -24,9 +24,7 @@ class Elsewhere
             if (!entry.Needs.Any(need => leading.Contains(need.Entry))) continue;
             foreach (var need in PlacesIn(entry, piece))
             {
-                List<string> texts = [];
-                FindWrong(need.Entry, leading, [], texts);
-                foreach (var text in texts)
+                foreach (var text in WrongFrom(need.Entry, leading))
                 {
                     var error = new Error(need.At, text);
                     if (!said.Contains(error)) errors.Add(error);
@@ -55,23 +53,37 @@ class Elsewhere
     {
         HashSet<Entry> leading = [];
         var inside = Walk.Visited.Where(entry => (entry.Arguments.Count > 0 || Entries.PieceOf(entry) == null) && !Walk.IsLeftOut(entry));
+        var found = inside.Where(entry => entry.Faults != null);
+        if (found.Count == 0) return leading;
+        Dictionary<Entry, List<Entry>> users = [];
         foreach (var entry in inside)
-            if (entry.Faults != null) leading.Add(entry);
-        var before = 0;
-        while (before < leading.Count)
-        {
-            before = leading.Count;
-            foreach (var entry in inside)
-                if (entry.Needs.Any(need => leading.Contains(need.Entry))) leading.Add(entry);
-        }
+            foreach (var need in entry.Needs) users[need.Entry] = Few.With(users.GetOrNull(need.Entry), entry);
+        foreach (var entry in found) leading.Add(entry);
+        for (var i = 0; i < found.Count; i++)
+            foreach (var user in users.GetOrNull(found[i]) ?? [])
+            {
+                if (leading.Contains(user)) continue;
+                leading.Add(user);
+                found.Add(user);
+            }
         return leading;
     }
 
-    static void FindWrong(Entry entry, HashSet<Entry> leading, HashSet<Entry> been, List<string> texts)
+    // In the order in which the walk goes, with a list in place of the calls.
+    static List<string> WrongFrom(Entry first, HashSet<Entry> leading)
     {
-        if (!leading.Contains(entry) || been.Contains(entry)) return;
-        been.Add(entry);
-        foreach (var fault in entry.Faults ?? []) texts.Add(fault.Text);
-        foreach (var need in entry.Needs) FindWrong(need.Entry, leading, been, texts);
+        List<string> texts = [];
+        HashSet<Entry> been = [];
+        List<Entry> ahead = [first]; // the next one last
+        while (ahead.Count > 0)
+        {
+            var entry = ahead[ahead.Count - 1];
+            ahead.RemoveAt(ahead.Count - 1);
+            if (!leading.Contains(entry) || been.Contains(entry)) continue;
+            been.Add(entry);
+            foreach (var fault in entry.Faults ?? []) texts.Add(fault.Text);
+            for (var i = entry.Needs.Count - 1; i >= 0; i--) ahead.Add(entry.Needs[i].Entry);
+        }
+        return texts;
     }
 }

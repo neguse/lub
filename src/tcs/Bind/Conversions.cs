@@ -11,14 +11,17 @@ static class Conversions
 
     public static bool CanChange(Contents contents, TypeId from, TypeId to)
     {
-        if (from == to || from == TypeTable.Unknown || to == TypeTable.Unknown) return true;
-        if (Numbers.KindOf(from) is { } narrow && Numbers.KindOf(to) is { } wide) return narrow < wide;
         var table = contents.Table;
+        if (from == to || IsWrong(table, from) || IsWrong(table, to)) return true;
+        if (Numbers.KindOf(from) is { } narrow && Numbers.KindOf(to) is { } wide) return narrow < wide;
         if (table.InMaybe(to) is { } inside) return CanChange(contents, from, inside);
         if (table.Of(to) is Tuple wanted) return table.Of(from) is Tuple given && CanChangeAll(contents, given.Types, wanted.Types);
         if (contents.CasesOf(to) is { } cases) return cases.Contains(from);
         return contents.IsInterface(to) && contents.InterfacesOf(from) is { } interfaces && interfaces.Contains(to);
     }
+
+    // What is wrong with it is said elsewhere, and nothing about what it becomes.
+    static bool IsWrong(TypeTable table, TypeId type) => type == TypeTable.Unknown || table.IsTooLong(type);
 
     static bool CanChangeAll(Contents contents, List<TypeId> from, List<TypeId> to)
     {
@@ -31,9 +34,9 @@ static class Conversions
     // The value as another type. Ask CanChange first.
     public static Expression Change(BodyReader body, Place at, Expression code, TypeId from, TypeId to)
     {
-        if (from == to || from == TypeTable.Unknown || to == TypeTable.Unknown) return code;
-        if (Numbers.KindOf(from) is { } narrow && Numbers.KindOf(to) is { } wide) return new Convert(narrow, wide, code);
         var contents = body.Contents;
+        if (from == to || IsWrong(contents.Table, from) || IsWrong(contents.Table, to)) return code;
+        if (Numbers.KindOf(from) is { } narrow && Numbers.KindOf(to) is { } wide) return new Convert(narrow, wide, code);
         if (contents.Table.InMaybe(to) is { } inside) return new NewCase(1, Change(body, at, code, from, inside), to);
         if (contents.Table.Of(to) is Tuple wanted && contents.Table.Of(from) is Tuple given) return ChangeTuple(body, at, code, given.Types, wanted.Types, to);
         if (contents.CasesOf(to) is { } cases)

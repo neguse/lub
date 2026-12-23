@@ -103,7 +103,7 @@ class Contents
     }
 
     // The type as C# tells it from the others: without the ? of an object and without the names in a tuple.
-    public TypeId Bare(TypeId type) => Table.Of(type) switch
+    public TypeId Bare(TypeId type) => Table.IsTooLong(type) ? type : Table.Of(type) switch
     {
         Maybe x => IsObject(x.Of) ? Bare(x.Of) : Table.MakeMaybe(Bare(x.Of)),
         Tuple x => Table.MakeTuple(BareAll(x.Types), x.Names.Select(name => "")),
@@ -125,23 +125,28 @@ class Contents
     };
 
     // Whether it is made of values alone, with no object and no list in it that could change.
-    public bool IsOnlyValues(TypeId type) => HasOnlyValues(type, []);
+    public bool IsOnlyValues(TypeId type) =>
+        AllIn(type).All(one => Table.Of(one) is Plain or Maybe or Tuple || KindOf(one) is { } kind && (kind == TypeKind.Enum || kind == TypeKind.Value || kind == TypeKind.Union));
 
-    bool HasOnlyValues(TypeId type, List<TypeId> seen)
+    // The types that stand in the values of one, as they are written, and itself first. When there are more than there may be, that is wrong with the type,
+    // and the rest is not asked for: one that holds ever larger types has no end.
+    List<TypeId> AllIn(TypeId type)
     {
-        if (!IsNew(type, seen)) return true;
-        if (Table.InMaybe(type) is { } inside) return HasOnlyValues(inside, seen);
-        if ((PartsOf(type) ?? CasesOf(type)) is { } held) return held.All(one => HasOnlyValues(one, seen));
-        return Table.Of(type) is Plain || IsEnum(type);
-    }
-
-    // A union can hold itself, and a wrong record struct too, so whoever goes into a type remembers where it has been. One that holds ever larger
-    // types has no end; Growth refuses it.
-    static bool IsNew(TypeId type, List<TypeId> seen)
-    {
-        if (seen.Count == 1000 || seen.Contains(type)) return false;
-        seen.Add(type);
-        return true;
+        List<TypeId> all = [];
+        HashSet<TypeId> seen = [];
+        List<TypeId> ahead = [type]; // the next one last
+        while (ahead.Count > 0 && all.Count <= Bulk.Most)
+        {
+            var next = ahead[ahead.Count - 1];
+            ahead.RemoveAt(ahead.Count - 1);
+            if (seen.Contains(next)) continue;
+            seen.Add(next);
+            all.Add(next);
+            if (Table.InMaybe(next) is { } inside) ahead.Add(inside);
+            var held = PartsOf(next) ?? CasesOf(next) ?? [];
+            for (var i = held.Count - 1; i >= 0; i--) ahead.Add(held[i]);
+        }
+        return all;
     }
 
     // Why a union can not have this case. A T says it only when it is known what it stands for.
@@ -155,43 +160,37 @@ class Contents
 
     // ---- What may be asked about the values of a type. Each says why not.
 
-    public string? NoAnswer(Ability ability, TypeId type) => ability switch
+    // Because of any type that stands in it.
+    public string? NoAnswer(Ability ability, TypeId type)
     {
-        Ability.Same or Ability.Hash => NoKey(type, []),
+        foreach (var one in AllIn(type))
+            if (NoOwnAnswer(ability, one) is { } why) return why;
+        return null;
+    }
+
+    // Because of the type itself, whatever stands in it.
+    public string? NoOwnAnswer(Ability ability, TypeId type) => ability switch
+    {
+        Ability.Same or Ability.Hash => NoKey(type),
         Ability.Order => NoOrder(type),
-        Ability.Text => NoText(type, []),
+        Ability.Text => NoText(type),
     };
 
     // Whether two of them can be the same inside of a value, a dictionary or `Contains`.
-    string? NoKey(TypeId type, List<TypeId> seen)
+    string? NoKey(TypeId type) => Table.Of(type) switch
     {
-        if (!IsNew(type, seen)) return null;
-        switch (Table.Of(type))
-        {
-            case Plain or Missing: return null;
-            case Maybe x: return NoKey(x.Of, seen);
-            case Tuple: return "a tuple can not be compared; declare a record struct";
-            case Callable: return "a Func can not be compared";
-            case Variable x: return $"{x.Name} can be a type that can not be compared";
-            case Declared: break;
-        }
-        if (ContainerOf(type) != ContainerKind.None) return $"{Table.A(type)} can not be compared";
-        foreach (var part in PartsOf(type) ?? CasesOf(type) ?? [])
-            if (NoKey(part, seen) is { } why) return why;
-        return null;
-    }
+        Tuple => "a tuple can not be compared; declare a record struct",
+        Callable => "a Func can not be compared",
+        Variable x => $"{x.Name} can be a type that can not be compared",
+        Declared => ContainerOf(type) != ContainerKind.None ? $"{Table.A(type)} can not be compared" : null,
+        Plain or Maybe or Missing => null,
+    };
 
     string? NoOrder(TypeId type) =>
         Table.Of(type) is Plain or Missing || IsEnum(type) ? null : $"{Table.Show(type)} has no order; only numbers, bool, string and enums have one";
 
-    string? NoText(TypeId type, List<TypeId> seen)
-    {
-        if (!IsNew(type, seen) || Table.Of(type) is Plain or Missing || IsEnum(type)) return null;
-        if (ValueIn(type) == null) return $"{Table.Show(type)} has no text of its own; put its parts into the string";
-        foreach (var part in PartsOf(type) ?? [])
-            if (NoText(part, seen) is { } why) return why;
-        return null;
-    }
+    string? NoText(TypeId type) =>
+        Table.Of(type) is Plain or Missing || IsEnum(type) || KindOf(type) == TypeKind.Value ? null : $"{Table.Show(type)} has no text of its own; put its parts into the string";
 }
 
 enum ContainerKind { None, List, Dictionary, HashSet, Queue, Grid }

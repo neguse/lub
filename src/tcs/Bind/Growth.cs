@@ -82,7 +82,7 @@ class Growth
     void AddTypes(int from, TypeId type, Place at)
     {
         var table = Declared.Table;
-        if (!table.IsOpen(type)) return;
+        if (!table.IsOpen(type) || table.IsTooLong(type)) return;
         switch (table.Of(type))
         {
             case Declared x:
@@ -118,7 +118,7 @@ class Growth
     void AddVariables(List<int> found, TypeId type)
     {
         var table = Declared.Table;
-        if (!table.IsOpen(type)) return;
+        if (!table.IsOpen(type) || table.IsTooLong(type)) return;
         switch (table.Of(type))
         {
             case Variable x: found.Add(x.Index); break;

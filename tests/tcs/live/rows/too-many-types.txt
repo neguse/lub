@@ -1,0 +1,109 @@
+==== as many types in a union as six T's can make
+---- Game.cs
+union Turned<A, B, C, D, E, F>(int, Turned<B, A, C, D, E, F>, Turned<B, C, D, E, F, A>);
+static class Program
+{
+    static Turned<byte, int, long, float, double, bool>? one = null;
+    static void Main() => Console.WriteLine($"{one == null}");
+}
+==== one more T makes too many
+---- Game.cs
+union Turned<A, B, C, D, E, F, G>(int, Turned<B, A, C, D, E, F, G>, Turned<B, C, D, E, F, G, A>);
+static class Program
+{
+    static Turned<byte, int, long, float, double, bool, string>? one = null;
+    static void Main() => Console.WriteLine($"{one == null}");
+}
+==== they stay too many
+---- Game.cs
+union Turned<A, B, C, D, E, F, G>(long, Turned<B, A, C, D, E, F, G>, Turned<B, C, D, E, F, G, A>);
+static class Program
+{
+    static Turned<byte, int, long, float, double, bool, string>? one = null;
+    static void Main() => Console.WriteLine($"{one == null}");
+}
+==== and fit without one of the cases
+---- Game.cs
+union Turned<A, B, C, D, E, F, G>(long, Turned<B, C, D, E, F, G, A>);
+static class Program
+{
+    static Turned<byte, int, long, float, double, bool, string>? one = null;
+    static void Main() => Console.WriteLine($"{one == null}");
+}
+==== a union around them
+---- Game.cs
+union Turned<A, B, C, D, E, F, G>(long, Turned<B, C, D, E, F, G, A>);
+union Around(Turned<byte, int, long, float, double, bool, string>, bool);
+static class Program
+{
+    static Around? one = null;
+    static void Main() => Console.WriteLine($"{one == null}");
+}
+==== which has too many when they do
+---- Game.cs
+union Turned<A, B, C, D, E, F, G>(long, Turned<B, C, D, E, F, G, A>, Turned<B, A, C, D, E, F, G>);
+union Around(Turned<byte, int, long, float, double, bool, string>, bool);
+static class Program
+{
+    static Around? one = null;
+    static void Main() => Console.WriteLine($"{one == null}");
+}
+==== until it has none of them
+---- Game.cs
+union Turned<A, B, C, D, E, F, G>(long, Turned<B, C, D, E, F, G, A>, Turned<B, A, C, D, E, F, G>);
+union Around(int, bool);
+static class Program
+{
+    static Around? one = null;
+    static void Main() => Console.WriteLine($"{one == null}");
+}
+==== names of eight times the length in each step
+---- Game.cs
+class Eight<A, B, C, D, E, F, G, H> { }
+class C1<T> { public C2<Eight<T, T, T, T, T, T, T, T>>? Next = null; }
+class C2<T> { public C3<Eight<T, T, T, T, T, T, T, T>>? Next = null; }
+class C3<T> { public C4<Eight<T, T, T, T, T, T, T, T>>? Next = null; }
+class C4<T> {  }
+static class Program
+{
+    static C1<int>? one = null;
+    static void Main() => Console.WriteLine($"{one == null}");
+}
+==== one more step
+---- Game.cs
+class Eight<A, B, C, D, E, F, G, H> { }
+class C1<T> { public C2<Eight<T, T, T, T, T, T, T, T>>? Next = null; }
+class C2<T> { public C3<Eight<T, T, T, T, T, T, T, T>>? Next = null; }
+class C3<T> { public C4<Eight<T, T, T, T, T, T, T, T>>? Next = null; }
+class C4<T> { public C5<Eight<T, T, T, T, T, T, T, T>>? Next = null; }
+class C5<T> {  }
+static class Program
+{
+    static C1<int>? one = null;
+    static void Main() => Console.WriteLine($"{one == null}");
+}
+==== they stay too long
+---- Game.cs
+class Eight<A, B, C, D, E, F, G, H> { }
+class C1<T> { public C2<Eight<T, T, T, T, T, T, T, T>>? Next = null; }
+class C2<T> { public C3<Eight<T, T, T, T, T, T, T, T>>? Next = null; }
+class C3<T> { public C4<Eight<T, T, T, T, T, T, T, T>>? Next = null; }
+class C4<T> { public C5<Eight<T, T, T, T, T, T, T, T>>? Next = null; }
+class C5<T> { public int X = 0; }
+static class Program
+{
+    static C1<int>? one = null;
+    static void Main() => Console.WriteLine($"{one == null}");
+}
+==== and are short enough again
+---- Game.cs
+class Eight<A, B, C, D, E, F, G, H> { }
+class C1<T> { public C2<Eight<T, T, T, T, T, T, T, T>>? Next = null; }
+class C2<T> { public C3<Eight<T, T, T, T, T, T, T, T>>? Next = null; }
+class C3<T> { public C4<Eight<T, T, T, T, T, T, T, T>>? Next = null; }
+class C4<T> { public int X = 0; }
+static class Program
+{
+    static C1<int>? one = null;
+    static void Main() => Console.WriteLine($"{one == null}");
+}

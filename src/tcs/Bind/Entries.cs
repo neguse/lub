@@ -46,7 +46,7 @@ class Entries
 
     void Use(TypeId type)
     {
-        if (Table.Of(type) is not Declared declared) return;
+        if (Table.IsTooLong(type) || Table.Of(type) is not Declared declared) return;
         if (Declared.Names.Types[declared.Type.Number] is { } source) source.IsUsed = true;
         foreach (var argument in declared.Arguments) Use(argument);
     }

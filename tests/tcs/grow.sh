@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # tests/tcs/grow.sh [part of a name]: whether a program of twice the size costs tcs twice the work, once with a module for the VM and once with C at its
 # end, and the VM that takes the module, for each way in which a program gets big.
-# What takes the square of it is too slow just where a game has much data.
+# What takes the square of it is too slow just where a game has much data. All of it has to do with a small stack, whatever the size: lub compiles in its
+# main thread, and Windows gives that one 1 MB.
 #
 # Counts the blocks of C that run, so what else runs on the machine makes no difference. The smallest program is so big that the VM leaves out what
 # it does for small functions only. CC says how the C is built. LUB_TCS is the .NET tcs to use
@@ -34,7 +35,7 @@ $compile -fsanitize-coverage=trace-pc -DHOST_VM -o "$out/vm" src/tcs-vm/vm_*.c "
 wait $!
 
 blocks() { # <what to run>...: how many blocks it needs
-  if ! "$@" 2>"$out/said" >"$out/printed"; then
+  if ! (ulimit -s 256 && exec "$@") 2>"$out/said" >"$out/printed"; then
     cat "$out/said" "$out/printed" >&2
     return 1
   fi
@@ -42,7 +43,8 @@ blocks() { # <what to run>...: how many blocks it needs
 }
 
 failed=0
-# <name> <the text before> <what stands there many times, with & for its number> <the text behind> <what the program prints>
+# <name> <the text before> <what stands there many times, with & for its number and @ for the next one> <the text behind, with @ for the one that would be
+# next> <what the program prints>
 # TOP is what stands as many times above all that.
 shape() {
   local name=$1 before=$2 each=$3 after=$4 prints=$5 size counts=()
@@ -51,8 +53,8 @@ shape() {
     {
       [ -z "${TOP:-}" ] || seq 1 "$size" | sed "s/.*/$TOP/"
       printf '%s\n' "$before"
-      seq 1 "$size" | sed "s/.*/$each/"
-      printf '%s\nstatic class Program { static void Main() { Console.WriteLine($"{%s}"); } }\n' "$after" "$prints"
+      paste -d ' ' <(seq 1 "$size") <(seq 2 $((size + 1))) | sed -E "s/(.*) (.*)/$(sed 's/&/\\1/g; s/@/\\2/g' <<<"$each")/"
+      printf '%s\nstatic class Program { static void Main() { Console.WriteLine($"{%s}"); } }\n' "${after//@/$((size + 1))}" "$prints"
     } >"$out/$name.cs"
     counts+=("$(blocks "$out/tcs" vm "$out/$name.tcsb" "${library[@]}" "$out/$name.cs")" "$(blocks "$out/vm" "$out/$name.tcsb")")
     counts+=("$(blocks "$out/tcs" c "$out/$name.c" "${library[@]}" "$out/$name.cs")")
@@ -93,6 +95,10 @@ shape statics "static class Data {" 'public static readonly List<int> L& = [&];'
 shape fields "class Big {" 'public int F& = &;' '}' 'new Big { }.F3'
 shape names "enum Kind {" 'K&,' 'Last }' 'Kind.K3'
 shape classes "" 'class C& { public int X = &; public int Of() => X + 1; }' "" 'new C3 { }.Of()'
+shape chain "" 'class C& { public C@? Next = null; public int X = &; }' 'class C@ { }' 'new C1 { }.X'
+shape static-chain "record struct V(int X);" 'static class S& { public static readonly V A = new V(S@.A.X + 1); }' 'static class S@ { public static readonly V A = new V(1); }' 'S1.A.X'
+shape circle "" 'union U&(U@, int);' 'union U@(U1, int); static class Data { public static bool Is(U1 x) => x is int; }' 'Data.Is(3)'
 shape implementers "interface IThing { int Of(); } $data int Run(IThing x) => x.Of(); }" 'class C& : IThing { public int Of() => &; }' "" 'Data.Run(new C3 { })'
 TOP='record struct C&(Tree? Next, int X);' shape cases "$data int Of(Tree tree) => tree is C3 x ? x.X : 0; } union Tree(" 'C&,' 'int);' 'Data.Of(new C3(null, 3))'
+TOP='record struct C&(Tree? Next, int X);' shape keys "$data bool Has(List<Tree> all, Tree one) => all.Contains(one); } union Tree(" 'C&,' 'int);' 'Data.Has([new C3(null, 3)], new C3(null, 3))'
 exit $failed

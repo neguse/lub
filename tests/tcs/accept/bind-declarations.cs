@@ -29,7 +29,21 @@ record struct Leaf(List<Leaf> Below, Node? Up, Tree Around);
 class Node { public Leaf? Leaf = null; public Node? Next = null; }
 union Tree(int, Leaf, Pair<Tree>);
 // Its cases lead back to it through all the ways in which the types can stand.
-union Turned<A, B, C, D, E, F, G, H>(int, Turned<B, A, C, D, E, F, G, H>, Turned<B, C, D, E, F, G, H, A>);
+union Turned<A, B, C, D, E, F>(int, Turned<B, A, C, D, E, F>, Turned<B, C, D, E, F, A>);
+// Each has names of eight times the length for the next one. Nobody asks for one that is too long.
+class Eight<A, B, C, D, E, F, G, H> { }
+union Long1<T>(Long2<Eight<T, T, T, T, T, T, T, T>>, int);
+union Long2<T>(Long3<Eight<T, T, T, T, T, T, T, T>>, int);
+union Long3<T>(Long4<Eight<T, T, T, T, T, T, T, T>>, int);
+union Long4<T>(Long5<Eight<T, T, T, T, T, T, T, T>>, int);
+union Long5<T>(Long6<Eight<T, T, T, T, T, T, T, T>>, int);
+union Long6<T>(Long7<Eight<T, T, T, T, T, T, T, T>>, int);
+union Long7<T>(Long8<Eight<T, T, T, T, T, T, T, T>>, int);
+union Long8<T>(Long9<Eight<T, T, T, T, T, T, T, T>>, int);
+union Long9<T>(Long10<Eight<T, T, T, T, T, T, T, T>>, int);
+union Long10<T>(Long11<Eight<T, T, T, T, T, T, T, T>>, int);
+union Long11<T>(Long12<Eight<T, T, T, T, T, T, T, T>>, int);
+union Long12<T>(T, bool);
 // The one that is as large as a value may be is behind a pointer in the other, whichever of them stands first.
 record struct Two<T>(T A, T B);
 union First(Large, int);

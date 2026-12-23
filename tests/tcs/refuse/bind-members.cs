@@ -90,6 +90,20 @@ static class Rules
     static bool n = "a" == "b";
     static List<int> o = [.. All]; //! All
 }
+//---- an object behind more than a thousand types in one value
+union Turned<A, B, C, D, E, F>(int, Turned<B, A, C, D, E, F>, Turned<B, C, D, E, F, A>);
+record struct Large(Turned<byte, int, long, float, double, bool> A, Turned<byte, int, long, float, double, string> B, List<int> C);
+record struct Fine(Turned<byte, int, long, float, double, bool> A, Turned<byte, int, long, float, double, string> B, string C);
+static class Uses
+{
+    static readonly Large One = new Large(1, 2, [3]);
+    static readonly Large Other = One; //! made of values
+    static readonly Fine Good = new Fine(1, 2, "3");
+    static readonly Fine Better = Good;
+    static bool Same(Large a, Large b) => a == b; //! a List<int> can not be compared
+    static bool Has(List<Large> all, Large one) => all.Contains(one); //! a List<int> can not be compared
+    static bool Can(Fine a, Fine b, List<Fine> all) => a == b || all.Contains(a);
+}
 //---- questions in an initial value
 union Some(int, string);
 enum Size { Small, Big }

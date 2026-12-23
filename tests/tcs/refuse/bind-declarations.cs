@@ -198,6 +198,14 @@ class Tools
 record struct Two<T>(T A, T B);
 record struct Room(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>>> All);
 record struct Hall(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>>> All, int N); //! a Hall would hold too much
+record struct Around(Room? Of); //! an Around would hold too much
+//---- a union has room for what points to it, also when all its cases lead back to it
+record struct Two<T>(T A, T B);
+union Here(There, Everywhere);
+union There(Here, Everywhere);
+union Everywhere(Here, There);
+record struct Room(Here A, Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> B, Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>> C, Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>> D);
+record struct Hall(Here A, Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> B, Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> C); //! a Hall would hold too much
 //---- as deep as values may stand in each other, and one deeper
 record struct One<T>(T A);
 record struct Ten<T>(One<One<One<One<One<One<One<One<One<T>>>>>>>>> A);
@@ -226,17 +234,24 @@ union Json<T>(int, Json<List<T>>, Json<Dictionary<string, T>>); //! end
 union Half<T>(int, Other<T>);
 record struct Other<T>(Half<List<T>> Next); //! end
 //---- values with more types in them than there may be, made of what stands for the T's
-union Many<A, B, C, D, E, F, G, H, I>(int, Many<B, A, C, D, E, F, G, H, I>, Many<B, C, D, E, F, G, H, I, A>); //! more than 65536 types
-record struct Holder(Many<byte, int, long, float, double, bool, string, List<int>, List<long>> Of); //! a Holder would hold too much //! a Many<byte, int
-record struct A1<T>(A2<List<T>> A, A2<HashSet<T>> B, A2<Queue<T>> C, A2<Grid<T>> D); //! more than 65536 types
-record struct A2<T>(A3<List<T>> A, A3<HashSet<T>> B, A3<Queue<T>> C, A3<Grid<T>> D); //! it is more than 4096
-record struct A3<T>(A4<List<T>> A, A4<HashSet<T>> B, A4<Queue<T>> C, A4<Grid<T>> D); //! it is more than 4096
+union Many<A, B, C, D, E, F, G>(int, Many<B, A, C, D, E, F, G>, Many<B, C, D, E, F, G, A>); //! more than 4096 types
+record struct Holder(Many<byte, int, long, float, double, bool, string> Of); //! a Holder would hold too much //! a Many<byte, int
+record struct A1<T>(A2<List<T>> A, A2<HashSet<T>> B, A2<Queue<T>> C, A2<Grid<T>> D); //! more than 4096 types
+record struct A2<T>(A3<List<T>> A, A3<HashSet<T>> B, A3<Queue<T>> C, A3<Grid<T>> D); //! more than 4096 types
+record struct A3<T>(A4<List<T>> A, A4<HashSet<T>> B, A4<Queue<T>> C, A4<Grid<T>> D); //! more than 4096 types
 record struct A4<T>(A5<List<T>> A, A5<HashSet<T>> B, A5<Queue<T>> C, A5<Grid<T>> D);
 record struct A5<T>(A6<List<T>> A, A6<HashSet<T>> B, A6<Queue<T>> C, A6<Grid<T>> D);
 record struct A6<T>(A7<List<T>> A, A7<HashSet<T>> B, A7<Queue<T>> C, A7<Grid<T>> D);
 record struct A7<T>(A8<List<T>> A, A8<HashSet<T>> B, A8<Queue<T>> C, A8<Grid<T>> D);
 record struct A8<T>(A9<List<T>> A, A9<HashSet<T>> B, A9<Queue<T>> C, A9<Grid<T>> D);
 record struct A9<T>(T Of);
+//---- types that stand in both of two count once
+union Turned<A, B, C, D, E, F>(int, Turned<B, A, C, D, E, F>, Turned<B, C, D, E, F, A>);
+union Five(Turned<byte, int, long, float, double, bool>, Turned<byte, int, long, float, double, string>, Turned<byte, int, long, float, bool, string>, Turned<byte, int, long, double, bool, string>, Turned<byte, int, float, double, bool, string>);
+union Four(Turned<byte, int, long, float, double, string>, Turned<byte, int, long, float, bool, string>, Turned<byte, int, long, double, bool, string>, Turned<byte, int, float, double, bool, string>);
+union Two(Turned<byte, int, float, double, bool, string>, Turned<byte, long, float, double, bool, string>);
+union Most(Five, Four);
+union More(Five, Two); //! a More would hold too much: more than 4096 types
 //---- a union and its case lead to each other, and both hold too much for one reason
 record struct Two<T>(T A, T B);
 record struct Most(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> A, Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> B);
@@ -350,7 +365,70 @@ interface IStep<T> { void Go(IStep<List<T>> next); } //! end
 class Step<T> : IStep<T> { public void Go(IStep<List<T>> next) { } }
 interface IWay<T> { void Go(List<IWay<Pair<T>>> all); } //! end
 record struct Pair<T>(T One, int Two);
-
+//---- types with names of eight times the length in each step, and too long in the last
+class Eight<A, B, C, D, E, F, G, H> { }
+class C1<T> { public C2<Eight<T, T, T, T, T, T, T, T>>? Next = null; }
+class C2<T> { public C3<Eight<T, T, T, T, T, T, T, T>>? Next = null; }
+class C3<T> { public C4<Eight<T, T, T, T, T, T, T, T>>? Next = null; }
+class C4<T> { public C5<Eight<T, T, T, T, T, T, T, T>>? Next = null; }
+class C5<T> { }
+static class Steps
+{
+    static int Good(C2<int> one) => one.Next == null ? 0 : 1;
+    static int Bad(C1<int> one) => one.Next == null ? 0 : 1; //! no C5<...>?: it would have more than 4096 types in its name
+    static int Get(int x) => F1<int>(x);
+    static int F1<T>(int x) => F2<Eight<T, T, T, T, T, T, T, T>>(x);
+    static int F2<T>(int x) => F3<Eight<T, T, T, T, T, T, T, T>>(x);
+    static int F3<T>(int x) => F4<Eight<T, T, T, T, T, T, T, T>>(x);
+    static int F4<T>(int x) => x;
+}
+//---- the same with what stands for the T of a method
+class Eight<A, B, C, D, E, F, G, H> { }
+static class Steps
+{
+    static int Get(int x) => F1<int>(x); //! no Eight<...>: it would have more than 4096 types in its name
+    static int F1<T>(int x) => F2<Eight<T, T, T, T, T, T, T, T>>(x);
+    static int F2<T>(int x) => F3<Eight<T, T, T, T, T, T, T, T>>(x);
+    static int F3<T>(int x) => F4<Eight<T, T, T, T, T, T, T, T>>(x);
+    static int F4<T>(int x) => F5<Eight<T, T, T, T, T, T, T, T>>(x);
+    static int F5<T>(int x) => x;
+}
+static class Pairs
+{
+    static int Get(int x) => F1<int>(x); //! no (...): it would have more than 4096 types in its name
+    static int F1<T>(int x) => F2<(T A, T B, T C, T D, T E, T F, T G, T H)>(x);
+    static int F2<T>(int x) => F3<(T A, T B, T C, T D, T E, T F, T G, T H)>(x);
+    static int F3<T>(int x) => F4<(T A, T B, T C, T D, T E, T F, T G, T H)>(x);
+    static int F4<T>(int x) => F5<(T A, T B, T C, T D, T E, T F, T G, T H)>(x);
+    static int F5<T>(int x) => x;
+}
+//---- types as deep in a name as in a file, and one deeper. A ? is no type of its own there
+static class Steps
+{
+    static int Good(int x) => D1<int>(x);
+    static int Bad(int x) => D1<List<int>>(x); //! no List<...>?: it would have more than 4096 types in its name, or types more than 200 deep in each other
+    static int D1<T>(int x) => D2<List<List<List<List<List<List<List<List<List<List<T>?>?>?>?>?>?>?>?>?>?>(x);
+    static int D2<T>(int x) => D3<List<List<List<List<List<List<List<List<List<List<T>?>?>?>?>?>?>?>?>?>?>(x);
+    static int D3<T>(int x) => D4<List<List<List<List<List<List<List<List<List<List<T>?>?>?>?>?>?>?>?>?>?>(x);
+    static int D4<T>(int x) => D5<List<List<List<List<List<List<List<List<List<List<T>?>?>?>?>?>?>?>?>?>?>(x);
+    static int D5<T>(int x) => D6<List<List<List<List<List<List<List<List<List<List<T>?>?>?>?>?>?>?>?>?>?>(x);
+    static int D6<T>(int x) => D7<List<List<List<List<List<List<List<List<List<List<T>?>?>?>?>?>?>?>?>?>?>(x);
+    static int D7<T>(int x) => D8<List<List<List<List<List<List<List<List<List<List<T>?>?>?>?>?>?>?>?>?>?>(x);
+    static int D8<T>(int x) => D9<List<List<List<List<List<List<List<List<List<List<T>?>?>?>?>?>?>?>?>?>?>(x);
+    static int D9<T>(int x) => D10<List<List<List<List<List<List<List<List<List<List<T>?>?>?>?>?>?>?>?>?>?>(x);
+    static int D10<T>(int x) => D11<List<List<List<List<List<List<List<List<List<List<T>?>?>?>?>?>?>?>?>?>?>(x);
+    static int D11<T>(int x) => D12<List<List<List<List<List<List<List<List<List<List<T>?>?>?>?>?>?>?>?>?>?>(x);
+    static int D12<T>(int x) => D13<List<List<List<List<List<List<List<List<List<List<T>?>?>?>?>?>?>?>?>?>?>(x);
+    static int D13<T>(int x) => D14<List<List<List<List<List<List<List<List<List<List<T>?>?>?>?>?>?>?>?>?>?>(x);
+    static int D14<T>(int x) => D15<List<List<List<List<List<List<List<List<List<List<T>?>?>?>?>?>?>?>?>?>?>(x);
+    static int D15<T>(int x) => D16<List<List<List<List<List<List<List<List<List<List<T>?>?>?>?>?>?>?>?>?>?>(x);
+    static int D16<T>(int x) => D17<List<List<List<List<List<List<List<List<List<List<T>?>?>?>?>?>?>?>?>?>?>(x);
+    static int D17<T>(int x) => D18<List<List<List<List<List<List<List<List<List<List<T>?>?>?>?>?>?>?>?>?>?>(x);
+    static int D18<T>(int x) => D19<List<List<List<List<List<List<List<List<List<List<T>?>?>?>?>?>?>?>?>?>?>(x);
+    static int D19<T>(int x) => D20<List<List<List<List<List<List<List<List<List<List<T>?>?>?>?>?>?>?>?>?>?>(x);
+    static int D20<T>(int x) => E<List<List<List<List<List<List<List<List<List<T>?>?>?>?>?>?>?>?>?>(x);
+    static int E<T>(int x) => x;
+}
 //---- a value that holds itself is asked what is in it
 record struct Loop(int X, Loop Next) //! would have a Loop in it
 {

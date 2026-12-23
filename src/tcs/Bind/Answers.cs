@@ -11,9 +11,15 @@ class Answers
     public required EntryWriter To;
 
     // The answer as an expression. Each value is evaluated once, in their order.
-    public Expression Ask(Ability ability, TypeId type, List<Expression> values, Place at)
+    public Expression Ask(Ability ability, TypeId type, List<Expression> values, Place at) => Answer(ability, type, values, at, To.Contents.NoAnswer(ability, type));
+
+    // About a part of a value. Whoever asks about the value has asked about all that stands in it, so this asks about the part alone. It has to: when an edit
+    // takes the answer away, the function here may be written again before the one who asks.
+    Expression AskPart(Ability ability, TypeId type, List<Expression> values) => Answer(ability, type, values, Nowhere, To.Contents.NoOwnAnswer(ability, type));
+
+    Expression Answer(Ability ability, TypeId type, List<Expression> values, Place at, string? whyNot)
     {
-        if (To.Contents.NoAnswer(ability, type) is { } why)
+        if (whyNot is { } why)
         {
             To.Wrong(at, why);
             return Writer.Broken;
@@ -144,7 +150,7 @@ class Answers
             for (var i = 0; i < parts.Count; i++)
             {
                 var type = To.Type(parts[i], Nowhere);
-                var same = Ask(Ability.Same, parts[i], [new LoadPart(given[0], i, type), new LoadPart(given[1], i, type)], Nowhere);
+                var same = AskPart(Ability.Same, parts[i], [new LoadPart(given[0], i, type), new LoadPart(given[1], i, type)]);
                 all = all is { } before ? new And(before, same) : same;
             }
             return [Give(all ?? new BoolLiteral(true))];
@@ -158,7 +164,7 @@ class Answers
             if (cases[i] is { } one)
             {
                 var type = To.Type(one, Nowhere);
-                answer = new And(isToo, Ask(Ability.Same, one, [new LoadCase(given[0], i, type), new LoadCase(given[1], i, type)], Nowhere));
+                answer = new And(isToo, AskPart(Ability.Same, one, [new LoadCase(given[0], i, type), new LoadCase(given[1], i, type)]));
             }
             arms.Add(new Arm([i], [Give(answer)]));
         }
@@ -180,14 +186,14 @@ class Answers
         {
             Expression all = new IntLiteral(0);
             for (var i = 0; i < parts.Count; i++)
-                all = Primitive("HashWith", [all, Ask(Ability.Hash, parts[i], [new LoadPart(given, i, To.Type(parts[i], Nowhere))], Nowhere)], Types.Int, Nowhere);
+                all = Primitive("HashWith", [all, AskPart(Ability.Hash, parts[i], [new LoadPart(given, i, To.Type(parts[i], Nowhere))])], Types.Int, Nowhere);
             return [Give(all)];
         }
         List<Arm> arms = [];
         var cases = CasesOf(asked);
         for (var i = 0; i < cases.Count; i++)
             arms.Add(new Arm([i], [Give(cases[i] is { } one
-                ? Primitive("HashWith", [new IntLiteral(i), Ask(Ability.Hash, one, [new LoadCase(given, i, To.Type(one, Nowhere))], Nowhere)], Types.Int, Nowhere)
+                ? Primitive("HashWith", [new IntLiteral(i), AskPart(Ability.Hash, one, [new LoadCase(given, i, To.Type(one, Nowhere))])], Types.Int, Nowhere)
                 : new IntLiteral(0))]));
         return [Writer.Make(Nowhere, new Switch(given, arms, null))];
     }
@@ -214,7 +220,7 @@ class Answers
         for (var i = 0; i < types.Count; i++)
         {
             pieces.Add(new StringLiteral($"{before}{content.Parts[i].Name} = "));
-            pieces.Add(Ask(Ability.Text, types[i], [new LoadPart(given, i, To.Type(types[i], Nowhere))], Nowhere));
+            pieces.Add(AskPart(Ability.Text, types[i], [new LoadPart(given, i, To.Type(types[i], Nowhere))]));
             before = ", ";
         }
         pieces.Add(new StringLiteral(types.Count == 0 ? $"{before}}}" : " }"));

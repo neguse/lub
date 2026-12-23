@@ -17,13 +17,21 @@ record struct Missing(); // what was wrong before. Nothing more is said about it
 record struct TypeNumber(int Number);
 record struct TypeName(string Name, string Whole);
 record struct NameKey(string Space, string Name, int Variables);
+// How many types stand in the name of a type, itself too, and how deep in each other. Count goes no further than to one too many.
+record struct NameSize(int Count, int Depth);
 
 // All types that have come up while the program is being edited. Two types are the same exactly when they have the same number, and a number
 // always means the same type, so what was made of a piece of source fits for as long as that piece says the same.
 class TypeTable
 {
+    // Types share what stands in them, but a name has all of it written out. A few declarations that each put a type into the next one twice would fill the
+    // memory with names. So there may be this many types in a name, and they stand as deep in each other as in a file.
+    public const int MostInName = 4096;
+    public const int DeepestInName = 200;
+
     List<Structure> structures = [];
     List<bool> opens = [];
+    List<NameSize> sizes = [];
     Dictionary<TypeKey, TypeId> numbers = [];
     // Lists of types as numbers, so that a key needs no list in it.
     Dictionary<RowKey, int> rows = [];
@@ -39,8 +47,8 @@ class TypeTable
     {
         var none = new TypeNumber(-1);
         var table = new TypeTable { Library = new LibraryTypes(none, none, none, none, none) };
-        foreach (var plain in Enum.GetValues<Plain>()) _ = table.Add(plain, false);
-        _ = table.Add(new Missing(), false);
+        foreach (var plain in Enum.GetValues<Plain>()) _ = table.Add(plain);
+        _ = table.Add(new Missing());
         table.Library = new LibraryTypes(
             table.Named(Known.Library, "List", 1), table.Named(Known.Library, "Dictionary", 2), table.Named(Known.Library, "HashSet", 1),
             table.Named(Known.Library, "Queue", 1), table.Named(Known.Library, "Grid", 1));
@@ -69,6 +77,9 @@ class TypeTable
     // Whether a T stands in it.
     public bool IsOpen(TypeId type) => opens[type.Number];
 
+    // Whether its name is too long for a type, which TypeChecks says where one is used. Whoever goes through all that stands in a type asks this first.
+    public bool IsTooLong(TypeId type) => sizes[type.Number].Count > MostInName || sizes[type.Number].Depth > DeepestInName;
+
     // How many there are. Their numbers are those below it.
     public int Count() => structures.Count;
 
@@ -77,29 +88,29 @@ class TypeTable
     public TypeId MakeDeclared(TypeNumber type, List<TypeId> arguments) =>
         arguments.Any(argument => IsUnknown(argument))
             ? Unknown
-            : Find(new TypeKey(Kind.Declared, type.Number, Row(arguments)), new Declared(type, arguments), arguments.Any(argument => IsOpen(argument)));
+            : Find(new TypeKey(Kind.Declared, type.Number, Row(arguments)), new Declared(type, arguments));
 
     public TypeId MakeList(TypeId item) => MakeDeclared(Library.List, [item]);
 
-    public TypeId MakeMaybe(TypeId of) => IsUnknown(of) ? Unknown : Find(new TypeKey(Kind.Maybe, of.Number, 0), new Maybe(of), IsOpen(of));
+    public TypeId MakeMaybe(TypeId of) => IsUnknown(of) ? Unknown : Find(new TypeKey(Kind.Maybe, of.Number, 0), new Maybe(of));
 
     public TypeId MakeTuple(List<TypeId> types, List<string> names)
     {
         if (types.Any(type => IsUnknown(type))) return Unknown;
         var row = 0;
         for (var i = 0; i < types.Count; i++) row = Longer(new RowKey(row, types[i].Number, names[i]));
-        return Find(new TypeKey(Kind.Tuple, row, 0), new Tuple(types, names), types.Any(type => IsOpen(type)));
+        return Find(new TypeKey(Kind.Tuple, row, 0), new Tuple(types, names));
     }
 
     public TypeId MakeCallable(List<TypeId> parameters, TypeId result) =>
         IsUnknown(result) || parameters.Any(type => IsUnknown(type))
             ? Unknown
-            : Find(new TypeKey(Kind.Callable, result.Number, Row(parameters)), new Callable(parameters, result), IsOpen(result) || parameters.Any(type => IsOpen(type)));
+            : Find(new TypeKey(Kind.Callable, result.Number, Row(parameters)), new Callable(parameters, result));
 
     public TypeId MakeVariable(int index, string name, Constraint constraint)
     {
         var constrained = constraint switch { Constraint.None => 0, Constraint.Class => 1, Constraint.Struct => 2 };
-        return Find(new TypeKey(Kind.Variable, index, Longer(new RowKey(0, constrained, name))), new Variable(index, name, constraint), true);
+        return Find(new TypeKey(Kind.Variable, index, Longer(new RowKey(0, constrained, name))), new Variable(index, name, constraint));
     }
 
     static bool IsUnknown(TypeId type) => type == Unknown;
@@ -120,23 +131,43 @@ class TypeTable
         return row;
     }
 
-    TypeId Find(TypeKey key, Structure structure, bool isOpen)
+    TypeId Find(TypeKey key, Structure structure)
     {
         if (numbers.GetOrNull(key) is { } known) return known;
-        var type = Add(structure, isOpen);
+        var type = Add(structure);
         numbers[key] = type;
         return type;
     }
 
-    TypeId Add(Structure structure, bool isOpen)
+    TypeId Add(Structure structure)
     {
+        var isOpen = structure is Variable;
+        var count = 0;
+        var depth = 0;
+        foreach (var part in PartsOf(structure))
+        {
+            isOpen = isOpen || IsOpen(part);
+            count = Math.Min(count + sizes[part.Number].Count, MostInName);
+            depth = Math.Max(depth, sizes[part.Number].Depth);
+        }
         structures.Add(structure);
         opens.Add(isOpen);
+        // A ? is no type of its own.
+        sizes.Add(structure is Maybe x ? sizes[x.Of.Number] : new NameSize(count + 1, depth + 1));
         return new TypeId(structures.Count - 1);
     }
 
-    // The type with these types in the place of its T's.
-    public TypeId Fill(TypeId type, List<TypeId> variables) => !IsOpen(type) ? type : Of(type) switch
+    static List<TypeId> PartsOf(Structure structure) => structure switch
+    {
+        Declared x => x.Arguments,
+        Maybe x => [x.Of],
+        Tuple x => x.Types,
+        Callable x => [.. x.Parameters, x.Result],
+        Plain or Variable or Missing => [],
+    };
+
+    // The type with these types in the place of its T's. One with a name that is too long only gets a longer one.
+    public TypeId Fill(TypeId type, List<TypeId> variables) => !IsOpen(type) || IsTooLong(type) ? type : Of(type) switch
     {
         Declared x => MakeDeclared(x.Type, FillAll(x.Arguments, variables)),
         Maybe x => MakeMaybe(Fill(x.Of, variables)),
@@ -162,7 +193,7 @@ class TypeTable
     public string Whole(TypeId type) => Name(type, Naming.Whole);
     public string Short(TypeId type) => Name(type, Naming.Short);
 
-    string Name(TypeId type, Naming naming) => Of(type) switch
+    string Name(TypeId type, Naming naming) => IsTooLong(type) ? CutName(type, naming) : Of(type) switch
     {
         Plain x => PlainName(x),
         Declared x => $"{DeclaredName(x.Type, naming)}{InBrackets(x.Arguments, naming)}",
@@ -171,6 +202,15 @@ class TypeTable
         Callable x => $"Func{InBrackets([.. x.Parameters, x.Result], naming)}",
         Variable x => x.Name,
         Missing => "?",
+    };
+
+    string CutName(TypeId type, Naming naming) => Of(type) switch
+    {
+        Declared x => x.Arguments.Count == 0 ? DeclaredName(x.Type, naming) : $"{DeclaredName(x.Type, naming)}<...>",
+        Maybe x => $"{CutName(x.Of, naming)}?",
+        Tuple => "(...)",
+        Callable => "Func<...>",
+        Plain or Variable or Missing => Name(type, naming),
     };
 
     string DeclaredName(TypeNumber type, Naming naming) => naming switch

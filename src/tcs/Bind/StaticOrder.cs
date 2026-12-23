@@ -43,9 +43,12 @@ class StaticOrder
         var wrong = AskTypes(asked);
         if (wrong.Count > 0) return wrong.Select(one => one.Error);
         if (asked.Count < now.Count) Wrong = AskTypes(now).Select(one => one.Entry);
-        InOrder = [];
-        var isDone = Lists.Repeat(false, Statics.Count);
-        for (var i = 0; i < Statics.Count; i++) AddTo(isDone, i);
+        // The walk leaves them out and asks again.
+        if (Wrong.Count > 0) return null;
+        // No static reads itself, so each has a number of its own, behind those that it reads.
+        var places = Components.Find(Statics.Select(entry => entry.Reads.Select(read => read.Place)));
+        InOrder = Lists.Repeat(0, Statics.Count);
+        for (var i = 0; i < Statics.Count; i++) InOrder[places[i]] = Statics[i].Number;
         return null;
     }
 
@@ -95,15 +98,6 @@ class StaticOrder
     static DeclaredField? FieldOf(Entry entry) => entry.Source is InitialSource initial ? initial.Field : null;
 
     static Misplaced Reads(Entry entry, DeclaredField field, Entry read, string why) => new Misplaced(entry, new Error(field.Syntax.Name.At, $"{read.Name} {why}"));
-
-    // No static reads itself, so each can wait for the ones that it reads.
-    void AddTo(List<bool> isDone, int place)
-    {
-        if (isDone[place]) return;
-        isDone[place] = true;
-        foreach (var read in Statics[place].Reads) AddTo(isDone, read.Place);
-        InOrder.Add(Statics[place].Number);
-    }
 }
 
 record struct Misplaced(Entry Entry, Error Error);
