@@ -425,8 +425,13 @@ class DeclarationReader
         type.PartNames = d.Parts.Select(part => part.Name);
         AskDefaults(reader.Contents.For, d.Parts, "part");
         type.Content = new ValueContent(parts, false);
-        // How much one holds is wrong here already, and not only where one is used.
-        if (type.Head is { } head) reader.Contents.For.Mentions = Few.With(reader.Contents.For.Mentions, new Mention(head.Self, d.Heading.Name.At));
+        AskSelf(type, d.Heading, reader.Contents.For);
+    }
+
+    // How much one holds is wrong here already, and not only where one is used.
+    static void AskSelf(DeclaredType type, Heading heading, Reading reading)
+    {
+        if (type.Head is { } head) reading.Mentions = Few.With(reading.Mentions, new Mention(head.Self, heading.Name.At));
     }
 
     KnownValue DefaultOf(DeclaredType type, Name name)
@@ -477,6 +482,7 @@ class DeclarationReader
             else cases.Add(one);
         }
         type.Content = new UnionContent(cases);
+        AskSelf(type, d.Heading, reader.Contents.For);
     }
 
     static void ReadEnum(DeclaredType type, EnumDeclaration d, Reading reading)

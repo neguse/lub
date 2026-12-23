@@ -123,6 +123,17 @@ class Contents
         return Table.Of(type) is Plain || IsEnum(type);
     }
 
+    // Whether this case can hold a value of its union again. Such a one is only pointed to.
+    public bool LeadsBack(TypeId one, TypeId whole) => Holds(one, whole, []);
+
+    bool Holds(TypeId type, TypeId other, List<TypeId> seen)
+    {
+        if (type == other) return true;
+        if (!IsNew(type, seen)) return false;
+        if (Table.InMaybe(type) is { } inside) return Holds(inside, other, seen);
+        return (PartsOf(type) ?? CasesOf(type) ?? []).Any(one => Holds(one, other, seen));
+    }
+
     // A union can hold itself, and a wrong record struct too, so whoever goes into a type remembers where it has been. One that holds ever larger
     // types has no end; Growth refuses it.
     static bool IsNew(TypeId type, List<TypeId> seen)
