@@ -659,6 +659,13 @@ static void is_case(Writer *w, const Instruction *it) {
     simple(w, EQUAL_INT_K_OPERATION, into, from, (uint32_t)it->v[2]);
 }
 
+// So many bytes behind the registers. `does` is what they are too many for.
+static uint32_t behind(Writer *w, uint64_t size, const char *does) {
+  if (size > MOST_FRAME)
+    bad(&w->reader, "%s %s", w->routine->name, does);
+  return (uint32_t)size;
+}
+
 static int32_t add_spot(Writer *w, int32_t start, int32_t end) {
   const Spot *last = w->spot_count ? &w->spots[w->spot_count - 1] : NULL;
   if (!last || last->start != start || last->end != end) {
@@ -695,7 +702,8 @@ static uint32_t pass(Writer *w, const Signature *signature,
     const TcsType *type = type_at(w, signature->parameters[i]);
     at = aligned(at, type->align < 4 ? 4 : type->align);
     copy(w, w->out + at, read_type_of(w, list_of(w, it)[i], type), type->size);
-    at += type->size;
+    at =
+        behind(w, (uint64_t)at + type->size, "hands over too much in one call");
   }
   return at;
 }
@@ -728,8 +736,10 @@ static void call_external(Writer *w, const Instruction *it) {
         external->name, it->count);
   uint32_t size;
   uint32_t into = result_into(w, it->v[0], signature->result, &size);
-  // The C function sees where its arguments stand, so the result must not come
-  // there.
+  // It is given an array of where its arguments stand.
+  behind(w, (uint64_t)it->count * sizeof(void *),
+         "hands over too much in one call");
+  // The C function sees those places, so the result must not come there.
   bool is_argument = false;
   for (int32_t i = 0; i < it->count; i++) {
     const TcsType *type = type_at(w, signature->parameters[i]);
@@ -1124,15 +1134,15 @@ static void write_instruction(Writer *w, const Instruction *it,
     const TcsType *type = of_kind(w, v[0], TCS_LIST, "a list");
     use->into = v[0];
     uint32_t size = type->of->size;
-    if ((uint64_t)it->count * size > MOST_FRAME)
-      bad(&w->reader, "%s makes a list with too many items", w->routine->name);
-    begin(w, w->out, (uint32_t)it->count * size);
+    uint32_t whole = behind(w, (uint64_t)it->count * size,
+                            "makes a list with too many items");
+    begin(w, w->out, whole);
     for (int32_t i = 0; i < it->count; i++)
       copy(w, w->out + (uint32_t)i * size,
            read_type_of(w, list_of(w, it)[i], type->of), size);
     simple(w, NEW_LIST_OPERATION, place(w, v[0]), w->out,
            (uint32_t)number_of(w, type))
-        ->size = (uint32_t)it->count * size;
+        ->size = whole;
     break;
   }
   case NEW_FILLED_OP: {
@@ -1148,13 +1158,15 @@ static void write_instruction(Writer *w, const Instruction *it,
   case NEW_STRING_OP: {
     use->into = v[0];
     uint32_t size = sizeof(void *);
-    begin(w, w->out, (uint32_t)it->count * size);
+    uint32_t whole = behind(w, (uint64_t)it->count * size,
+                            "makes a string of too many pieces");
+    begin(w, w->out, whole);
     for (int32_t i = 0; i < it->count; i++)
       copy(w, w->out + (uint32_t)i * size,
            read_plain(w, list_of(w, it)[i], TCS_STRING), size);
     simple(w, NEW_STRING_OPERATION, of_plain(w, v[0], TCS_STRING), w->out,
            (uint32_t)it->count)
-        ->size = (uint32_t)it->count * size;
+        ->size = whole;
     break;
   }
   case NEW_FUNC_OP:

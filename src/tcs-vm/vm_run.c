@@ -98,20 +98,6 @@ static void *new_list(TcsHeap *heap, const TcsType *type, const char *items,
   return list;
 }
 
-static void *new_string(TcsHeap *heap, const char *pieces, uint32_t count) {
-  TcsString *const *from = (TcsString *const *)(const void *)pieces;
-  size_t whole = 0;
-  for (uint32_t i = 0; i < count; i++)
-    whole += (size_t)from[i]->count;
-  TcsString *made = tcs_string_space(heap, whole);
-  char *to = made->bytes;
-  for (uint32_t i = 0; i < count; i++) {
-    memcpy(to, from[i]->bytes, (size_t)from[i]->count);
-    to += from[i]->count;
-  }
-  return made;
-}
-
 static void call_lambda(TcsHeap *heap, TcsFunc *func, void *into,
                         void *const *arguments);
 
@@ -632,7 +618,7 @@ next:
   }
   CASE(NEW_STRING) {
     SAVE;
-    A(void *) = new_string(heap, frame + pc->b, pc->c);
+    A(TcsString *) = tcs_join(heap, 0, &B(TcsString *), (int32_t)pc->c);
     NEXT;
   }
   CASE(NEW_FUNC) {

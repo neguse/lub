@@ -9,7 +9,7 @@ cd "$(dirname "$0")/../../.."
 $compile -o "$out/damage" tests/tcs/vm/damage.c "$out"/objects/*.o -lm || exit 1
 
 failed=0
-wrong() { "$out/damage" "$1.module"; }
+wrong() { "$out/damage" "$1.patches"; }
 cases wrong wrong || failed=1
 
 mkdir -p "$out/damaged"

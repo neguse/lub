@@ -574,6 +574,9 @@ typedef struct Layout {
   Types *types;
   const int32_t *numbers; // of those that are laid out. The others stand
   int32_t count;
+  int32_t method_count; // of the interfaces, with these. The types may be those
+                        // of another program too, which must not see it before
+                        // the Patch is good
 } Layout;
 
 static const TcsType *kept(const Layout *l, const char *in,
@@ -590,7 +593,7 @@ static const char *name_of(const Layout *l, const char *name) {
   return memcpy(take_room(l->reader, size, 1), name, size);
 }
 
-static void begin_type(const Layout *l, int32_t number) {
+static void begin_type(Layout *l, int32_t number) {
   const Shape *shape = l->program->shapes[number];
   TcsType *all = l->types->all, *type = &all[number];
   *type = (TcsType){.name = name_of(l, shape->name), .kind = shape->kind};
@@ -641,10 +644,10 @@ static void begin_type(const Layout *l, int32_t number) {
     set_plain(type, (int32_t)shape->kind);
   }
   if (shape->kind == TCS_INTERFACE) {
-    l->types->first_method[number] = l->types->method_count;
-    if (shape->method_count > MOST_METHODS - l->types->method_count)
+    l->types->first_method[number] = l->method_count;
+    if (shape->method_count > MOST_METHODS - l->method_count)
       bad(l->reader, "the program has too many methods of interfaces");
-    l->types->method_count += shape->method_count;
+    l->method_count += shape->method_count;
   }
 }
 
@@ -766,9 +769,10 @@ static void find_data(const Layout *l) {
   }
 }
 
-// An interface names the classes that have it. Nothing may go wrong behind
-// this: the types may be those of another program too.
-static void set_classes(const Layout *l) {
+// Makes the types those of this program too: what they have for all programs
+// together is only set here. Nothing may go wrong behind this. An interface
+// names the classes that have it.
+static void end_types(const Layout *l) {
   int32_t count = l->program->base.type_count;
   TcsType *all = l->types->all;
   int32_t *more = take_room(l->reader, (size_t)count, sizeof(int32_t));
@@ -802,6 +806,7 @@ static void set_classes(const Layout *l) {
           (TcsMember){.name = class->name, .type = class};
     }
   }
+  l->types->method_count = l->method_count;
 }
 
 static Types *new_types(Maker *m, int32_t count) {
@@ -848,6 +853,7 @@ static Layout lay_out(Maker *m) {
       numbers[l.count] = l.count;
   }
   l.numbers = numbers;
+  l.method_count = l.types->method_count;
   program->base.types = l.types->all;
   reader->arena = &l.types->arena;
   for (int32_t i = 0; i < l.count; i++)
@@ -1141,6 +1147,7 @@ static void read_externals(Maker *m) {
     external->name = read_string(reader, NULL);
     external->is_runtime = read_bool(reader);
     external->signature = read_signature(m);
+    has_signature(m, &external->signature);
     program->externals[number] = external;
     if (is_same)
       program->called[number] =
@@ -1308,7 +1315,7 @@ static void read_patch(Maker *m, const uint8_t *bytes, size_t size,
   if (m->has_other_tables)
     check_tables(m);
   if (layout.count > 0)
-    set_classes(&layout);
+    end_types(&layout);
 }
 
 static void release_types(Types *types) {
