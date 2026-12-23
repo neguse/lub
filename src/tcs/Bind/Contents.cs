@@ -77,17 +77,23 @@ class Contents
         _ => null,
     };
 
-    // The parts of a record struct or the cases of a union, as the declaration has them.
-    public List<TypeId> HeldBy(TypeNumber type)
+    // What stands in the values of one, without what stands in those in turn. Of an object there is only what points to it, also behind a ?.
+    public List<Inner> HeldBy(TypeId type) => Table.Of(type) switch
     {
-        if (HeadOf(type) is not { } head || head.Kind != TypeKind.Value && head.Kind != TypeKind.Union) return [];
-        return ContentOf(type) switch
-        {
-            ValueContent x => x.Parts.Select(part => part.Type),
-            UnionContent x => x.Cases,
-            ClassContent or EnumContent or InterfaceContent or null => [],
-        };
-    }
+        Maybe x => IsObject(x.Of) ? [] : [new Inner(x.Of, true)],
+        Tuple x => x.Types.Select(part => new Inner(part, true)),
+        Declared x => KindOf(type) is { } kind && (kind == TypeKind.Value || kind == TypeKind.Union) ? HeldByDeclared(x) : [],
+        Plain or Callable or Variable or Missing => [],
+    };
+
+    List<Inner> HeldByDeclared(Declared type) => ContentOf(type.Type) switch
+    {
+        ValueContent x => x.Parts.Select(part => Held(type, part.Type)),
+        UnionContent x => x.Cases.Select(one => Held(type, one)),
+        ClassContent or EnumContent or InterfaceContent or null => [],
+    };
+
+    Inner Held(Declared by, TypeId written) => new Inner(Table.Fill(written, by.Arguments), !Table.IsOpen(written));
 
     // The types that the language treats in a way of its own.
     public ContainerKind ContainerOf(TypeId type)
@@ -125,27 +131,27 @@ class Contents
     };
 
     // Whether it is made of values alone, with no object and no list in it that could change.
-    public bool IsOnlyValues(TypeId type) =>
-        AllIn(type).All(one => Table.Of(one) is Plain or Maybe or Tuple || KindOf(one) is { } kind && (kind == TypeKind.Enum || kind == TypeKind.Value || kind == TypeKind.Union));
+    public bool IsOnlyValues(TypeId type) => AllIn(type).All(one => Table.Of(one) switch
+    {
+        Plain or Tuple => true,
+        Maybe x => !IsObject(x.Of) || Table.Of(x.Of) is Plain,
+        Declared => KindOf(one) is { } kind && (kind == TypeKind.Enum || kind == TypeKind.Value || kind == TypeKind.Union),
+        Callable or Variable or Missing => false,
+    });
 
-    // The types that stand in the values of one, as they are written, and itself first. When there are more than there may be, that is wrong with the type,
-    // and the rest is not asked for: one that holds ever larger types has no end.
+    // The types that stand in the values of one, as they are written, and itself first. When there are more than there may be, TypeChecks says that of the
+    // type, and the rest is not asked for: one that holds ever larger types has no end.
     List<TypeId> AllIn(TypeId type)
     {
-        List<TypeId> all = [];
-        HashSet<TypeId> seen = [];
-        List<TypeId> ahead = [type]; // the next one last
-        while (ahead.Count > 0 && all.Count <= Bulk.Most)
-        {
-            var next = ahead[ahead.Count - 1];
-            ahead.RemoveAt(ahead.Count - 1);
-            if (seen.Contains(next)) continue;
-            seen.Add(next);
-            all.Add(next);
-            if (Table.InMaybe(next) is { } inside) ahead.Add(inside);
-            var held = PartsOf(next) ?? CasesOf(next) ?? [];
-            for (var i = held.Count - 1; i >= 0; i--) ahead.Add(held[i]);
-        }
+        List<TypeId> all = [type];
+        HashSet<TypeId> seen = [type];
+        for (var i = 0; i < all.Count && all.Count <= Bulk.Most; i++)
+            foreach (var held in HeldBy(all[i]))
+            {
+                if (seen.Contains(held.Type)) continue;
+                seen.Add(held.Type);
+                all.Add(held.Type);
+            }
         return all;
     }
 
@@ -183,7 +189,8 @@ class Contents
         Callable => "a Func can not be compared",
         Variable x => $"{x.Name} can be a type that can not be compared",
         Declared => ContainerOf(type) != ContainerKind.None ? $"{Table.A(type)} can not be compared" : null,
-        Plain or Maybe or Missing => null,
+        Maybe x => IsObject(x.Of) ? NoKey(x.Of) : null, // nobody else asks for that object, see HeldBy
+        Plain or Missing => null,
     };
 
     string? NoOrder(TypeId type) =>
@@ -194,3 +201,7 @@ class Contents
 }
 
 enum ContainerKind { None, List, Dictionary, HashSet, Queue, Grid }
+
+// IsAsked: whether somebody asks for it as well, so that what is wrong with it is said there: a declaration names it with no T in it, or it stands in a
+// tuple or before a ?, which Walk goes into.
+record struct Inner(TypeId Type, bool IsAsked);

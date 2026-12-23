@@ -104,6 +104,34 @@ static class Uses
     static bool Has(List<Large> all, Large one) => all.Contains(one); //! a List<int> can not be compared
     static bool Can(Fine a, Fine b, List<Fine> all) => a == b || all.Contains(a);
 }
+//---- the same behind more than a thousand objects that may be null
+class Left<A, B, C, D, E, F> { }
+class Right<A, B, C, D, E, F> { }
+record struct Hands<A, B, C, D, E, F>(Left<A, B, C, D, E, F>? One, Right<A, B, C, D, E, F>? Other);
+union Turned<A, B, C, D, E, F>(Hands<A, B, C, D, E, F>, Turned<B, A, C, D, E, F>, Turned<B, C, D, E, F, A>);
+record struct Large(Turned<byte, int, long, float, double, bool> A, List<int> B);
+record struct Fine(Turned<byte, int, long, float, double, bool> A, string? B);
+static class Uses
+{
+    static bool Same<T>(T one, Large a, Large b) => a == b; //! a List<int> can not be compared
+    static bool Can<T>(T one, Fine a, Fine b) => a == b;
+}
+//---- an object that may be null, in a value
+class Bat { }
+record struct Row(int A, List<int>? B);
+record struct Deep(int A, Row? B);
+record struct Flight(Bat? Of);
+record struct Name(int A, string? B, int? C);
+static class Uses
+{
+    static bool Same(Deep a, Deep b) => a == b; //! a List<int> can not be compared
+    static bool Has(List<Deep> all, Deep one) => all.Contains(one); //! a List<int> can not be compared
+    static bool Can(Flight a, Flight b, List<Name?> all, Name one) => a == b || all.Contains(one);
+    static readonly Flight One = new Flight(null);
+    static readonly Flight Other = One; //! made of values
+    static readonly Name Good = new Name(1, null, null);
+    static readonly Name Better = Good;
+}
 //---- questions in an initial value
 union Some(int, string);
 enum Size { Small, Big }

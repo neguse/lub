@@ -84,7 +84,7 @@ class TypeChecks
         var isUnion = check.IsUnion;
         var held = check.Held;
         check.IsUnion = contents.KindOf(check.Type) == TypeKind.Union;
-        check.Held = HeldBy(contents, check.Type);
+        check.Held = contents.Table.IsTooLong(check.Type) ? [] : contents.HeldBy(check.Type);
         return check.IsUnion != isUnion || !Alike.All(check.Held, held, (one, other) => one == other);
     }
 
@@ -112,14 +112,6 @@ class TypeChecks
         }
         return null;
     }
-
-    static List<Inner> HeldBy(Contents contents, TypeId type) => contents.Table.IsTooLong(type) ? [] : contents.Table.Of(type) switch
-    {
-        Maybe x => contents.IsObject(x.Of) ? [] : [new Inner(x.Of, true)],
-        Tuple x => x.Types.Select(part => new Inner(part, true)),
-        Declared x => contents.HeldBy(x.Type).Select(written => new Inner(contents.Table.Fill(written, x.Arguments), !contents.Table.IsOpen(written))),
-        Plain or Callable or Variable or Missing => [],
-    };
 
     // ---- How much they hold
 
@@ -248,7 +240,3 @@ class TypeCheck
     public int Turn = 0; // the last Find that has come to it
     public int Number = 0; // its place among those that this has to find, or -1
 }
-
-// IsAsked: whether somebody asks for it as well, so that what is wrong with it is said there: a declaration names it with no T in it, or it stands in a
-// tuple or before a ?, which Walk goes into.
-record struct Inner(TypeId Type, bool IsAsked);
