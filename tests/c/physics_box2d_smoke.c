@@ -1481,6 +1481,11 @@ static void test_two_worlds(void) {
   LubPhysicsCounters c;
   OK(lub_phys2d_counters(ctx, anew, &c));
   CHECK(c.bodies == 0);
+  LubStepInfo last;
+  OK(lub_phys2d_step_info(ctx, b, &last));
+  CHECK(last.steps == 1);
+  OK(lub_phys2d_step_info(ctx, anew, &last)); // without a Step yet
+  CHECK(last.steps == 0 && last.body_events == 0);
   end_frame();
 }
 
@@ -1513,8 +1518,13 @@ static void test_time(void) {
   // Ten parts of 1/60 are one step, though their sum is a little less.
   o = world_options(0);
   world = declare_world("parts", &o);
-  for (int i = 1; i <= 10; ++i)
-    CHECK(step(world, DT / 10).steps == (i == 10));
+  for (int i = 1; i <= 10; ++i) {
+    info = step(world, DT / 10);
+    CHECK(info.steps == (i == 10));
+  }
+  CHECK(info.alpha == 0);
+  OK(lub_phys2d_world_info(ctx, world, &w));
+  CHECK(w.accumulator == 0);
   end_frame();
 }
 
@@ -2444,8 +2454,27 @@ static void test_mistakes(void) {
   jo.kind.of.revolute_joint2d.has_spring = true;
   jo.kind.of.revolute_joint2d.spring.hertz = -1;
   REFUSED(joint_and_find(ctx, world, S("j"), &jo, &joint), "Hertz");
+  jo.kind.of.revolute_joint2d.has_spring = false;
+  jo.kind.of.revolute_joint2d.has_limit = true;
+  jo.kind.of.revolute_joint2d.limit = (LubJointLimit){0, 4};
+  REFUSED(joint_and_find(ctx, world, S("j"), &jo, &joint), "-pi to pi");
+  jo.kind.of.revolute_joint2d.has_limit = false;
+  jo.kind.of.revolute_joint2d.target_angle = -4;
+  REFUSED(joint_and_find(ctx, world, S("j"), &jo, &joint), "TargetAngle");
+  jo = joint_options(a, b, distance_joint(1));
+  jo.kind.of.distance_joint2d.has_limit = true;
+  jo.kind.of.distance_joint2d.limit = (LubJointLimit){-1, 1};
+  REFUSED(joint_and_find(ctx, world, S("j"), &jo, &joint), "0 or more");
+
+  // Between Step and the next declaration of the body, what is put on it would
+  // go without a word.
   step(world, 0);
+  co = chain_options();
+  REFUSED(shape_and_find(ctx, a, S("skin"), &good, &so, &shape), "Begin");
+  REFUSED(chain_and_find(ctx, a, S("c"), square, 4, &co, &chain), "Begin");
   OK(lub_phys2d_begin(ctx, world, true));
+  REFUSED(shape_and_find(ctx, a, S("skin"), &good, &so, &shape), "body 'a'");
+  REFUSED(chain_and_find(ctx, a, S("c"), square, 4, &co, &chain), "body 'a'");
   moving_body(world, "a", 0, 0);
   jo = joint_options(a, b, distance_joint(2));
   REFUSED(joint_and_find(ctx, world, S("j"), &jo, &joint), "declare body 'b'");

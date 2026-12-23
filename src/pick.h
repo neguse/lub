@@ -32,7 +32,8 @@ void pick_frame_begin(struct App *app);
 
 // Call at every begin_pass.
 // target is -1 = main_tex, 0 / 1 = XR eye, -2 = anything else (not recorded)
-void pick_begin_pass(struct App *app, int target);
+void pick_begin_pass(struct App *app, int target, SglLoadAction load,
+                     float clear_depth);
 
 // Records a draw (does nothing in frames that are not recorded).
 // The following pick_record_uniform calls are the uniform blocks of this draw

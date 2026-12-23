@@ -311,7 +311,7 @@ sealed class DotNet
                 arguments.Add($"{Items(text, (ListUse)parameter.Type, name)}, {name}.Count");
                 break;
             case Way.Generic:
-                text.Line($"if (RuntimeHelpers.IsReferenceOrContainsReferences<{function.TypeParameter}>()) throw new Exception(\"{function.Where}: a value in {name} can hold more than numbers\");");
+                text.Line($"if (!LubNumbers<{function.TypeParameter}>.Are) throw new Exception(\"{function.Where}: {name} must hold numbers, or record structs of numbers alone\");");
                 types.Add($"void* {local}, int {local}_count, int {local}_size");
                 arguments.Add($"call.PinAny({name}), {name}.Count, Unsafe.SizeOf<{function.TypeParameter}>()");
                 break;

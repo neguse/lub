@@ -3532,9 +3532,8 @@ static void vkb_dispatch(Process *proc, const ComputeDispatchDesc *d) {
                             (uint32_t)set_index, 1, &set, 0, NULL);
   }
 
-  vkCmdDispatch(cmd, (uint32_t)(d->groups_x > 0 ? d->groups_x : 1),
-                (uint32_t)(d->groups_y > 0 ? d->groups_y : 1),
-                (uint32_t)(d->groups_z > 0 ? d->groups_z : 1));
+  vkCmdDispatch(cmd, (uint32_t)d->groups_x, (uint32_t)d->groups_y,
+                (uint32_t)d->groups_z);
 
   // Order the storage writes against subsequent reads and park written
   // textures back in their resting sampled state.

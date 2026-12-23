@@ -1,6 +1,7 @@
 // Check of Renderer3d.Viewport: the internal image (ldr) has the size of the region, and the camera aspect ratio is the ratio of the region.
 // Checks via ldr readback that a cube placed inside the region appears at the px given by Camera3d.Project with the width and height of the region.
 // Where it appears on the screen is checked by TestRenderer3dViewportDraw (golden).
+// A region of 1 x 1 px, with every effect on, is drawn too.
 using Lub;
 using Lubx;
 
@@ -10,6 +11,7 @@ class TestRenderer3dViewport : IGame
     const int VH = 24;
     int frame = 0;
     Renderer3d ren = new Renderer3d { Key = "r3d_viewport" };
+    Renderer3d smallest = new Renderer3d { Key = "r3d_smallest", Viewport = new Rect(0, 0, 1, 1) };
     Mesh3d cube = new Mesh3d { Key = "r3d_viewport_cube" };
 
     public void Init()
@@ -40,6 +42,9 @@ class TestRenderer3dViewport : IGame
         ren.Begin(new Camera { Eye = new Vec3(0, 0, -5), Target = new Vec3(0, 0, 0) });
         ren.Draw(cube, Mat4.Translate(at));
         ren.End();
+        smallest.Begin(new Camera { Eye = new Vec3(0, 0, -5), Target = new Vec3(0, 0, 0) });
+        smallest.Draw(cube, Mat4.Identity);
+        smallest.End();
         var ldrOrNull = Gfx.KeepTexture("r3d_viewport/ldr", 1);
         Check.That(ldrOrNull != null, "r3d_viewport/ldr was not declared");
         if (ldrOrNull is not { } ldr)

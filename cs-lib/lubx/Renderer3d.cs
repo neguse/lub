@@ -187,12 +187,15 @@ class Renderer3d
         TextureRef? ao = null;
         if (Ssao.Enabled)
         {
-            var image = Image("ao", w / 2, h / 2, GfxPixelFormat.R8);
+            // Half the size, also of an area that is 1 pixel wide
+            var aoW = Math.Max(1, w / 2);
+            var aoH = Math.Max(1, h / 2);
+            var image = Image("ao", aoW, aoH, GfxPixelFormat.R8);
             SsaoFill.Draw(image,
                 [
                     new Binding("depth_tex", depth),
                     new Binding("pp", fromDepth),
-                    new Binding("ao_p", new Vec4(Ssao.Radius, Ssao.Strength, 1f / (w / 2), 1f / (h / 2))),
+                    new Binding("ao_p", new Vec4(Ssao.Radius, Ssao.Strength, 1f / aoW, 1f / aoH)),
                 ]);
             ao = image;
         }

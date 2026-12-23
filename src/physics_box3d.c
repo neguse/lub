@@ -258,8 +258,10 @@ static bool has_length(LubVec3 v) {
 }
 
 static const char *world_mistake(const LubWorldOptions3d *o) {
-  if (!finite3(o->gravity) || !finite1(o->hit_event_threshold))
-    return "Gravity and HitEventThreshold must be finite";
+  if (!finite3(o->gravity))
+    return "Gravity must be finite";
+  if (!zero_or_more(o->hit_event_threshold))
+    return "HitEventThreshold must be at least 0";
   if (!more_than_zero(o->fixed_dt))
     return "FixedDt must be more than 0";
   if (o->substeps < 1 || o->max_steps < 1)
@@ -361,8 +363,12 @@ static const char *shape_mistake(const Phys3dBody *b, const LubShape3d *form,
                ? NULL
                : "the Sides of a cone must be from 4 to 32";
   }
-  case LUB_SHAPE3D_HULL_SHAPE3D:
-    return NULL;
+  case LUB_SHAPE3D_HULL_SHAPE3D: {
+    int32_t most = form->of.hull_shape3d.max_vertices;
+    return most >= 4 && most <= B3_MAX_HULL_VERTICES
+               ? NULL
+               : "the MaxVertices of a hull must be from 4 to 128";
+  }
   case LUB_SHAPE3D_MESH_SHAPE3D: {
     const LubMeshShape3d *s = &form->of.mesh_shape3d;
     return finite3(s->scale) && finite1(s->weld_tolerance)
@@ -400,6 +406,13 @@ static const char *limit_mistake(bool has, LubJointLimit l) {
              : "the Lower of a limit must not be more than the Upper";
 }
 
+// Box3D knows no turns, so an angle outside of these is never reached.
+static const char *angle_limit_mistake(bool has, LubJointLimit l) {
+  return !has || (l.lower >= -B3_PI && l.upper <= B3_PI)
+             ? limit_mistake(has, l)
+             : "the Limit of an angle must be from -pi to pi";
+}
+
 static const char *motor_mistake(bool has, LubJointMotor m) {
   return !has || (finite1(m.speed) && zero_or_more(m.max_strength))
              ? NULL
@@ -423,6 +436,8 @@ static const char *kind_mistake(const LubJointKind3d *kind) {
     const LubDistanceJoint3d *k = &kind->of.distance_joint3d;
     if (!more_than_zero(k->length))
       return "Length must be more than 0";
+    if (k->has_limit && !zero_or_more(k->limit.lower))
+      return "the Lower of a distance must be at least 0";
     return drive_mistake(k->has_spring, k->spring, k->has_limit, k->limit,
                          k->has_motor, k->motor);
   }
@@ -463,8 +478,9 @@ static const char *kind_mistake(const LubJointKind3d *kind) {
       return no_axis;
     if (!(fabsf(k->target_angle) <= B3_PI))
       return "TargetAngle must be from -pi to pi";
-    return drive_mistake(k->has_spring, k->spring, k->has_limit, k->limit,
-                         k->has_motor, k->motor);
+    return either(angle_limit_mistake(k->has_limit, k->limit),
+                  drive_mistake(k->has_spring, k->spring, k->has_limit,
+                                k->limit, k->has_motor, k->motor));
   }
   case LUB_JOINT_KIND3D_SPHERICAL_JOINT3D: {
     const LubSphericalJoint3d *k = &kind->of.spherical_joint3d;
@@ -478,7 +494,7 @@ static const char *kind_mistake(const LubJointKind3d *kind) {
         !(k->cone_limit >= 0.0f && k->cone_limit <= 0.5f * B3_PI))
       return "ConeLimit must be from 0 to pi / 2";
     return either(spring_mistake(k->has_spring, k->spring),
-                  limit_mistake(k->has_twist_limit, k->twist_limit));
+                  angle_limit_mistake(k->has_twist_limit, k->twist_limit));
   }
   case LUB_JOINT_KIND3D_WELD_JOINT3D: {
     const LubWeldJoint3d *k = &kind->of.weld_joint3d;
@@ -705,6 +721,7 @@ static void unmake_world(Phys3dWorld *w) {
   w->accumulator = 0.0;
   w->begun = false;
   w->begin_missed = false;
+  w->last = (LubStepInfo){0};
 }
 
 // Only the entry and its lists.
@@ -779,6 +796,16 @@ static Phys3dWorld *check_begun(App *app, LubWorldRef3d ref, const char *fn) {
     return w;
   lub_api_fail(app, "%s: call Phys3d.Begin(world) first", fn);
   return NULL;
+}
+
+// What is put on a body stays only with it, and without a new declaration the
+// body goes in the next Step.
+static bool check_declared(App *app, const Phys3dBody *b, const char *fn) {
+  if (b->world->begun && b->entry.seen == b->world->generation)
+    return true;
+  lub_api_fail(app, "%s: declare body '%s' first, after Phys3d.Begin(world)",
+               fn, b->entry.key);
+  return false;
 }
 
 static bool check_key(App *app, LubStr key, char out[PHYS_KEY_MAX],
@@ -1372,7 +1399,7 @@ LubStatus lub_phys3d_shape(LubContext *ctx, LubBodyRef3d body, LubStr key,
   const char *fn = "phys3d.shape";
   char name[PHYS_KEY_MAX];
   Phys3dBody *b = check_body(app, body, fn);
-  if (!b || !check_key(app, key, name, fn))
+  if (!b || !check_declared(app, b, fn) || !check_key(app, key, name, fn))
     return LUB_ERROR;
   const char *wrong = shape_mistake(b, form, options);
   if (wrong)
@@ -1760,12 +1787,7 @@ static Phys3dBody *joint_body(App *app, const char *fn, const char *what,
     lub_api_fail(app, "%s: body '%s' is of another world", fn, b->entry.key);
     return NULL;
   }
-  if (b->entry.seen != w->generation) {
-    lub_api_fail(app, "%s: declare body '%s' before the joint", fn,
-                 b->entry.key);
-    return NULL;
-  }
-  return b;
+  return check_declared(app, b, fn) ? b : NULL;
 }
 
 LubStatus lub_phys3d_joint(LubContext *ctx, LubWorldRef3d world, LubStr key,
@@ -2177,7 +2199,8 @@ static void step_world(Phys3dWorld *w, float dt, StepFunctions *functions) {
   int32_t steps = 0;
   while (w->accumulator >= enough && steps < w->max_steps) {
     fixed_step(w, functions, steps == 0);
-    w->accumulator -= (double)w->fixed_dt;
+    // The step can come up to that much too early.
+    w->accumulator = SDL_max(w->accumulator - (double)w->fixed_dt, 0.0);
     steps++;
   }
   bool dropped = w->accumulator >= enough;

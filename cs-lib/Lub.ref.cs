@@ -352,7 +352,7 @@ class PassOptions
     /// depth の描き先。
     /// null なら depth は無い。`Gfx.MainTex` と XR の眼は、いつも自分の depth を持つ。
     public TextureRef? DepthTarget = null;
-    /// 塗る深度。
+    /// 塗る深度 (0 から 1)。
     public float ClearDepth = 1;
     /// Load は、color と depth の全部の前の内容を保つ。
     /// 同じ frame の前の pass が同じ target に描いていることが前提で、frame の最初の pass で使うと内容は決まっていない。
@@ -443,8 +443,10 @@ static partial class Gfx
     public static partial ShaderRef UseComputeShader(string key, string source);
 
     /// shader が読む buffer を宣言する。
-    /// T は数だけでできた型 (`float`、`int`、`Vec3`、自分の `record struct`) で、そのまま詰めて渡し、shader は同じ並びの struct の `StructuredBuffer` で読む。
-    /// shader の struct は `float2` を 8 の倍数、`float3` と `float4` を 16 の倍数の byte から置くので、間の空く所には T に数の部品を足す。
+    /// T は数だけでできた型 (`float`、`int`、`Vec4`、自分の `record struct`) で、`bool`、tuple、`T?`、union を含むものは使えない。
+    /// data の中身をそのまま詰めて渡し、shader は同じ並びの struct の `StructuredBuffer` で読む。
+    /// shader の struct は `float2` を 8 の倍数、`float3` と `float4` を 16 の倍数の byte から置き、全体の大きさもその中の一番大きい倍数に揃えるので、間や終わりの空く所には、T と struct の両方に数の部品を足す。
+    /// 空く所の残る struct と、`StructuredBuffer<float3>` は、`UseShader` と `UseComputeShader` で error になる。
     /// 頂点もこれで渡す。
     /// frame ごとに変わるデータは `FrameData` で渡す。
     public static partial BufferRef UseBuffer<T>(string key, List<T> data, int version) where T : struct;
@@ -486,7 +488,7 @@ static partial class Gfx
     public static partial TextureRef? KeepTexture(string key, int version);
 
     /// 描く。
-    /// count は頂点の数で、bindings に `indices` があれば index の数。
+    /// count は頂点の数で、bindings に `indices` があれば index の数。0 なら描かない。
     /// 同じものを instances 個描き、shader は `SV_InstanceID` で見分ける。
     /// instances が 0 以下なら描かない。
     /// 値はこの呼び出しの時点のものが使われる。
@@ -494,6 +496,7 @@ static partial class Gfx
         int instances = 1);
 
     /// compute shader を x × y × z 組動かす。
+    /// どれも 0 から 65535 で、0 があれば動かさない。
     /// pass の外で呼ぶ。
     public static partial void Dispatch(ShaderRef shader, int x, int y, int z, List<Binding> bindings);
 
@@ -1046,7 +1049,8 @@ record struct SoundRef(int Id);
 record struct DecodedAudio(Bytes Samples, int Channels, int Rate);
 
 /// 音の様子。
-/// Device は音を出す device があるか、Rate は device の sample rate、Voices は鳴っている数、Sounds は宣言した音の数。
+/// Device は音を出す device があるか、Rate は混ぜる sample rate、Voices は鳴っている数、Sounds は宣言した音の数。
+/// headless で動くか、device を開けなければ、Device は false。
 record struct AudioInfo(bool Device, int Rate, int Voices, int Sounds);
 
 /// 音の sample を受ける引数。
@@ -1365,7 +1369,7 @@ class WorldOptions2d
     public bool Sleep = true;
     /// 速い body が薄い static の shape をすり抜けないようにする。
     public bool Continuous = true;
-    /// Hit の event を出す、ぶつかる速さ (m/s)。
+    /// Hit の event を出す、ぶつかる速さ (m/s、0 以上)。
     public float HitEventThreshold = 1;
 }
 
@@ -1455,7 +1459,7 @@ class ChainOptions2d
 }
 
 /// 2 つの取り付け位置の間の長さを決める。
-/// Spring は Length に寄せるばね、Limit は長さの範囲、Motor は伸び縮みの速さ。
+/// Spring は Length に寄せるばね、Limit は長さの範囲 (0 以上)、Motor は伸び縮みの速さ。
 /// どれも無ければ、Length のままの棒になる。
 class DistanceJoint2d
 {
@@ -1499,7 +1503,7 @@ class PrismaticJoint2d
 
 /// 取り付け位置のまわりに回る。
 /// 角度は RestAngle からのラジアン。
-/// Spring は TargetAngle へ寄せるばね、Limit は回れる範囲。
+/// Spring は TargetAngle へ寄せるばね、Limit は回れる範囲。どの角度も -π から π。
 class RevoluteJoint2d
 {
     public JointSpring? Spring = null;
@@ -1665,10 +1669,10 @@ static partial class Phys2d
     /// body を宣言する。
     public static partial BodyRef2d Body(WorldRef2d world, string key, BodyOptions2d options);
 
-    /// body に shape を付ける。
+    /// body に shape を付ける。毎 frame、body の後に宣言する。
     public static partial void Shape(BodyRef2d body, string key, Shape2d form, ShapeOptions options);
 
-    /// body に、点をつないだ片面の線を付ける。
+    /// body に、点をつないだ片面の線を付ける。毎 frame、body の後に宣言する。
     /// 点は 4 つ以上で、進む向きの右側が表になる。
     public static partial void Chain(BodyRef2d body, string key, List<Vec2> points, ChainOptions2d options);
 
@@ -1894,7 +1898,7 @@ class WorldOptions3d
     public bool Sleep = true;
     /// 速い body が薄い static の shape をすり抜けないようにする。
     public bool Continuous = true;
-    /// Hit の event を出す、ぶつかる速さ (m/s)。
+    /// Hit の event を出す、ぶつかる速さ (m/s、0 以上)。
     public float HitEventThreshold = 1;
 }
 
@@ -2035,7 +2039,7 @@ union Shape3d(SphereShape3d, BoxShape3d, CapsuleShape3d, CylinderShape3d, ConeSh
     HeightFieldShape3d, CompoundShape3d);
 
 /// 2 つの取り付け位置の間の長さを決める。
-/// Spring は Length に寄せるばね、Limit は長さの範囲、Motor は伸び縮みの速さ。
+/// Spring は Length に寄せるばね、Limit は長さの範囲 (0 以上)、Motor は伸び縮みの速さ。
 /// どれも無ければ、Length のままの棒になる。
 class DistanceJoint3d
 {
@@ -2088,7 +2092,7 @@ class PrismaticJoint3d
 
 /// Axis のまわりに回る。
 /// 角度は RestRotation からのラジアン。
-/// Spring は TargetAngle へ寄せるばね、Limit は回れる範囲。
+/// Spring は TargetAngle へ寄せるばね、Limit は回れる範囲。どの角度も -π から π。
 class RevoluteJoint3d
 {
     /// A から見た向き。
@@ -2111,7 +2115,7 @@ class SphericalJoint3d
     /// 軸が傾ける角度の上限 (ラジアン)。
     /// null なら、いくらでも傾く。
     public float? ConeLimit = null;
-    /// 軸のまわりにねじれる範囲 (ラジアン)。
+    /// 軸のまわりにねじれる範囲 (ラジアン、-π から π)。
     public JointLimit? TwistLimit = null;
     /// 保つ回る速さ。A から見た軸での値。
     public Vec3 MotorVelocity = new Vec3(0, 0, 0);
@@ -2285,7 +2289,7 @@ static partial class Phys3d
     /// body を宣言する。
     public static partial BodyRef3d Body(WorldRef3d world, string key, BodyOptions3d options);
 
-    /// body に shape を付ける。
+    /// body に shape を付ける。毎 frame、body の後に宣言する。
     public static partial void Shape(BodyRef3d body, string key, Shape3d form, ShapeOptions options);
 
     /// 2 つの body をつなぐ。

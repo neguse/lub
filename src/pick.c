@@ -55,7 +55,8 @@ typedef struct PickState {
   bool recording;
   int pass_target;
   int draw_count;
-  PickDraw *draws;
+  float clear_depth;
+  PickDraw *draws; // those since the target was cleared
   int n_draws, cap_draws;
   // Replay destination
   BackendImage color, depth;
@@ -160,12 +161,21 @@ void pick_frame_begin(App *app) {
   p->recording = true;
   p->draw_count = 0;
   p->pass_target = -2;
+  p->clear_depth = 1.0f;
   free_draws(p);
 }
 
-void pick_begin_pass(App *app, int target) {
-  if (app->pick)
-    app->pick->pass_target = target;
+void pick_begin_pass(App *app, int target, SglLoadAction load,
+                     float clear_depth) {
+  PickState *p = app->pick;
+  if (!p)
+    return;
+  p->pass_target = target;
+  if (p->recording && target == p->target && load == SGL_LOAD_CLEAR) {
+    // Nothing of the draws before is left to see
+    free_draws(p);
+    p->clear_depth = clear_depth;
+  }
 }
 
 void pick_record_draw(App *app, ResEntry *sh, const BindingsDesc *bind,
@@ -384,7 +394,7 @@ static ReplayResult replay(App *app, PickState *p) {
   SglPixelFormat fmt = SGL_PF_RGBA8;
   const float clear[1][4] = {{0, 0, 0, 0}};
   pass_state_begin_ex(&app->pass, 1, &p->color, &fmt, w, h, clear, p->depth,
-                      SGL_PF_DEPTH24_STENCIL8, 1.0f, SGL_LOAD_CLEAR);
+                      SGL_PF_DEPTH24_STENCIL8, p->clear_depth, SGL_LOAD_CLEAR);
   g_backend->set_scissor(p->x, p->y, 1, 1);
   for (int i = 0; i < p->n_draws; ++i) {
     const PickDraw *d = &p->draws[i];

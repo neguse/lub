@@ -2,6 +2,7 @@
 // declarations stop.
 #include "api_internal.h"
 #include "audio.h"
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -32,6 +33,14 @@ static struct AudioSnds *snds_lazy(App *app) {
   return app->audio_snds;
 }
 
+static bool read_key(App *app, LubStr key, char out[AUDIO_KEY_MAX],
+                     const char *fn) {
+  if (key.len > 0 && lub_str_copy(key, out, AUDIO_KEY_MAX))
+    return true;
+  lub_api_fail(app, "%s: key must be 1 to %d bytes", fn, AUDIO_KEY_MAX - 1);
+  return false;
+}
+
 static AudioSndEntry *snd_entry_find(struct AudioSnds *s, LubStr key) {
   for (int i = 0; i < s->n; ++i)
     if (lub_str_eq(key, s->e[i].key))
@@ -51,6 +60,9 @@ static void snd_release(App *app, struct AudioSnds *s, int32_t snd) {
 LubStatus lub_audio_keep_sound(LubContext *ctx, LubStr key, int32_t version,
                                LubSoundRef *out) {
   App *app = lub_api_app(ctx);
+  char kbuf[AUDIO_KEY_MAX];
+  if (!read_key(app, key, kbuf, "keep_sound"))
+    return LUB_ERROR;
   struct AudioSnds *s = snds_lazy(app);
   AudioSndEntry *e = s ? snd_entry_find(s, key) : NULL;
   if (!e || e->version != version)
@@ -64,6 +76,9 @@ LubStatus lub_audio_use_sound(LubContext *ctx, LubStr key,
                               const LubSampleSource *samples, int32_t channels,
                               int32_t rate, int32_t version, LubSoundRef *out) {
   App *app = lub_api_app(ctx);
+  char kbuf[AUDIO_KEY_MAX];
+  if (!read_key(app, key, kbuf, "use_sound"))
+    return LUB_ERROR;
   AudioState *st = audio_lazy(app);
   struct AudioSnds *s = snds_lazy(app);
   if (!st || !s)
@@ -87,27 +102,24 @@ LubStatus lub_audio_use_sound(LubContext *ctx, LubStr key,
     return lub_api_fail(app,
                         "use_sound: %d samples do not divide by %d channels",
                         count, channels);
+  // The sound comes last: without an entry nothing would ever free it.
+  if (!e && s->n == s->cap) {
+    int cap = s->cap ? s->cap * 2 : 16;
+    AudioSndEntry *grown =
+        (AudioSndEntry *)realloc(s->e, sizeof(AudioSndEntry) * (size_t)cap);
+    if (!grown)
+      return lub_api_fail(app, "use_sound: out of memory");
+    s->e = grown;
+    s->cap = cap;
+  }
   int id = audio_snd_from_pcm(st, pcm, (uint32_t)(count / channels),
                               (uint32_t)channels, (uint32_t)rate);
   if (id == 0)
     return lub_api_fail(app, "use_sound: rejected (too many sounds, or a wrong "
                              "number of channels or rate)");
   if (!e) {
-    if (s->n >= s->cap) {
-      int cap = s->cap ? s->cap * 2 : 16;
-      AudioSndEntry *grown =
-          (AudioSndEntry *)realloc(s->e, sizeof(AudioSndEntry) * (size_t)cap);
-      if (!grown)
-        return lub_api_fail(app, "use_sound: out of memory");
-      s->e = grown;
-      s->cap = cap;
-    }
-    e = &s->e[s->n];
-    memset(e, 0, sizeof(*e));
-    if (key.len <= 0 || !lub_str_copy(key, e->key, sizeof(e->key)))
-      return lub_api_fail(app, "use_sound: key must be 1 to %d bytes",
-                          AUDIO_KEY_MAX - 1);
-    s->n++;
+    e = &s->e[s->n++];
+    memcpy(e->key, kbuf, sizeof(kbuf));
     e->snd = id;
   } else if (e->snd != id) {
     int32_t old = e->snd;
@@ -168,6 +180,16 @@ static bool snd_check(App *app, AudioState *st, LubSoundRef sound,
   return false;
 }
 
+// Every value is smoothed from the one before, so a NaN would never go away,
+// and it would silence all the other voices too.
+static bool check_finite(App *app, const char *fn, float volume, float pitch,
+                         float pan) {
+  if (isfinite(volume) && isfinite(pitch) && isfinite(pan))
+    return true;
+  lub_api_fail(app, "%s: a value must not be NaN or infinite", fn);
+  return false;
+}
+
 LubStatus lub_audio_play(LubContext *ctx, LubSoundRef sound, float volume,
                          float pitch, float pan) {
   App *app = lub_api_app(ctx);
@@ -179,30 +201,24 @@ LubStatus lub_audio_play(LubContext *ctx, LubSoundRef sound, float volume,
   AudioState *st = app->replaying ? NULL : audio_lazy(app);
   if (!st)
     return LUB_OK;
-  if (!snd_check(app, st, sound, "audio_play"))
+  if (!snd_check(app, st, sound, "audio_play") ||
+      !check_finite(app, "audio_play", volume, pitch, pan))
     return LUB_ERROR;
   audio_play(st, sound.id, volume, pitch, pan);
   return LUB_OK;
-}
-
-static bool voice_key(App *app, LubStr key, char out[AUDIO_KEY_MAX],
-                      const char *fn) {
-  if (key.len > 0 && lub_str_copy(key, out, AUDIO_KEY_MAX))
-    return true;
-  lub_api_fail(app, "%s: key must be 1 to %d bytes", fn, AUDIO_KEY_MAX - 1);
-  return false;
 }
 
 LubStatus lub_audio_voice(LubContext *ctx, LubStr key, LubSoundRef sound,
                           float volume, float pitch, float pan, bool loop) {
   App *app = lub_api_app(ctx);
   char kbuf[AUDIO_KEY_MAX];
-  if (!voice_key(app, key, kbuf, "audio_voice"))
+  if (!read_key(app, key, kbuf, "audio_voice"))
     return LUB_ERROR;
   AudioState *st = app->replaying ? NULL : audio_lazy(app);
   if (!st)
     return LUB_OK;
-  if (!snd_check(app, st, sound, "audio_voice"))
+  if (!snd_check(app, st, sound, "audio_voice") ||
+      !check_finite(app, "audio_voice", volume, pitch, pan))
     return LUB_ERROR;
   audio_voice(st, kbuf, sound.id, loop, volume, pitch, pan);
   return LUB_OK;
@@ -211,7 +227,7 @@ LubStatus lub_audio_voice(LubContext *ctx, LubStr key, LubSoundRef sound,
 LubStatus lub_audio_voice_playing(LubContext *ctx, LubStr key, bool *out) {
   App *app = lub_api_app(ctx);
   char kbuf[AUDIO_KEY_MAX];
-  if (!voice_key(app, key, kbuf, "audio_voice_playing"))
+  if (!read_key(app, key, kbuf, "audio_voice_playing"))
     return LUB_ERROR;
   *out = app->audio && audio_voice_playing(app->audio, kbuf);
   return LUB_OK;
@@ -220,8 +236,11 @@ LubStatus lub_audio_voice_playing(LubContext *ctx, LubStr key, bool *out) {
 LubStatus lub_audio_master_volume(LubContext *ctx, float volume) {
   App *app = lub_api_app(ctx);
   AudioState *st = app->replaying ? NULL : audio_lazy(app);
-  if (st)
-    audio_master_volume(st, volume);
+  if (!st)
+    return LUB_OK;
+  if (!check_finite(app, "audio_master_volume", volume, 1.0f, 0.0f))
+    return LUB_ERROR;
+  audio_master_volume(st, volume);
   return LUB_OK;
 }
 
@@ -238,7 +257,7 @@ LubStatus lub_audio_info(LubContext *ctx, LubAudioInfo *out) {
     return LUB_OK;
   AudioInfo info;
   audio_state_info(st, &info);
-  *out = (LubAudioInfo){info.device_ok, (int32_t)info.rate, info.active_voices,
+  *out = (LubAudioInfo){info.device, (int32_t)info.rate, info.active_voices,
                         info.snds};
   return LUB_OK;
 }

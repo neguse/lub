@@ -2,6 +2,8 @@
 // matches the stored version.
 // Verified deterministically by making the data page unreadable on the
 // matching-version call: any read faults immediately.
+// A buffer or a texture that the backend cannot make is an error, and the next
+// declaration tries again.
 #include "api_internal.h"
 #include "backend.h"
 #include <stdint.h>
@@ -26,6 +28,7 @@ static int failures;
   } while (0)
 
 static BackendBuffer next_buf = 1;
+static bool out_of_memory;
 static int make_calls;
 static int update_calls;
 static uint32_t uploaded[8];
@@ -34,6 +37,8 @@ static size_t uploaded_bytes;
 static BackendBuffer fake_make_buffer(SglBufferType type, const void *data,
                                       size_t bytes) {
   (void)type;
+  if (out_of_memory)
+    return 0;
   make_calls++;
   uploaded_bytes = bytes;
   if (data && bytes <= sizeof(uploaded))
@@ -52,11 +57,20 @@ static void fake_update_buffer(BackendBuffer h, const void *data,
 
 static void fake_destroy_buffer(BackendBuffer h) { (void)h; }
 
+static BackendImage fake_make_image(const ImageDesc *desc) {
+  (void)desc;
+  return out_of_memory ? 0 : 1;
+}
+
+static void fake_destroy_image(BackendImage h) { (void)h; }
+
 static const RenderBackend fake_backend = {
     .name = "fake",
     .make_buffer = fake_make_buffer,
     .update_buffer = fake_update_buffer,
     .destroy_buffer = fake_destroy_buffer,
+    .make_image = fake_make_image,
+    .destroy_image = fake_destroy_image,
 };
 
 static void *alloc_page(size_t *out_size) {
@@ -178,6 +192,27 @@ int main(void) {
   CHECK(again.id == indices.id);
   CHECK(lub_gfx_keep_buffer(ctx, lub_str_c("sb"), 7, &again) == LUB_NONE);
   CHECK(make_calls == 2 && update_calls == 1);
+
+  LubTextureOptions image = {.filter = LUB_GFX_FILTER_LINEAR,
+                             .wrap = LUB_GFX_WRAP_CLAMP,
+                             .target = true};
+  LubTextureRef texture;
+  out_of_memory = true;
+  CHECK(lub_gfx_use_buffer(ctx, lub_str_c("new"), data, 3, 4, 1, &again) ==
+        LUB_ERROR);
+  CHECK(strstr(lub_last_error(ctx), "a buffer of 12 bytes cannot be made"));
+  CHECK(lub_gfx_use_texture_empty(ctx, lub_str_c("tex"), 8, 4,
+                                  LUB_GFX_PIXEL_FORMAT_RGBA8, &image,
+                                  &texture) == LUB_ERROR);
+  CHECK(strstr(lub_last_error(ctx), "a 8x4 rgba8 texture cannot be made"));
+  app.resource_frame = 5;
+  app.declare_epoch = 5;
+  out_of_memory = false;
+  CHECK(lub_gfx_use_buffer(ctx, lub_str_c("new"), data, 3, 4, 1, &again) ==
+        LUB_OK);
+  CHECK(lub_gfx_use_texture_empty(ctx, lub_str_c("tex"), 8, 4,
+                                  LUB_GFX_PIXEL_FORMAT_RGBA8, &image,
+                                  &texture) == LUB_OK);
 
   res_table_shutdown(&app.res);
   g_backend = saved_backend;
