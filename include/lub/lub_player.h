@@ -7,23 +7,18 @@
 //   LUB_EXTERNALS(Ext);                        // from lub_extension.h
 //   static const LubExternals externals[] = {{Ext_externals,
 //                                             &Ext_externals_count}};
-//   static const LubPlayer player = {.externals = externals, .count = 1};
+//   static const LubPlayer player = {externals, 1, NULL, NULL};
 //   LUB_PLAYER_MAIN(&player)
 //
-// Write it in the one .c file that has main; it includes SDL_main.h.
+// Write it in the one .c or .cpp file that has main; it includes SDL_main.h.
 #define SDL_MAIN_USE_CALLBACKS 1
-#include "tcs.h"
+#include "lub_extension.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-// What LUB_EXTENSION(name, ...) makes when it is linked in.
-#define LUB_EXTERNALS(name)                                                    \
-  extern const TcsExternal name##_externals[];                                 \
-  extern const int32_t name##_externals_count
 
 typedef struct LubExternals {
   const TcsExternal *items;

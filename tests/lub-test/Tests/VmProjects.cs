@@ -8,29 +8,34 @@ public static class VmProjects
 {
     public static IEnumerable<Test> All(Site site)
     {
-        // The C of a game is built with the C compiler of the OS into a .so
+        // The C and the C++ of a game are built with the compilers of the OS into a .so
         if (!site.Linux) yield break;
         foreach (var dir in Directory.GetDirectories(site.Path_("tests", "vm")).Order(StringComparer.Ordinal))
         {
             var name = Path.GetFileName(dir);
-            yield return new Test("vm." + name, ["vm", "tools"], run => One(run, dir));
+            yield return new Test("vm." + name, ["vm", "tools"], async run =>
+            {
+                await Prepare.Lub(run);
+                await Play(run, site.Lub, dir);
+            });
         }
     }
 
-    private static async Task One(Run run, string source)
+    /// <summary>Plays the game of a directory of tests/vm with a player. linked are the C and C++ files of the game that are part of the player already, so that it gets no library of them.</summary>
+    public static async Task Play(Run run, string player, string source, params string[] linked)
     {
         var site = run.Site;
-        await Prepare.Lub(run);
-        var dir = Path.Combine(run.Temp, "project");
+        var dir = Path.Combine(run.Temp, Path.GetFileNameWithoutExtension(player));
         CopyTree(source, dir);
         var game = Path.Combine(dir, "game");
-        // The C behind <Name>.ref.cs is <name>.c, and lub looks for it in <Name>.so
-        foreach (var c in Directory.GetFiles(game, "*.c"))
+        // The C or C++ behind <Name>.ref.cs is <name>.c or <name>.cpp, and lub looks for it in <Name>.so
+        foreach (var file in Directory.GetFiles(game).Where(f => Path.GetExtension(f) is ".c" or ".cpp" && !linked.Contains(Path.GetFileName(f))))
         {
-            var name = Path.GetFileNameWithoutExtension(c);
+            var name = Path.GetFileNameWithoutExtension(file);
             var library = Path.Combine(game, char.ToUpperInvariant(name[0]) + name[1..] + ".so");
-            await run.Must(Environment.GetEnvironmentVariable("CC") ?? "cc",
-                ["-shared", "-fPIC", "-O2", "-I" + site.Path_("include"), "-I" + site.Path_("src", "tcs-runtime"), c, "-o", library]);
+            var compiler = Path.GetExtension(file) == ".c" ? Environment.GetEnvironmentVariable("CC") ?? "cc" : Environment.GetEnvironmentVariable("CXX") ?? "c++";
+            await run.Must(compiler,
+                ["-shared", "-fPIC", "-O2", "-Wall", "-Wextra", "-Werror", "-I" + site.Path_("include"), "-I" + site.Path_("src", "tcs-runtime"), file, "-o", library]);
         }
         var env = new Dictionary<string, string?>();
         var envFile = Path.Combine(dir, "env");
@@ -39,12 +44,12 @@ public static class VmProjects
             int eq = line.IndexOf('=');
             if (eq > 0) env[line[..eq]] = line[(eq + 1)..];
         }
-        var output = await run.Headless(site.Lub, [Path.Combine(game, "Game.csproj"), "--mount", "test=" + dir], run.DirBackend(dir), env, timeout: TimeSpan.FromMinutes(3));
+        var output = await run.Headless(player, [Path.Combine(game, "Game.csproj"), "--mount", "test=" + dir], run.DirBackend(dir), env, timeout: TimeSpan.FromMinutes(3));
         var crash = Path.Combine(dir, "expect-crash.txt");
         var expect = Path.Combine(dir, "expect.txt");
         string? wanted = File.Exists(crash) ? crash : File.Exists(expect) ? expect : null;
         if (File.Exists(crash)) run.Check(!output.Ok, "did not crash");
-        else run.Check(output.Ok, "lub exited with " + output.ExitCode);
+        else run.Check(output.Ok, Path.GetFileName(player) + " exited with " + output.ExitCode);
         var missing = (wanted == null ? [] : File.ReadAllLines(wanted)).Where(want => !output.Text.Contains(want, StringComparison.Ordinal)).ToList();
         run.Check(missing.Count == 0, "missing in the output: " + string.Join(" ", missing.Select(m => "[" + m + "]")));
     }

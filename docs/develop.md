@@ -188,7 +188,7 @@ LUB_NATIVE(Ext_Add) {
 LUB_EXTENSION(Ext, LUB_FUNCTION(Ext_Add))
 ```
 
-上を `Ext.ref.cs`、下を `ext.c` とすると、次で `Ext.so` ができ、ゲームは `Ext.Add(1, 2)` と呼べる。
+上を `Ext.ref.cs`、下を `ext.c` とすると、次で `Ext.so` ができ、ゲームは `Ext.Add(1, 2)` と呼べる。C++ のファイルにも、下と同じように書ける。
 
 ```sh
 cc -shared -fPIC -I <lub>/include -I <lub>/src/tcs-runtime ext.c -o Ext.so
