@@ -76,6 +76,8 @@ Program *program_new(const TcsProgram *tcs, const ProgramOps *ops) {
   Program *program = (Program *)malloc(sizeof(Program));
   if (program)
     *program = (Program){tcs, ops, 1};
+  else if (ops)
+    ops->unload((TcsProgram *)tcs);
   return program;
 }
 

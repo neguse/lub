@@ -128,8 +128,8 @@ NATIVE(Machine_Host_Write) {
   c->size = (size_t)bytes->count;
   if (c->size > c->space) {
     free(c->bytes);
-    c->space = c->size;
-    c->bytes = (uint8_t *)malloc(c->space);
+    c->bytes = (uint8_t *)malloc(c->size);
+    c->space = c->bytes ? c->size : 0;
   }
   *(bool *)into = c->bytes != NULL;
   if (c->bytes)

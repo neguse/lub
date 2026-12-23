@@ -37,7 +37,8 @@ typedef struct Program {
   int32_t uses;
 } Program;
 
-// The first use is that of the caller. NULL without memory.
+// The first use is that of the caller, and tcs belongs to the program. Without
+// memory it is unloaded, and there is NULL.
 Program *program_new(const TcsProgram *tcs, const ProgramOps *ops);
 Program *program_keep(Program *program);
 void program_drop(Program *program);
