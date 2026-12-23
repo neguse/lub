@@ -119,13 +119,25 @@ class Sound
 
     void AskAll(List<Statement> statements)
     {
+        var around = read.Count;
         foreach (var statement in statements)
         {
-            var around = read;
-            read = [.. around];
             AskOne(statement.Form, around);
-            read = around;
+            Forget(around);
         }
+    }
+
+    // Where an expression ends, it no longer matters what it has read: only the first ones do, which the expression around has read.
+    void Forget(int around)
+    {
+        while (read.Count > around) read.RemoveAt(read.Count - 1);
+    }
+
+    bool HasRead(int local, int around)
+    {
+        for (var i = 0; i < around; i++)
+            if (read[i] == local) return true;
+        return false;
     }
 
     void AskType(Expression e, TypeId wanted, string what)
@@ -134,13 +146,14 @@ class Sound
         Ask(Types.Of(e) == wanted, $"{what} is {NameOf(Types.Of(e))}, not {NameOf(wanted)}");
     }
 
-    void AskOne(StatementForm form, List<int> around)
+    // `around` says how many of the locals in `read` the expression around the statement has read.
+    void AskOne(StatementForm form, int around)
     {
         switch (form)
         {
             case StoreLocal x:
                 AskType(x.Value, function.Locals[x.Local].Type, $"the value for local {x.Local} {function.Locals[x.Local].Name}");
-                Ask(!around.Contains(x.Local), $"local {x.Local} {function.Locals[x.Local].Name} is set inside of an expression that has read it");
+                Ask(!HasRead(x.Local, around), $"local {x.Local} {function.Locals[x.Local].Name} is set inside of an expression that has read it");
                 if (set is { } known) set = [.. known.Take(x.Local), true, .. known.Skip(x.Local + 1)];
                 break;
             case StoreStatic x:
@@ -183,7 +196,7 @@ class Sound
             case Evaluate x: AskValue(x.Value); break;
             case If x:
                 var ways = AskCondition(x.Condition, "the condition of an if");
-                read = around;
+                Forget(around);
                 set = ways.WhenTrue;
                 AskAll(x.Then);
                 var then = set;
@@ -213,15 +226,16 @@ class Sound
         }
     }
 
-    void AskSwitch(Switch form, List<int> around)
+    void AskSwitch(Switch form, int around)
     {
         AskValue(form.On);
-        read = around;
-        var count = CountOf(Types.Of(form.On));
+        Forget(around);
+        var all = NumbersOf(Types.Of(form.On));
         HashSet<int> numbers = [];
         foreach (var arm in form.Arms)
             foreach (var number in arm.Numbers)
             {
+                Ask(all is not { } some || some.Contains(number), $"an arm for {number}, which no {NameOf(Types.Of(form.On))} has");
                 Ask(!numbers.Contains(number), $"two arms for {number}");
                 numbers.Add(number);
             }
@@ -234,37 +248,33 @@ class Sound
             behind = Join(behind, set);
         }
         // Where every number has its arm, no way leads to an Else.
-        var isWhole = count is { } all && numbers.Items().Count == all;
+        var isWhole = all is { } each && each.Items().All(number => numbers.Contains(number));
         Ask(isWhole == (form.Else == null), "an Else behind arms for everything, or none behind others");
         set = isWhole ? null : before;
         AskAll(form.Else ?? []);
         set = Join(behind, set);
     }
 
-    // How many numbers a switch can meet; null for a number of the writer.
-    int? CountOf(TypeId type)
-    {
-        Ask(type == Types.Int || ShapeOf(type) is EnumShape or UnionShape or MaybeShape, $"a switch over {NameOf(type)}");
-        return ShapeOf(type) switch
-        {
-            EnumShape x => CountDifferent(x),
-            UnionShape x => x.Cases.Count,
-            MaybeShape => 2,
-            _ => null,
-        };
-    }
-
-    static int CountDifferent(EnumShape form)
+    // The numbers that a switch can meet; null for any.
+    HashSet<int>? NumbersOf(TypeId type)
     {
         HashSet<int> numbers = [];
-        foreach (var name in form.Names) numbers.Add(name.Number);
-        return numbers.Count;
+        if (ShapeOf(type) is EnumShape form)
+            foreach (var name in form.Names) numbers.Add(name.Number);
+        else if (ShapeOf(type) is UnionShape or MaybeShape)
+            for (var i = 0; i < CasesOf(type).Count; i++) numbers.Add(i);
+        else
+        {
+            Ask(type == Types.Int, $"a switch over {NameOf(type)}");
+            return null;
+        }
+        return numbers;
     }
 
     void AskLoop(Loop form)
     {
         Ask(!loops.Any(around => around.Number == form.Number), $"loop {form.Number} stands in itself");
-        var loop = new OpenLoop { Number = form.Number };
+        var loop = new OpenLoop { Number = form.Number, Depth = depth };
         loops.Add(loop);
         AskAll(form.Body);
         set = Join(set, loop.AtStep);
@@ -277,6 +287,7 @@ class Sound
     {
         var loop = loops.FirstOrNull(around => around.Number == number);
         Ask(loop != null, $"leaves loop {number} from outside of it");
+        Ask(loop is not { } left || left.Depth == depth, $"leaves loop {number} from inside of an expression");
         return loop;
     }
 
@@ -333,6 +344,7 @@ class Sound
                 AskType(x.Left, Types.OfNumber(x.Number), "the left side");
                 AskType(x.Right, IsShift(x.Operator) ? Types.Int : Types.OfNumber(x.Number), "the right side");
                 Ask(x.Number != NumberKind.Byte, "bytes are calculated as int");
+                Ask(x.Number < NumberKind.Float || !IsOnBits(x.Operator), $"{x.Operator} of {x.Number}");
                 break;
             case Negate x:
                 AskType(x.Of, Types.OfNumber(x.Number), "what is negated");
@@ -374,7 +386,7 @@ class Sound
             case NewFunc: Ask(false, "a function that is not an argument"); break;
             case IsCase x:
                 AskValue(x.Union);
-                Ask(x.Case < CasesOf(Types.Of(x.Union)).Count, "a case that its union does not have");
+                Ask(x.Case >= 0 && x.Case < CasesOf(Types.Of(x.Union)).Count, "a case that its union does not have");
                 break;
             case EnumNumber x:
                 AskValue(x.Of);
@@ -418,22 +430,22 @@ class Sound
         depth--;
     }
 
+    static bool IsOnBits(ArithmeticOperator by) => IsShift(by) || by == ArithmeticOperator.And || by == ArithmeticOperator.Or || by == ArithmeticOperator.Xor;
     static bool IsShift(ArithmeticOperator by) => by == ArithmeticOperator.ShiftLeft || by == ArithmeticOperator.ShiftRight || by == ArithmeticOperator.ShiftRightUnsigned;
 
     void AskConditional(Conditional form)
     {
         var ways = AskCondition(form.Condition, "the condition");
-        var before = read;
+        var before = read.Count;
         set = ways.WhenTrue;
-        read = [.. before];
         AskValue(form.Then);
         var behind = set;
-        var readThen = read;
+        var readThen = read.Skip(before);
+        Forget(before);
         set = ways.WhenFalse;
-        read = [.. before];
         AskType(form.Else, Types.Of(form.Then), "the other side");
         set = Join(behind, set);
-        read = [.. read, .. readThen];
+        foreach (var local in readThen) read.Add(local);
     }
 
     Ways AskCondition(Expression e, string what)
@@ -562,6 +574,8 @@ record struct Ways(List<bool>? WhenTrue, List<bool>? WhenFalse);
 class OpenLoop
 {
     public required int Number;
+    // In how many expressions the loop stands.
+    public required int Depth;
     public List<bool>? Behind = null;
     public List<bool>? AtStep = null;
 }

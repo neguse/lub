@@ -26,6 +26,8 @@ namespace TcsTests;
 //   the grammar   the rules in chapters 2, 3 and 18 of docs/tcs/language.md derive all of the above that tcs takes. Files that are made up from
 //                 the rules, tcs reads, but for what the document says in words (Sentences). The lexer cuts the tokens of parse-tokens.cs and
 //                 06-lexical.cs, with one character edited, as chapter 3 has it
+//   the IL        what Bind makes of each of these programs is sound (src/tcs/Contract/Sound.cs), and Sound finds what is wrong in IL that was written by
+//                 hand (Unsound)
 //   pack          made-up programs with every kind of instruction and type: what Pack writes is read back as the same
 //   names         a game with a type for each name that stands in the library, the engine and lubx: they mean what they meant, to tcs and to C#
 //   the library   what docs/tcs/language.md says about names of .NET and about calls in an initial value is what tcs and the libraries have
@@ -159,6 +161,12 @@ static class Program
             {
                 foreach (var text in some.SelectMany(Edits.OfToken).Distinct())
                     if (grammar.DifferentToken(text) is { } difference) Fail($"{name}: {text}", difference);
+            }
+            ));
+        foreach (var (title, words, body) in Unsound.All)
+            all.Add(($"the IL: {title}", name =>
+            {
+                if (Unsound.Difference(tcs, words, body) is { } difference) Fail(name, difference);
             }
             ));
         for (var i = 0; i < MadeUp; i++)
