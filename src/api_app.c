@@ -74,16 +74,30 @@ static bool depth_fit(Depth *depth, int w, int h) {
   return depth->image != 0;
 }
 
+// Nothing that the game before asked for is left when the new one runs Init,
+// which can ask for the same again.
+static void open_app_restart(App *owner, OpenApp *o) {
+  App *child = o->app;
+  child->ended = child->quit_requested = false;
+  child->exit_code = 0;
+  child->restart_requested = child->restart_by_opener = false;
+  owner->host.apps->restart(o->player);
+}
+
 // One frame of the opened app, whose main target is set: what is new in its
-// program, Frame, and behind the last one the restart that was asked for. false
-// when Frame did not run to its end.
+// program, Frame, and behind the last one the restart that was asked for. An
+// app that has ended had its last frame, so it is made anew in front of this
+// one, which leaves no frame without a picture. false when Frame did not run to
+// its end.
 static bool open_app_frame(App *owner, OpenApp *o, float dt, bool closes) {
   App *child = o->app;
   ui_set_enabled(false);
   if (!closes)
     owner->host.apps->update(o->player);
-  bool ends = closes || child->quit_requested;
-  child->quitting = ends || child->restart_requested;
+  if (child->ended)
+    open_app_restart(owner, o);
+  child->quitting = closes || child->quit_requested ||
+                    child->restart_requested || child->restart_by_opener;
   child->in_init = false;
   child->stopped = false;
   child->declare_epoch++;
@@ -97,10 +111,12 @@ static bool open_app_frame(App *owner, OpenApp *o, float dt, bool closes) {
   pick_frame_end(child);
   child->nevents = 0;
   app_frame_end(child);
-  child->ended = ends;
-  if (child->quitting && !ends) {
-    child->restart_requested = false;
-    owner->host.apps->restart(o->player);
+  if (child->quitting) {
+    // Where the game asked for both, it ends, as in lub_host_frame_end
+    child->ended =
+        closes || (child->quit_requested && !child->restart_by_opener);
+    if (!child->ended)
+      open_app_restart(owner, o);
   }
   child->quitting = false;
   ui_set_enabled(true);
@@ -428,7 +444,7 @@ LubStatus lub_app_step(LubContext *ctx, LubAppRef ref, LubTextureRef target,
   child->main_w = te->u.tex.w;
   child->main_h = te->u.tex.h_;
   *out = false;
-  if (!child->ended) {
+  if (!child->ended || child->restart_by_opener) {
     child->replaying = input->has_replay;
     *out = open_app_frame(app, o, dt, false);
     child->replaying = false;
