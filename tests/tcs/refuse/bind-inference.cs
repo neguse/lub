@@ -215,6 +215,33 @@ static class Bats
     }
     static List<Bat> Again(List<Bat> bats) => Sorted(bats); //! Bat has no order
 }
+//---- the same beside another mistake, as far as the types are known there
+class Bag { public List<int> All = []; public Dictionary<int, int> Marks = []; }
+static class Bags
+{
+    static List<T> Sorted<T>(List<T> all) => all.OrderBy(one => one);
+    static bool Has<T>(List<T> all, T one) => all.Contains(one);
+    static readonly List<List<int>> Rows = [];
+    static readonly List<List<int>> Wrong = nothing; //! there is no nothing here
+    static int Show(List<List<int>> rows, List<Bag> bags)
+    {
+        _ = nothing; //! there is no nothing here
+        _ = rows.OrderBy(row => row); //! List<int> has no order
+        _ = Sorted(rows); //! List<int> has no order
+        _ = Sorted(rows); //! List<int> has no order
+        _ = Has(rows, rows[0]) || Sorted(rows).Count > none; //! can not be compared //! List<int> has no order //! there is no none here
+        _ = rows.OrderBy(row => none); //! there is no none here
+        _ = rows.Select(row => none).OrderBy(one => one); //! there is no none here
+        _ = bags.Contains(bags[0]);
+        var two = nothing; //! there is no nothing here
+        _ = Sorted(two);
+        return "three"; //! this is a string, not an int
+    }
+    static List<Bag> Behind(List<Bag> bags) => Sorted(bags); //! Bag has no order
+    // Which types stand for the T is not asked of a wrong body.
+    static int Open<T>(List<T> all, List<List<int>> rows) => Sorted(rows).Count + nothing; //! there is no nothing here
+    static int Asks(List<int> all, List<List<int>> rows) => Open(all, rows);
+}
 //---- what can not be a key, inside of another type: the place is where that is used
 class Group<T> { public HashSet<T> Items = []; public List<T> All = []; public bool Has(T item) => All.Contains(item); }
 class Holder { public Group<List<int>>? Group = null; }

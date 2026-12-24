@@ -118,8 +118,8 @@ class Walk
         {
             if (entry.Piece != source) source.Entries.Add(entry);
             entry.Piece = source;
-            // A wrong body is only left out.
-            if (source.Reading is not { } own || own.Errors != null) return;
+            // What a wrong body uses with types for its T's is left out.
+            if (source.Reading is not { } own || own.Errors != null && entry.Arguments.Count > 0) return;
             if (source.Written is { } written && written.IsTaken && !Changes.Holds(entry, written)) Bodies.Read(source);
             reading = source.Reading;
         }
@@ -156,9 +156,12 @@ class Walk
         InitialSource or TypeSource or GameSource => false,
     };
 
-    // Whether the walk does not go into it: into a wrong body, or into what belongs to a type that can not be.
-    public bool IsLeftOut(Entry entry) =>
-        bad.Count > 0 && IsInBadType(entry) || entry.Source is TypeSource type && bad.Contains(type.Type) || Entries.PieceOf(entry) is { } piece && (piece.Reading is not { } reading || reading.Errors != null);
+    // Whether the walk does not go into it: into a wrong body with types for its T's, or into what belongs to a type that can not be.
+    public bool IsLeftOut(Entry entry) => IsOfBadType(entry) || IsWrong(entry) && entry.Arguments.Count > 0;
+
+    bool IsOfBadType(Entry entry) => bad.Count > 0 && (IsInBadType(entry) || entry.Source is TypeSource type && bad.Contains(type.Type));
+
+    static bool IsWrong(Entry entry) => Entries.PieceOf(entry) is { } piece && (piece.Reading is not { } reading || reading.Errors != null);
 
     void Run()
     {

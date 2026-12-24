@@ -37,6 +37,15 @@ class Changes
         entry.IsWritten = true;
         if (entry.RunsFirst || entry.Source is InitialSource) Order.IsOld = true;
         var to = new EntryWriter { Entries = Entries, Entry = entry, Contents = new Contents { Table = Table, Facts = Declared.Facts, For = reading }, Turn = Turn };
+        if (now is { } known && known.IsWrong) Specializer.Note(to, known);
+        else Fill(to, now);
+        if (now is { } taken && entry.Arguments.Count == 0) taken.Take();
+        Standing.See(entry);
+    }
+
+    void Fill(EntryWriter to, Written? now)
+    {
+        var entry = to.Entry;
         switch (entry.Source)
         {
             case MethodSource:
@@ -59,8 +68,6 @@ class Changes
                 entry.Type = AsBefore(entry.Number, new TypeInfo { Name = entry.Name, Shape = new ShapeWriter { To = to }.Write(x.Type) });
                 break;
         }
-        if (now is { } taken && entry.Arguments.Count == 0) taken.Take();
-        Standing.See(entry);
     }
 
     void WriteExternal(EntryWriter to, Method method)
