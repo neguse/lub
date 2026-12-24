@@ -622,16 +622,12 @@ public static class Control
         }
     }
 
-    /// <summary>The template game on .NET, which has --control but not --virtual, so each option of a virtual run is given.</summary>
+    /// <summary>The template game on .NET, driven with --virtual.</summary>
     private static async Task Dotnet(Run run)
     {
         var dir = Talking(run);
         var exe = await Prepare.GameOnDotnet(run, "control", Path.Combine(dir, "Game.csproj"));
-        int runs = 0;
-        await SameAsVm(run, dir, "the game on .NET",
-            () => run.Drive(exe, run.GameArgs(["--control", "--headless", "--fixed-dt", "0.0166666666666667", "--state-dir", Path.Combine(run.Temp, "state" + runs++)], null),
-                Prepare.NativeLib(run.Site), dir),
-            "System.DivideByZeroException: Attempted to divide by zero.");
+        await SameAsVm(run, dir, "the game on .NET", () => run.Control(exe, [], Prepare.NativeLib(run.Site), dir), "System.DivideByZeroException: Attempted to divide by zero.");
     }
 
     /// <summary>The template game made with tcs c, driven with --virtual. Beyond what every mode does, a bug in a function that the engine calls and a frame that never ends

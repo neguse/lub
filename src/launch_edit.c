@@ -52,7 +52,7 @@ static bool find_mount(LubHostOpts *host, const char *prefix, bool takes,
 static bool give_mount(LubHostOpts *host, const char *prefix, const char *dir) {
   char line[FILES_PATH_MAX + FILES_PREFIX_MAX];
   SDL_snprintf(line, sizeof line, "%s=%s", prefix, dir);
-  return run_add_line(&host->defaults, line);
+  return player_args_add_line(&host->defaults, line);
 }
 
 // The game: its directory is work/, and its path is the first argument.

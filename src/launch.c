@@ -9,7 +9,6 @@
 #include "files.h"
 #include "opened.h"
 #include "path_util.h"
-#include "player_args.h"
 #include "player_launch.h"
 #include "run.h"
 #include "vm_origin.h"
@@ -230,7 +229,7 @@ SDL_AppResult lub_player_init(int argc, char **argv, const LubPlayer *player) {
     return launch_check(argc, argv);
   bool edits = !strcmp(command, "edit"), exports = !strcmp(command, "export");
   RunOptions options;
-  if (!run_options(&options, argc, argv, edits || exports ? 2 : 1))
+  if (!player_args_read(&options, argc, argv, edits || exports ? 2 : 1))
     return SDL_APP_FAILURE;
   for (int i = 0; i < options.extension_count; i++)
     if (!extension_link_library(options.extensions[i]))

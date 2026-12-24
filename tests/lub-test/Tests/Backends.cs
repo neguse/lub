@@ -36,8 +36,7 @@ public static class Backends
         {
             await Prepare.Lub(run);
             await Prepare.CsTests(run);
-            await BadArgs(run, run.Site.Lub, [Prepare.AllTcsb(run.Site), "--entry", "TestBitMask", "--headless"],
-                [("--entry", "CLASS"), .. HostValues, ("--extension", "LIB")]);
+            await BadArgs(run, run.Site.Lub, [Prepare.AllTcsb(run.Site)], isOneGame: false);
         });
         yield return new Test("backend.app-args.vm", Labels, async run =>
         {
@@ -62,9 +61,9 @@ public static class Backends
             });
             yield return new Test("backend.args.dotnet", Labels, async run =>
             {
-                await BadArgs(run, await Prepare.CsTestsOnDotnet(run), ["--entry", "TestBitMask", "--headless"], [("--entry", "CLASS"), .. HostValues],
-                    Prepare.NativeLib(run.Site));
+                await BadArgs(run, await Prepare.CsTestsOnDotnet(run), [], isOneGame: true, Prepare.NativeLib(run.Site));
             });
+            yield return new Test("backend.args.c", Labels, async run => await BadArgs(run, await Prepare.CsTestsInC(run), [], isOneGame: true)) { Timeout = TimeSpan.FromHours(1) };
         }
         // lub looks for the entry among the arguments as the player reads them, so the value of --backend before a sample name is not taken for the entry.
         // The sample is copied, because lub writes what it compiles into .lub/ next to the .csproj
@@ -203,33 +202,42 @@ public static class Backends
         return player;
     }
 
-    /// <summary>The options with a value that every host (the tcs VM player, .NET execution, a tcs C game) takes, and what each needs.</summary>
-    internal static readonly (string Option, string Needs)[] HostValues =
-        [("--backend", "<backend>[:<device>]"), ("--fixed-dt", "S"), ("--capture", "PNG"), ("--capture-frame", "N"), ("--mount", "PREFIX=DIR")];
-
-    /// <summary>Every host refuses at startup, with exit code 1 and an error that says why, an option without its value, a number that the option does not take, and a --backend given twice, rather than choosing one of the two.
+    /// <summary>Every host (the tcs VM player, .NET execution, a tcs C game) stops at startup, with exit code 1 and the same line that says why, for an option without its value, a number that the option does not take,
+    /// an option it does not know, two that do not go together, and a --backend given twice, rather than choosing one of the two.
     /// A value that starts with '-' is missing too: a script whose variable is unset leaves the next option where the value goes (`--backend $B --headless`).
-    /// args are what the host needs to start a game that ends by itself, without --backend. values are the options with a value that the host takes.</summary>
-    internal static async Task BadArgs(Run run, string exe, string[] args, (string Option, string Needs)[] values, IDictionary<string, string?>? env = null)
+    /// program is what the host needs before the options to find the tests of tests/cs. A host that is one game takes no option that names or makes another program.</summary>
+    private static async Task BadArgs(Run run, string exe, string[] program, bool isOneGame, IDictionary<string, string?>? env = null)
     {
         const string needs = "lub: --backend needs <backend>[:<device>]";
+        // Without the wrong option this is a game that ends by itself
+        string[] args = [.. program, "--entry", "TestBitMask", "--headless"];
         var cases = new List<(string[] Args, string Error)>
         {
             ([.. args, "--backend"], needs),
             ([.. args, "--backend", ""], needs),
             ([.. args, "--backend", "-o"], needs),
             ([.. args, "--backend", "nosuch", "--backend", run.Site.Backend], "lub: --backend is given twice"),
+            ([.. args, "--window"], "lub: --window and --headless are opposites; give one"),
+            ([.. args, "--control", "--capture", "x.png"], "lub: under --control the command run captures, not --capture"),
+            ([.. args, "--nosuch"], "lub: unknown argument --nosuch"),
         };
         // Before args, where lub looks for the entry after the option
-        foreach (var (option, what) in values) cases.Add(([option, "--digest", .. args], $"lub: {option} needs {what}"));
+        foreach (var (option, what) in new[]
+        {
+            ("--entry", "CLASS"), ("--backend", "<backend>[:<device>]"), ("--fixed-dt", "S"), ("--capture", "PNG"), ("--capture-frame", "N"), ("--mount", "PREFIX=DIR"), ("--state-dir", "DIR"),
+            ("--extension", "LIB"),
+        })
+            cases.Add(([option, "--digest", .. args], $"lub: {option} needs {what}"));
         foreach (var bad in (string[])["0", "0.3", "0.1s", "x"]) cases.Add(([.. args, "--fixed-dt", bad], $"lub: --fixed-dt needs 0 < S <= 0.25, not {bad}"));
         foreach (var bad in (string[])["0", "3x", "x"]) cases.Add(([.. args, "--capture-frame", bad], $"lub: --capture-frame needs N > 0, not {bad}"));
+        if (isOneGame)
+            foreach (var other in (string[][])[["Other.csproj"], ["--extension", "x.so"], ["-o", "x"]]) cases.Add(([.. args, .. other], "lub: this is one game: it takes neither a project nor -o and --extension"));
         foreach (var (bad, error) in cases)
         {
             var output = await run.Exec(exe, bad, env, run.Temp, TimeSpan.FromMinutes(10));
             var shown = string.Join(" ", bad.Select(a => a.Length == 0 ? "''" : a));
             run.Check(output.ExitCode == 1, $"{shown}: exited with {output.ExitCode}, not 1");
-            run.Check(output.Text.Contains(error, StringComparison.Ordinal), $"{shown}: expected `{error}`");
+            run.Check(output.Text.Split('\n').Any(line => line.TrimEnd('\r') == error), $"{shown}: expected the line `{error}`");
         }
     }
 
