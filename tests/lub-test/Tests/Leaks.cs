@@ -22,6 +22,9 @@ public static class Leaks
     private static readonly string[] Slow =
         ["12_sfb", "14_sponza", "18_coin_pusher", "19_sdf", "22_tonton", "23_crane_game", "24_baseball", "25_bowling", "26_renderer3d"];
 
+    // These run so many times as long, to be full behind half of it: the coins of 18_coin_pusher get more until frame 4500, and with them what the rasterizer holds
+    private static readonly Dictionary<string, int> Longer = new() { ["18_coin_pusher"] = 4 };
+
     public static IEnumerable<Test> All(Site site)
     {
         if (!site.Linux) yield break;
@@ -42,7 +45,7 @@ public static class Leaks
     {
         var site = run.Site;
         await Prepare.Lub(run);
-        int frames = site.LeakFrames;
+        int frames = site.LeakFrames * Longer.GetValueOrDefault(Path.GetFileName(Path.GetDirectoryName(project)!), 1);
         int tenth = Math.Max(1, frames / 10);
         var env = new Dictionary<string, string?>();
         env["SDL_ASSERT"] = "abort";
