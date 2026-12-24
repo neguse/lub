@@ -323,9 +323,17 @@ class HostWriter
         locals = [.. Cut.Locals];
         Begin();
         var words = Words(Cut.Items);
-        List<Expression> arguments = [Get(0), new StringLiteral(key), new StringLiteral(text), Get(1), Get(2), new IntLiteral(Cut.Items.Result.Count), new BoolLiteral(isSome), Get(words), Textures(Cut.Items), Buffers(Cut.Items)];
+        List<Expression> arguments = [Get(0), new StringLiteral(key), new StringLiteral(text), Get(1), Get(2), new IntLiteral(Cut.Items.Result.Count), new BoolLiteral(isSome), new IntLiteral(NumberOf(text)), Get(words), Textures(Cut.Items), Buffers(Cut.Items)];
         if (Program.Types[list.Number].Shape is ValueShape shape) Do(new Return(new NewValue([new Call(Found.Fill, arguments, shape.Parts[0].Type), Get(2), new BoolLiteral(isSome), new NewList([], shape.Parts[3].Type)], list)));
         return new Function { Name = name, Locals = locals, ParameterCount = given, Result = list, Body = body };
+    }
+
+    // One for each text, so that nobody has to go through it while the game runs.
+    static int NumberOf(string text)
+    {
+        var number = -2128831035;
+        foreach (var one in text.Utf8()) number = (number ^ one) * 16777619;
+        return number;
     }
 
     // What is calculated before anything is sent. The locals are a copy, because what the cutter found is used again when the draw only moves.

@@ -211,10 +211,12 @@ static class Split
         """;
 
     /// What the compiler calls in the place of Gpu.Fill and Gpu.Collect. An item has `size` numbers.
-    public static BufferRef Fill(string key, string shader, string text, int count, int most, int size, bool isSome, List<Vec4> words, List<TextureRef> textures, List<BufferRef> lists)
+    public static BufferRef Fill(string key, string shader, string text, int count, int most, int size, bool isSome, int number, List<Vec4> words, List<TextureRef> textures, List<BufferRef> lists)
     {
         var end = Math.Max(most, 1) * size;
-        var buffer = Gfx.UseBufferEmpty(key, end * 4 + (isSome ? 4 : 0));
+        var version = VersionOf(number, count, most, words, textures, lists);
+        if (version < 0 && Gfx.KeepBuffer(key, version) is { } same) return same;
+        var buffer = version < 0 ? Gfx.UseBufferMade(key, end * 4 + (isSome ? 4 : 0), version) : Gfx.UseBufferEmpty(key, end * 4 + (isSome ? 4 : 0));
         List<Binding> bindings = [new Binding("items", buffer)];
         if (words.Count > 0) bindings.Add(new Binding("item words", Gfx.FrameData(words)));
         for (var i = 0; i < textures.Count; i++) bindings.Add(new Binding($"item texture {i}", textures[i]));
@@ -224,9 +226,34 @@ static class Split
         return buffer;
     }
 
+    // The function changes nothing and reads nothing else, so the same shader with the same words and lists gives the same items. Their number comes from
+    // these, and is below zero as that of a file. 0 when a texture is among them that a pass draws into.
+    static int VersionOf(int number, int count, int most, List<Vec4> words, List<TextureRef> textures, List<BufferRef> lists)
+    {
+        number = With(With(number, count), most);
+        foreach (var four in words) number = With(With(With(With(number, Bits.OfFloat(four.X)), Bits.OfFloat(four.Y)), Bits.OfFloat(four.Z)), Bits.OfFloat(four.W));
+        foreach (var texture in textures)
+        {
+            if (texture.Version == 0) return 0;
+            number = With(With(number, texture.Id), texture.Version);
+        }
+        foreach (var list in lists)
+        {
+            if (list.Version == 0) return 0;
+            number = With(number, list.Version);
+        }
+        return number | int.MinValue;
+    }
+
+    static int With(int number, int more)
+    {
+        var mixed = (number ^ more) * -1640531527;
+        return mixed ^ mixed >>> 15;
+    }
+
     // So that the compiler finds it in every program that has a list of the GPU.
     public static void KeepFill()
     {
-        _ = Fill("", "", "", 0, 0, 0, false, Words(), [], []);
+        _ = Fill("", "", "", 0, 0, 0, false, 0, Words(), [], []);
     }
 }

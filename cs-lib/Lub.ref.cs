@@ -465,6 +465,10 @@ static partial class Gfx
     /// 作ったときの中身は全部 0 で、大きさが変わると作り直す。
     public static partial BufferRef UseBufferEmpty(string key, int bytes);
 
+    /// 計算で中身が決まる buffer を宣言する。version は中身の番号で、`KeepBuffer` で残っているかを見られる。
+    /// 番号が前と違えば、呼んだ後にゲームが中身を全部書く。
+    public static partial BufferRef UseBufferMade(string key, int bytes, int version);
+
     /// key の buffer が version のまま残っていれば、宣言したことにして返す。
     /// 残っていなければ null で、データを作って `UseBuffer` か `UseIndices` で宣言する。
     /// `UseBufferEmpty` で宣言したものは version を持たないので、いつも null。

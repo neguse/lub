@@ -1840,6 +1840,7 @@ LUB_API LubStatus lub_gfx_use_compute_shader(LubContext *ctx, LubStr key, LubStr
 LUB_API LubStatus lub_gfx_use_buffer(LubContext *ctx, LubStr key, const void *data, int32_t data_count, int32_t data_size, int32_t version, LubBufferRef *out);
 LUB_API LubStatus lub_gfx_use_indices(LubContext *ctx, LubStr key, const int32_t *indices, int32_t indices_count, int32_t version, LubBufferRef *out);
 LUB_API LubStatus lub_gfx_use_buffer_empty(LubContext *ctx, LubStr key, int32_t bytes, LubBufferRef *out);
+LUB_API LubStatus lub_gfx_use_buffer_made(LubContext *ctx, LubStr key, int32_t bytes, int32_t version, LubBufferRef *out);
 LUB_API LubStatus lub_gfx_keep_buffer(LubContext *ctx, LubStr key, int32_t version, LubBufferRef *out);
 LUB_API LubStatus lub_gfx_frame_data(LubContext *ctx, const void *data, int32_t data_count, int32_t data_size, LubFrameRange *out);
 LUB_API LubStatus lub_gfx_frame_indices(LubContext *ctx, const int32_t *indices, int32_t indices_count, LubFrameRange *out);

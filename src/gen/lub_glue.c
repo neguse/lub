@@ -2297,6 +2297,25 @@ void Lub_Gfx_UseBufferEmpty(TcsHeap *heap, void *into, void *const *arguments, c
   (*to) = r_out;
 }
 
+void Lub_Gfx_UseBufferMade(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
+  (void)into;
+  (void)arguments;
+  (void)types;
+  LubContext *ctx = tcs_host(heap);
+  TcsString *const *p_key = arguments[0];
+  assert(types->parameters[0]->size == sizeof(*p_key));
+  int32_t const *p_bytes = arguments[1];
+  assert(types->parameters[1]->size == sizeof(*p_bytes));
+  int32_t const *p_version = arguments[2];
+  assert(types->parameters[2]->size == sizeof(*p_version));
+  LubBufferRef r_out;
+  memset(&r_out, 0, sizeof(r_out));
+  done(heap, ctx, lub_gfx_use_buffer_made(ctx, text((*p_key)), *p_bytes, *p_version, &r_out));
+  LubBufferRef *to = into;
+  assert(types->result->size == sizeof(*to));
+  (*to) = r_out;
+}
+
 void Lub_Gfx_KeepBuffer(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
   (void)into;
   (void)arguments;
@@ -5752,6 +5771,7 @@ const TcsExternal lub_externals[] = {
   {"Lub_Gfx_UseBuffer", Lub_Gfx_UseBuffer},
   {"Lub_Gfx_UseIndices", Lub_Gfx_UseIndices},
   {"Lub_Gfx_UseBufferEmpty", Lub_Gfx_UseBufferEmpty},
+  {"Lub_Gfx_UseBufferMade", Lub_Gfx_UseBufferMade},
   {"Lub_Gfx_KeepBuffer", Lub_Gfx_KeepBuffer},
   {"Lub_Gfx_FrameData", Lub_Gfx_FrameData},
   {"Lub_Gfx_FrameIndices", Lub_Gfx_FrameIndices},

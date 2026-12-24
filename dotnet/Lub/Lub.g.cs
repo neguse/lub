@@ -168,6 +168,12 @@ namespace Lub {
             call.Done(LubNative.lub_gfx_use_buffer_empty(call.Context, call.Text(key), bytes, &r_out));
             return r_out;
         }
+        public static partial BufferRef UseBufferMade(string key, int bytes, int version) {
+            using var call = LubCall.Begin();
+            BufferRef r_out = default;
+            call.Done(LubNative.lub_gfx_use_buffer_made(call.Context, call.Text(key), bytes, version, &r_out));
+            return r_out;
+        }
         public static partial BufferRef? KeepBuffer(string key, int version) {
             using var call = LubCall.Begin();
             BufferRef r_out = default;
@@ -2291,6 +2297,7 @@ internal struct LubMoverPlane3d {
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_gfx_use_buffer(void* ctx, LubNative.LubStr a_key, void* a_data, int a_data_count, int a_data_size, int a_version, BufferRef* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_gfx_use_indices(void* ctx, LubNative.LubStr a_key, int* a_indices, int a_indices_count, int a_version, BufferRef* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_gfx_use_buffer_empty(void* ctx, LubNative.LubStr a_key, int a_bytes, BufferRef* r_out);
+[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_gfx_use_buffer_made(void* ctx, LubNative.LubStr a_key, int a_bytes, int a_version, BufferRef* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_gfx_keep_buffer(void* ctx, LubNative.LubStr a_key, int a_version, BufferRef* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_gfx_frame_data(void* ctx, void* a_data, int a_data_count, int a_data_size, FrameRange* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_gfx_frame_indices(void* ctx, int* a_indices, int a_indices_count, FrameRange* r_out);

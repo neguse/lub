@@ -329,7 +329,11 @@ static LubStatus use_buffer(App *app, const char *fn, LubStr key,
   // If Gfx.Pick uses it to replay this frame's draws, hand it over and create a
   // new one
   bool taken = e->u.buf.h != 0 && pick_take_buffer(app, e->u.buf.h);
-  if (e->u.buf.h != 0 && e->u.buf.type == type && data && !taken &&
+  // Without data the game writes all of it, so the old one will do
+  if (e->u.buf.h != 0 && e->u.buf.type == type && !data && !taken &&
+      e->u.buf.size_bytes == bytes) {
+    cap = e->u.buf.capacity_bytes;
+  } else if (e->u.buf.h != 0 && e->u.buf.type == type && data && !taken &&
       (bytes == cap || (resizable && bytes < cap && bytes >= cap / 4))) {
     g_backend->update_buffer(e->u.buf.h, data, bytes);
   } else {
@@ -422,6 +426,18 @@ LubStatus lub_gfx_use_buffer_empty(LubContext *ctx, LubStr key, int32_t bytes,
         app, "use_buffer_empty: %d bytes; a multiple of 4 is needed", bytes);
   return use_buffer(app, "use_buffer_empty", key, SGL_BUFFER_STORAGE, NULL,
                     (size_t)bytes, VERSION_EMPTY, out);
+}
+
+LubStatus lub_gfx_use_buffer_made(LubContext *ctx, LubStr key, int32_t bytes,
+                                  int32_t version, LubBufferRef *out) {
+  App *app = lub_api_app(ctx);
+  digest_use_buffer(app, "use_buffer_made", key, SGL_BUFFER_STORAGE, bytes / 4,
+                    version);
+  if (bytes <= 0 || bytes % 4 != 0)
+    return lub_api_fail(
+        app, "use_buffer_made: %d bytes; a multiple of 4 is needed", bytes);
+  return use_buffer(app, "use_buffer_made", key, SGL_BUFFER_STORAGE, NULL,
+                    (size_t)bytes, version, out);
 }
 
 LubStatus lub_gfx_keep_buffer(LubContext *ctx, LubStr key, int32_t version,
