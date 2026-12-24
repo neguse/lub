@@ -1701,6 +1701,7 @@ static partial class Phys2d
     /// filter は、当たりそうな 2 つの shape を当てるか。
     /// preSolve は、PreSolve を付けた shape の接触を、この刻みで効かせるか。
     /// friction と restitution は、2 つの材質の値を混ぜる。渡さなければ、摩擦は積の平方根、反発は大きいほう。
+    /// どちらかを渡すと、動いていない物の接触も刻みごとに求め直すので、遅くなる。
     /// どの関数も `Step` の間だけ呼ばれ、中で `Phys2d` は呼べない。
     public static partial void Step(WorldRef2d world, float dt,
         Func<ShapeView2d, ShapeView2d, bool>? filter = null,
@@ -2319,6 +2320,7 @@ static partial class Phys3d
     /// preSolve は、PreSolve を付けた shape の接触を、この刻みで効かせるか。
     /// 片方が三角形の mesh、地形、複合の shape なら聞かれず、いつも効く。
     /// friction と restitution は、2 つの材質の値を混ぜる。渡さなければ、摩擦は積の平方根、反発は大きいほう。
+    /// preSolve、friction、restitution のどれかを渡すと、動いていない物の接触も刻みごとに求め直すので、遅くなる。
     /// どの関数も `Step` の間だけ呼ばれ、中で `Phys3d` は呼べない。
     public static partial void Step(WorldRef3d world, float dt,
         Func<ShapeView3d, ShapeView3d, bool>? filter = null,

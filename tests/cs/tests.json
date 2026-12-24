@@ -13,6 +13,7 @@
     "TestPhysicsBox2dCallbacks",
     "TestPhysicsBox2dLifetime",
     "TestPhysicsNestedQuery",
+    "TestPhysicsSteps",
     "TestBitMask",
     "TestArgs",
     "TestResourceRevision",
