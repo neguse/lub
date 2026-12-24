@@ -134,6 +134,7 @@
   },
   "_special": "Tests that are not in runtime or visual, with how they are run. The web verify runs all of runtime, visual and special",
   "webSkip": {
+    "TestAssetsUnread": "reads the source of cs-lib/lubx/Assets.cs, which a player that does not compile has no use for"
   },
   "dotnetSkip": {
     "TestOpenApp": "App.Use is not available on .NET",
