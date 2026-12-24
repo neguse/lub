@@ -862,6 +862,9 @@ if(NOT LUB_WASM)
   add_executable(lub_use_buffer_smoke tests/c/use_buffer_smoke.c)
   target_link_libraries(lub_use_buffer_smoke PRIVATE lub_objs)
 
+  add_executable(lub_audio_smoke tests/c/audio_smoke.c)
+  target_link_libraries(lub_audio_smoke PRIVATE lub_objs)
+
   add_executable(lub_gamepad_smoke tests/c/gamepad_smoke.c)
   target_link_libraries(lub_gamepad_smoke PRIVATE lub_objs)
 

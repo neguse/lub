@@ -115,6 +115,16 @@ void api_io_shutdown(App *app);
 
 uint64_t lub_io_fnv1a64(const void *data, size_t len);
 
+// Audio.KeepSound for the function fn, which an error names. LUB_NONE: the
+// sound has to be declared.
+LubStatus api_audio_keep_sound(App *app, LubStr key, int32_t version,
+                               const char *fn, LubSoundRef *out);
+// Audio.UseSound with the samples of source, behind api_audio_keep_sound.
+// source is closed also when it fails (audio_snd_from_source).
+LubStatus api_audio_use_source(App *app, LubStr key, const AudioForm *form,
+                               AudioSource source, int32_t version,
+                               LubSoundRef *out);
+
 // Hand the arrays of m over to the frame, as positions, normals and indices of
 // out (whose rest becomes empty). m becomes empty.
 struct SnMesh;
