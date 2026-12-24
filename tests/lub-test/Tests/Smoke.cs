@@ -16,6 +16,7 @@ public static class Smoke
         {
             yield return One("lub_gamepad_smoke");
             yield return One("lub_window_input_smoke");
+            yield return One("lub_app_name_smoke");
         }
         // Built only where OpenXR is
         if (site.Linux) yield return One("lub_xr_math_smoke");

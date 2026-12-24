@@ -553,8 +553,10 @@ static bool read_overrides(const char *overrides, Override *out, int *count,
   return true;
 }
 
-// The directory lub chooses for a mount of kind, made if missing
-static bool default_target(FileMountKind kind, const char *app,
+// The directory lub chooses for a mount of kind, made if missing. The AppData
+// of a project is under its name in small letters. What a player has is there,
+// so another way to write the name, or to cut a long one, loses it
+static bool default_target(FileMountKind kind, const char *project,
                            const char *state, char *out, size_t cap,
                            FileError *err) {
   if (kind == FILE_MOUNT_WORK_DIR) {
@@ -568,6 +570,10 @@ static bool default_target(FileMountKind kind, const char *app,
     SDL_free(cwd);
     return true;
   }
+  char app[64];
+  SDL_strlcpy(app, project, sizeof(app));
+  for (char *c = app; *c; c++)
+    *c = (char)SDL_tolower((unsigned char)*c);
   // The run keeps its files to itself, as it does its saves (src/state_dir.h)
   if (state) {
     SDL_snprintf(out, cap, "%s/appdata/%s", state, app);
@@ -654,7 +660,7 @@ static bool mount_app(FileMounts *out, const FileProject *project,
       overridden = overridden || SDL_strcmp(given[k].prefix, d->prefix) == 0;
     char dir[FILES_PATH_MAX];
     if (!overridden) {
-      if (!default_target(d->kind, project->app, state, dir, sizeof(dir), err))
+      if (!default_target(d->kind, project->name, state, dir, sizeof(dir), err))
         return false;
       files_host(&m->source, dir);
     }

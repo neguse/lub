@@ -80,13 +80,15 @@ bool process_init(Process *proc, LubStr backend, bool headless) {
   capture_state_init(&proc->capture);
   if (headless)
     return true;
+  const char *title =
+      SDL_GetAppMetadataProperty(SDL_PROP_APP_METADATA_NAME_STRING);
   // wasm has only the canvas-backed default.
 #ifdef __EMSCRIPTEN__
-  proc->window = SDL_CreateWindow("lub", LUB_DEFAULT_WINDOW_W,
+  proc->window = SDL_CreateWindow(title, LUB_DEFAULT_WINDOW_W,
                                   LUB_DEFAULT_WINDOW_H, SDL_WINDOW_RESIZABLE);
 #else
   proc->window =
-      SDL_CreateWindow("lub", LUB_DEFAULT_WINDOW_W, LUB_DEFAULT_WINDOW_H,
+      SDL_CreateWindow(title, LUB_DEFAULT_WINDOW_W, LUB_DEFAULT_WINDOW_H,
                        window_flags_for_backend(proc->backend.kind));
 #endif
   if (!proc->window) {
@@ -196,7 +198,9 @@ bool app_backend_init(App *app) {
     int w = 0, h = 0;
     SDL_GetWindowSize(app->proc->window, &w, &h);
     SDL_DestroyWindow(app->proc->window);
-    app->proc->window = SDL_CreateWindow("lub", w, h, want);
+    app->proc->window = SDL_CreateWindow(
+        SDL_GetAppMetadataProperty(SDL_PROP_APP_METADATA_NAME_STRING), w, h,
+        want);
     if (!app->proc->window) {
       SDL_Log("SDL_CreateWindow (vulkan-capable) failed: %s", SDL_GetError());
       return false;
