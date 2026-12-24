@@ -9,6 +9,7 @@ public sealed class CsList
     public string[] Runtime { get; }
     public string[] Visual { get; }
     public HashSet<string> DotnetSkip { get; }
+    public HashSet<string> CSkip { get; }
 
     public CsList(Site site)
     {
@@ -17,7 +18,9 @@ public sealed class CsList
         Args = Names("args");
         Runtime = Names("runtime");
         Visual = Names("visual");
-        DotnetSkip = [.. doc.RootElement.GetProperty("dotnetSkip").EnumerateObject().Select(p => p.Name)];
+        HashSet<string> Skips(string key) => [.. doc.RootElement.GetProperty(key).EnumerateObject().Select(p => p.Name)];
+        DotnetSkip = Skips("dotnetSkip");
+        CSkip = Skips("cSkip");
     }
 }
 
@@ -36,9 +39,9 @@ public static class CsRuntime
             foreach (var pair in site.Backends)
                 yield return new Test($"cs.{name}.{Site.BackendOf(pair)}", ["cs", "cs-vm", Site.BackendOf(pair)], run => OnVm(run, name, pair, list.Args));
             // .NET execution and the C of tcs share the C runtime with the tcs VM player, so they are run on one OS
-            if (!site.Linux || list.DotnetSkip.Contains(name)) continue;
-            yield return new Test($"cs.{name}.dotnet", ["cs", "cs-dotnet"], run => OnDotnet(run, name, list.Args));
-            yield return new Test($"cs.{name}.c", ["cs", "cs-c"], run => OnC(run, name, list.Args)) { Timeout = TimeSpan.FromHours(1) };
+            if (!site.Linux) continue;
+            if (!list.DotnetSkip.Contains(name)) yield return new Test($"cs.{name}.dotnet", ["cs", "cs-dotnet"], run => OnDotnet(run, name, list.Args));
+            if (!list.CSkip.Contains(name)) yield return new Test($"cs.{name}.c", ["cs", "cs-c"], run => OnC(run, name, list.Args)) { Timeout = TimeSpan.FromHours(1) };
         }
     }
 

@@ -32,9 +32,8 @@ typedef struct RunKind {
   // The program that the options name, and the file it is from (player_new).
   // NULL after a line that says why
   Origin *(*open)(const RunOptions *options, const char **module);
-  // NULL for a program that has no other apps and nothing to look at
-  const LubAppHooks *apps;
-  const LubDebugHooks *debug;
+  const LubAppHooks *apps;    // NULL: the program opens no others
+  const LubDebugHooks *debug; // NULL: nothing looks into the program
   // What is to do when the game has ended well. false makes the run fail. NULL
   // for nothing
   bool (*finish)(void);

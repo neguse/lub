@@ -183,7 +183,9 @@ static partial class App
     /// 宣言が途切れると、資源と同じ規則で閉じる。閉じる前に、`Quitting` が true の frame を 1 回動かす。
     /// 同じ key で module か entry を変えると、閉じて開き直す。
     /// 最初の build と `Init` は、最初の `Step` で行う。
-    /// `tcs c` で作ったゲームと .NET では error になる。
+    /// `tcs c` で作ったゲームは、いっしょにビルドした app だけを開ける。
+    /// そのときの module は app を選ぶ名前で、.csproj も .tcsb も読まない (開かれた app の file の path は、同じく module の directory から)。
+    /// .NET では error になる。
     public static partial AppRef Use(string key, string module, string entry);
 
     /// 開いた app の .csproj のソース 1 つを、disk の file の代わりに text にする (エディタの、まだ保存していない文字)。
@@ -192,6 +194,7 @@ static partial class App
     /// null を渡すと、disk の file に戻る。
     /// 次の `Step` の始めに、file を保存したときと同じに build して当てる。
     /// 保存しても app に入らない file (どの project の directory にも無い file や、bin と obj の中の file) と、cs-lib のソースと、.tcsb で開いた app では何もしない。
+    /// `tcs c` で作ったゲームでも何もしない。
     public static partial void Edit(AppRef app, string path, string? text);
 
     /// 開いた app を 1 frame 進める。
@@ -219,6 +222,7 @@ static partial class App
     /// app の変数は控えの値に置き換わり、次の `Step` はそこから続く。
     /// 控えを書いた後にコードを変えた app にも、同じゲームを開いた別の app にも読み込める。
     /// 型や変数が変わっていれば、hot reload と同じ決まりで値を引き継ぐ。
+    /// `tcs c` で作ったゲームでは、型か変数が違えば読み込めない。
     /// 物理の world、音、file は読み込む前のまま。
     /// ゲームが数える version は、控えを書いたときの中身をまた指す。その中身がもう残っていない資源と音と、列で渡す物理の形は、次に宣言したときに中身を渡し直す。
     /// 控えを書いたときに無かった空の資源 (`UseTextureEmpty` など) は、次に宣言したときに中身 0 で作り直す。

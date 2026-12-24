@@ -374,6 +374,17 @@ bool player_take(Player *p, Program *program, const char *changed,
   return true;
 }
 
+void player_take_only(Player *p, Program *program, const char *name,
+                      uint64_t began, char *why) {
+  if (!program || !player_take(p, program, name, began, &why))
+    player_refuse(p, RELOAD_FAILED,
+                  &(BuildError){program ? "" : name, 0, 0,
+                                why ? why : "there is no memory for it"},
+                  1);
+  program_drop(program);
+  free(why);
+}
+
 // ---- player.h
 
 Player *player_new(App *app, Origin *origin, const char *entry,

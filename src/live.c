@@ -301,22 +301,16 @@ static void close_live(Origin *origin) {
   free(live);
 }
 
+static void edit(Origin *origin, const char *path, const char *text) {
+  project_edit(((Live *)origin)->project, path, text);
+}
+
 Origin *live_open(const char *csproj) {
   Live *live = (Live *)calloc(1, sizeof(Live));
   if (!live)
     return NULL;
-  live->origin = (Origin){update, close_live, folders, true};
+  live->origin = (Origin){update, close_live, folders, edit, true};
   live->project = project_new(csproj);
   live->compiler = compiler_new();
   return &live->origin;
-}
-
-Project *live_project(Origin *origin) {
-  return origin->update == update ? ((Live *)origin)->project : NULL;
-}
-
-void live_edit(Origin *origin, const char *path, const char *text) {
-  Project *project = live_project(origin);
-  if (project)
-    project_edit(project, path, text);
 }

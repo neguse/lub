@@ -1,7 +1,7 @@
 // App.Use / App.Step: opens another app in the same process and receives its image as a texture.
 // TestOpenApp opens TestOpenAppChild from the same bytecode, advances it every frame, and reads back the texture it drew.
-// The opened app has its own VM, so its statics are separate from those of the opener.
-// A module that cannot be read is an error in the Status of the opened app, and the opener goes on.
+// The opened app has a heap of its own, so its statics are separate from those of the opener.
+// A module that cannot be read is an error in the Status of the opened app, and the opener goes on. So it does when the opened app stops in the middle of a frame.
 using Lub;
 
 static class TestOpenAppShared
@@ -33,6 +33,23 @@ class TestOpenAppChild : IGame
         Ui.Render();
         Gfx.EndPass();
         frame++;
+    }
+}
+
+// Stops in the middle of its second frame
+class TestOpenAppStops : IGame
+{
+    int frame = 0;
+
+    public void Init()
+    {
+    }
+
+    public void Frame(float dt)
+    {
+        frame++;
+        List<int> one = [1];
+        if (frame == 2) frame += one[frame];
     }
 }
 
@@ -80,6 +97,12 @@ class TestOpenApp : IGame
             Check.That(!App.Step(missing, rt, dt, new StepInput { }), "Step of a missing module must be false");
             var status = App.Status(missing);
             Check.That(!status.Running && status.BuildErrors.Any(e => e.Path == ".lub/missing.tcsb"), "a missing module must be an error of the opened app");
+        }
+        if (frame >= 4 && frame < 7)
+        {
+            var stops = App.Use("stops", "all.tcsb", "TestOpenAppStops");
+            Check.That(App.Step(stops, rt, dt, new StepInput { }) == (frame != 5), $"frame {frame}: Step of an app that stops in its second frame");
+            Check.That(App.Status(stops).Running, "an app goes on after a frame that it stopped in");
         }
         frame++;
         if (frame == frames)

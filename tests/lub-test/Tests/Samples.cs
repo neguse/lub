@@ -46,6 +46,15 @@ public static class Samples
             yield return new Test("samples." + name + ".dotnet", ["samples"], async run => await Same(run, project, ".NET", await Prepare.GameOnDotnet(run, name, project), []));
             if (site.Linux) yield return new Test("samples." + name + ".c", ["samples"], async run => await Same(run, project, "C", await Prepare.GameInC(run, name, dir), ["--debug"]));
         }
+        // A game that opens two others (App.Use), which stand outside of its own directory
+        if (!site.Linux) yield break;
+        var apps = site.Path_("tests", "apps");
+        yield return new Test("samples.apps.c", ["samples"], async run =>
+        {
+            var launcher = Path.Combine(apps, "launcher");
+            var program = await Prepare.GameInC(run, "apps", launcher, [.. new[] { "one", "two" }.Select(app => ($"apps/{app}/Game.csproj", Path.Combine(apps, app)))]);
+            await Same(run, Path.Combine(launcher, "Launcher.csproj"), "C", program, ["--debug"], "--mount", "apps=" + apps);
+        });
     }
 
     private sealed record Played(List<string> Lines, Dictionary<int, byte[]> Pictures);
@@ -54,15 +63,15 @@ public static class Samples
     private static readonly ConcurrentDictionary<string, Played> OnVm = new();
 
     // --debug: on a busy machine the first frame, which loads and compiles everything, can take longer than lub lets a frame take. .NET sets no limit
-    private static async Task Same(Run run, string project, string mode, string program, string[] args)
+    private static async Task Same(Run run, string project, string mode, string program, string[] args, params string[] both)
     {
         await run.Site.Need("sample:" + project, async () =>
         {
             await Prepare.Lub(run);
-            OnVm[project] = await Play(run, project, "VM", run.Site.Lub, [project, "--debug"]);
+            OnVm[project] = await Play(run, project, "VM", run.Site.Lub, [project, "--debug", .. both]);
         });
         var vm = OnVm[project];
-        var other = await Play(run, project, mode, program, args);
+        var other = await Play(run, project, mode, program, [.. args, .. both]);
         for (int i = 0; i < Math.Max(vm.Lines.Count, other.Lines.Count); i++)
         {
             var (a, b) = (vm.Lines.ElementAtOrDefault(i), other.Lines.ElementAtOrDefault(i));

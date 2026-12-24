@@ -2,9 +2,7 @@
 // game itself is, one by one inside of its frame.
 #include "opened.h"
 #include "api_internal.h"
-#include "debug.h"
 #include "player.h"
-#include "vm_origin.h"
 #include <SDL3/SDL.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,7 +15,6 @@ typedef struct Opened {
 
 static void *open_app(App *owner, App *child, const char *path,
                       const char *module, const char *entry) {
-  (void)owner;
   Opened *o = (Opened *)calloc(1, sizeof(Opened));
   Origin *origin = o ? origin_of(path, module) : NULL;
   Player *player = origin ? player_new(child, origin, entry, module) : NULL;
@@ -28,7 +25,7 @@ static void *open_app(App *owner, App *child, const char *path,
     return NULL;
   }
   *o = (Opened){child, player, origin};
-  game_host_set(child, &(GameHost){.debug = &debug_hooks,
+  game_host_set(child, &(GameHost){.debug = owner->host.debug,
                                    .call_sites = player_call_sites,
                                    .user = player,
                                    .restarts = true});
@@ -41,7 +38,9 @@ static void close_app(void *opened) {
 }
 
 static void edit(void *opened, const char *path, const char *text) {
-  live_edit(((Opened *)opened)->origin, path, text);
+  Origin *origin = ((Opened *)opened)->origin;
+  if (origin->edit)
+    origin->edit(origin, path, text);
 }
 
 static void update(void *opened) { player_update(((Opened *)opened)->player); }
@@ -121,6 +120,14 @@ static void *save(void *opened, char *error, size_t error_size) {
   return NULL;
 }
 
+// The VM can move a state over to other code. A program that is linked in takes
+// only what it can have saved itself.
+static bool load_state(TcsHeap *heap, const Program *now, const Saved *s) {
+  return now->ops ? now->ops->load_state(heap, s->program->tcs, s->state.bytes,
+                                         s->state.size)
+                  : tcs_load(heap, s->state.bytes, s->state.size);
+}
+
 static bool load(void *opened, const void *saved, char *error,
                  size_t error_size) {
   const Opened *o = (const Opened *)opened;
@@ -128,10 +135,9 @@ static bool load(void *opened, const void *saved, char *error,
   const Saved *s = (const Saved *)saved;
   TcsHeap *heap = player_heap(player);
   const Program *now = player_program(player);
-  if (heap && now->ops->load_state(heap, s->program->tcs, s->state.bytes,
-                                   s->state.size)) {
+  if (heap && load_state(heap, now, s)) {
     // What other code made is made again
-    o->app->just_loaded = s->just_loaded || s->program != now;
+    o->app->just_loaded = s->just_loaded || s->program->tcs != now->tcs;
     return true;
   }
   SDL_strlcpy(error, heap ? tcs_why(heap) : "the app does not run", error_size);
