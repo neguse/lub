@@ -10747,6 +10747,12 @@
                   "kind": "method",
                   "signature": "static DecodedAudio? Decode(ByteSource file)",
                   "doc": "file の中身を sample に戻す。\nOgg Vorbis でないか、壊れていれば null。"
+                },
+                {
+                  "name": "UseSound",
+                  "kind": "method",
+                  "signature": "static SoundRef? UseSound(string key, ByteSource file, int version)",
+                  "doc": "file の中身を、音として宣言する。\n長い曲でも、ゲームは止まらない。sample は、宣言した frame から始めて、frame ごとに先頭から少しずつ作る。\n`Audio.Play` と `Audio.Voice` は、宣言した frame から使える。sample がまだ無い所に来た音は、できるまで黙って待つ。\nkey と version は `Audio.UseSound` と同じで、`Audio.KeepSound` でも残せる。\nOgg Vorbis でないか、壊れていれば null。"
                 }
               ]
             }
