@@ -45,6 +45,7 @@
 #include "backend.h"
 #include "gpu_stats.h"
 #include "gpu_time.h"
+#include "memory_blocks.h"
 #include "spirv_layout.h"
 #if defined(LUB_HAS_OPENXR)
 #include "xr.h"
@@ -89,6 +90,36 @@ static PFN_vkWaitSemaphores vkb_WaitSemaphores;
 // of stalling the main loop, which keeps processing events such as quit.
 #define KACQUIRE_TIMEOUT_NS 100000000ull
 
+// --- device memory ----------------------------------------------------------
+// vkAllocateMemory takes long, and a device promises no more than 4096 of them
+// (maxMemoryAllocationCount). So buffers and images get parts of blocks, except
+// large ones and those that the driver wants to have memory of their own.
+#define KMEM_BLOCK_MIN ((VkDeviceSize)8 * 1024 * 1024)
+#define KMEM_BLOCK_MAX ((VkDeviceSize)64 * 1024 * 1024)
+#define KMEM_PART_MAX (KMEM_BLOCK_MAX / 4)
+
+typedef struct VkbMemoryBlock {
+  MemoryBlock parts; // First: the pool holds a pointer to it
+  VkDeviceMemory mem;
+  uint8_t *map;
+} VkbMemoryBlock;
+
+typedef struct VkbMemory {
+  VkDeviceMemory mem;
+  VkDeviceSize offset, size;
+  uint8_t *map;          // The bytes, if they were asked for as HOST_VISIBLE
+  VkbMemoryBlock *block; // NULL: all of mem belongs to it
+  MemoryPool *pool;      // Of block
+} VkbMemory;
+
+// An image has to keep bufferImageGranularity away from a buffer in the same
+// memory. With blocks of their own they never meet.
+typedef enum VkbMemoryUse {
+  VKB_MEMORY_BUFFERS,
+  VKB_MEMORY_IMAGES,
+  VKB_MEMORY_USES,
+} VkbMemoryUse;
+
 // --- upload arena -----------------------------------------------------------
 // Per-frame transient upload memory (uniforms, buffer/texture updates).
 // Chunked linear allocator over host-visible buffers; reset when the frame
@@ -97,7 +128,7 @@ static PFN_vkWaitSemaphores vkb_WaitSemaphores;
 typedef struct VkbBuffer {
   VkBuffer buf;
   uint64_t gen;
-  VkDeviceMemory mem;
+  VkbMemory mem;
   size_t bytes;
   SglBufferType type;
 } VkbBuffer;
@@ -105,8 +136,7 @@ typedef struct VkbBuffer {
 typedef struct ArenaChunk {
   VkBuffer buf;
   uint64_t gen;
-  VkDeviceMemory mem;
-  uint8_t *map;
+  VkbMemory mem;
   size_t cap, off;
   VkbBuffer whole; // What frame_buffer ranges point to
 } ArenaChunk;
@@ -161,7 +191,7 @@ typedef struct FrameCtx {
 typedef struct VkbImage {
   VkImage img;
   uint64_t gen;
-  VkDeviceMemory mem;
+  VkbMemory mem;
   VkImageView view;        // sampled/storage view (depth: DEPTH aspect only)
   VkImageView attach_view; // attachment view (full aspect); color: == view
   VkSampler sampler;
@@ -240,6 +270,7 @@ typedef struct VkbState {
   bool vertex_stores;
   bool fragment_stores;
   VkDevice device;
+  MemoryPool memory[VK_MAX_MEMORY_TYPES][VKB_MEMORY_USES];
   VkQueue queue;
   uint32_t qfam;
   VkDeviceSize ub_align;
@@ -433,9 +464,137 @@ static bool vkb_find_mem_type(uint32_t type_bits, VkMemoryPropertyFlags props,
   return false;
 }
 
+static bool vkb_map(VkDeviceMemory mem, uint8_t **out) {
+  return vkMapMemory(g.device, mem, 0, VK_WHOLE_SIZE, 0, (void **)out) ==
+         VK_SUCCESS;
+}
+
+static VkDeviceMemory vkb_allocate(VkDeviceSize bytes, uint32_t type,
+                                   const void *next) {
+  VkMemoryAllocateInfo ai = {
+      .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+      .pNext = next,
+      .allocationSize = bytes,
+      .memoryTypeIndex = type,
+  };
+  VkDeviceMemory mem;
+  if (vkAllocateMemory(g.device, &ai, NULL, &mem) != VK_SUCCESS)
+    return VK_NULL_HANDLE;
+  gpu_stats_create(GPU_STAT_MEMORY, bytes);
+  return mem;
+}
+
+// Also unmaps it.
+static void vkb_free(VkDeviceMemory mem, VkDeviceSize bytes) {
+  vkFreeMemory(g.device, mem, NULL);
+  gpu_stats_destroy(GPU_STAT_MEMORY, bytes);
+}
+
+static void vkb_free_block(VkbMemoryBlock *b) {
+  if (!b)
+    return;
+  vkb_free(b->mem, b->parts.size);
+  memory_block_shutdown(&b->parts);
+  free(b);
+}
+
+// Adds a block with room for a part of size bytes.
+static bool vkb_add_block(MemoryPool *pool, uint32_t type, VkDeviceSize size) {
+  VkDeviceSize bytes = KMEM_BLOCK_MIN;
+  for (int i = 0; i < pool->count && bytes < KMEM_BLOCK_MAX; ++i)
+    bytes *= 2;
+  while (bytes < size)
+    bytes *= 2;
+  // With little memory left, a smaller block may still be there
+  VkDeviceMemory mem = vkb_allocate(bytes, type, NULL);
+  while (!mem && bytes / 2 >= size) {
+    bytes /= 2;
+    mem = vkb_allocate(bytes, type, NULL);
+  }
+  if (!mem)
+    return false;
+  VkbMemoryBlock *b = (VkbMemoryBlock *)calloc(1, sizeof(VkbMemoryBlock));
+  if (!b) {
+    vkb_free(mem, bytes);
+    return false;
+  }
+  b->mem = mem;
+  if (!memory_block_init(&b->parts, bytes) ||
+      !memory_pool_add(pool, &b->parts)) {
+    b->parts.size = bytes;
+    vkb_free_block(b);
+    return false;
+  }
+  return true;
+}
+
+// Memory for what need describes. dedicated names the buffer or the image.
+static bool vkb_memory_alloc(const VkMemoryRequirements2 *need,
+                             const VkMemoryDedicatedRequirements *wants,
+                             const VkMemoryDedicatedAllocateInfo *dedicated,
+                             VkMemoryPropertyFlags props, VkbMemoryUse use,
+                             VkbMemory *out) {
+  *out = (VkbMemory){0};
+  const VkMemoryRequirements *mr = &need->memoryRequirements;
+  uint32_t type;
+  if (!vkb_find_mem_type(mr->memoryTypeBits, props, &type))
+    return false;
+  bool map = (props & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0;
+  VkbMemory m = {.size = mr->size};
+  if (mr->size > KMEM_PART_MAX || wants->prefersDedicatedAllocation ||
+      wants->requiresDedicatedAllocation) {
+    m.mem = vkb_allocate(mr->size, type, dedicated);
+    if (!m.mem)
+      return false;
+    if (map && !vkb_map(m.mem, &m.map)) {
+      vkb_free(m.mem, m.size);
+      return false;
+    }
+  } else {
+    m.pool = &g.memory[type][use];
+    MemoryBlock *b =
+        memory_pool_take(m.pool, mr->size, mr->alignment, &m.offset);
+    if (!b && vkb_add_block(m.pool, type, mr->size))
+      b = memory_pool_take(m.pool, mr->size, mr->alignment, &m.offset);
+    if (!b)
+      return false;
+    m.block = (VkbMemoryBlock *)b;
+    m.mem = m.block->mem;
+    // Memory can be mapped only once at a time, so the block stays mapped
+    if (map && !m.block->map && !vkb_map(m.mem, &m.block->map)) {
+      vkb_free_block(
+          (VkbMemoryBlock *)memory_pool_give(m.pool, b, m.offset, m.size));
+      return false;
+    }
+    if (map)
+      m.map = m.block->map + m.offset;
+  }
+  *out = m;
+  return true;
+}
+
+// The GPU must be done with it.
+static void vkb_memory_free(VkbMemory m) {
+  if (m.block)
+    vkb_free_block((VkbMemoryBlock *)memory_pool_give(m.pool, &m.block->parts,
+                                                      m.offset, m.size));
+  else if (m.mem)
+    vkb_free(m.mem, m.size);
+}
+
+static void vkb_memory_shutdown(void) {
+  for (uint32_t type = 0; type < VK_MAX_MEMORY_TYPES; ++type)
+    for (int use = 0; use < VKB_MEMORY_USES; ++use) {
+      MemoryPool *pool = &g.memory[type][use];
+      while (pool->count)
+        vkb_free_block((VkbMemoryBlock *)memory_pool_pop(pool));
+      memory_pool_shutdown(pool);
+    }
+}
+
 static bool vkb_alloc_buffer(VkDeviceSize bytes, VkBufferUsageFlags usage,
                              VkMemoryPropertyFlags props, VkBuffer *out_buf,
-                             VkDeviceMemory *out_mem) {
+                             VkbMemory *out_mem) {
   VkBufferCreateInfo bi = {
       .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
       .size = bytes,
@@ -444,27 +603,29 @@ static bool vkb_alloc_buffer(VkDeviceSize bytes, VkBufferUsageFlags usage,
   };
   if (vkCreateBuffer(g.device, &bi, NULL, out_buf) != VK_SUCCESS)
     return false;
-  VkMemoryRequirements mr;
-  vkGetBufferMemoryRequirements(g.device, *out_buf, &mr);
-  uint32_t idx;
-  if (!vkb_find_mem_type(mr.memoryTypeBits, props, &idx)) {
-    vkDestroyBuffer(g.device, *out_buf, NULL);
-    *out_buf = VK_NULL_HANDLE;
-    return false;
-  }
-  VkMemoryAllocateInfo ai = {
-      .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-      .allocationSize = mr.size,
-      .memoryTypeIndex = idx,
+  VkMemoryDedicatedRequirements wants = {
+      .sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS};
+  VkMemoryRequirements2 mr = {.sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2,
+                              .pNext = &wants};
+  vkGetBufferMemoryRequirements2(
+      g.device,
+      &(VkBufferMemoryRequirementsInfo2){
+          .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_REQUIREMENTS_INFO_2,
+          .buffer = *out_buf,
+      },
+      &mr);
+  VkMemoryDedicatedAllocateInfo dedicated = {
+      .sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO,
+      .buffer = *out_buf,
   };
-  if (vkAllocateMemory(g.device, &ai, NULL, out_mem) != VK_SUCCESS ||
-      vkBindBufferMemory(g.device, *out_buf, *out_mem, 0) != VK_SUCCESS) {
+  if (!vkb_memory_alloc(&mr, &wants, &dedicated, props, VKB_MEMORY_BUFFERS,
+                        out_mem) ||
+      vkBindBufferMemory(g.device, *out_buf, out_mem->mem, out_mem->offset) !=
+          VK_SUCCESS) {
     vkDestroyBuffer(g.device, *out_buf, NULL);
     *out_buf = VK_NULL_HANDLE;
-    if (*out_mem) {
-      vkFreeMemory(g.device, *out_mem, NULL);
-      *out_mem = VK_NULL_HANDLE;
-    }
+    vkb_memory_free(*out_mem);
+    *out_mem = (VkbMemory){0};
     return false;
   }
   return true;
@@ -557,7 +718,7 @@ static uint64_t vkb_submit_cmd(VkCommandBuffer cmd, bool signal_present) {
 typedef struct Zombie {
   uint64_t fence_value;
   VkBuffer buf;
-  VkDeviceMemory mem;
+  VkbMemory mem;
   VkImage img;
   VkImageView view;
   VkImageView view2;
@@ -605,8 +766,7 @@ static void vkb_zombie_free(const Zombie *z) {
     vkDestroyImage(g.device, z->img, NULL);
   if (z->buf)
     vkDestroyBuffer(g.device, z->buf, NULL);
-  if (z->mem)
-    vkFreeMemory(g.device, z->mem, NULL);
+  vkb_memory_free(z->mem);
 }
 
 static void vkb_drain_zombies(void) {
@@ -637,7 +797,7 @@ static void vkb_arena_reset(Arena *a) {
     ArenaChunk *c = &a->chunks[i];
     if (i > 0 && c->off == 0) {
       vkDestroyBuffer(g.device, c->buf, NULL);
-      vkFreeMemory(g.device, c->mem, NULL);
+      vkb_memory_free(c->mem);
       continue;
     }
     c->off = 0;
@@ -649,7 +809,7 @@ static void vkb_arena_reset(Arena *a) {
 static void vkb_arena_release_all(Arena *a) {
   for (int i = 0; i < a->count; ++i) {
     vkDestroyBuffer(g.device, a->chunks[i].buf, NULL);
-    vkFreeMemory(g.device, a->chunks[i].mem, NULL);
+    vkb_memory_free(a->chunks[i].mem);
   }
   a->count = 0;
 }
@@ -665,7 +825,7 @@ static bool vkb_upload_alloc(size_t bytes, size_t align, UploadAlloc *out) {
       out->buf = c->buf;
       out->gen = c->gen;
       out->offset = off;
-      out->cpu = c->map + off;
+      out->cpu = c->mem.map + off;
       out->whole = &c->whole;
       return true;
     }
@@ -690,13 +850,6 @@ static bool vkb_upload_alloc(size_t bytes, size_t align, UploadAlloc *out) {
     SDL_Log("vk: upload chunk alloc failed (%zu bytes)", cap);
     return false;
   }
-  if (vkMapMemory(g.device, c.mem, 0, VK_WHOLE_SIZE, 0, (void **)&c.map) !=
-      VK_SUCCESS) {
-    SDL_Log("vk: upload chunk map failed");
-    vkDestroyBuffer(g.device, c.buf, NULL);
-    vkFreeMemory(g.device, c.mem, NULL);
-    return false;
-  }
   c.gen = ++g.last_gen;
   c.cap = cap;
   c.off = bytes;
@@ -706,7 +859,7 @@ static bool vkb_upload_alloc(size_t bytes, size_t align, UploadAlloc *out) {
   out->buf = back->buf;
   out->gen = back->gen;
   out->offset = 0;
-  out->cpu = back->map;
+  out->cpu = back->mem.map;
   out->whole = &back->whole;
   return true;
 }
@@ -1749,8 +1902,10 @@ static void vkb_shutdown(Process *proc) {
   if (g.xr)
     lubxr_shutdown();
 #endif
-  if (g.device)
+  if (g.device) {
+    vkb_memory_shutdown();
     vkDestroyDevice(g.device, NULL);
+  }
   if (g.surface)
     vkDestroySurfaceKHR(g.instance, g.surface, NULL);
   if (g.messenger) {
@@ -2188,7 +2343,7 @@ static BackendBuffer vkb_make_buffer(SglBufferType type, const void *data,
   if (!(data ? vkb_upload_buffer_bytes(buf, data, bytes)
              : vkb_clear_buffer(buf))) {
     vkDestroyBuffer(g.device, buf->buf, NULL);
-    vkFreeMemory(g.device, buf->mem, NULL);
+    vkb_memory_free(buf->mem);
     free(buf);
     return 0;
   }
@@ -2334,26 +2489,29 @@ static BackendImage vkb_make_image(const ImageDesc *d) {
     free(im);
     return 0;
   }
-  VkMemoryRequirements mr;
-  vkGetImageMemoryRequirements(g.device, im->img, &mr);
-  uint32_t idx;
-  if (!vkb_find_mem_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                         &idx)) {
-    vkDestroyImage(g.device, im->img, NULL);
-    free(im);
-    return 0;
-  }
-  VkMemoryAllocateInfo mai = {
-      .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-      .allocationSize = mr.size,
-      .memoryTypeIndex = idx,
+  VkMemoryDedicatedRequirements wants = {
+      .sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS};
+  VkMemoryRequirements2 mr = {.sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2,
+                              .pNext = &wants};
+  vkGetImageMemoryRequirements2(
+      g.device,
+      &(VkImageMemoryRequirementsInfo2){
+          .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_REQUIREMENTS_INFO_2,
+          .image = im->img,
+      },
+      &mr);
+  VkMemoryDedicatedAllocateInfo dedicated = {
+      .sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO,
+      .image = im->img,
   };
-  if (vkAllocateMemory(g.device, &mai, NULL, &im->mem) != VK_SUCCESS ||
-      vkBindImageMemory(g.device, im->img, im->mem, 0) != VK_SUCCESS) {
+  if (!vkb_memory_alloc(&mr, &wants, &dedicated,
+                        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, VKB_MEMORY_IMAGES,
+                        &im->mem) ||
+      vkBindImageMemory(g.device, im->img, im->mem.mem, im->mem.offset) !=
+          VK_SUCCESS) {
     SDL_Log("vk: make_image: memory alloc/bind failed");
     vkDestroyImage(g.device, im->img, NULL);
-    if (im->mem)
-      vkFreeMemory(g.device, im->mem, NULL);
+    vkb_memory_free(im->mem);
     free(im);
     return 0;
   }
@@ -2370,7 +2528,7 @@ static BackendImage vkb_make_image(const ImageDesc *d) {
   if (vkCreateImageView(g.device, &vi, NULL, &im->view) != VK_SUCCESS) {
     SDL_Log("vk: make_image: view create failed");
     vkDestroyImage(g.device, im->img, NULL);
-    vkFreeMemory(g.device, im->mem, NULL);
+    vkb_memory_free(im->mem);
     free(im);
     return 0;
   }
@@ -2381,7 +2539,7 @@ static BackendImage vkb_make_image(const ImageDesc *d) {
       SDL_Log("vk: make_image: attach view create failed");
       vkDestroyImageView(g.device, im->view, NULL);
       vkDestroyImage(g.device, im->img, NULL);
-      vkFreeMemory(g.device, im->mem, NULL);
+      vkb_memory_free(im->mem);
       free(im);
       return 0;
     }
@@ -2412,7 +2570,7 @@ static BackendImage vkb_make_image(const ImageDesc *d) {
       vkDestroyImageView(g.device, im->attach_view, NULL);
     vkDestroyImageView(g.device, im->view, NULL);
     vkDestroyImage(g.device, im->img, NULL);
-    vkFreeMemory(g.device, im->mem, NULL);
+    vkb_memory_free(im->mem);
     free(im);
     return 0;
   }
@@ -2424,7 +2582,7 @@ static BackendImage vkb_make_image(const ImageDesc *d) {
       vkDestroyImageView(g.device, im->attach_view, NULL);
     vkDestroyImageView(g.device, im->view, NULL);
     vkDestroyImage(g.device, im->img, NULL);
-    vkFreeMemory(g.device, im->mem, NULL);
+    vkb_memory_free(im->mem);
     free(im);
     return 0;
   }
@@ -3566,7 +3724,7 @@ static int vkb_readback_src_bpp(SglPixelFormat fmt) {
 // only blocks when asked to wait.
 typedef struct VkbReadbackRequest {
   VkBuffer buf;
-  VkDeviceMemory mem;
+  VkbMemory mem;
   int w, h;
   SglPixelFormat src_fmt;
   uint64_t fence_value; // 0 until the command buffer holding the copy is
@@ -3621,7 +3779,7 @@ static bool vkb_request_readback_image(Process *proc, BackendImage image, int w,
   RecordCtx ctx = vkb_record_begin();
   if (!ctx.ok) {
     vkDestroyBuffer(g.device, req->buf, NULL);
-    vkFreeMemory(g.device, req->mem, NULL);
+    vkb_memory_free(req->mem);
     free(req);
     return false;
   }
@@ -3684,13 +3842,10 @@ static ReadbackPollStatus vkb_poll_readback(BackendReadback h, bool wait,
   int w = req->w, h_ = req->h;
   size_t src_pitch = (size_t)w * vkb_readback_src_bpp(req->src_fmt);
   size_t dst_stride = (size_t)w * 4;
-  uint8_t *mapped = NULL;
   uint8_t *rgba = (uint8_t *)malloc(dst_stride * h_);
-  bool ok = rgba && vkMapMemory(g.device, req->mem, 0, VK_WHOLE_SIZE, 0,
-                                (void **)&mapped) == VK_SUCCESS;
-  if (ok) {
+  if (rgba) {
     for (int y = 0; y < h_; ++y) {
-      const uint8_t *srow = mapped + src_pitch * y;
+      const uint8_t *srow = req->mem.map + src_pitch * y;
       uint8_t *drow = rgba + dst_stride * y;
       if (req->src_fmt == SGL_PF_RGBA8) {
         memcpy(drow, srow, src_pitch);
@@ -3711,16 +3866,13 @@ static ReadbackPollStatus vkb_poll_readback(BackendReadback h, bool wait,
         }
       }
     }
-    vkUnmapMemory(g.device, req->mem);
   } else {
-    SDL_Log("vk: readback: map failed");
-    free(rgba);
+    SDL_Log("vk: readback: out of memory");
   }
   vkDestroyBuffer(g.device, req->buf, NULL);
-  vkFreeMemory(g.device, req->mem, NULL);
+  vkb_memory_free(req->mem);
   req->buf = VK_NULL_HANDLE;
-  req->mem = VK_NULL_HANDLE;
-  if (!ok)
+  if (!rgba)
     return READBACK_POLL_ERROR;
   out->w = w;
   out->h = h_;
