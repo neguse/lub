@@ -160,6 +160,30 @@ static class Here
     static int Of(int n) => n.Twice();
     static string Of2(string text) => text.Twice();
 }
+//---- the nearer extension method, also where only a ? or an interface makes it fit
+//-- cave.cs
+namespace Cave;
+interface IActor { int Act(); }
+interface IHolds<T> { T Get(); }
+class Bat : IActor, IHolds<string?> { public int Act() => 3; public string? Get() => null; }
+static class Bats
+{
+    public static int Near(this Bat bat) => 1;
+    public static int Held(this Bat bat) => 1;
+}
+//-- hill.cs
+using Cave;
+namespace Hill;
+static class Wolves
+{
+    public static string Near(this IActor? actor) => "a";
+    public static string Held(this IHolds<string> holds) => "b";
+}
+static class Here
+{
+    static string Of(Bat bat) => bat.Near();
+    static string Of2(Bat bat) => bat.Held(); //! Bat, not
+}
 //---- two extension methods that are equally far away
 //-- cave.cs
 namespace Cave;
