@@ -5,7 +5,7 @@ using Microsoft.Playwright;
 
 namespace LubTest.Tests;
 
-/// <summary>--control on the web player page (player.html): the page's window.lubControl.send takes the same lines as stdin of the native players,
+/// <summary>--control on the web player page (player.html; that of the entry page is in WebSite.cs): the page's window.lubControl.send takes the same lines as stdin of the native players,
 /// and resolves with the lines lub writes up to the answer, in the same form (docs/manual/11-export-and-run.md).
 /// A small game writes a line in each frame and clears the screen to a color that a held key and the time choose: the commands run its frames, give it input, capture,
 /// wait for a line, inspect, and quit, and two runs of the same commands give the same lines and the same captures, byte for byte.
@@ -237,6 +237,35 @@ public static class WebControl
         }
     }
 
+    /// <summary>A trap in what the browser calls outside of lub's frame loop, here as the pixels of a capture arrive: the loop goes on, but lub never answers the run that waits for them.
+    /// lub has ended: the send of that run rejects, and a later one too.</summary>
+    private static async Task Trapped(Run run, IBrowserContext context, string module)
+    {
+        var page = await OpenPlayer(run, context);
+        try
+        {
+            await GotoPlayer(run, page);
+            // The trap: lub reads a line at an address that its memory does not have
+            var got = await page.EvaluateAsync<string[]>("""
+                async (module) => {
+                """ + Settled + """
+                  window.postMessage({ type: "setFiles", files: { "/control/Game.tcsb": module }, entry: "Game",
+                    argv: ["control/Game.tcsb", "--control", "--fixed-dt", "0.02"], env: {} }, "*");
+                  const first = await settled(window.lubControl.send('{"cmd":"run","frames":1}'));
+                  GPUBuffer.prototype.mapAsync = () => new Promise(() => setTimeout(() => window.Module._lub_control(0xfffffff0, 64)));
+                  const cut = settled(window.lubControl.send('{"cmd":"run","frames":1,"capture":"/cut.png"}'));
+                  return [first, await cut, await settled(window.lubControl.send('{"cmd":"run","frames":1}'))];
+                }
+                """, module);
+            run.Check(got[0] == "answered", "the first run was " + got[0]);
+            run.Check(got[1] == "rejected: lub ended" && got[2] == "rejected: lub ended", "the sends after a trap outside of the frame loop: " + got[1] + ", " + got[2]);
+        }
+        finally
+        {
+            await page.CloseAsync();
+        }
+    }
+
     /// <summary>SDL_MAIN_CALLBACK_RATE, which setFiles' env can give, would move lub's frame loop off the browser's (a number: a timer of that rate;
     /// waitevent: iterations that run no frame until an event comes). Under --control lub keeps one iteration in each of the browser's frames,
     /// so every command is answered, as on native.</summary>
@@ -294,6 +323,7 @@ public static class WebControl
             second = await Script(run, context, bytes);
             await Refused(run, context, bytes);
             await Stopped(run, context, bytes);
+            await Trapped(run, context, bytes);
             await QuitInInit(run, context, Convert.ToBase64String(File.ReadAllBytes(quitModule)));
             await ControlThrows(run, context, bytes);
             await CallbackRate(run, context, bytes);

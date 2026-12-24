@@ -8,8 +8,11 @@
 // That project is copied to a per-gist key and is not written to the regular project.
 // Opening with #sample=<sample name> makes the lub sample (samples/<name>) the project ("サンプル" in the menu).
 // That project is also copied to a per-sample key.
+// Opening with ?control starts lub with --control: no frame runs but by window.lubControl.send (../lib/control.ts).
 import { unzipSync, zipSync } from "fflate";
+import { controlRefuse } from "../lib/control";
 import { initSlang } from "../lib/slang-bridge";
+import { startLub } from "../lib/start";
 import { formatCs } from "../lib/format";
 import templateCsproj from "../../templates/game/Game.csproj?raw";
 
@@ -302,47 +305,42 @@ function start(
   csproj: string,
   open: string,
   active: boolean,
+  controlled: boolean,
 ): Promise<any> {
-  return new Promise((resolve) => {
-    const m: any = {
-      canvas,
-      preinitializedWebGPUDevice: device,
-      print: (t: string) => console.log(t),
-      printErr: (t: string) => console.error(t),
-      locateFile: (p: string) => PLAYER_URL + p,
-      arguments: [
-        "edit",
-        `${PROJECT_DIR}/${csproj}`,
-        "--mount",
-        `work=${HOME}`,
-        "--",
-        "--root",
-        work(PROJECT_DIR),
-        "--open",
-        work(`${PROJECT_DIR}/${open}`),
-        "--follow-disk",
-        "--drafts",
-        work(DRAFTS_DIR),
-        "--pixel-ratio",
-        String(window.devicePixelRatio || 1),
-        ...(active ? ["--active"] : []),
-      ],
-      preRun: [
-        () => {
-          // Places the project files under HOME (they do not overlap the paths the player's data file preloads, so this does not wait for that unpacking)
-          m.FS.mkdirTree(DRAFTS);
-          for (const [p, b] of tree) writeFile(m.FS, `${HOME}/${p}`, b);
-          // The directory lider is started in (its mount work/)
-          m.FS.chdir(HOME);
-        },
-      ],
-      onRuntimeInitialized: () => resolve(m),
-    };
-    (window as any).Module = m;
-    const s = document.createElement("script");
-    s.src = PLAYER_URL + "lub.js";
-    document.body.appendChild(s);
-  });
+  const m: any = {
+    canvas,
+    preinitializedWebGPUDevice: device,
+    print: (t: string) => console.log(t),
+    printErr: (t: string) => console.error(t),
+    arguments: [
+      "edit",
+      `${PROJECT_DIR}/${csproj}`,
+      "--mount",
+      `work=${HOME}`,
+      ...(controlled ? ["--control"] : []),
+      "--",
+      "--root",
+      work(PROJECT_DIR),
+      "--open",
+      work(`${PROJECT_DIR}/${open}`),
+      "--follow-disk",
+      "--drafts",
+      work(DRAFTS_DIR),
+      "--pixel-ratio",
+      String(window.devicePixelRatio || 1),
+      ...(active ? ["--active"] : []),
+    ],
+    preRun: [
+      () => {
+        // Places the project files under HOME
+        m.FS.mkdirTree(DRAFTS);
+        for (const [p, b] of tree) writeFile(m.FS, `${HOME}/${p}`, b);
+        // The directory lider is started in (its mount work/)
+        m.FS.chdir(HOME);
+      },
+    ],
+  };
+  return startLub(PLAYER_URL, m);
 }
 
 function writeFile(FS: any, path: string, content: Uint8Array | string) {
@@ -644,8 +642,11 @@ function showHint() {
 }
 
 async function main() {
+  const search = new URLSearchParams(location.search);
+  const controlled = search.has("control");
+  if (!controlled) controlRefuse("the page was not opened with ?control");
   if (!(navigator as any).gpu) fail("このブラウザは WebGPU が使えません");
-  const param = new URLSearchParams(location.search).get("gist");
+  const param = search.get("gist");
   const gist =
     param === null
       ? null
@@ -719,6 +720,7 @@ async function main() {
     csproj,
     firstFile(project, csproj),
     !gist,
+    controlled,
   );
   // The SDL window starts at the App.Config size, so the canvas size is passed in (Gfx.Size returns it)
   window.dispatchEvent(new Event("resize"));
@@ -730,6 +732,7 @@ async function main() {
 }
 
 main().catch((e) => {
+  controlRefuse("lub ended");
   status.classList.add("error");
   say(String(e?.message ?? e));
 });

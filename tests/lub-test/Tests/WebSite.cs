@@ -6,7 +6,7 @@ namespace LubTest.Tests;
 /// <summary>The entry page of the site (index.html, the page that runs lider), driven in headless chromium with WebGPU on swiftshader.
 /// The tcs inside lub (the editor wasm, lub_edit) builds the game, and lub writes to the console what came of it; the checks read those lines.
 /// It does not check that lider shows compile errors in its window.
-///   L1. Startup: the page shows `ready` and the canvas is not black.
+///   L1. Startup: the page shows `ready`, the canvas is not black, and the page takes no command from outside.
 ///   L2. lider and the game: at startup the lider window is drawn over the game, and the command screen:hide leaves only the game (the picture changes).
 ///   L3. A save: when a project file (Render.cs) is rewritten in MEMFS, the running game is reloaded, not started again, and draws the change.
 ///   L4. A compile error: for a file that does not compile lub says what is wrong, and the running game does not change.
@@ -33,6 +33,30 @@ public static class WebSite
     public static IEnumerable<Test> All(Site site)
     {
         yield return new Test("web-site.entry", ["web-site"], Entry_) { Timeout = TimeSpan.FromMinutes(10) };
+        yield return new Test("web-site.control", ["web-site"], Control) { Timeout = TimeSpan.FromMinutes(10) };
+    }
+
+    /// <summary>The entry page opened with ?control: lider runs the frames that the commands of window.lubControl.send say and no other, and the capture of one has what it drew.</summary>
+    private static async Task Control(Run run)
+    {
+        await using var entry = await EntryPage.Make(run);
+        var page = entry.Page;
+        async Task<string> Send(string line) => (await page.EvaluateAsync<string[]>("(line) => window.lubControl.send(line)", line))[^1];
+        await page.GotoAsync(entry.Url + "?control", new() { WaitUntil = WaitUntilState.Load });
+        var ready = await entry.WaitSettled(ReadyLimit);
+        entry.Check("the page reports ready", ready == "ready", "status: " + ready);
+        if (ready != "ready") throw new TestFailed("the page did not start");
+        var answer = await Send("""{"cmd":"run","frames":2}""");
+        entry.Check("a run is answered", answer == """{"ok":true,"frame":2}""", answer);
+        await Task.Delay(500);
+        answer = await Send("""{"cmd":"run","frames":60,"capture":"/lider.png"}""");
+        entry.Check("no frame ran without a command", answer == """{"ok":true,"frame":62}""", answer);
+        var png = Convert.FromBase64String(await page.EvaluateAsync<string>("() => btoa(Array.from(window.Module.FS.readFile('/lider.png'), (b) => String.fromCharCode(b)).join(''))"));
+        var lit = EntryPage.Fraction(PngDiff.Decode(png, "/lider.png"), (r, g, b) => r + g + b > 24);
+        entry.Check("the capture is not black", lit >= 0.01, "non-black " + EntryPage.Pct(lit));
+        answer = await Send("""{"cmd":"quit"}""");
+        entry.Check("quit is answered", answer == """{"ok":true,"frame":63}""", answer);
+        entry.Finish();
     }
 
     private static bool Green(int r, int g, int b) => g > 150 && r < 80 && b < 80;
@@ -84,6 +108,9 @@ public static class WebSite
         }
         var lit = EntryPage.Fraction(first, Lit);
         entry.Check("L1 canvas is not black", lit >= 0.01, "non-black " + EntryPage.Pct(lit));
+
+        var refused = await page.EvaluateAsync<string>("() => window.lubControl.send('{\"cmd\":\"quit\"}').then(() => 'answered', (e) => e.message)");
+        entry.Check("L1 a page opened without ?control takes no command", refused == "the page was not opened with ?control", refused);
 
         // L2
         await page.Locator("#canvas").FocusAsync();
