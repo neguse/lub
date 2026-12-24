@@ -5384,7 +5384,7 @@
               "name": "TraceValue",
               "module": "Lub.Sys",
               "file": "cs-lib/Lub.ref.cs#L1122",
-              "doc": "`Sys.TakeValues` の 1 件。\nSite は \"file:line:col:代入先\"。col は文の始まり、代入先は変数か field の名前。\nText は値を短い文字にしたもので、`InspectNode` と同じ。",
+              "doc": "`Sys.TakeValues` の 1 件。\nSite は \"file:line:col:代入先\"。col は文の始まり、代入先は変数か field の名前で、`xs[i]`、`map[key]`、`grid[x, y]` への代入なら `[]`。\nText は値を短い文字にしたもので、`InspectNode` と同じ。",
               "members": [
                 {
                   "name": "Site",

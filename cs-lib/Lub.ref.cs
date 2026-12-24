@@ -1117,7 +1117,7 @@ static partial class Audio
 // ---------------------------------------------------------------- sys
 
 /// `Sys.TakeValues` の 1 件。
-/// Site は "file:line:col:代入先"。col は文の始まり、代入先は変数か field の名前。
+/// Site は "file:line:col:代入先"。col は文の始まり、代入先は変数か field の名前で、`xs[i]`、`map[key]`、`grid[x, y]` への代入なら `[]`。
 /// Text は値を短い文字にしたもので、`InspectNode` と同じ。
 record struct TraceValue(string Site, string Text);
 
