@@ -29,8 +29,9 @@ class Text
     // A new glyph sends its page to the GPU again, so a page is not made larger than this
     const int MaxPageSize = 256;
     List<TextPage> pages = [];
-    // null for a character that the font does not have, or that found no place
-    Dictionary<int, TextGlyph?> glyphs = [];
+    Dictionary<int, TextGlyph> glyphs = [];
+    // The characters that the font does not have, or that found no place
+    HashSet<int> missing = [];
     // The space between two characters (em), by the pair
     Dictionary<TextPair, float> kerns = [];
     // The font and the size that all of this was made from. metrics is null when the file is no font.
@@ -122,6 +123,7 @@ class Text
         madePx = Px;
         metrics = Font.Metrics(font);
         glyphs = [];
+        missing = [];
         kerns = [];
         pages = [TextPage.Make(Key, Math.Min(AtlasSize, MaxPageSize))];
     }
@@ -140,15 +142,23 @@ class Text
     {
         if (before is not { } left) return 0;
         var pair = new TextPair(left, cp);
-        var kern = kerns.GetOrNull(pair) ?? Font.Kern(font, left, cp);
+        if (kerns.GetOrNull(pair) is { } known) return known * Px;
+        var kern = Font.Kern(font, left, cp);
         kerns[pair] = kern;
         return kern * Px;
     }
 
     TextGlyph? Find(Bytes font, int cp)
     {
-        if (!glyphs.ContainsKey(cp)) glyphs[cp] = Render(font, cp);
-        return glyphs[cp];
+        if (glyphs.GetOrNull(cp) is { } known) return known;
+        if (missing.Contains(cp)) return null;
+        if (Render(font, cp) is not { } glyph)
+        {
+            missing.Add(cp);
+            return null;
+        }
+        glyphs[cp] = glyph;
+        return glyph;
     }
 
     TextGlyph? Render(Bytes font, int cp)
