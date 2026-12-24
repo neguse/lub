@@ -107,6 +107,10 @@ SDL_AppResult launch_export(RunOptions *options) {
   }
   if (!export_begin(os, options->out))
     return SDL_APP_FAILURE;
+  // The frame runs as for someone who has never played: what the developer
+  // saved would decide what is shipped, and the frame would write over it
+  if (options->host.state_dir.len == 0)
+    options->host.state_dir_temporary = true;
   const char *program = options->words[1] = launch_find(options->words[1]);
   launch_place(&options->host, program);
   if (options->entry)

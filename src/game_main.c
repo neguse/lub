@@ -8,20 +8,17 @@
 #include <SDL3/SDL_main.h>
 
 static Origin *open_game(const RunOptions *options, const char **module) {
+  (void)options;
   (void)module;
-  if (options->word_count || options->out || options->extension_count) {
-    SDL_Log("lub: this is one game: it takes neither a project nor -o and "
-            "--extension");
-    return NULL;
-  }
   return linked_open(&tcs_program, "the game");
 }
 
 SDL_AppResult SDL_AppInit(void **state, int argc, char **argv) {
   (void)state;
   static const RunKind kind = {open_game, &opened_apps, NULL, NULL};
-  RunOptions options;
-  if (!run_options(&options, argc, argv, 1))
+  RunOptions options = {0};
+  if (!lub_host_args(argc - 1, argv + 1, &options.host, &options.entry,
+                     &options.controlled))
     return SDL_APP_FAILURE;
   return run_begin(&options, &kind);
 }

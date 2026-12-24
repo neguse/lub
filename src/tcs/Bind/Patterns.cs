@@ -111,10 +111,17 @@ static class Patterns
             return body.Table().InMaybe(on) == null ? Wrong(body, value.At, $"{body.A(on)} is never null") : new OneFit(Fits.Case(0), []);
         var inside = body.Table().InMaybe(on) ?? on;
         if (!IsSwitchable(body.Contents, inside)) return Wrong(body, value.At, $"{body.A(on)} is asked for its cases, not for a value");
+        if (OtherNumber(body, operand, inside) is { } other)
+            return Wrong(body, value.At, $"{(operand.Form is CharacterOperand ? "a character" : body.A(other))} is no {body.Show(inside)} by itself, and a pattern has no cast; write the number, or the name of a const {body.Show(inside)}");
         if (Constants.Of(body, operand, inside) is not { } constant) return null;
         var fit = new OneFit(Fits.Known(constant), []);
         return on == inside ? fit : new OneFit(Fits.Case(1), [fit]);
     }
+
+    // The type of a number of which a cast makes one of the other type.
+    static TypeId? OtherNumber(BodyReader body, Operand operand, TypeId to) =>
+        Operands.NumberOf(operand).Form is Typed typed && typed.Constant is { } value && Numbers.KindOf(typed.Type) != null && Numbers.KindOf(to) is { } kind
+        && Numbers.Fits(value, kind) && !Conversions.Can(body, operand, to) ? typed.Type : null;
 
     // Whether there are constants of the type that a pattern can name.
     static bool IsSwitchable(Contents contents, TypeId type) =>

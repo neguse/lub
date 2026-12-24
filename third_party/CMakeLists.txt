@@ -32,6 +32,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
   set(SDL_STATIC ON CACHE BOOL "" FORCE)
 endif()
 add_subdirectory(SDL)
+if(EMSCRIPTEN)
+  # Emscripten の time.h は CLOCK_MONOTONIC_RAW を宣言するが、clock_gettime は受けない。
+  # SDL はそれを使おうとして失敗し、1 ms 刻みの日時 (gettimeofday) で時間を計る。
+  # 宣言を消して、CLOCK_MONOTONIC (performance.now) を使わせる。
+  file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/clock.h" "#include <time.h>\n#undef CLOCK_MONOTONIC_RAW\n")
+  set_source_files_properties(SDL/src/timer/unix/SDL_systimer.c TARGET_DIRECTORY SDL3-static
+    PROPERTIES COMPILE_OPTIONS "-include;${CMAKE_CURRENT_BINARY_DIR}/clock.h")
+endif()
 
 # Box2D v3 と Box3D は library だけを作る。
 set(BOX2D_SAMPLES OFF CACHE BOOL "" FORCE)
