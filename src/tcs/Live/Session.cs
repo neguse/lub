@@ -6,6 +6,7 @@ using Il;
 using Layers;
 using Pack;
 using Parse;
+using Split;
 
 namespace Live;
 
@@ -13,6 +14,7 @@ namespace Live;
 class Session
 {
     public Binder Binder = new Binder { }; // only the measurement looks into it
+    public Splitter Splitter = new Splitter { };
     // Each file by its number, which is the one in the place of an Error. One that is gone is an empty file.
     public List<Parsed> Files = [];
     Dictionary<string, int> numbers = [];
@@ -29,7 +31,13 @@ class Session
         switch (Bind())
         {
             case Refused refused: return refused;
-            case Program program: return Packer.Pack(Take(program));
+            case Program program:
+                switch (Splitter.Split(program, Files))
+                {
+                    case Refused impossible: return impossible;
+                    case Program split: return Packer.Pack(Take(split));
+                }
+                break;
         }
         throw new Exception("neither a program nor refused");
     }

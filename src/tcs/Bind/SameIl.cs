@@ -68,6 +68,8 @@ static class SameIl
         return other is { } b && IsStatements(a, b);
     }
 
+    public static bool IsSame(Expression one, Expression other) => Is(one, other);
+
     static bool IsEvery(List<Expression> ones, List<Expression> others) => IsAll(ones, others, (x, y) => Is(x, y));
 
     static bool Is(Expression one, Expression other) => (one, other) switch

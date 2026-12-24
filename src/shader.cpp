@@ -1798,9 +1798,53 @@ static bool compile_native_stage(ShaderTargetBackend target,
   return true;
 }
 
+// Throwaway: a stage that tcs wrote as SPIR-V by itself (src/tcs/Split), as text: "//spirv <reads words> <textures> <hexadecimal digits>".
+// nullptr when it is Slang.
+static bool take_spirv(ShaderTargetBackend target, SglShaderStage stage,
+                       const char *src, CompiledStage *out, char *err_buf,
+                       size_t err_buf_size, bool *taken) {
+  int words = 0, pictures = 0, skip = 0;
+  *taken = sscanf(src, "//spirv %d %d %n", &words, &pictures, &skip) == 2;
+  if (!*taken)
+    return true;
+  if (target != SHADER_TARGET_SDLGPU || pictures > SGL_MAX_TEXTURES) {
+    snprintf(err_buf, err_buf_size, "this backend takes no SPIR-V of tcs yet");
+    return false;
+  }
+  auto digit = [](char c) -> uint32_t { return c <= '9' ? c - '0' : c - 'a' + 10; };
+  const char *at = src + skip;
+  size_t count = strlen(at) / 8;
+  out->code.resize(count * 4);
+  uint32_t *to = (uint32_t *)out->code.data();
+  for (size_t i = 0; i < count; ++i) {
+    uint32_t word = 0;
+    for (int k = 0; k < 8; ++k)
+      word = word << 4 | digit(at[i * 8 + k]);
+    to[i] = word;
+  }
+  ShaderReflection *refl = &out->refl;
+  for (int i = 0; i < pictures; ++i) {
+    ShaderTexture *t = &refl->texs[refl->tex_count++];
+    snprintf(t->name, sizeof(t->name), "%s texture %d", stage == SGL_STAGE_VERTEX ? "corner" : "pixel", i);
+    t->img_slot = t->smp_slot = i;
+    t->stage = stage;
+  }
+  if (words) {
+    ShaderStorageBuf *b = &refl->storage_bufs[refl->storage_buf_count++];
+    snprintf(b->name, sizeof(b->name), "%s words", stage == SGL_STAGE_VERTEX ? "corner" : "pixel");
+    b->stage = stage;
+    b->readonly = true;
+    b->elem_stride = 16;
+  }
+  return true;
+}
+
 static bool compile_stage(ShaderTargetBackend target, SglShaderStage stage,
                           const char *src, CompiledStage *out, char *err_buf,
                           size_t err_buf_size) {
+  bool taken = false;
+  if (!take_spirv(target, stage, src, out, err_buf, err_buf_size, &taken) || taken)
+    return taken && out->code.size() > 0;
   if (!ensure_global_session(err_buf, err_buf_size))
     return false;
   if (target == SHADER_TARGET_WGSL)

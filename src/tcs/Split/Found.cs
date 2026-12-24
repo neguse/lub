@@ -1,0 +1,105 @@
+using Il;
+using Shapes;
+
+namespace Split;
+
+// What the GPU does for a function of the standard library: the number of the instruction in GLSL.std.450, or one of these.
+enum Native { None, Bits, Floats, Extended }
+record struct Operation(Native Native, int Number);
+
+// The numbers of what the pass knows by its name. A name keeps its number while the program is being edited.
+class Found
+{
+    public required TypeId Four; // Lub.Vec4
+    public required TypeId Fours;
+    public required TypeId Textures;
+    public required int Draw; // what a draw calls in the end
+    public required int Sample;
+    public required int BitsOf; // externals
+    public required int FloatOf;
+    public required int Least;
+    public required int Most;
+    public required List<Operation> Operations; // by external
+    public required HashSet<int> Asking; // externals of the engine that change nothing
+    public required int Types;
+    public required int Functions;
+
+    // null when nothing in the program draws with functions.
+    public static Found? In(Program program)
+    {
+        if (FunctionOf(program, "Lub.Split.Draw") is not { } draw) return null;
+        HashSet<int> asking = [];
+        List<Operation> operations = [];
+        for (var i = 0; i < program.Externals.Count; i++)
+        {
+            var name = program.Externals[i].Name;
+            if (name == "Lub_Gfx_Size") asking.Add(i);
+            operations.Add(OperationOf(name));
+        }
+        return new Found
+        {
+            Four = TypeOf(program, "Lub.Vec4"),
+            Fours = TypeOf(program, "TinySystem.List<Lub.Vec4>"),
+            Textures = TypeOf(program, "TinySystem.List<Lub.TextureRef>"),
+            Draw = draw,
+            Sample = FunctionOf(program, "Lub.Gpu.Sample") ?? -1, // only in a program that calls it
+            BitsOf = ExternalOf(program, "TinySystem_Bits_OfFloat"),
+            FloatOf = ExternalOf(program, "TinySystem_Bits_ToFloat"),
+            Least = ExternalOf(program, "TinySystem_Math_Min_int"),
+            Most = ExternalOf(program, "TinySystem_Math_Max_int"),
+            Operations = operations,
+            Asking = asking,
+            Types = program.Types.Count,
+            Functions = program.Functions.Count,
+        };
+    }
+
+    public bool IsStillIn(Program program) => program.Functions.Count == Functions && program.Types.Count == Types && Operations.Count == program.Externals.Count && program.Functions[Draw].Name == "Lub.Split.Draw";
+
+    static int? FunctionOf(Program program, string name)
+    {
+        for (var i = 0; i < program.Functions.Count; i++)
+            if (program.Functions[i].Name == name) return i;
+        return null;
+    }
+
+    static TypeId TypeOf(Program program, string name)
+    {
+        for (var i = 0; i < program.Types.Count; i++)
+            if (program.Types[i].Name == name) return new TypeId(i);
+        throw new Exception($"the program has no {name}");
+    }
+
+    static int ExternalOf(Program program, string name)
+    {
+        for (var i = 0; i < program.Externals.Count; i++)
+            if (program.Externals[i].Name == name) return i;
+        throw new Exception($"the program has no {name}");
+    }
+
+    static Operation OperationOf(string name) => name switch
+    {
+        "TinySystem_Bits_OfFloat" => new Operation(Native.Bits, 0),
+        "TinySystem_Bits_ToFloat" => new Operation(Native.Floats, 0),
+        "TinySystem_Math_Round_float" => new Operation(Native.Extended, 2),
+        "TinySystem_Math_Abs_float" => new Operation(Native.Extended, 4),
+        "TinySystem_Math_Floor_float" => new Operation(Native.Extended, 8),
+        "TinySystem_Math_Ceiling_float" => new Operation(Native.Extended, 9),
+        "TinySystem_Math_Sin" => new Operation(Native.Extended, 13),
+        "TinySystem_Math_Cos" => new Operation(Native.Extended, 14),
+        "TinySystem_Math_Tan" => new Operation(Native.Extended, 15),
+        "TinySystem_Math_Asin" => new Operation(Native.Extended, 16),
+        "TinySystem_Math_Acos" => new Operation(Native.Extended, 17),
+        "TinySystem_Math_Atan" => new Operation(Native.Extended, 18),
+        "TinySystem_Math_Atan2" => new Operation(Native.Extended, 25),
+        "TinySystem_Math_Pow" => new Operation(Native.Extended, 26),
+        "TinySystem_Math_Exp" => new Operation(Native.Extended, 27),
+        "TinySystem_Math_Log" => new Operation(Native.Extended, 28),
+        "TinySystem_Math_Sqrt_float" => new Operation(Native.Extended, 31),
+        "TinySystem_Math_Min_float" => new Operation(Native.Extended, 37),
+        "TinySystem_Math_Min_int" => new Operation(Native.Extended, 39),
+        "TinySystem_Math_Max_float" => new Operation(Native.Extended, 40),
+        "TinySystem_Math_Max_int" => new Operation(Native.Extended, 42),
+        _ => new Operation(Native.None, 0),
+    };
+}

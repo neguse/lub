@@ -779,7 +779,9 @@ static LubStatus use_shader(App *app, const char *fn, LubStr key, LubStr first,
   e->u.sh.error = NULL;
   char err[1024];
   ShaderReflection refl;
+  uint64_t times_from = SDL_GetTicksNS(); // throwaway
   BackendShader made = make_shader(e, &refl, err, sizeof(err));
+  SDL_Log("times: shader %.2f ms", (double)(SDL_GetTicksNS() - times_from) / 1e6);
   if (!made && e->u.sh.h) {
     SDL_Log("%s: recompile failed for key '%s': %s (keeping old)", fn, kbuf,
             err);

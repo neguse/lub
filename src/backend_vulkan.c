@@ -198,7 +198,24 @@ typedef struct VkbShader {
   int n_sets; // 4 graphics, 3 compute
   VkPipelineLayout layout;
   VkPipeline compute_pipe; // compute collapses shader+pipeline
+  uint64_t vs_hash, fs_hash; // throwaway
 } VkbShader;
+
+// throwaway: a pipeline out of parts, each of them made once (LUB_PARTS=1)
+static bool parts_on(void) {
+  static int on = -1;
+  if (on < 0)
+    on = getenv("LUB_PARTS") != NULL;
+  return on == 1;
+}
+static uint64_t part_hash(uint64_t h, const void *data, size_t size) {
+  const uint8_t *p = (const uint8_t *)data;
+  if (!h)
+    h = 14695981039346656037ull;
+  for (size_t i = 0; i < size; ++i)
+    h = (h ^ p[i]) * 1099511628211ull;
+  return h;
+}
 
 typedef struct VkbPipeline {
   VkPipeline pipe;
@@ -1520,15 +1537,25 @@ static bool vkb_init(Process *proc) {
   };
   g.vertex_stores = features.vertexPipelineStoresAndAtomics;
   g.fragment_stores = features.fragmentStoresAndAtomics;
-  const char *dev_exts[SDL_arraysize(g.device_exts) + 1];
+  const char *dev_exts[SDL_arraysize(g.device_exts) + 3];
   uint32_t n_dev_exts = 0;
   for (uint32_t i = 0; i < g.n_device_exts; ++i)
     dev_exts[n_dev_exts++] = g.device_exts[i];
   if (window)
     dev_exts[n_dev_exts++] = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
+  VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT gpl = {
+      .sType =
+          VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT,
+      .pNext = &timeline,
+      .graphicsPipelineLibrary = VK_TRUE,
+  };
+  if (parts_on()) {
+    dev_exts[n_dev_exts++] = VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME;
+    dev_exts[n_dev_exts++] = VK_EXT_GRAPHICS_PIPELINE_LIBRARY_EXTENSION_NAME;
+  }
   VkDeviceCreateInfo dci = {
       .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
-      .pNext = &timeline,
+      .pNext = parts_on() ? (void *)&gpl : (void *)&timeline,
       .queueCreateInfoCount = 1,
       .pQueueCreateInfos = &qci,
       .enabledExtensionCount = n_dev_exts,
@@ -2630,6 +2657,9 @@ static BackendShader vkb_make_shader(const ShaderDesc *d) {
 
   VkPipelineLayoutCreateInfo pli = {
       .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+      .flags = parts_on() && !d->cs_spirv
+                   ? VK_PIPELINE_LAYOUT_CREATE_INDEPENDENT_SETS_BIT_EXT
+                   : 0,
       .setLayoutCount = (uint32_t)sh->n_sets,
       .pSetLayouts = sh->dsl,
   };
@@ -2675,6 +2705,12 @@ static BackendShader vkb_make_shader(const ShaderDesc *d) {
   }
   gpu_stats_create(GPU_STAT_SHADER, 0);
   gpu_stats_create(GPU_STAT_SHADER, 0);
+  if (parts_on()) {
+    sh->vs_hash = part_hash(part_hash(0, d->vs_spirv, d->vs_bytes), sh->sets,
+                            2 * sizeof(SetInfo));
+    sh->fs_hash = part_hash(part_hash(0, d->fs_spirv, d->fs_bytes),
+                            sh->sets + 2, 2 * sizeof(SetInfo));
+  }
   return (uintptr_t)sh;
 }
 
@@ -2736,6 +2772,54 @@ static void vkb_blend_state(SglBlend b,
   out->srcAlphaBlendFactor = kVkbBlendFactor[b.src_alpha];
   out->dstAlphaBlendFactor = kVkbBlendFactor[b.dst_alpha];
   out->alphaBlendOp = kVkbBlendOp[b.op_alpha];
+}
+
+// throwaway
+typedef struct Part {
+  uint64_t key;
+  VkPipeline pipe;
+  struct Part *next;
+} Part;
+static Part *g_all_parts[256];
+
+// ci has what this part needs; its pNext may already have the formats.
+static VkPipeline part_get(const char *name, uint64_t key,
+                           VkGraphicsPipelineCreateInfo ci,
+                           VkGraphicsPipelineLibraryFlagsEXT which,
+                           const VkDescriptorSetLayout *sets) {
+  key = part_hash(key, &which, sizeof which);
+  for (Part *e = g_all_parts[key & 255]; e; e = e->next)
+    if (e->key == key)
+      return e->pipe;
+  uint64_t from = SDL_GetTicksNS();
+  if (sets) {
+    VkPipelineLayoutCreateInfo pli = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+        .flags = VK_PIPELINE_LAYOUT_CREATE_INDEPENDENT_SETS_BIT_EXT,
+        .setLayoutCount = 4,
+        .pSetLayouts = sets,
+    };
+    if (vkCreatePipelineLayout(g.device, &pli, NULL, &ci.layout) != VK_SUCCESS)
+      return VK_NULL_HANDLE;
+  }
+  VkGraphicsPipelineLibraryCreateInfoEXT lib = {
+      .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT,
+      .pNext = ci.pNext,
+      .flags = which,
+  };
+  ci.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+  ci.pNext = &lib;
+  ci.flags = VK_PIPELINE_CREATE_LIBRARY_BIT_KHR;
+  Part *e = (Part *)calloc(1, sizeof(Part));
+  e->key = key;
+  if (vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &ci, NULL,
+                                &e->pipe) != VK_SUCCESS)
+    SDL_Log("vk: a part of a pipeline failed: %s", name);
+  e->next = g_all_parts[key & 255];
+  g_all_parts[key & 255] = e;
+  SDL_Log("times: part %s %.2f ms", name,
+          (double)(SDL_GetTicksNS() - from) / 1e6);
+  return e->pipe;
 }
 
 static BackendPipeline vkb_make_pipeline(const PipelineDesc *d) {
@@ -2896,8 +2980,63 @@ static BackendPipeline vkb_make_pipeline(const PipelineDesc *d) {
       .layout = sh->layout,
       .renderPass = render_pass,
   };
-  if (vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &ci, NULL,
-                                &p->pipe) != VK_SUCCESS) {
+  uint64_t times_from = SDL_GetTicksNS(); // throwaway
+  VkPipeline libraries[4];
+  VkPipelineLibraryCreateInfoKHR linked = {
+      .sType = VK_STRUCTURE_TYPE_PIPELINE_LIBRARY_CREATE_INFO_KHR,
+      .libraryCount = 4,
+      .pLibraries = libraries,
+  };
+  if (parts_on()) {
+    VkDescriptorSetLayout for_vs[4] = {sh->dsl[0], sh->dsl[1]};
+    VkDescriptorSetLayout for_fs[4] = {VK_NULL_HANDLE, VK_NULL_HANDLE,
+                                       sh->dsl[2], sh->dsl[3]};
+    uint64_t formats = part_hash(0, &nct, sizeof nct);
+    formats = part_hash(formats, color_fmts, sizeof color_fmts[0] * (size_t)nct);
+    formats = part_hash(formats, &depth_fmt, sizeof depth_fmt);
+    formats = part_hash(formats, &d->blend, sizeof d->blend);
+    libraries[0] = part_get(
+        "input", part_hash(0, &topo, sizeof topo),
+        (VkGraphicsPipelineCreateInfo){.pVertexInputState = &vin,
+                                       .pInputAssemblyState = &ia},
+        VK_GRAPHICS_PIPELINE_LIBRARY_VERTEX_INPUT_INTERFACE_BIT_EXT, NULL);
+    libraries[1] = part_get(
+        "corners", part_hash(sh->vs_hash, &d->cull, sizeof d->cull),
+        (VkGraphicsPipelineCreateInfo){.pNext = &pri,
+                                       .stageCount = 1,
+                                       .pStages = &stages[0],
+                                       .pViewportState = &vps,
+                                       .pRasterizationState = &rs,
+                                       .pDynamicState = &dyns},
+        VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT, for_vs);
+    uint64_t of_depth = part_hash(sh->fs_hash, &d->has_depth, sizeof(bool));
+    of_depth = part_hash(of_depth, &d->depth_test, sizeof(bool));
+    of_depth = part_hash(of_depth, &d->depth_write, sizeof(bool));
+    libraries[2] = part_get(
+        "pixels", of_depth,
+        (VkGraphicsPipelineCreateInfo){.pNext = &pri,
+                                       .stageCount = 1,
+                                       .pStages = &stages[1],
+                                       .pMultisampleState = &ms,
+                                       .pDepthStencilState =
+                                           d->has_depth ? &ds : NULL},
+        VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT, for_fs);
+    libraries[3] = part_get(
+        "output", formats,
+        (VkGraphicsPipelineCreateInfo){.pNext = &pri,
+                                       .pMultisampleState = &ms,
+                                       .pColorBlendState = &cb},
+        VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT, NULL);
+    ci = (VkGraphicsPipelineCreateInfo){
+        .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
+        .pNext = &linked,
+        .layout = sh->layout,
+    };
+  }
+  bool times_failed = vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &ci, NULL,
+                                &p->pipe) != VK_SUCCESS;
+  SDL_Log("times: pipeline %.2f ms", (double)(SDL_GetTicksNS() - times_from) / 1e6);
+  if (times_failed) {
     SDL_Log("vk: vkCreateGraphicsPipelines failed");
     free(p);
     return 0;
