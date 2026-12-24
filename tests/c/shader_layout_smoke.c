@@ -392,19 +392,65 @@ static void run_texture_target(ShaderTargetBackend target) {
   }
   report("compute-stage sampler", ok, NULL, err);
 
-  // What lub binds nothing to. The Metal target has no such check yet
-  if (target != SHADER_TARGET_METAL) {
-    // Slang puts it in a uniform block of its own
-    expect_fs("loose global", "float4 tint;", "tint", NULL,
+  // What lub binds nothing to. Slang puts the first in a uniform block of its
+  // own
+  expect_fs("loose global", "float4 tint;", "tint", NULL, "descriptor layout");
+  expect_fs("loose global behind a block",
+            "cbuffer Params { float4 tint; }; float4 loose;", "tint * loose",
+            NULL, "descriptor layout");
+  expect_fs("unused loose global", "float4 tint;", "float4(1, 1, 1, 1)", NULL,
+            NULL);
+  expect_fs("textures in a struct",
+            "struct Both { Texture2D t; SamplerState s; }; Both both;",
+            "both.t.Sample(both.s, i.uv)", NULL, "descriptor layout");
+  expect_fs("one texture in a struct",
+            "struct One { Texture2D t; }; One one; Texture2D t;",
+            "one.t.Load(int3(0, 0, 0))", NULL, "descriptor layout");
+  expect_fs("textures in a block",
+            "cbuffer Params { float4 tint; Texture2D t; SamplerState s; };",
+            "tint * t.Sample(s, i.uv)", NULL, "descriptor layout");
+  expect_fs("buffer in a block",
+            "cbuffer Params { float4 tint; StructuredBuffer<float4> b; };",
+            "tint * b[0]", NULL, "descriptor layout");
+  expect_fs("parameter block",
+            "struct Both { float4 tint; Texture2D t; SamplerState s; };\n"
+            "ParameterBlock<Both> both;",
+            "both.tint * both.t.Sample(both.s, i.uv)", NULL,
+            "descriptor layout");
+  expect_fs("parameter block of numbers",
+            "struct Tint { float4 tint; }; ParameterBlock<Tint> block;",
+            "block.tint", NULL, "descriptor layout");
+  expect_fs("array of blocks",
+            "struct Tint { float4 tint; }; ConstantBuffer<Tint> blocks[2];",
+            "blocks[0].tint + blocks[1].tint", NULL, "arrays are not");
+
+  // Textures and samplers of kinds that lub doesn't make
+  static const struct {
+    const char *decls, *read;
+  } kinds[] = {
+      {"TextureCube t; SamplerState s;", "t.Sample(s, float3(i.uv, 1))"},
+      {"Texture2DArray t; SamplerState s;", "t.Sample(s, float3(i.uv, 0))"},
+      {"Texture3D t; SamplerState s;", "t.Sample(s, float3(i.uv, 0))"},
+      {"Texture1D t; SamplerState s;", "t.Sample(s, i.uv.x)"},
+      {"Texture2DMS<float4> t;", "t.Load(int2(0, 0), 0)"},
+      {"Texture2D<uint4> t;", "t.Load(int3(0, 0, 0))"},
+      {"DepthTexture2D t; SamplerComparisonState s;",
+       "t.SampleCmpLevelZero(s, i.uv, 0.5)"},
+  };
+  for (size_t i = 0; i < sizeof kinds / sizeof *kinds; i++) {
+    expect_fs(kinds[i].decls, kinds[i].decls, kinds[i].read, NULL,
               "descriptor layout");
-    expect_fs("textures in a struct",
-              "struct Both { Texture2D t; SamplerState s; }; Both both;",
-              "both.t.Sample(both.s, i.uv)", NULL, "descriptor layout");
-    expect_fs("parameter block",
-              "struct Both { float4 tint; Texture2D t; SamplerState s; };\n"
-              "ParameterBlock<Both> both;",
-              "both.tint * both.t.Sample(both.s, i.uv)", NULL,
-              "descriptor layout");
+    char unused[128];
+    snprintf(unused, sizeof unused, "unused %s", kinds[i].decls);
+    expect_fs(unused, kinds[i].decls, "float4(1, 1, 1, 1)", NULL, NULL);
+  }
+  if (target != SHADER_TARGET_WGSL) { // Slang has none of these there
+    expect_fs("Buffer", "Buffer<float4> t;", "t[0]", NULL, "descriptor layout");
+    expect_fs("Texture2D that is compared",
+              "Texture2D t; SamplerComparisonState s;",
+              "t.SampleCmpLevelZero(s, i.uv, 0.5)", NULL, "descriptor layout");
+    expect_fs("halves", "Texture2D<half4> t;", "t.Load(int3(0, 0, 0))", NULL,
+              NULL);
   }
 }
 
