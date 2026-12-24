@@ -4,7 +4,12 @@
     <OutputType>Exe</OutputType>
     <TargetFramework>net11.0</TargetFramework>
     <RootNamespace></RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
+  <!-- The sources stand one directory deep, as CMakeLists.txt lists them. A .cs that lies deeper is none, such as what an old build has left -->
+  <ItemGroup>
+    <Compile Include="*/*.cs" />
+  </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="tcs-tests" />
     <InternalsVisibleTo Include="tcs-live-tests" />

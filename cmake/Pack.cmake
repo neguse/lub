@@ -1,11 +1,11 @@
-# Packs the files under the working directory into a zip of stored entries and writes it as a C array: a pack lub embeds (src/files.h),
+# Packs files into a zip of stored entries and writes it as a C array: a pack lub embeds (src/files.h),
 # such as cs-lib, which lub serves cs-lib/ from, and lider, which lub edit runs.
 # Stored entries keep the reader small, and any zip tool reads the pack.
 # The zip is written here byte by byte: file(ARCHIVE_CREATE) deflates zip entries in the CMake versions lub supports.
 # The CRC-32 of an entry is the one in the trailer of its gzip (FORMAT raw), so nothing else is needed.
-# Run in the directory to pack, so that the entries are named from it (lub/Math.cs):
-#   cmake -DGLOB=<pattern, such as *.cs> -DNAME=<symbol> -DWORK=<directory for the gzips> -DOUT=<pack.c> -P Pack.cmake
-# -DEXCLUDE=<regex> leaves files out.
+#   cmake -DFILES=<list> -DFROM=<directory> -DNAME=<symbol> -DWORK=<directory for the gzips> -DOUT=<pack.c> -P Pack.cmake
+# An entry has the name of its file from <directory> (lub/Math.cs from cs-lib). The caller lists the files, because more can lie in the directory
+# than belongs into lub, such as the obj/ that the .NET SDK leaves beside a project.
 # The C array is const unsigned char <NAME>[], and its size const size_t <NAME>_size.
 
 # The little-endian hex of value in n bytes
@@ -26,10 +26,13 @@ function(le out value n)
   set(${out} "${bytes}" PARENT_SCOPE)
 endfunction()
 
-file(GLOB_RECURSE files RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "${GLOB}")
-if(EXCLUDE)
-  list(FILTER files EXCLUDE REGEX "${EXCLUDE}")
-endif()
+get_filename_component(from "${FROM}" ABSOLUTE)
+set(files "")
+foreach(path IN LISTS FILES)
+  get_filename_component(path "${path}" ABSOLUTE)
+  file(RELATIVE_PATH name "${from}" "${path}")
+  list(APPEND files "${name}")
+endforeach()
 list(SORT files)
 file(MAKE_DIRECTORY "${WORK}")
 set(zip "")
@@ -39,9 +42,9 @@ list(LENGTH files count)
 # Version 1.0, no flags, stored, time 00:00 of 1980-01-01 (the zip epoch, so that the pack does not change with the clock)
 set(common "0a000000000000002100")
 foreach(name IN LISTS files)
-  file(SIZE "${name}" size)
-  file(READ "${name}" data HEX)
-  file(ARCHIVE_CREATE OUTPUT "${WORK}/entry.gz" PATHS "${name}" FORMAT raw COMPRESSION GZip)
+  file(SIZE "${from}/${name}" size)
+  file(READ "${from}/${name}" data HEX)
+  file(ARCHIVE_CREATE OUTPUT "${WORK}/entry.gz" PATHS "${from}/${name}" FORMAT raw COMPRESSION GZip)
   file(SIZE "${WORK}/entry.gz" gz)
   math(EXPR at "${gz} - 8")
   file(READ "${WORK}/entry.gz" crc OFFSET ${at} LIMIT 4 HEX)

@@ -41,7 +41,8 @@ public static class Samples
         foreach (var dir in games.Order(StringComparer.Ordinal))
         {
             var name = Path.GetFileName(dir);
-            var project = Directory.GetFiles(dir, "*.csproj").Single();
+            // A directory without one is no sample: an ignored obj/ outlives the sample it was made for
+            if (Directory.GetFiles(dir, "*.csproj") is not [var project]) continue;
             yield return new Test("samples." + name + ".dotnet", ["samples"], async run => await Same(run, project, ".NET", await Prepare.GameOnDotnet(run, name, project), []));
             if (site.Linux) yield return new Test("samples." + name + ".c", ["samples"], async run => await Same(run, project, "C", await Prepare.GameInC(run, name, dir), ["--debug"]));
         }

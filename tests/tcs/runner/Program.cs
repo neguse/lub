@@ -78,7 +78,7 @@ static class Program
         var tests = Path.Combine(root, "tests", "tcs");
         var system = Path.Combine(root, "src", "tcs-system");
         var library = Files(system, "").Concat(Files(Path.Combine(system, "tcs"), "")).Select(file => file with { IsLibrary = true }).ToArray();
-        var self = Files(Path.Combine(root, "src", "tcs"), "*").Where(file => !file.IsIn("dotnet")).ToArray();
+        var self = Directory.GetDirectories(Path.Combine(root, "src", "tcs")).Where(folder => Path.GetFileName(folder) != "dotnet").Order(StringComparer.Ordinal).SelectMany(folder => Files(folder, "")).ToArray();
         var engine = Engine.SelectMany(folder => Files(Path.Combine(root, folder), "")).Select(file => file with { IsLibrary = true }).ToArray();
         var games = Games.SelectMany(folder => Directory.GetFiles(Path.Combine(root, folder), "*.csproj", SearchOption.AllDirectories))
             .GroupBy(project => Path.GetDirectoryName(project)!).OrderBy(game => game.Key, StringComparer.Ordinal)
