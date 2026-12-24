@@ -1,16 +1,16 @@
-// The app that ../game/Game.cs opens with App.Use. Fills with red and outputs the counted frames in blue.
-using System;
+// The app that ../game/Game.cs opens. It draws a color of its own, and the frames it has counted in blue.
 using Lub;
 
-public static class Child
+class Child : IGame
 {
-    static int frame;
+    int frame = 0;
 
-    public static void OnFrame(float dt)
+    public void Init() { }
+
+    public void Frame(float dt)
     {
-        frame++;
-        var blue = (frame < 255 ? frame : 255) / 255.0f;
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { 1.0f, 0.0f, blue, 1 } });
+        frame += 1;
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(1, 0, frame / 255.0f) });
         Gfx.EndPass();
     }
 }

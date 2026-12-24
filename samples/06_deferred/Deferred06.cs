@@ -1,113 +1,45 @@
-// Entry of lub's samples/06_deferred.
-// Run: lub samples/06_deferred/Deferred06.csproj (transpile + watch + hot reload) After the G-buffer pass (MRT: SV_Target0 -> gbuf0, SV_Target1 -> gbuf1), the view pass visualizes them by pasting gbuf0 on the left half and gbuf1 on the right half.
-using System;
-using System.Collections.Generic;
+// One pass writes two textures at once, as deferred lighting needs it (the G-buffer), and a second pass shows them side by side.
+// Run: lub samples/06_deferred/Deferred06.csproj
 using Lub;
+using Lubx;
 
-public static class Deferred06
+// The same as V in data/06_gbuffer.vs.slang. Color0 goes to the first texture, Color1 to the second.
+record struct Vertex(Vec3 Position, float Pad, Color Color0, Color Color1);
+
+class Deferred06 : IGame
 {
-    // pos.x, pos.y, pos.z, pad0, col0.rgba (primary), col1.rgba (complementary)
-    static List<float> gbufferVerts = new List<float>
-    {
-         0.0f,  0.7f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f, 1.0f,
-        -0.7f, -0.7f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f, 0.0f, 1.0f, 1.0f,
-         0.7f, -0.7f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 1.0f,
-    };
+    const int Size = 256;
 
-    // fullscreen quad (pos.xy, uv.xy). Sample 6's view VS multiplies pos.xy by
-    // a per-draw (scale, offset) uniform so this single vertex buffer renders
-    // left- and right-half quads from two draws.
-    // uv (0,0) is the top-left texel, matching the offscreen pass that writes
-    // at clip y = -1 onto row 0 (Vulkan/SDL_GPU convention, as in samples/05_postprocess).
-    static List<float> viewVerts = new List<float>
-    {
-        -1.0f, -1.0f, 0.0f, 0.0f,
-         1.0f, -1.0f, 1.0f, 0.0f,
-         1.0f,  1.0f, 1.0f, 1.0f,
-        -1.0f, -1.0f, 0.0f, 0.0f,
-         1.0f,  1.0f, 1.0f, 1.0f,
-        -1.0f,  1.0f, 0.0f, 1.0f,
-    };
+    static readonly List<Vertex> Triangle = [
+        new Vertex(new Vec3(0, 0.7f, 0), 0, new Color(1, 0, 0), new Color(0, 1, 1)),
+        new Vertex(new Vec3(-0.7f, -0.7f, 0), 0, new Color(0, 1, 0), new Color(1, 0, 1)),
+        new Vertex(new Vec3(0.7f, -0.7f, 0), 0, new Color(0, 0, 1), new Color(1, 1, 0)),
+    ];
 
-    const int rtW = 256;
-    const int rtH = 256;
+    // Runs a shader for every pixel of a target
+    Fill view = new Fill { Key = "view_shader", Path = "data/06_view.fs.slang" };
 
-    public static void OnInit()
-    {
-    }
+    public void Init() { }
 
-    public static void OnEvent(EventData e)
+    public void Frame(float dt)
     {
-    }
+        var first = Assets.RenderTarget("gbuf0", Size, Size, GfxPixelFormat.Rgba8);
+        var second = Assets.RenderTarget("gbuf1", Size, Size, GfxPixelFormat.Rgba8);
 
-    public static void OnQuit()
-    {
-    }
-
-    public static void OnFrame(float dt)
-    {
-        Io.LoadText("data/06_gbuffer.vs.slang",
-            out var gvs, out var gvsv, out _, out _);
-        Io.LoadText("data/06_gbuffer.fs.slang",
-            out var gfs, out var gfsv, out _, out _);
-        Io.LoadText("data/06_view.vs.slang",
-            out var vvs, out var vvsv, out _, out _);
-        Io.LoadText("data/06_view.fs.slang",
-            out var vfs, out var vfsv, out _, out _);
-        if (gvs == null || gfs == null || vvs == null || vfs == null)
+        // The shader writes SV_Target0 to Target and SV_Target1 to the first of ExtraTargets
+        if (Assets.Shader("gbuf_shader", "data/06_gbuffer.vs.slang", "data/06_gbuffer.fs.slang") is not { } write) return;
+        var triangle = Gfx.UseBuffer("gbuf_verts", Triangle, 1);
+        Gfx.BeginPass(new PassOptions
         {
-            return;
-        }
-
-        // G-buffer attachments. Two render-target textures of the same size.
-        var gbuf0 = Gfx.UseTexture("gbuf0", rtW, rtH, Gfx.PixelFormat.Rgba8, null, 1,
-            new TextureOpts { Filter = Gfx.Filter.Linear, Wrap = Gfx.Wrap.Clamp, Target = true });
-        var gbuf1 = Gfx.UseTexture("gbuf1", rtW, rtH, Gfx.PixelFormat.Rgba8, null, 1,
-            new TextureOpts { Filter = Gfx.Filter.Linear, Wrap = Gfx.Wrap.Clamp, Target = true });
-        if (gbuf0 == null || gbuf1 == null) return;
-
-        // G-buffer pass: MRT write. SV_Target0 -> gbuf0, SV_Target1 -> gbuf1.
-        var shG = Gfx.UseShader("gbuf_shader", gvs, gfs, gvsv * 31 + gfsv);
-        var bG = Gfx.UseBuffer("gbuf_verts", Gfx.BufferType.Storage, gbufferVerts);
-        if (shG == null || bG == null) return;
-        Gfx.BeginPass(new PassOpts
-        {
-            Targets = new List<TextureRef> { gbuf0, gbuf1 },
-            ClearColors = new List<float[]>
-            {
-                new float[] { 0.1f, 0.1f, 0.15f, 1.0f },
-                new float[] { 0.15f, 0.1f, 0.1f, 1.0f },
-            },
+            Target = first,
+            ClearColor = new Color(0.1f, 0.1f, 0.15f),
+            ExtraTargets = [new ColorTarget(second, new Color(0.15f, 0.1f, 0.1f))],
         });
-        var bindings = new Bindings();
-        bindings.Set("verts", bG);
-        Gfx.Draw(3, bindings,
-            new DrawOpts { Shader = shG, Depth = false, Cull = Gfx.Cull.None });
+        Gfx.Draw(write, 3, [new Binding("verts", triangle)], new DrawOptions { Depth = false, Cull = GfxCull.None });
         Gfx.EndPass();
 
-        // View pass: split-screen visualization. Left half samples gbuf0,
-        // right half samples gbuf1. Same shader; only the texture binding and
-        // the (scale, offset) transform uniform differ.
-        var shV = Gfx.UseShader("view_shader", vvs, vfs, vvsv * 31 + vfsv);
-        var bV = Gfx.UseBuffer("view_verts", Gfx.BufferType.Storage, viewVerts);
-        if (shV == null || bV == null) return;
-        Gfx.BeginPass(new PassOpts
-        {
-            Target = Gfx.MainTex,
-            ClearColor = new float[] { 0.0f, 0.0f, 0.0f, 1.0f },
-        });
-        bindings.Clear();
-        bindings.Set("verts", bV);
-        bindings.Set("gbuf", gbuf0);
-        bindings.Set("transform", new Vec4(0.5f, 1.0f, -0.5f, 0.0f));
-        Gfx.Draw(6, bindings,
-            new DrawOpts { Shader = shV, Depth = false, Cull = Gfx.Cull.None });
-        bindings.Clear();
-        bindings.Set("verts", bV);
-        bindings.Set("gbuf", gbuf1);
-        bindings.Set("transform", new Vec4(0.5f, 1.0f, 0.5f, 0.0f));
-        Gfx.Draw(6, bindings,
-            new DrawOpts { Shader = shV, Depth = false, Cull = Gfx.Cull.None });
-        Gfx.EndPass();
+        // The left half of the screen, and the right one: x, y, width and height, where the whole is 1 wide and 1 high
+        view.Draw(Gfx.MainTex, [new Binding("gbuf", first)], new Vec4(0, 0, 0.5f, 1));
+        view.Draw(Gfx.MainTex, [new Binding("gbuf", second)], new Vec4(0.5f, 0, 0.5f, 1));
     }
 }

@@ -1,14 +1,12 @@
-// host API (include/lub/lub_host.h).
-// The tcs VM player (src/vm_player.c), the .NET execution host, and the tcs2c
-// execution host (src/tcs_host.c) run the runtime with the same functions. This
-// is the only implementation of the frame skeleton (dt, profile, begin / end,
-// clearing input latches).
-#include "host_api.h"
+// The host API (include/lub/lub_host.h, src/game_host.h). Every program that
+// runs a game goes through it, so this is the only place that knows what a
+// frame consists of: the events, dt, begin and end, the last frame.
 #include "api_internal.h"
 #include "backend.h"
 #include "capture.h"
 #include "controller.h"
 #include "csproj.h"
+#include "game_host.h"
 #include "pick.h"
 #include "profile.h"
 #include "shader_cache.h"
@@ -112,7 +110,7 @@ typedef struct WindowToMain {
 } WindowToMain;
 
 static WindowToMain window_to_main(Process *proc) {
-  float density = lub_host_pixel_density(proc);
+  float density = process_pixel_density(proc);
   WindowToMain m = {density, density, 0.0f, 0.0f};
   int ww = 0, wh = 0;
   if (proc->fixed_w > 0 && proc->fixed_h > 0 && proc->window &&
@@ -123,7 +121,7 @@ static WindowToMain window_to_main(Process *proc) {
     return m;
   }
   int x = 0, y = 0, w = 0, h = 0;
-  lub_host_main_rect(proc, &x, &y, &w, &h);
+  process_main_rect(proc, &x, &y, &w, &h);
   m.ox = (float)x;
   m.oy = (float)y;
   return m;
@@ -261,21 +259,20 @@ static bool open_state_dir(const LubHostOpts *opts) {
 #ifndef __EMSCRIPTEN__
 static void write_exit_file(int32_t code);
 
-// A hook of the game has not returned, and the tcs VM cannot stop it, so the
-// run ends here, on the watchdog's thread, while the main thread is still in
-// the hook. The program that drives lub reads a failed answer, not the end of
-// stdout. The line on stderr comes last: a stderr that nobody reads would
-// keep it waiting. tcs runs on a thread of lub (src/tcs_worker.c), so it ends
-// here too.
-static void hang(const char *hook, int seconds) {
+// A call into the game has not returned, and nothing can stop it, so the run
+// ends here, on the watchdog's thread, while the main thread is still in the
+// call. The program that drives lub reads a failed answer, not the end of
+// stdout. The line on stderr comes last: a stderr that nobody reads would keep
+// it waiting.
+static void hang(const char *call, int seconds) {
   char why[160];
   SDL_snprintf(why, sizeof(why),
                "%s has not returned in %d seconds, so lub ends (exit code 1)",
-               hook, seconds);
+               call, seconds);
   control_hang(why);
   state_dir_close();
   write_exit_file(1);
-  SDL_Log("lub: %s; --debug lets a hook take as long as it takes", why);
+  SDL_Log("lub: %s; --debug lets a call take as long as it takes", why);
   _Exit(1);
 }
 #endif
@@ -364,6 +361,7 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
   }
   if (opts) {
     app->digest.enabled = opts->digest;
+    proc->readback_fixed_latency = opts->readback_fixed_latency;
     app->readback_fixed_latency = opts->readback_fixed_latency;
     app->proc->fixed_frame_dt =
         opts->fixed_dt > 0.0f ? (double)opts->fixed_dt : 0.0;
@@ -398,6 +396,8 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
 LubStatus lub_host_start(LubContext *ctx) {
   App *app = lub_api_app(ctx);
   Process *proc = app->proc;
+  if (app->quit_requested)
+    return LUB_OK;
   if (proc->window && proc->cfg_w > 0 && proc->cfg_h > 0)
     SDL_SetWindowSize(proc->window, proc->cfg_w, proc->cfg_h);
 #ifndef __EMSCRIPTEN__
@@ -407,20 +407,22 @@ LubStatus lub_host_start(LubContext *ctx) {
     proc->fixed_h = proc->cfg_h > 0 ? proc->cfg_h : LUB_DEFAULT_WINDOW_H;
   }
 #endif
-  if (!app_backend_init(app))
-    return lub_api_fail(app, "backend init failed");
-  return LUB_OK;
+  if (app_backend_init(app))
+    return LUB_OK;
+  SDL_Log("lub: backend init failed");
+  app->exit_code = 1;
+  return lub_api_fail(app, "backend init failed");
 }
 
 // SDL reports the mouse in window coordinates. On a high pixel density window
 // (metal backend: Retina, iPhone) those are points, while everything the game
 // draws with is in framebuffer pixels (Gfx.Size), so input is scaled to match.
-float lub_host_pixel_density(Process *proc) {
+float process_pixel_density(Process *proc) {
   float density = proc->window ? SDL_GetWindowPixelDensity(proc->window) : 0.0f;
   return density > 0.0f ? density : 1.0f;
 }
 
-void lub_host_main_rect(Process *proc, int *x, int *y, int *w, int *h) {
+void process_main_rect(Process *proc, int *x, int *y, int *w, int *h) {
   *x = *y = *w = *h = 0;
   if (proc->fixed_w > 0 && proc->fixed_h > 0) {
     *w = proc->fixed_w;
@@ -436,7 +438,7 @@ void lub_host_main_rect(Process *proc, int *x, int *y, int *w, int *h) {
   SDL_Rect safe;
   if (!SDL_GetWindowSafeArea(proc->window, &safe) || safe.w <= 0 || safe.h <= 0)
     return;
-  float density = lub_host_pixel_density(proc);
+  float density = process_pixel_density(proc);
   int x0 = (int)(safe.x * density + 0.5f);
   int y0 = (int)(safe.y * density + 0.5f);
   int x1 = (int)((safe.x + safe.w) * density + 0.5f);
@@ -449,14 +451,14 @@ void lub_host_main_rect(Process *proc, int *x, int *y, int *w, int *h) {
   *h = y1 - y0;
 }
 
-// Values of EventData.Mods
+// KeyMods
 static int32_t event_mods(SDL_Keymod mod) {
   return ((mod & SDL_KMOD_SHIFT) ? INPUT_MOD_SHIFT : 0) |
          ((mod & SDL_KMOD_CTRL) ? INPUT_MOD_CTRL : 0) |
          ((mod & SDL_KMOD_ALT) ? INPUT_MOD_ALT : 0);
 }
 
-// Values of EventData.Typed and Plain. The keymap is the OS layout on native;
+// Typed and Plain of a key event. The keymap is the OS layout on native;
 // on web, SDL builds it from the keydown key
 static int32_t event_char(SDL_Scancode scancode, SDL_Keymod mod) {
   SDL_Keycode k = SDL_GetKeyFromScancode(scancode, mod, false);
@@ -536,132 +538,182 @@ static bool os_input_event(App *app, const SDL_Event *e, InputEvent *out) {
   }
 }
 
-// An event passed to OnEvent advances the declaration boundary.
-void lub_host_input(App *app, const InputEvent *e, LubEventData *out) {
-  input_fold(&app->input, e);
-  input_event_data(e, out);
-  app->declare_epoch++;
+static void add_event(App *app, const LubInputEvent *e) {
+  if (app->nevents == app->capevents) {
+    int32_t cap = app->capevents ? app->capevents * 2 : 32;
+    LubInputEvent *events =
+        (LubInputEvent *)realloc(app->events, (size_t)cap * sizeof(*events));
+    if (!events)
+      return;
+    app->events = events;
+    app->capevents = cap;
+  }
+  app->events[app->nevents++] = *e;
 }
 
-bool lub_host_translate_event(App *app, const SDL_Event *e, LubEventData *out) {
+void game_host_input(App *app, const InputEvent *e) {
+  input_fold(&app->input, e);
+  LubInputEvent event;
+  if (input_event(e, &event))
+    add_event(app, &event);
+}
+
+void game_host_sdl_event(App *app, const SDL_Event *e) {
+  InputEvent input;
   // Under --control the program that drives lub gives all of the input, and
   // only closing and resizing the window come from the OS
-  bool os_input = !app->proc->controlled;
-  InputEvent input;
-  if (os_input && os_input_event(app, e, &input)) {
-    lub_host_input(app, &input, out);
-    return true;
-  }
-  memset(out, 0, sizeof(*out));
-  out->mods = event_mods(SDL_GetModState());
-  switch (e->type) {
-  case SDL_EVENT_QUIT:
+  if (!app->proc->controlled && os_input_event(app, e, &input)) {
+    game_host_input(app, &input);
+  } else if (e->type == SDL_EVENT_QUIT) {
     app->proc->quit_requested = true;
-    out->kind = LUB_EVENT_KIND_QUIT;
-    break;
-  case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+  } else if (e->type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
     app->proc->pending_resize = true;
-    out->kind = LUB_EVENT_KIND_WINDOW_RESIZE;
-    out->x = (float)e->window.data1;
-    out->y = (float)e->window.data2;
-    break;
-  default:
-    if (!os_input)
-      return false;
-    out->kind = LUB_EVENT_KIND_OTHER;
-    break;
+    LubInputEvent event = {.which = LUB_INPUT_EVENT_WINDOW_RESIZE_EVENT};
+    event.of.window_resize_event =
+        (LubWindowResizeEvent){e->window.data1, e->window.data2};
+    add_event(app, &event);
   }
-  app->declare_epoch++;
+}
+
+void game_host_set(App *app, const GameHost *host) { app->host = *host; }
+
+void game_host_begins(App *app) { app_begin(app); }
+
+void game_host_reloaded(App *app) { app->just_loaded = true; }
+
+void lub_host_stopped(LubContext *ctx, const char *in, LubStr why) {
+  App *app = lub_api_app(ctx);
+  app->stopped = true;
+#ifndef __EMSCRIPTEN__
+  if (export_active())
+    export_fail();
+#endif
+  SDL_Log("the game stopped: %.*s", (int)why.len, why.ptr);
+  free(app->error);
+  app->error = (char *)malloc((size_t)why.len + 1);
+  if (app->error)
+    lub_str_copy(why, app->error, (size_t)why.len + 1);
+  if (control_on() && app->error)
+    control_fault(in, app->error);
+}
+
+bool lub_host_control(LubContext *ctx, bool (*frame)(void *user), void *user) {
+  return control_start(ctx, &(ControlPlayer){.user = user, .frame = frame});
+}
+
+bool lub_host_command(LubContext *ctx) {
+  if (game_host_quits(lub_api_app(ctx)))
+    return false;
+  control_iterate();
   return true;
 }
 
-bool lub_host_poll_event(LubContext *ctx, LubEventData *out) {
-  App *app = lub_api_app(ctx);
-  SDL_Event e;
-  while (SDL_PollEvent(&e)) {
-    if (lub_host_translate_event(app, &e, out))
-      return true;
-  }
-  return false;
+void lub_host_wrote(LubContext *ctx, LubStr text) {
+  (void)ctx;
+  control_write(NULL, text.ptr, (size_t)text.len);
 }
 
-bool lub_host_frame_begin(LubContext *ctx, float *dt) {
+bool game_host_quits(const App *app) {
+  return app->quit_requested || app->proc->quit_requested ||
+         app->proc->capture_then_exit;
+}
+
+LubHostStep lub_host_frame_begin(LubContext *ctx, float *dt) {
   App *app = lub_api_app(ctx);
+  Process *proc = app->proc;
+  SDL_Event e;
+  while (SDL_PollEvent(&e))
+    game_host_sdl_event(app, &e);
 #if defined(LUB_HAS_OPENXR)
-  bool xr = app->proc->backend.kind == BACKEND_OPENXR;
-  if (xr && !lubxr_poll(&app->proc->quit_requested))
-    return false;
+  // Without a session there is no frame, not even a last one
+  bool xr = proc->backend.kind == BACKEND_OPENXR;
+  if (xr && !lubxr_poll(&proc->quit_requested))
+    return game_host_quits(app) ? LUB_HOST_END : LUB_HOST_WAIT;
 #endif
-  int w = 0, h = 0;
-  if (app->proc->window) {
-    SDL_GetWindowSizeInPixels(app->proc->window, &w, &h);
-    if (w == 0 || h == 0)
-      return false;
+  bool quits = game_host_quits(app);
+  // A game that ran no frame has nothing to put in order
+  if (app->ended || (quits && proc->frame_index == 0))
+    return LUB_HOST_END;
+  if (app->quitting) {
+    // The last frame of App.Restart is over
+    if (quits)
+      return LUB_HOST_END;
+    app->quitting = false;
+    app->restart_requested = false;
+    return LUB_HOST_RESTART;
   }
-  if (process_frame_waits_for_gpu(app->proc) || app_frame_waits_for_gpu(app))
-    return false;
-  if (!app->proc->controlled)
+  int w = 0, h = 0;
+  if (proc->window) {
+    SDL_GetWindowSizeInPixels(proc->window, &w, &h);
+    // The last frame does not wait for the window to get a size again
+    if ((w == 0 || h == 0) && !quits)
+      return LUB_HOST_WAIT;
+  }
+  if (process_frame_waits_for_gpu(proc) || app_frame_waits_for_gpu(app))
+    return LUB_HOST_WAIT;
+  if (!proc->controlled)
     gamepad_axes_settle(app);
   uint64_t now = SDL_GetPerformanceCounter();
-  if (app->proc->fixed_frame_dt > 0.0) {
-    app->proc->frame_dt = app->proc->fixed_frame_dt;
-  } else if (app->proc->frame_prev_counter != 0) {
-    app->proc->frame_dt = (double)(now - app->proc->frame_prev_counter) /
-                          (double)SDL_GetPerformanceFrequency();
-    if (app->proc->frame_dt > 0.25)
-      app->proc->frame_dt = 0.25;
+  if (proc->fixed_frame_dt > 0.0) {
+    proc->frame_dt = proc->fixed_frame_dt;
+  } else if (proc->frame_prev_counter != 0) {
+    proc->frame_dt = (double)(now - proc->frame_prev_counter) /
+                     (double)SDL_GetPerformanceFrequency();
+    if (proc->frame_dt > 0.25)
+      proc->frame_dt = 0.25;
   } else {
-    app->proc->frame_dt = 1.0 / 60.0;
+    proc->frame_dt = 1.0 / 60.0;
   }
-  app->proc->frame_prev_counter = now;
+  proc->frame_prev_counter = now;
   profile_frame_begin(&app->profile, app->frame_index);
   profile_begin_scope(&app->profile, "runtime.begin_frame");
-  process_frame_begin(app->proc, &w, &h);
-  app->main_color = app->proc->main_color;
-  app->main_depth = app->proc->main_depth;
+  process_frame_begin(proc, &w, &h);
+  app->main_color = proc->main_color;
+  app->main_depth = proc->main_depth;
   app->main_fmt = g_backend->main_format;
   app->main_w = w;
   app->main_h = h;
 #if defined(LUB_HAS_OPENXR)
   if (xr)
-    app->proc->frame_dt = lubxr_frame_dt();
+    proc->frame_dt = lubxr_frame_dt();
 #endif
   profile_end_scope(&app->profile, "runtime.begin_frame");
-  if (app->quit_requested || app->proc->quit_requested) {
-    profile_frame_end(&app->profile, app->frame_index);
-    return false;
-  }
+  app->in_init = false;
+  app->stopped = false;
+  app->quitting = quits || app->restart_requested;
+#ifndef __EMSCRIPTEN__
+  app->exporting = export_active();
+#endif
   app->declare_epoch++;
-  ui_new_frame(app, (float)app->proc->frame_dt, w, h);
+  ui_new_frame(app, (float)proc->frame_dt, w, h);
   pick_frame_begin(app);
-  profile_begin_scope(&app->profile, "script.onFrame");
-  if (dt)
-    *dt = (float)app->proc->frame_dt;
-  return true;
+  profile_begin_scope(&app->profile, "game.frame");
+  *dt = (float)proc->frame_dt;
+  return LUB_HOST_FRAME;
 }
 
-void lub_host_frame_end(LubContext *ctx, bool frame_ok) {
+void lub_host_frame_end(LubContext *ctx) {
   App *app = lub_api_app(ctx);
   uint64_t profile_frame = app->frame_index;
-  profile_end_scope(&app->profile, "script.onFrame");
+  profile_end_scope(&app->profile, "game.frame");
   input_frame_clear(&app->input);
+  app->nevents = 0;
   profile_begin_scope(&app->profile, "runtime.pass_guard");
   if (pass_state_in_pass(&app->pass))
     pass_state_end(&app->pass);
   profile_end_scope(&app->profile, "runtime.pass_guard");
+  // The apps that the game opened have their last frame with it, before the end
+  // as before a restart
+  api_app_close_unused(app, app->exporting || app->quitting);
   pick_frame_end(app);
   profile_begin_scope(&app->profile, "runtime.end_frame");
   process_frame_submit(app->proc);
-  app_frame_end(app, frame_ok);
+  app_frame_end(app);
   process_frame_end(app->proc);
   profile_end_scope(&app->profile, "runtime.end_frame");
   profile_frame_end(&app->profile, profile_frame);
-}
-
-bool lub_host_quit_requested(LubContext *ctx) {
-  App *app = lub_api_app(ctx);
-  return app->quit_requested || app->proc->quit_requested ||
-         app->proc->capture_then_exit;
+  // Quit in the last frame of App.Restart ends the game, too
+  app->ended = app->exporting || (app->quitting && game_host_quits(app));
 }
 
 int32_t lub_host_exit_code(LubContext *ctx) {
@@ -683,6 +735,7 @@ void lub_host_destroy(LubContext *ctx) {
     return;
   App *app = lub_api_app(ctx);
   Process *proc = app->proc;
+  control_end();
   watchdog_stop();
   write_exit_file(app->exit_code);
   profile_report_at_exit(&app->profile);

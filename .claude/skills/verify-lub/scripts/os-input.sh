@@ -24,9 +24,9 @@ export DISPLAY=":$(cat "$state/display")"
 game=$!
 window="$(timeout 120 xdotool search --sync --onlyvisible --pid "$game" | head -1)"
 [ -n "$window" ] || { echo "os-input: no window (see $proof/os-input.stderr)" >&2; exit 1; }
-# The window shows before the game's first frame: wait for the build, which a broken source never finishes
-timeout 300 sh -c 'until grep -qs "\.tcsb ready" "$0"/os-input.std*; do sleep 0.5; done' "$proof" ||
-  { echo "os-input: the game was not built (see $proof/os-input.stderr)" >&2; exit 1; }
+# The window can show before the game has run Init: wait for the line that says what draws it. A broken source never gives one
+timeout 60 sh -c 'until grep -qs "backend selected" "$0"/os-input.std*; do sleep 0.2; done' "$proof" ||
+  { echo "os-input: the game did not start (see $proof/os-input.stderr)" >&2; exit 1; }
 while read -ra step; do
   case "${step[0]:-#}" in
     \#*) continue ;;

@@ -2,147 +2,198 @@
 // Lines count from 1, and columns count from 1 by byte position. Lines do not hold the newline, and the column at the end of a line (before the newline) is the length + 1.
 // A selection is a sequence of 4 numbers (line1, col1, line2, col2), and there can be several. line1 and col1 are the cursor side.
 // As in Lite XL, undo merges edits within 0.3 seconds into one, and uses the height of the undo stack as the change number.
-using System;
-using System.Collections.Generic;
 using Lub;
-using TinySystem.Text;
+using LiderCore;
 
 namespace LiderEditor;
 
 // One entry of the undo stack (Kind: 0 = selection, 1 = insert, 2 = remove)
-public class UndoEdit
+class UndoEdit
 {
-    public int Kind;
-    public float Time;
-    public int A;
-    public int B;
-    public int C;
-    public int D;
+    public required int Kind;
+    public required float Time;
+    public required int A;
+    public required int B;
+    public required int C;
+    public required int D;
     public string Text = "";
-    public List<int> Sel = new List<int>();
+    public List<int> Sel = [];
 }
 
-public class Doc
+// A selection. Line1 and Col1 are the cursor side
+record struct Selection(int Line1, int Col1, int Line2, int Col2);
+
+class Doc
 {
     public const int UndoSelection = 0;
     public const int UndoInsert = 1;
     public const int UndoRemove = 2;
     public const float UndoMergeSeconds = 0.3f;
 
-    public List<string> Lines = new List<string> { "" };
-    public List<int> Selections = new List<int> { 1, 1, 1, 1 };
+    public List<string> Lines = [""];
+    public List<int> Selections = [1, 1, 1, 1];
     public int LastSelection = 1;
-    public List<UndoEdit> UndoStack = new List<UndoEdit>();
-    public List<UndoEdit> RedoStack = new List<UndoEdit>();
+    public List<UndoEdit> UndoStack = [];
+    public List<UndoEdit> RedoStack = [];
     public int CleanChangeId = 1;
-    public bool NewFile;
-    // Path from the project dir (the full path if outside it) and the full path. null for an unnamed doc
-    public string? Filename;
-    public string? AbsFilename;
-    public bool Crlf;
-    public readonly Highlighter Highlighter;
+    public bool NewFile = false;
+    // The full path of the file ("" for a doc without a name)
+    public string Path = "";
+    public bool Crlf = false;
+    public Highlighter Highlighter = new Highlighter { };
     // Number of saves (also counts copying in external changes)
-    public int Saves;
+    public int Saves = 0;
     // Number of times something was removed from the text, and the last place removed
-    public int Removed;
+    public int Removed = 0;
     public int RemovedLine = 1;
     public int RemovedCol = 1;
     // Not counted as a removal while the composing text is being replaced
-    public bool Quiet;
-    // Modification time and size of the file on disk (FollowDisk)
-    public string DiskStamp = "";
-    // CommandView input field (no newlines)
-    public bool SingleLine;
+    public bool Quiet = false;
+    // Modification time and size of the file when FollowDisk read it
+    string diskStamp = "";
+    // The text of a prompt (no newlines)
+    public bool SingleLine = false;
 
-    public Doc()
+    // The doc of the file at path, a full path. If the file does not exist, a new doc with only the name
+    public static Doc Open(string path)
     {
-        Highlighter = new Highlighter(this);
-    }
-
-    // Doc that opened file. If the file does not exist, a new doc with only the name
-    public static Doc Open(string? filename, string? abs, bool newFile)
-    {
-        var doc = new Doc();
-        doc.NewFile = newFile;
-        if (filename != null)
-        {
-            doc.SetFilename(filename, abs);
-            if (!newFile)
-                doc.Load(abs ?? filename);
-        }
+        var doc = new Doc { NewFile = !Paths.Exists(path) };
+        doc.SetPath(path);
+        if (doc.NewFile)
+            return doc;
+        // The lines come without the CR of a CRLF file, and saving puts it back
+        var (lines, crlf) = SplitFile(Io.LoadText(path).Text ?? "");
+        doc.Lines = lines;
+        doc.Crlf = crlf;
         return doc;
     }
 
-    public void SetFilename(string? filename, string? abs)
+    void SetPath(string path)
     {
-        Filename = filename;
-        AbsFilename = abs;
-        var path = abs ?? filename ?? "";
+        Path = path;
         Highlighter.SetCSharp(path.EndsWith(".cs") || path.EndsWith(".csx"));
     }
 
-    // Reads the file. For CRLF files, removes the CR at the end of each line and restores it when saving
-    public void Load(string path)
-    {
-        Io.LoadText(path, out var text, out _, out _, out _);
-        Lines = SplitFile(text ?? "");
-        Crlf = SplitCrlf;
-        Selections = new List<int> { 1, 1, 1, 1 };
-        LastSelection = 1;
-        UndoStack = new List<UndoEdit>();
-        RedoStack = new List<UndoEdit>();
-        CleanChangeId = 1;
-        Highlighter.Reset();
-    }
-
-    // Whether SplitFile found CRLF
-    public static bool SplitCrlf;
-
-    // Splits the file contents into lines (does not create an empty line after the last newline)
-    public static List<string> SplitFile(string text)
+    // Splits the file contents into lines (does not create an empty line after the last newline), and tells whether it found CRLF
+    public static (List<string> Lines, bool Crlf) SplitFile(string text)
     {
         var crlf = false;
-        var lines = new List<string>();
-        foreach (var part in text.Split('\n'))
+        List<string> lines = [];
+        foreach (var part in text.SplitBy("\n"))
         {
             var line = part;
             if (line.EndsWith("\r"))
             {
-                line = Str.Sub(line, 1, -2);
+                line = line.Slice(0, line.ByteCount() - 1);
                 crlf = true;
             }
             lines.Add(line);
         }
         if (lines.Count > 1 && lines[lines.Count - 1] == "" && text.EndsWith("\n"))
             lines.RemoveAt(lines.Count - 1);
-        if (lines.Count == 0)
-            lines.Add("");
-        SplitCrlf = crlf;
-        return lines;
+        return (lines, crlf);
     }
 
     // The whole text (in the saved form, with a newline after every line)
     public string Content()
     {
         var nl = Crlf ? "\r\n" : "\n";
-        return string.Join(nl, Lines) + nl;
+        return $"{Lines.Join(nl)}{nl}";
     }
 
-    // Saves to filename (the current name if null). false if it cannot write
-    public bool Save(string? filename, string? abs)
+    // The content is in the file at path now, a full path, which is the file of the doc from now on
+    public void SavedAs(string path)
     {
-        if (filename == null)
-        {
-            if (Filename == null)
-                return false;
-            filename = Filename;
-            abs = AbsFilename;
-        }
-        Io.SaveText(abs ?? filename, Content());
-        SetFilename(filename, abs);
+        SetPath(path);
         NewFile = false;
         Clean();
         Saves++;
+    }
+
+    // If the file of an unedited doc changed on disk, copies in only the changed lines.
+    // Keeps it in undo and keeps the cursor on the same character. Treated the same as a save
+    public void FollowDisk()
+    {
+        if (Path == "" || IsDirty())
+            return;
+        var info = Io.Stat(Path);
+        if (info.Kind == IoKind.Missing)
+            return;
+        var stamp = $"{info.Version}:{info.Size}";
+        if (stamp == diskStamp)
+            return;
+        diskStamp = stamp;
+        if (Io.LoadText(Path).Text is not { } text)
+            return;
+        var lines = SplitFile(text).Lines;
+        var (head, tail) = LineDiff.CommonEnds(Lines, lines);
+        if (head == Lines.Count && head == lines.Count)
+            return;
+        var (cursorLine, cursorCol, _, _) = GetSelection(false);
+        var ink = InkBefore(cursorLine, cursorCol);
+        // No newline stands behind the last line of a doc, so what changes at the end goes with the newline in front of it
+        var count = Lines.Count;
+        var changed = lines.Skip(head).Take(lines.Count - tail - head);
+        if (tail > 0)
+            Replace(head + 1, 1, count - tail + 1, 1, changed.Select(line => $"{line}\n").Join(""));
+        else if (head > 0)
+            Replace(head, LineSize(head), count, LineSize(count), changed.Select(line => $"\n{line}").Join(""));
+        else
+            Replace(1, 1, count, LineSize(count), changed.Join("\n"));
+        Clean();
+        Saves++;
+        var (line, col) = InkPosition(ink);
+        SetCaret(line, col);
+    }
+
+    // Puts text in the place of what stands from (line1, col1) up to just before (line2, col2)
+    void Replace(int line1, int col1, int line2, int col2, string text)
+    {
+        if (line1 != line2 || col1 != col2)
+            Remove(line1, col1, line2, col2);
+        if (text != "")
+            Insert(line1, col1, text);
+    }
+
+    // Number of non-whitespace bytes before line, col
+    int InkBefore(int line, int col)
+    {
+        var n = 0;
+        for (var i = 1; i <= line && i <= Lines.Count; i++)
+        {
+            var text = Lines[i - 1];
+            for (var at = 0; at < text.ByteCount() && (i < line || at < col - 1); at++)
+                if (!Str.IsSpace(text.ByteAt(at)))
+                    n++;
+        }
+        return n;
+    }
+
+    // The position where the number of non-whitespace bytes reaches n
+    (int Line, int Col) InkPosition(int n)
+    {
+        for (var line = 1; line <= Lines.Count; line++)
+        {
+            var text = Lines[line - 1];
+            for (var at = 0; at < text.ByteCount(); at++)
+            {
+                if (Str.IsSpace(text.ByteAt(at)))
+                    continue;
+                if (n <= 0)
+                    return (line, at + 1);
+                n--;
+            }
+        }
+        return (Lines.Count, LineSize(Lines.Count));
+    }
+
+    // Puts text in as an unsaved edit (undo returns to the current text). false if the text is the same or empty
+    public bool Restore(string text)
+    {
+        if (text == "" || text == GetAllText())
+            return false;
+        Remove(1, 1, Lines.Count, Str.Huge);
+        Insert(1, 1, text);
         return true;
     }
 
@@ -150,7 +201,7 @@ public class Doc
     {
         if (NewFile)
         {
-            if (Filename != null)
+            if (Path != "")
                 return true;
             return Lines.Count > 1 || Lines[0] != "";
         }
@@ -170,7 +221,7 @@ public class Doc
     // Byte count of a line (excluding the newline)
     public int LineLen(int line)
     {
-        return Str.Len(Lines[line - 1]);
+        return Lines[line - 1].ByteCount();
     }
 
     // Lite XL's #doc.lines[line] (length including the newline)
@@ -185,14 +236,14 @@ public class Doc
     }
 
     // Selection number idx (from 1). With sort, orders it front to back and returns in swap whether it was swapped
-    public void GetSelectionIdx(int idx, bool sort, out int line1, out int col1, out int line2, out int col2, out bool swap)
+    public (int Line1, int Col1, int Line2, int Col2, bool Swap) GetSelectionIdx(int idx, bool sort)
     {
         var b = (idx - 1) * 4;
-        line1 = Selections[b];
-        col1 = Selections[b + 1];
-        line2 = Selections[b + 2];
-        col2 = Selections[b + 3];
-        swap = false;
+        var line1 = Selections[b];
+        var col1 = Selections[b + 1];
+        var line2 = Selections[b + 2];
+        var col2 = Selections[b + 3];
+        var swap = false;
         if (sort && (line1 > line2 || (line1 == line2 && col1 > col2)))
         {
             var l = line1;
@@ -203,6 +254,7 @@ public class Doc
             col2 = c;
             swap = true;
         }
+        return (line1, col1, line2, col2, swap);
     }
 
     public bool HasSelectionIdx(int idx)
@@ -211,43 +263,36 @@ public class Doc
     }
 
     // The last added selection (the first if none)
-    public void GetSelection(bool sort, out int line1, out int col1, out int line2, out int col2)
+    public (int Line1, int Col1, int Line2, int Col2) GetSelection(bool sort)
     {
         var idx = HasSelectionIdx(LastSelection) ? LastSelection : 1;
-        GetSelectionIdx(idx, sort, out var l1, out var c1, out var l2, out var c2, out _);
-        line1 = l1;
-        col1 = c1;
-        line2 = l2;
-        col2 = c2;
+        var (l1, c1, l2, c2, _) = GetSelectionIdx(idx, sort);
+        return (l1, c1, l2, c2);
     }
 
-    public bool HasSelection()
+    // The selection of the cursor that was set last
+    public Selection Selected()
     {
-        GetSelection(false, out var l1, out var c1, out var l2, out var c2);
-        return l1 != l2 || c1 != c2;
+        var (line1, col1, line2, col2) = GetSelection(false);
+        return new Selection(line1, col1, line2, col2);
     }
 
-    public string GetSelectionText()
+    public void Select(Selection selection)
     {
-        var parts = new List<string>();
-        for (var idx = 1; idx <= SelectionCount(); idx++)
-        {
-            GetSelectionIdx(idx, true, out var l1, out var c1, out var l2, out var c2, out _);
-            if (l1 != l2 || c1 != c2)
-            {
-                var t = GetText(l1, c1, l2, c2);
-                if (t != "")
-                    parts.Add(t);
-            }
-        }
-        return string.Join("\n", parts);
+        SetSelection(selection.Line1, selection.Col1, selection.Line2, selection.Col2);
+    }
+
+    public string SelectedText()
+    {
+        var (line1, col1, line2, col2) = GetSelection(false);
+        return GetText(line1, col1, line2, col2);
     }
 
     public void SanitizeSelection()
     {
         for (var idx = 1; idx <= SelectionCount(); idx++)
         {
-            GetSelectionIdx(idx, false, out var l1, out var c1, out var l2, out var c2, out _);
+            var (l1, c1, l2, c2, _) = GetSelectionIdx(idx, false);
             SetSelections(idx, l1, c1, l2, c2, false, 4);
         }
     }
@@ -264,8 +309,8 @@ public class Doc
             line2 = l;
             col2 = c;
         }
-        SanitizePosition(line1, col1, out var sl1, out var sc1);
-        SanitizePosition(line2, col2, out var sl2, out var sc2);
+        var (sl1, sc1) = SanitizePosition(line1, col1);
+        var (sl2, sc2) = SanitizePosition(line2, col2);
         Splice(Selections, (idx - 1) * 4, rm, sl1, sc1, sl2, sc2);
     }
 
@@ -288,11 +333,11 @@ public class Doc
 
     public void AddSelection(int line1, int col1, int line2, int col2, bool swap = false)
     {
-        SortPositions(line1, col1, line2, col2, out var l1, out var c1, out _, out _);
+        var (l1, c1, _, _) = SortPositions(line1, col1, line2, col2);
         var target = SelectionCount() + 1;
         for (var idx = 1; idx <= SelectionCount(); idx++)
         {
-            GetSelectionIdx(idx, true, out var tl1, out var tc1, out _, out _, out _);
+            var (tl1, tc1, _, _, _) = GetSelectionIdx(idx, true);
             if (l1 < tl1 || (l1 == tl1 && c1 < tc1))
             {
                 target = idx;
@@ -314,12 +359,12 @@ public class Doc
 
     public void SetSelection(int line1, int col1, int line2, int col2, bool swap = false)
     {
-        Selections = new List<int>();
+        Selections = [];
         SetSelections(1, line1, col1, line2, col2, swap);
         LastSelection = 1;
     }
 
-    public void SetSelection(int line, int col)
+    public void SetCaret(int line, int col)
     {
         SetSelection(line, col, line, col);
     }
@@ -347,45 +392,52 @@ public class Doc
         }
     }
 
-    public static void SortPositions(int line1, int col1, int line2, int col2, out int l1, out int c1, out int l2, out int c2)
+    public static (int L1, int C1, int L2, int C2) SortPositions(int line1, int col1, int line2, int col2)
     {
         if (line1 > line2 || (line1 == line2 && col1 > col2))
         {
-            l1 = line2;
-            c1 = col2;
-            l2 = line1;
-            c2 = col1;
-            return;
+            return (line2, col2, line1, col1);
         }
-        l1 = line1;
-        c1 = col1;
-        l2 = line2;
-        c2 = col2;
+        return (line1, col1, line2, col2);
     }
 
-    public void SanitizePosition(int line, int col, out int l, out int c)
+    public (int L, int C) SanitizePosition(int line, int col)
     {
         var n = Lines.Count;
         if (line > n)
         {
-            l = n;
-            c = LineSize(n);
-            return;
+            return (n, LineSize(n));
         }
         if (line < 1)
         {
-            l = 1;
-            c = 1;
-            return;
+            return (1, 1);
         }
-        l = line;
-        c = Math.Max(Math.Min(col, LineSize(line)), 1);
+        // A column in the middle of a character counts as the character's first
+        return (line, Str.CharStart(Lines[line - 1], Math.Clamp(col, 1, LineSize(line)) - 1) + 1);
+    }
+
+    // The position of the next character (a newline is one character). The end of the text if there is none
+    public (int L, int C) NextPosition(int line, int col)
+    {
+        var (l, c) = SanitizePosition(line, col);
+        if (c < LineSize(l))
+            return (l, Lines[l - 1].NextAt(c - 1) + 1);
+        return l < Lines.Count ? (l + 1, 1) : (l, c);
+    }
+
+    // The position of the previous character. The start of the text if there is none
+    public (int L, int C) PreviousPosition(int line, int col)
+    {
+        var (l, c) = SanitizePosition(line, col);
+        if (c > 1)
+            return (l, Lines[l - 1].PreviousAt(c - 1) + 1);
+        return l > 1 ? (l - 1, LineSize(l - 1)) : (l, c);
     }
 
     // The position offset bytes ahead of (line, col) (crosses lines; a newline is 1 byte)
-    public void OffsetBytes(int line, int col, int offset, out int l, out int c)
+    public (int L, int C) OffsetBytes(int line, int col, int offset)
     {
-        SanitizePosition(line, col, out var sl, out var sc);
+        var (sl, sc) = SanitizePosition(line, col);
         line = sl;
         col = sc + offset;
         while (line > 1 && col < 1)
@@ -398,38 +450,29 @@ public class Doc
             col -= LineSize(line);
             line++;
         }
-        SanitizePosition(line, col, out var rl, out var rc);
-        l = rl;
-        c = rc;
+        var (rl, rc) = SanitizePosition(line, col);
+        return (rl, rc);
     }
 
     // (line, col) moved by move
-    public void Translate(Move move, DocView? dv, int line, int col, out int l, out int c)
-    {
-        LiderEditor.Translate.Run(this, move, dv, line, col);
-        l = LiderEditor.Translate.Line;
-        c = LiderEditor.Translate.Col;
-    }
+    public (int L, int C) Moved(Move move, DocView? dv, int line, int col) => Translate.Run(this, move, dv, line, col);
 
-    public void OffsetLineCol(int line, int col, int lineOffset, int colOffset, out int l, out int c)
+    public (int L, int C) OffsetLineCol(int line, int col, int lineOffset, int colOffset)
     {
-        SanitizePosition(line + lineOffset, col + colOffset, out var rl, out var rc);
-        l = rl;
-        c = rc;
+        var (rl, rc) = SanitizePosition(line + lineOffset, col + colOffset);
+        return (rl, rc);
     }
 
     // From (line1, col1) up to just before (line2, col2) (includes newlines when crossing lines)
     public string GetText(int line1, int col1, int line2, int col2)
     {
-        SanitizePosition(line1, col1, out var a1, out var b1);
-        SanitizePosition(line2, col2, out var a2, out var b2);
-        SortPositions(a1, b1, a2, b2, out var l1, out var c1, out var l2, out var c2);
+        var (a1, b1) = SanitizePosition(line1, col1);
+        var (a2, b2) = SanitizePosition(line2, col2);
+        var (l1, c1, l2, c2) = SortPositions(a1, b1, a2, b2);
         if (l1 == l2)
             return Str.Slice(Lines[l1 - 1], c1 - 1, c2 - c1);
-        var s = Str.From(Lines[l1 - 1], c1 - 1) + "\n";
-        for (var i = l1 + 1; i < l2; i++)
-            s += Lines[i - 1] + "\n";
-        return s + Str.Slice(Lines[l2 - 1], 0, c2 - 1);
+        List<string> parts = [Str.From(Lines[l1 - 1], c1 - 1), .. Lines.Skip(l1).Take(l2 - l1 - 1), Str.Slice(Lines[l2 - 1], 0, c2 - 1)];
+        return parts.Join("\n");
     }
 
     public string GetAllText()
@@ -440,16 +483,16 @@ public class Doc
     // The byte at (line, col) (10 for the newline at the end of a line)
     public int GetChar(int line, int col)
     {
-        SanitizePosition(line, col, out var l, out var c);
+        var (l, c) = SanitizePosition(line, col);
         var s = Lines[l - 1];
-        return c > Str.Len(s) ? 10 : Str.Byte(s, c - 1);
+        return c > s.ByteCount() ? 10 : Str.Byte(s, c - 1);
     }
 
-    static void PushUndo(List<UndoEdit> stack, float time, int kind, int a, int b, int c, int d, string text, List<int>? sel)
+    static void PushUndo(List<UndoEdit> stack, float time, int kind, int a, int b, int c, int d, string text, List<int>? selection)
     {
         var e = new UndoEdit { Kind = kind, Time = time, A = a, B = b, C = c, D = d, Text = text };
-        if (sel != null)
-            e.Sel = new List<int>(sel);
+        if (selection is { } sel)
+            e.Sel = [.. sel];
         stack.Add(e);
     }
 
@@ -469,7 +512,7 @@ public class Doc
             }
             else
             {
-                Selections = new List<int>(cmd.Sel);
+                Selections = [.. cmd.Sel];
                 SanitizeSelection();
             }
             if (stack.Count == 0 || Math.Abs(cmd.Time - stack[stack.Count - 1].Time) >= UndoMergeSeconds)
@@ -477,32 +520,25 @@ public class Doc
         }
     }
 
-    // Lines of text ("a\nb" is "a" and "b", "a\n" is "a" and "")
-    static List<string> SplitLines(string text)
-    {
-        var res = new List<string>();
-        foreach (var part in text.Split('\n'))
-            res.Add(part);
-        return res;
-    }
-
     void RawInsert(int line, int col, string text, List<UndoEdit> undo, float time)
     {
-        var lines = SplitLines(text);
-        var len = Str.Len(lines[lines.Count - 1]);
+        var lines = text.SplitBy("\n");
+        var len = lines[lines.Count - 1].ByteCount();
         var cur = Lines[line - 1];
         var before = Str.Slice(cur, 0, col - 1);
         var after = Str.From(cur, col - 1);
-        lines[0] = before + lines[0];
-        lines[lines.Count - 1] = lines[lines.Count - 1] + after;
-        Lines.RemoveAt(line - 1);
-        for (var i = lines.Count - 1; i >= 0; i--)
-            Lines.Insert(line - 1, lines[i]);
+        lines[0] = $"{before}{lines[0]}";
+        lines[lines.Count - 1] = $"{lines[lines.Count - 1]}{after}";
+        // Many lines go in at once: to move all that is behind for each of them would take far longer
+        if (lines.Count == 1)
+            Lines[line - 1] = lines[0];
+        else
+            Lines = [.. Lines.Take(line - 1), .. lines, .. Lines.Skip(line)];
 
         // Moves the cursor past the insertion
         for (var idx = SelectionCount(); idx >= 1; idx--)
         {
-            GetSelectionIdx(idx, true, out var cl1, out var cc1, out var cl2, out var cc2, out _);
+            var (cl1, cc1, cl2, cc2, _) = GetSelectionIdx(idx, true);
             if (cl1 < line)
                 break;
             var lineAdd = (line < cl1 || col < cc1) ? lines.Count - 1 : 0;
@@ -510,7 +546,7 @@ public class Doc
             SetSelections(idx, cl1 + lineAdd, cc1 + colAdd, cl2 + lineAdd, cc2 + colAdd);
         }
 
-        OffsetBytes(line, col, Str.Len(text), out var line2, out var col2);
+        var (line2, col2) = OffsetBytes(line, col, text.ByteCount());
         PushUndo(undo, time, UndoSelection, 0, 0, 0, 0, "", Selections);
         PushUndo(undo, time, UndoRemove, line, col, line2, col2, "", null);
         Highlighter.InsertNotify(line, lines.Count - 1);
@@ -527,14 +563,14 @@ public class Doc
         var after = Str.From(Lines[line2 - 1], col2 - 1);
         var lineRemoval = line2 - line1;
         var colRemoval = col2 - col1;
-        for (var i = 0; i < lineRemoval; i++)
-            Lines.RemoveAt(line1);
-        Lines[line1 - 1] = before + after;
+        if (lineRemoval > 0)
+            Lines = [.. Lines.Take(line1), .. Lines.Skip(line2)];
+        Lines[line1 - 1] = $"{before}{after}";
 
         var merge = false;
         for (var idx = SelectionCount(); idx >= 1; idx--)
         {
-            GetSelectionIdx(idx, true, out var cl1, out var cc1, out var cl2, out var cc2, out _);
+            var (cl1, cc1, cl2, cc2, _) = GetSelectionIdx(idx, true);
             if (cl2 < line1)
                 break;
             var l1 = cl1;
@@ -575,7 +611,7 @@ public class Doc
     {
         if (Quiet || (line1 == line2 && col1 == col2))
             return;
-        SortPositions(line1, col1, line2, col2, out var l1, out var c1, out _, out _);
+        var (l1, c1, _, _) = SortPositions(line1, col1, line2, col2);
         Removed++;
         RemovedLine = l1;
         RemovedCol = c1;
@@ -585,19 +621,19 @@ public class Doc
     {
         if (SingleLine)
             text = text.Replace("\n", "");
-        RedoStack = new List<UndoEdit>();
+        RedoStack = [];
         if (ChangeId() < CleanChangeId)
             CleanChangeId = -1;
-        SanitizePosition(line, col, out var l, out var c);
+        var (l, c) = SanitizePosition(line, col);
         RawInsert(l, c, text, UndoStack, Sys.Seconds());
     }
 
     public void Remove(int line1, int col1, int line2, int col2)
     {
-        RedoStack = new List<UndoEdit>();
-        SanitizePosition(line1, col1, out var a1, out var b1);
-        SanitizePosition(line2, col2, out var a2, out var b2);
-        SortPositions(a1, b1, a2, b2, out var l1, out var c1, out var l2, out var c2);
+        RedoStack = [];
+        var (a1, b1) = SanitizePosition(line1, col1);
+        var (a2, b2) = SanitizePosition(line2, col2);
+        var (l1, c1, l2, c2) = SortPositions(a1, b1, a2, b2);
         NoteRemoved(l1, c1, l2, c2);
         RawRemove(l1, c1, l2, c2, UndoStack, Sys.Seconds());
     }
@@ -621,11 +657,11 @@ public class Doc
         {
             if (!HasSelectionIdx(sidx))
                 continue;
-            GetSelectionIdx(sidx, true, out var l1, out var c1, out var l2, out var c2, out _);
+            var (l1, c1, l2, c2, _) = GetSelectionIdx(sidx, true);
             if (l1 != l2 || c1 != c2)
                 DeleteToCursor(sidx, Move.None, null);
             Insert(l1, c1, text);
-            MoveToCursorBytes(sidx, Str.Len(text));
+            MoveToCursorBytes(sidx, text.ByteCount());
         }
     }
 
@@ -634,11 +670,11 @@ public class Doc
     {
         for (var sidx = SelectionCount(); sidx >= 1; sidx--)
         {
-            GetSelectionIdx(sidx, true, out var l1, out var c1, out var l2, out var c2, out _);
+            var (l1, c1, l2, c2, _) = GetSelectionIdx(sidx, true);
             if (l1 != l2 || c1 != c2)
                 DeleteToCursor(sidx, Move.None, null);
             Insert(l1, c1, text);
-            SetSelections(sidx, l1, c1 + Str.Len(text), l1, c1);
+            SetSelections(sidx, l1, c1 + text.ByteCount(), l1, c1);
         }
     }
 
@@ -649,14 +685,14 @@ public class Doc
         var to = idx != 0 ? idx : SelectionCount();
         for (var sidx = from; sidx <= to && sidx <= SelectionCount(); sidx++)
         {
-            GetSelectionIdx(sidx, true, out var l1, out var c1, out var l2, out var c2, out _);
+            var (l1, c1, l2, c2, _) = GetSelectionIdx(sidx, true);
             if (l1 != l2 || c1 != c2)
                 Remove(l1, c1, l2, c2);
             else
             {
-                Translate(move, dv, l1, c1, out var tl, out var tc);
+                var (tl, tc) = Moved(move, dv, l1, c1);
                 Remove(l1, c1, tl, tc);
-                SortPositions(l1, c1, tl, tc, out var sl, out var sc, out _, out _);
+                var (sl, sc, _, _) = SortPositions(l1, c1, tl, tc);
                 l1 = sl;
                 c1 = sc;
             }
@@ -672,14 +708,14 @@ public class Doc
         var to = idx != 0 ? idx : SelectionCount();
         for (var sidx = from; sidx <= to && sidx <= SelectionCount(); sidx++)
         {
-            GetSelectionIdx(sidx, true, out var l1, out var c1, out var l2, out var c2, out _);
+            var (l1, c1, l2, c2, _) = GetSelectionIdx(sidx, true);
             if (l1 != l2 || c1 != c2)
                 Remove(l1, c1, l2, c2);
             else
             {
-                OffsetLineCol(l1, c1, lineOffset, colOffset, out var tl, out var tc);
+                var (tl, tc) = OffsetLineCol(l1, c1, lineOffset, colOffset);
                 Remove(l1, c1, tl, tc);
-                SortPositions(l1, c1, tl, tc, out var sl, out var sc, out _, out _);
+                var (sl, sc, _, _) = SortPositions(l1, c1, tl, tc);
                 l1 = sl;
                 c1 = sc;
             }
@@ -694,8 +730,8 @@ public class Doc
         var to = idx != 0 ? idx : SelectionCount();
         for (var sidx = from; sidx <= to && sidx <= SelectionCount(); sidx++)
         {
-            GetSelectionIdx(sidx, false, out var l, out var c, out _, out _, out _);
-            Translate(move, dv, l, c, out var tl, out var tc);
+            var (l, c, _, _, _) = GetSelectionIdx(sidx, false);
+            var (tl, tc) = Moved(move, dv, l, c);
             SetCursor(sidx, tl, tc);
         }
         MergeCursors(idx);
@@ -707,8 +743,8 @@ public class Doc
         var to = idx != 0 ? idx : SelectionCount();
         for (var sidx = from; sidx <= to && sidx <= SelectionCount(); sidx++)
         {
-            GetSelectionIdx(sidx, false, out var l, out var c, out _, out _, out _);
-            OffsetBytes(l, c, offset, out var tl, out var tc);
+            var (l, c, _, _, _) = GetSelectionIdx(sidx, false);
+            var (tl, tc) = OffsetBytes(l, c, offset);
             SetCursor(sidx, tl, tc);
         }
         MergeCursors(idx);
@@ -720,38 +756,29 @@ public class Doc
         var to = idx != 0 ? idx : SelectionCount();
         for (var sidx = from; sidx <= to && sidx <= SelectionCount(); sidx++)
         {
-            GetSelectionIdx(sidx, false, out var l, out var c, out var l2, out var c2, out _);
-            Translate(move, dv, l, c, out var tl, out var tc);
+            var (l, c, l2, c2, _) = GetSelectionIdx(sidx, false);
+            var (tl, tc) = Moved(move, dv, l, c);
             SetSelections(sidx, tl, tc, l2, c2);
         }
         MergeCursors(idx);
     }
 
     // Indent (Lite XL's soft, 4 columns)
-    public const int IndentSize = 4;
-
-    public string IndentString()
-    {
-        return Str.Repeat(" ", IndentSize);
-    }
+    public const string IndentText = Style.TabText;
+    public const int IndentSize = Style.TabSize;
 
     // Byte count of the leading whitespace of a line (0 if none), and the indent rounded to the configured width
-    public static int LineIndent(string line, bool roundUp, out string indent)
+    public static (int LineIndent, string Indent) LineIndent(string line, bool roundUp)
     {
         var e = Str.IndentLength(line);
-        var soft = Str.Repeat(" ", IndentSize);
-        var raw = e > 0 ? Str.Slice(line, 0, e).Replace("\t", soft) : "";
-        var rawLen = Str.Len(raw);
-        var number = rawLen / (float)IndentSize;
-        var n = roundUp ? (int)Math.Ceiling(number) : (int)Math.Floor(number);
-        indent = Str.Sub(raw, 1, n * IndentSize);
-        return e;
+        var raw = line.Slice(0, e).Replace("\t", IndentText);
+        var n = (raw.ByteCount() + (roundUp ? IndentSize - 1 : 0)) / IndentSize;
+        return (e, Str.Slice(raw, 0, n * IndentSize));
     }
 
     // Adds indent (or removes it if unindent) and returns the new selection
-    public void IndentText(bool unindent, int line1, int col1, int line2, int col2, out int r1, out int rc1, out int r2, out int rc2)
+    public (int R1, int Rc1, int R2, int Rc2) Indent(bool unindent, int line1, int col1, int line2, int col2)
     {
-        var text = IndentString();
         var se = Str.IndentLength(Lines[line1 - 1]);
         var inBeginning = col1 == 1 || (se > 0 && col1 <= se + 1);
         var hasSelection = line1 != line2 || col1 != col2;
@@ -763,9 +790,9 @@ public class Doc
             {
                 if (!hasSelection || LineSize(line) > 1)
                 {
-                    var e = LineIndent(Lines[line - 1], unindent, out var rnded);
+                    var (e, rnded) = LineIndent(Lines[line - 1], unindent);
                     Remove(line, 1, line, e + 1);
-                    Insert(line, 1, unindent ? Str.Sub(rnded, 1, Str.Len(rnded) - Str.Len(text)) : rnded + text);
+                    Insert(line, 1, unindent ? Str.Slice(rnded, 0, rnded.ByteCount() - IndentSize) : $"{rnded}{IndentText}");
                 }
             }
             l1d = LineSize(line1) - l1d;
@@ -773,82 +800,43 @@ public class Doc
             if ((unindent || inBeginning) && !hasSelection)
             {
                 var start = (se > 0 ? se + 1 : 1) + l1d;
-                r1 = line1;
-                rc1 = start;
-                r2 = line2;
-                rc2 = start;
-                return;
+                return (line1, start, line2, start);
             }
-            r1 = line1;
-            rc1 = col1 + l1d;
-            r2 = line2;
-            rc2 = col2 + l2d;
-            return;
+            return (line1, col1 + l1d, line2, col2 + l2d);
         }
-        Insert(line1, col1, text);
-        r1 = line1;
-        rc1 = col1 + Str.Len(text);
-        r2 = line1;
-        rc2 = col1 + Str.Len(text);
+        Insert(line1, col1, IndentText);
+        return (line1, col1 + IndentSize, line1, col1 + IndentSize);
     }
 
     // Searches within the text (the non-regex parts of Lite XL's core/doc/search.lua).
     // Searches for text from (line, col) and returns the found range. With wrap, wraps around from the end; with reverse, searches backward
-    public bool Find(int line, int col, string text, bool noCase, bool wrap, bool reverse,
-        out int l1, out int c1, out int l2, out int c2)
+    public (int L1, int C1, int L2, int C2)? Find(int line, int col, string text, bool noCase, bool wrap, bool reverse)
     {
-        SanitizePosition(line, col, out var sl, out var sc);
-        line = sl;
-        col = sc;
-        l1 = 0;
-        c1 = 0;
-        l2 = 0;
-        c2 = 0;
         if (text == "")
-            return false;
-        if (noCase)
-            text = Str.Lower(text);
-        var len = Str.Len(text);
-        var n = Lines.Count;
-        var step = reverse ? -1 : 1;
-        for (var l = line; reverse ? l >= 1 : l <= n; l += step)
+            return null;
+        var (from, at) = SanitizePosition(line, col);
+        var sought = noCase ? text.ToLowerAscii() : text;
+        var len = text.ByteCount();
+        for (var l = from; l >= 1 && l <= Lines.Count; l += reverse ? -1 : 1)
         {
-            var lineText = Lines[l - 1];
-            if (noCase)
-                lineText = Str.Lower(lineText);
-            var s = -1;
-            if (reverse)
-            {
-                // The last match that ends before col - 1
-                var limit = col < 0 ? Str.Huge : col - 1;
-                var at = Str.Find(lineText, text, 0);
-                while (at >= 0 && at + len <= limit)
-                {
-                    s = at;
-                    at = Str.Find(lineText, text, at + 1);
-                }
-            }
-            else
-                s = Str.Find(lineText, text, col - 1);
-            if (s >= 0)
-            {
-                l1 = l;
-                c1 = s + 1;
-                l2 = l;
-                c2 = s + len + 1;
-                return true;
-            }
-            col = reverse ? -1 : 1;
+            var lineText = noCase ? Lines[l - 1].ToLowerAscii() : Lines[l - 1];
+            // The first line is searched from (or up to) the position, the others whole
+            var found = reverse ? LastBefore(lineText, sought, l == from ? at - 1 : lineText.ByteCount())
+                : lineText.IndexOrNull(sought, l == from ? at - 1 : 0);
+            if (found is { } s)
+                return (l, s + 1, l, s + len + 1);
         }
         if (!wrap)
-            return false;
-        var wl = reverse ? n : 1;
-        var wc = reverse ? LineSize(n) : 1;
-        var found = Find(wl, wc, text, noCase, false, reverse, out var a1, out var b1, out var a2, out var b2);
-        l1 = a1;
-        c1 = b1;
-        l2 = a2;
-        c2 = b2;
-        return found;
+            return null;
+        return reverse ? Find(Lines.Count, LineSize(Lines.Count), text, noCase, false, true) : Find(1, 1, text, noCase, false, false);
+    }
+
+    // The last place of part in text that ends at byte end or before
+    static int? LastBefore(string text, string part, int end)
+    {
+        int? last = null;
+        for (var at = text.IndexOrNull(part); at is { } s && s + part.ByteCount() <= end; at = text.IndexOrNull(part, text.NextAt(s)))
+            last = s;
+        return last;
     }
 }

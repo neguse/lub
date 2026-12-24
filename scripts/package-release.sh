@@ -2,10 +2,9 @@
 # Packs the release archive for one OS and CPU pair (target).
 # Targets are linux-x64, linux-arm64, macos-arm64 (lub-<target>.tar.gz), windows-x64, windows-arm64 (lub-<target>.zip).
 # Inputs:
-#   <build-dir>   the lub build for this target. <build-dir>/tcs holds tcs and lub-gen (the output of scripts/build-tcs-native.sh and scripts/build-lub-gen.sh)
-#   <common-dir>  OS-independent files: wasm/vm/ (the web player), dict/ (lider's kana-kanji dictionary, lider/scripts/build-dict.sh),
-#                 dotnet/ (the .NET assemblies for .NET execution, scripts/build-dotnet-lib.sh)
-# lub carries lider (lub edit) except its dictionary, which goes to lider/data/ of the kit, where lub edit looks for it (src/vm_player.c).
+#   <build-dir>   the lub build for this target
+#   <common-dir>  OS-independent files: wasm/vm/ (the web player), dict/ (lider's kana-kanji dictionary, lider/scripts/build-dict.sh)
+# lub carries tcs and lider (lub edit), but not the dictionary of lider, which goes to lider/data/ of the kit, where lub edit looks for it (src/launch_edit.c).
 # Executables and the shared library of lub (liblub, used by .NET execution) load shared libraries from the same directory
 # (RUNPATH is $ORIGIN on Linux, rpath is @executable_path / @loader_path on macOS, and DLLs are placed next to them on Windows).
 #
@@ -33,7 +32,7 @@ esac
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 kit="$work/lub"
-mkdir -p "$kit/bin/wasm/vm" "$kit/bin/tcs/runtime" "$kit/bin/tcs/lib" "$kit/lider/data" "$kit/manual" "$kit/dotnet" \
+mkdir -p "$kit/bin/wasm/vm" "$kit/lider/data" "$kit/manual" \
   "$kit/third_party/slang" "$kit/third_party/jamo" "$kit/third_party/udev-gothic"
 
 cp "$build/lub$exe" "$kit/bin/"
@@ -96,15 +95,6 @@ esac
 cp "$common/wasm/vm/lub.js" "$common/wasm/vm/lub.wasm" "$kit/bin/wasm/vm/"
 # createXR for using WebXR on your own page (docs/manual/12-xr.md). Shipped as a pair with the player, from the same commit
 cp web/xr.mjs "$kit/bin/wasm/"
-# The tcs CLI, for tcs c (the tcs C mode; lub compiles with the tcs inside it).
-# tcs reads the files shipped with it (runtime/, lib/) from the dir of the executable. tcs c embeds the C in runtime/ (core, math, etc.) into the generated C
-cp "$build/tcs/tcs$exe" "$kit/bin/tcs/"
-# lub-gen (TinyC#, converted to C with tcs c by scripts/build-lub-gen.sh). Shares lib/ with tcs
-cp "$build/tcs/lub-gen$exe" "$kit/bin/tcs/"
-cp -R "$build/tcs/runtime/." "$kit/bin/tcs/runtime/"
-cp -R "$build/tcs/lib/." "$kit/bin/tcs/lib/"
-# .NET execution of templates/game: the prebuilt assemblies it references in the kit, and the sources tcs-system.props compiles into the game
-cp -R "$common/dotnet/." "$kit/dotnet/"
 
 # lider's kana-kanji conversion dictionary and its notices, which lub edit mounts as dict/
 cp "$common/dict/mozc.dict" "$common/dict/mozc-README.txt" "$common/dict/mozc-LICENSE.txt" "$kit/lider/data/"
@@ -113,12 +103,13 @@ cp third_party/jamo/LICENSE third_party/jamo/THIRD_PARTY_NOTICES "$kit/third_par
 cp lider/src/data/UDEVGothic-LICENSE*.txt "$kit/third_party/udev-gothic/"
 
 cp third_party/slang/LICENSE third_party/slang/THIRD_PARTY_NOTICES.txt "$kit/third_party/slang/"
-git ls-files cs-lib templates/game | while read -r f; do
+# With dotnet/Lub and src/tcs-system, whose sources become part of the game, a game also runs on .NET (dotnet/Lub/Game.props)
+git ls-files cs-lib templates/game dotnet/Lub src/tcs-system | while read -r f; do
   mkdir -p "$kit/$(dirname "$f")"
   cp "$f" "$kit/$f"
 done
 cp docs/manual/*.md "$kit/manual/"
-cp docs/tcs/support-matrix.md "$kit/manual/tcs-support-matrix.md"
+cp docs/tcs/language.md "$kit/manual/tinycs.md"
 cp LICENSE THIRD_PARTY_LICENSES.md "$kit/"
 # Samples are not included in the kit; users get them from GitHub at this commit
 git rev-parse HEAD > "$kit/COMMIT"

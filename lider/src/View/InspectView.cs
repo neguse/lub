@@ -6,26 +6,24 @@
 // Class rows of the running file and rows of recently executed methods get a mark at the left end.
 // While the load (toggled with the command inspector:load) is shown, instead of the tree, methods (passes for GPU) are listed in descending order of the selected resource (CPU, MEM, GPU), and pressing one jumps there.
 // The first line is GC pauses; the second line is the resource headers (press to select) and the unit. Rows are a name and a number, with a bar (LoadBar) for the value's size painted in the background.
-using System;
-using System.Collections.Generic;
 using Lub;
 using Lubx;
 
 namespace LiderCore;
 
-public class InspectView
+class InspectView
 {
     // Pixel density is the same as the code panels (PanelView), so text shows at the same size
     const int BasePxW = 520;
     const float BaseW = PanelView.BaseW * BasePxW / PanelView.BasePxW;
     // Board size (px). Default 520 x 624; changed by SetSize (--area)
-    public static int PxW = BasePxW;
-    public static int PxH = 624;
-    public static float W => BaseW * PxW / BasePxW;
-    public static float H => W * PxH / PxW;
+    public int PxW = BasePxW;
+    public int PxH = 624;
+    public float W() => BaseW * PxW / BasePxW;
+    public float H() => W() * PxH / PxW;
 
-    // Sets the board size to w meters wide and h meters high (before applying InspectScale)
-    public static void SetSize(float w, float h)
+    // Sets the board size to w meters wide and h meters high (before the scale of its window)
+    public void SetSize(float w, float h)
     {
         PxW = Math.Max(160, (int)(w / BaseW * BasePxW));
         PxH = Math.Max(120, (int)(h / BaseW * BasePxW));
@@ -36,40 +34,44 @@ public class InspectView
     const int JumpW = 32;
     const int MarksW = 2 * JumpW;
 
-    public readonly InspectTree Tree = new InspectTree();
+    public InspectTree Tree = new InspectTree { };
     // Shown from startup (an entry point to what is running)
     public bool Shown = true;
     // Show the load list instead of the tree
-    public bool Load;
-    readonly List<LoadRow> loadRows = new List<LoadRow>();
+    public bool Load = false;
+    List<LoadRow> loadRows = [];
     string loadHead = "";
-    int loadHeadLevel;
+    int loadHeadLevel = 0;
     // Left end and width of each breadcrumb level (px)
-    readonly List<float> crumbX = new List<float>();
-    readonly List<float> crumbW = new List<float>();
+    List<float> crumbX = [];
+    List<float> crumbW = [];
     // Row shown at the top
-    public float Scroll;
+    public float Scroll = 0;
     // Recreated when the board size changes
-    SpriteBatch batch = new SpriteBatch("lider_inspect_" + BasePxW + "x624", BasePxW, 624);
+    SpriteBatch batch = new SpriteBatch { Key = "lider_inspect_520x624", LogicalW = BasePxW, LogicalH = 624 };
     int batchW = BasePxW;
     int batchH = 624;
-    public TextureRef? Texture;
-    // Frame in which the texture was last declared (DeclareGap.Frame). lub discards textures whose declaration lapsed, so after a lapse it is not shown
-    public int DeclaredAt = -1;
+    // null in frames that did not declare it (Lapse)
+    public TextureRef? Texture = null;
     float lineH = 16;
 
+    // Call at the start of a frame: without a Prepare after it there is no picture to show, since lub discards a texture whose declaration lapsed
+    public void Lapse()
+    {
+        Texture = null;
+    }
+
     // Declares the texture and, if shown, rebuilds the tree and draws it (call outside the pass to the display)
-    public void Prepare(MonoText text, Workspace w, Search search, FieldValues fields, LoadProfile profile)
+    public void Prepare(MonoText text, GameVersion game, Workspace w, Search search, FieldValues fields, LoadProfile profile)
     {
         if (PxW != batchW || PxH != batchH)
         {
             batchW = PxW;
             batchH = PxH;
-            batch = new SpriteBatch("lider_inspect_" + PxW + "x" + PxH, PxW, PxH);
+            batch = new SpriteBatch { Key = $"lider_inspect_{PxW}x{PxH}", LogicalW = PxW, LogicalH = PxH };
         }
         batch.Ensure();
-        Texture = Assets.RenderTarget("lider_inspect_" + PxW + "x" + PxH, PxW * text.Density, PxH * text.Density, Gfx.PixelFormat.Rgba8);
-        DeclaredAt = DeclareGap.Frame;
+        Texture = Assets.RenderTarget($"lider_inspect_{PxW}x{PxH}", PxW * text.Density, PxH * text.Density, GfxPixelFormat.Rgba8);
         if (!Shown || Texture == null)
             return;
         lineH = text.LineH;
@@ -77,31 +79,30 @@ public class InspectView
         {
             PrepareLoad(w, search, profile);
             Scroll = Math.Max(0, Math.Min(Scroll, loadRows.Count - Visible()));
-            RenderLoad(text);
+            RenderLoad(text, profile);
             return;
         }
-        Tree.Refresh(w, search);
+        Tree.Refresh(game, w, search);
         foreach (var row in Tree.Rows)
         {
-            var item = row.Target == "" || row.Target.Contains(".") ? null : search.Find(row.Target);
-            row.Running = item != null && w.Trace.Active(item.Path);
+            row.Running = row.Target != "" && !row.Target.Contains(".") && search.Find(row.Target) is { } item && w.Trace.Active(item.Path);
             row.Selected = row.Id != "" && fields.IsSelected(row.Target, row.Id);
         }
-        Scroll =Math.Max(0, Math.Min(Scroll, Tree.Rows.Count - Visible()));
+        Scroll = Math.Max(0, Math.Min(Scroll, Tree.Rows.Count - Visible()));
         crumbs = Tree.Crumbs();
         Render(text);
     }
 
-    List<string> crumbs = new List<string>();
+    List<string> crumbs = [];
 
     // Whether a position in the board is on the jump-to-declaration mark
-    public static bool OnJump(Vec2 uv)
+    public bool OnJump(Vec2 uv)
     {
         return uv.X * PxW >= PxW - JumpW;
     }
 
     // Whether a position in the board is on the narrow mark
-    public static bool OnScope(Vec2 uv)
+    public bool OnScope(Vec2 uv)
     {
         return uv.X * PxW >= PxW - MarksW && uv.X * PxW < PxW - JumpW;
     }
@@ -117,31 +118,26 @@ public class InspectView
         {
             foreach (var pass in profile.Passes)
             {
-                var path = w.Resolve(pass.Path);
-                if (path == null)
+                if (w.Resolve(pass.Path) is not { } path)
                     continue;
                 var method = search.MethodAt(path, pass.Line);
                 var cost = new LineCost { Path = pass.Path, Line = pass.Line, Gpu = pass.Gpu };
-                loadRows.Add(new LoadRow { Cost = cost, Path = path, Line = pass.Line, Place = pass.Name, Sub = method != "" ? method : w.Relative(path) + ":" + pass.Line, Where = w.Relative(path) + ":" + pass.Line, Draws = pass.Draws });
+                loadRows.Add(new LoadRow { Cost = cost, Path = path, Line = pass.Line, Place = pass.Name, Sub = method != "" ? method : $"{w.Relative(path)}:{pass.Line}", Where = $"{w.Relative(path)}:{pass.Line}", Draws = pass.Draws });
             }
         }
         else
         {
-            var rows = new Dictionary<string, LoadRow>();
+            Dictionary<string, LoadRow> rows = [];
             foreach (var c in profile.Lines)
             {
-                var path = w.Resolve(c.Path);
-                if (path == null)
+                if (w.Resolve(c.Path) is not { } path)
                     continue;
                 var method = search.MethodAt(path, c.Line);
-                var key = path + "|" + (method != "" ? method : c.Line.ToString());
-                if (!rows.TryGetValue(key, out var row))
-                {
-                    row = new LoadRow { Cost = new LineCost { Path = c.Path, Line = c.Line }, Path = path, Line = c.Line, Place = method != "" ? method : w.Relative(path) + ":" + c.Line, Where = w.Relative(path) };
-                    rows[key] = row;
-                    loadRows.Add(row);
-                }
-                var sum = row.Cost!;
+                var key = $"{path}|{(method != "" ? method : $"{c.Line}")}";
+                var row = rows.GetOrNull(key)
+                    ?? new LoadRow { Cost = new LineCost { Path = c.Path, Line = c.Line }, Path = path, Line = c.Line, Place = method != "" ? method : $"{w.Relative(path)}:{c.Line}", Where = w.Relative(path) };
+                rows[key] = row;
+                var sum = row.Cost;
                 if (LoadProfile.Value(c, m) > row.Best)
                 {
                     row.Best = LoadProfile.Value(c, m);
@@ -154,33 +150,25 @@ public class InspectView
                 if (sum.Holder == "")
                     sum.Holder = c.Holder;
             }
+            foreach (var (_, row) in rows.Pairs())
+                loadRows.Add(row);
         }
-        for (var i = loadRows.Count - 1; i >= 0; i--)
-            if (!LoadProfile.Shows(loadRows[i].Cost!, m))
-                loadRows.RemoveAt(i);
-        loadRows.Sort((a, b) =>
-        {
-            var va = LoadProfile.Value(a.Cost!, m);
-            var vb = LoadProfile.Value(b.Cost!, m);
-            return va < vb ? 1 : va > vb ? -1 : 0;
-        });
-        loadMax = loadRows.Count > 0 ? LoadProfile.Value(loadRows[0].Cost!, m) : 1;
+        loadRows = loadRows.Where(row => LoadProfile.Shows(row.Cost, m)).OrderByDescending(row => LoadProfile.Value(row.Cost, m));
+        loadMax = loadRows.Count > 0 ? LoadProfile.Value(loadRows[0].Cost, m) : 1;
         var stopMs = profile.StopMs();
-        loadHead = "GC " + (stopMs > 0 ? LoadProfile.Dec1(stopMs) + "ms every " + LoadProfile.Dec1(profile.StopEvery()) + "s" : "none");
-        loadProfile = profile;
+        loadHead = $"GC {(stopMs > 0 ? $"{LoadProfile.Dec1(stopMs)}ms every {LoadProfile.Dec1(profile.StopEvery())}s" : "none")}";
         loadHeadLevel = LoadProfile.StopLevel(stopMs);
     }
 
     // Largest value in the list (the reference for bar length)
     float loadMax = 1;
 
-    LoadProfile? loadProfile;
     // Number of rows for GC and column headers above the load list
     const int LoadHeadLines = 2;
 
     // Left end and width of each selectable header (px)
-    readonly List<float> tabX = new List<float>();
-    readonly List<float> tabW = new List<float>();
+    List<float> tabX = [];
+    List<float> tabW = [];
 
     // Selectable header at a position in the board (LoadProfile.Time etc.; -1 if none)
     public int TabAt(Vec2 uv)
@@ -202,26 +190,25 @@ public class InspectView
         return Load && i >= (int)Scroll && i < loadRows.Count && uv.Y * PxH >= Pad ? loadRows[i] : null;
     }
 
-    void RenderLoad(MonoText text)
+    void RenderLoad(MonoText text, LoadProfile profile)
     {
-        Gfx.BeginPass(new PassOpts { Target = Texture, ClearColor = new float[] { Theme.Surface.R, Theme.Surface.G, Theme.Surface.B, 1 } });
+        Gfx.BeginPass(new PassOptions { Target = Texture, ClearColor = new Color(Theme.Surface.R, Theme.Surface.G, Theme.Surface.B) });
         batch.Begin();
         // SpriteBatch draws in the order atlases are first used, so fill (transparent) before the text
-        batch.Rect(0, 0, 1, 1, Color.Rgb(0, 0, 0, 0));
-        var p = loadProfile!;
-        var m = p.Metric;
+        batch.Rect(0, 0, 1, 1, new Color(0, 0, 0, 0));
+        var m = profile.Metric;
         var cw = text.CellW;
-        var numberX = PxW - Pad - LoadBar.Cells * cw;
+        var numberX = PxW - Pad - LoadBar.Columns * cw;
         text.Draw(batch, "Profile", Pad, Pad, Theme.Ink, 0, PxW);
         LoadBar.Right(batch, text, loadHead, PxW - Pad, Pad, Theme.Load(loadHeadLevel));
         // Headers of the selectable resources (the selected one is bright, with a background), and the unit at the right end (above the number column)
         tabX.Clear();
         tabW.Clear();
         var x = (float)Pad;
-        for (var i = 0; i < LoadProfile.MetricNames.Length; i++)
+        for (var i = 0; i < LoadProfile.MetricNames.Count; i++)
         {
             var name = LoadProfile.MetricNames[i];
-            var w = Utf8.Cells(name, Utf8.Bytes(name)) * cw;
+            var w = Cells.Before(name, name.ByteCount()) * cw;
             tabX.Add(x);
             tabW.Add(w);
             if (i == m)
@@ -229,13 +216,13 @@ public class InspectView
             text.Draw(batch, name, x, Pad + lineH, i == m ? Theme.Ink : Theme.Muted, 0, PxW);
             x += w + 2 * cw;
         }
-        LoadBar.Right(batch, text, LoadProfile.Unit(m) + "/f", PxW - Pad, Pad + lineH, Theme.Muted);
+        LoadBar.Right(batch, text, $"{LoadProfile.Unit(m)}/f", PxW - Pad, Pad + lineH, Theme.Muted);
         var top = (int)Scroll;
         var end = Math.Min(loadRows.Count, top + Visible() - 1);
         for (var i = top; i < end; i++)
         {
             var row = loadRows[i];
-            var c = row.Cost!;
+            var c = row.Cost;
             var y = Pad + (i - top + LoadHeadLines) * lineH;
             var level = LoadProfile.Level(c, m);
             var value = LoadProfile.Value(c, m);
@@ -244,12 +231,12 @@ public class InspectView
             var name = row.Place;
             text.Draw(batch, name, Pad, y, level == LoadProfile.Calm ? Theme.Muted : Theme.Ink, 0, numberX - cw);
             if (row.Sub != "")
-                text.Draw(batch, row.Sub, Pad + (Utf8.Cells(name, Utf8.Bytes(name)) + 1) * cw, y, Theme.Muted, 0, numberX - cw);
+                text.Draw(batch, row.Sub, Pad + (Cells.Before(name, name.ByteCount()) + 1) * cw, y, Theme.Muted, 0, numberX - cw);
             var number = LoadProfile.Number(value, m);
             LoadBar.Right(batch, text, number, PxW - Pad, y, Theme.Load(level));
             // For MEM, if anything was carried over across frames, put a dot to the left of the number (so it stands out even if the allocation is small)
             if (m == LoadProfile.Mem && c.Carry > 0)
-                batch.Rect(PxW - Pad - (Utf8.Cells(number, Utf8.Bytes(number)) + 1) * cw, y + lineH * 0.5f - 3, 6, 6, Theme.Load(LoadProfile.Hot));
+                batch.Rect(PxW - Pad - (Cells.Before(number, number.ByteCount()) + 1) * cw, y + lineH * 0.5f - 3, 6, 6, Theme.Load(LoadProfile.Hot));
         }
         batch.Flush();
         Gfx.EndPass();
@@ -294,10 +281,10 @@ public class InspectView
 
     void Render(MonoText text)
     {
-        Gfx.BeginPass(new PassOpts { Target = Texture, ClearColor = new float[] { Theme.Surface.R, Theme.Surface.G, Theme.Surface.B, 1 } });
+        Gfx.BeginPass(new PassOptions { Target = Texture, ClearColor = new Color(Theme.Surface.R, Theme.Surface.G, Theme.Surface.B) });
         batch.Begin();
         // SpriteBatch draws in the order atlases are first used, so fill (transparent) before the text
-        batch.Rect(0, 0, 1, 1, Color.Rgb(0, 0, 0, 0));
+        batch.Rect(0, 0, 1, 1, new Color(0, 0, 0, 0));
         var rows = Tree.Rows;
         var top = (int)Scroll;
         Breadcrumb(text);
@@ -305,7 +292,7 @@ public class InspectView
         var cw = text.CellW;
         // Table columns: header row index → name column width and per-column widths (all in characters)
         var nameW = 0;
-        List<int>? widths = null;
+        List<int> widths = [];
         var tableDepth = -1;
         for (var i = 0; i < end; i++)
         {
@@ -315,21 +302,19 @@ public class InspectView
             if (row.Header)
             {
                 tableDepth = row.Depth;
-                nameW = Utf8.Cells(row.Name, Utf8.Bytes(row.Name));
-                widths = new List<int>();
-                foreach (var c in row.Cells!)
-                    widths.Add(Math.Min(CellMax, Utf8.Cells(c, Utf8.Bytes(c))));
+                nameW = Cells.Before(row.Name, row.Name.ByteCount());
+                widths = (row.Cells ?? []).Select(c => Math.Min(CellMax, Cells.Before(c, c.ByteCount())));
                 // Also look at the visible element rows to decide the widths
                 for (var j = i + 1; j < rows.Count && j < end; j++)
                 {
                     var r = rows[j];
                     if (r.Depth < row.Depth || (r.Depth == row.Depth && r.Cells == null))
                         break;
-                    if (r.Depth != row.Depth || r.Cells == null)
+                    if (r.Depth != row.Depth || r.Cells is not { } c)
                         continue;
-                    nameW = Math.Max(nameW, Utf8.Cells(r.Label, Utf8.Bytes(r.Label)) + 2);
-                    for (var k = 0; k < r.Cells.Count && k < widths.Count; k++)
-                        widths[k] = Math.Max(widths[k], Math.Min(CellMax, Utf8.Cells(r.Cells[k], Utf8.Bytes(r.Cells[k]))));
+                    nameW = Math.Max(nameW, Cells.Before(r.Label(), r.Label().ByteCount()) + 2);
+                    for (var k = 0; k < c.Count && k < widths.Count; k++)
+                        widths[k] = Math.Max(widths[k], Math.Min(CellMax, Cells.Before(c[k], c[k].ByteCount())));
                 }
             }
             if (i < top)
@@ -341,35 +326,35 @@ public class InspectView
             if (row.Selected)
                 batch.Rect(0, y, PxW, lineH, Theme.Selected);
             if (row.Running)
-                batch.Rect(1, y + 2, 4, lineH - 4, Color.Rgb(1.0f, 0.6f, 0.15f));
+                batch.Rect(1, y + 2, 4, lineH - 4, new Color(1.0f, 0.6f, 0.15f));
             if (row.Method && row.Glow > 0)
-                batch.Rect(1, y + 2, 4, lineH - 4, Color.Rgb(1.0f, 0.6f, 0.15f, row.Glow));
+                batch.Rect(1, y + 2, 4, lineH - 4, new Color(1.0f, 0.6f, 0.15f, row.Glow));
             if (row.Target != "")
                 text.Draw(batch, "→", PxW - (JumpW + cw) * 0.5f, y, dim);
             if (row.Scopable)
                 text.Draw(batch, "≫", PxW - JumpW - (JumpW + cw) * 0.5f, y, dim);
             text.Draw(batch, mark, x, y, dim, 0, PxW - MarksW);
             x += 2 * cw;
-            if (row.Cells == null || widths == null || tableDepth != row.Depth)
+            if (row.Cells is not { } cells || tableDepth != row.Depth)
             {
-                text.Draw(batch, row.Label, x, y, row.Method && row.Glow <= 0 ? dim : Theme.Ink, 0, PxW - MarksW);
+                text.Draw(batch, row.Label(), x, y, row.Method && row.Glow <= 0 ? dim : Theme.Ink, 0, PxW - MarksW);
                 if (row.Text == "")
                     continue;
-                x += (Utf8.Cells(row.Label, Utf8.Bytes(row.Label)) + 1) * cw;
+                x += (Cells.Before(row.Label(), row.Label().ByteCount()) + 1) * cw;
                 text.Draw(batch, "=", x, y, dim, 0, PxW - MarksW);
                 x += 2 * cw;
                 row.Shown.Add(Cell(text, row.Text, x, y, PxW - MarksW - x, row.Glow));
                 continue;
             }
-            text.Draw(batch, row.Label, x, y, row.Header ? dim : Theme.Ink, 0, PxW - MarksW);
+            text.Draw(batch, row.Label(), x, y, row.Header ? dim : Theme.Ink, 0, PxW - MarksW);
             x += (nameW + 1) * cw;
-            for (var k = 0; k < row.Cells.Count && k < widths.Count; k++)
+            for (var k = 0; k < cells.Count && k < widths.Count; k++)
             {
                 var w = widths[k] * cw;
                 if (row.Header)
-                    text.Draw(batch, Utf8.Fit(row.Cells[k], Room(text, x, w)), x, y, dim);
+                    text.Draw(batch, Cells.Fit(cells[k], Room(text, x, w)), x, y, dim);
                 else
-                    row.Shown.Add(Cell(text, row.Cells[k], x, y, w, row.CellGlow != null && k < row.CellGlow.Count ? row.CellGlow[k] : 0));
+                    row.Shown.Add(Cell(text, cells[k], x, y, w, row.CellGlow is { } cellGlow && k < cellGlow.Count ? cellGlow[k] : 0));
                 x += w + 2 * cw;
                 if (x >= PxW - MarksW)
                     break;
@@ -382,9 +367,9 @@ public class InspectView
     // Draws the value fitted into width w (pixels) and returns the drawn string. Highlights the background if it just changed
     string Cell(MonoText text, string s, float x, float y, float w, float glow)
     {
-        var shown = Utf8.Fit(s, Room(text, x, w));
+        var shown = Cells.Fit(s, Room(text, x, w));
         if (glow > 0)
-            batch.Rect(x - 2, y + 1, Utf8.Width(shown) * text.CellW + 4, lineH - 2, Color.Rgb(0.5f, 0.4f, 0.12f, 0.8f * glow));
+            batch.Rect(x - 2, y + 1, Cells.Of(shown) * text.CellW + 4, lineH - 2, new Color(0.5f, 0.4f, 0.12f, 0.8f * glow));
         text.Draw(batch, shown, x, y, Theme.Value);
         return shown;
     }
@@ -408,7 +393,7 @@ public class InspectView
                 text.Draw(batch, ">", x, Pad, Theme.Muted, 0, PxW);
                 x += 2 * text.CellW;
             }
-            var w = Utf8.Cells(crumbs[i], Utf8.Bytes(crumbs[i])) * text.CellW;
+            var w = Cells.Before(crumbs[i], crumbs[i].ByteCount()) * text.CellW;
             crumbX.Add(x);
             crumbW.Add(w);
             text.Draw(batch, crumbs[i], x, Pad, i == crumbs.Count - 1 ? Theme.Ink : Theme.Accent, 0, PxW);
@@ -419,15 +404,15 @@ public class InspectView
 
 // One row of the load list. Place is the name (a method, or what a pass draws to), Sub is shown faintly beside it (the method that began the pass), Where is file or file:line.
 // Path and Line are the jump target when pressed (lider path). Cost is the sum of the row values
-public class LoadRow
+class LoadRow
 {
-    public LineCost? Cost;
+    public required LineCost Cost;
     public string Path = "";
-    public int Line;
+    public required int Line;
     public string Place = "";
     public string Sub = "";
     public string Where = "";
-    public int Draws;
+    public int Draws = 0;
     // Largest value of the selected resource among the grouped rows
     public float Best = -1;
 }

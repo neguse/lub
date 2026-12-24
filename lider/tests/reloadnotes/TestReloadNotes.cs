@@ -1,69 +1,57 @@
-// When the initial value of a field is changed and saved, the game's reload notice (Lider.GameReloadNotes) arrives, and "Shift+F5 で作り直すと入る" appears at the bottom edge of the window that declares that field.
-// It disappears when the next reload is applied.
+// What a reload did to values appears at the bottom edge of the window that shows their declaration.
+//   - The changed initial value of a field, which the objects do not take: "Shift+F5 で作り直すと入る"
+//   - The values that the game could not keep, in the words of lub (AppStatus.ReloadNotes). While no window shows the declaration, the focused one tells them, with the file
+//   - Why the game started over with what was saved. Not when the user (Shift+F5) or the game itself made it start over
+// They disappear when the next reload is applied.
 // The window rewrites and saves game/Target.cs (part of the game build lider opens), so this goes through lub's watch and tcs.
 // The rewrite happens after the game starts running.
-using System;
-using System.Collections.Generic;
 using Lub;
 using LiderCore;
 using LiderEditor;
 
-public static class TestReloadNotes
+class TestReloadNotes : IGame
 {
-    const int Delete = 76;
-    static int frames;
-    static int stage;
-    static int reloads;
-    static float waited;
-    static bool failed;
-    static Document? doc;
+    LiderTest lider = new LiderTest { };
+    int frames = 0;
+    int stage = 0;
+    int reloads = 0;
+    float waited = 0;
+    Document? doc = null;
 
-    public static void OnInit()
+    public void Init()
     {
-        TestInit();
-        Lider.OnInit();
+        lider.Init(320, 180);
+        // A long one takes several rows
+        Test.Check(Cells.Wrap("Game.score: it has another type", 14).Join("|") == "Game.score: |it has |another type", $"wrapped as {Cells.Wrap("Game.score: it has another type", 14).Join("|")}");
+        Test.Check(Cells.Wrap("初期値は入りません", 8).Join("|") == "初期値は|入りませ|ん", $"wrapped as {Cells.Wrap("初期値は入りません", 8).Join("|")}");
     }
 
-    public static void OnEvent(EventData e)
+    public void Frame(float dt)
     {
-        Lider.OnEvent(e);
-    }
-
-    public static void OnQuit()
-    {
-        Lider.OnQuit();
-    }
-
-    public static void OnFrame(float dt)
-    {
+        Test.CheckError();
         TestFrame(dt);
-        Lider.OnFrame(dt);
+        lider.Frame(dt);
     }
 
-    static void TestInit()
-    {
-        App.Config(new ConfigOpts { Width = 320, Height = 180 });
-    }
-
-    static void TestFrame(float dt)
+    void TestFrame(float dt)
     {
         frames++;
-        if (failed || frames < 3)
+        if (Test.Failed || frames < 3)
             return;
-        var w = Lider.Work!;
+        var w = lider.Work();
         waited += dt;
         // Wait for the game build
-        if (GameApp.Frames == 0)
+        if (lider.GameFrames() == 0)
         {
-            Check(waited < 60, "the game did not start in 60 seconds");
+            Test.Check(waited < 60, "the game did not start in 60 seconds");
             return;
         }
-        Check(waited < 60, "stage " + stage + " did not finish in 60 seconds (" + w.InitChanged.Count + " notes, " + Lider.Reloads + " reloads)");
+        Test.Check(waited < 60, $"stage {stage} did not finish in 60 seconds ({w.InitChanged.Count} notes, {lider.Reloads()} reloads)");
         if (stage == 0)
         {
             w.FocusOn(Options.TestFile);
-            doc = w.Focus!;
-            Lider.Search.Refresh(w);
+            doc = lider.FocusFile();
+            lider.Search().Refresh(w);
             Replace("Hp = 40", "40", "100");
             stage = 1;
             waited = 0;
@@ -73,56 +61,80 @@ public static class TestReloadNotes
         {
             if (w.InitChanged.Count == 0)
                 return;
-            var notices = Lider.InitNotices(w, w.FocusWindow!);
-            Check(w.InitChanged.Count == 1 && w.InitChanged[0] == "ReloadNotesTarget.Hp", "got the notes " + string.Join(", ", w.InitChanged));
-            Check(notices.Count == 1 && notices[0].StartsWith("4: ReloadNotesTarget.Hp ") && notices[0].Contains("Shift+F5"), "the window shows " + string.Join(", ", notices));
-            if (failed)
+            var notices = lider.NoticesOf(lider.FocusWindow());
+            Test.Check(w.InitChanged.Count == 1 && w.InitChanged[0] == "ReloadNotesTarget.Hp", $"got the notes {w.InitChanged.Join(", ")}");
+            Test.Check(notices.Count == 1 && notices[0].StartsWith("4: ReloadNotesTarget.Hp ") && notices[0].Contains("Shift+F5"), $"the window shows {notices.Join(", ")}");
+            if (Test.Failed)
                 return;
-            reloads = Lider.Reloads;
-            Replace("Hp * 2", "2", "3");
-            stage = 2;
-            waited = 0;
+            Save("Hp * 2", "2", "3");
             return;
         }
-        if (Lider.Reloads == reloads)
+        if (lider.Reloads() == reloads)
             return;
-        Check(w.InitChanged.Count == 0, "the note stayed after the next reload");
-        if (failed)
-            return;
-        Console.WriteLine("PASS");
-        App.Quit(0);
-    }
-
-    // Retype from as to in line, and save
-    static void Replace(string line, string from, string to)
-    {
-        var at = IndexOf(doc!.Lines(), line);
-        var col = Utf8.IndexOf(doc.Text(at), from);
-        EditorHost.Focus(doc.Id);
-        doc.MoveTo(at, col);
-        for (var i = 0; i < Utf8.Bytes(from); i++)
+        var shown = lider.NoticesOf(lider.FocusWindow());
+        if (stage == 2)
         {
-            EditorHost.Key(Delete, true);
-            EditorHost.Key(Delete, false);
+            Test.Check(w.InitChanged.Count == 0 && shown.Count == 0, $"the note stayed after the next reload: {shown.Join(", ")}");
+            Save("Best = 7", "7", "9");
         }
-        doc.Type(to);
-        doc.Save();
+        else if (stage == 3)
+        {
+            Test.Check(shown.Count == 1 && shown[0].StartsWith("5: ReloadNotesTarget.Best: ") && shown[0].Contains("initial value"), $"a static with another initial value: the window shows {shown.Join(", ")}");
+            Save("public int Size", "int", "long");
+        }
+        else if (stage == 4)
+        {
+            Test.Check(shown.Count == 1 && shown[0].StartsWith("6: ") && shown[0].Contains("ReloadNotesTarget.Size has another type"), $"a field with another type: the window shows {shown.Join(", ")}");
+            w.FocusOn(Options.TestFile.Replace("Target.cs", "Game.cs"));
+            var elsewhere = lider.NoticesOf(lider.FocusWindow());
+            Test.Check(elsewhere.Count == 1 && elsewhere[0].Contains("Target.cs:6: "), $"a field of a file that no window shows: the window shows {elsewhere.Join(", ")}");
+            w.FocusOn(Options.TestFile);
+            Ed.Retype(doc ?? throw new Exception("no doc"), "Mood Mood", "Angry", "Calm");
+            Save("enum Mood", "Angry", "Cross");
+        }
+        else if (stage == 5)
+        {
+            // The type is what has lost it, not the field of the same name
+            Test.Check(shown.Any(line => line.StartsWith("16: ") && line.Contains("Mood.Angry is gone")), $"an enum without the value: the window shows {shown.Join(", ")}");
+            // The Hat that is there has no value for the required field
+            Ed.Retype(doc ?? throw new Exception("no doc"), "Hat Hat", "{ }", "{ Height = 2 }");
+            Save("class Hat", "= 1;", "= 1; public required int Height;");
+        }
+        else if (stage == 6)
+        {
+            Test.Check(lider.Restarts() == 1, $"the game started over {lider.Restarts()} times");
+            Test.Check(shown.Count == 1 && shown[0].Contains("最初からやり直しました: ") && shown[0].Contains("Hat.Height is new"), $"a game that started over: the window shows {shown.Join(", ")}");
+            reloads = lider.Reloads();
+            lider.Press(Key.F5, KeyMods.Shift);
+            stage++;
+            waited = 0;
+        }
+        else if (stage == 7)
+        {
+            Test.Check(lider.Restarts() == 2 && shown.Count == 0, $"started over {lider.Restarts()} times, by Shift+F5: the window shows {shown.Join(", ")}");
+            Save("bool IsOver", "false", "true");
+        }
+        else if (stage == 8 && lider.Restarts() > 2)
+        {
+            Test.Check(shown.Count == 0, $"started over by itself: the window shows {shown.Join(", ")}");
+            Test.Pass();
+        }
     }
 
-    static int IndexOf(List<string> lines, string part)
+    // Changes the file, and goes on when the game took it in
+    void Save(string line, string from, string to)
     {
-        for (var i = 0; i < lines.Count; i++)
-            if (lines[i].Contains(part))
-                return i;
-        return -1;
+        reloads = lider.Reloads();
+        Replace(line, from, to);
+        stage++;
+        waited = 0;
     }
 
-    static void Check(bool ok, string message)
+    // Types to in the place of from in line, and saves
+    void Replace(string line, string from, string to)
     {
-        if (ok || failed)
-            return;
-        failed = true;
-        Console.WriteLine("FAIL " + message);
-        App.Quit(1);
+        var d = doc ?? throw new Exception("no doc");
+        Ed.Retype(d, line, from, to);
+        Ed.SaveFile(d);
     }
 }

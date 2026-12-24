@@ -1,7 +1,19 @@
 # lider
 
-lub のゲームを動かしたまま、コードを書き直し、調べるためのエディタ。
-lider 自身も lub の上で動く C# (TinyC#) で書いてあり、開発中のゲームを別の app として開いて動かす (`App.Use`)。
+lub のゲームを動かしたまま、コードを書き直し、調べるためのエディタである。
+
+lider も、lub の上で動く TinyC# のアプリである。開いたゲームは、lider の中で別の app として動く (`App.Use`)。
+C# を読んで動いているゲームに当てるのは lub で、lider は、保存していない本文を lub に渡し (`App.Edit`)、ゲームの絵、値、エラーを受け取って見せる。
+
+```mermaid
+flowchart LR
+    you["キーと文字"] --> lider["lider"]
+    lider -->|保存| disk["ゲームの .cs"]
+    disk --> saved["保存した版の<br>ゲーム"]
+    lider -->|保存していない本文| draft["編集中の版の<br>ゲーム"]
+    saved -->|絵、値、エラー| lider
+    draft -->|絵、値、エラー| lider
+```
 
 ## 動かす
 
@@ -13,11 +25,11 @@ cp -r lider/samples/flappy /tmp/flappy
 build-release-linux/lub edit /tmp/flappy/Flappy.csproj -- --active
 ```
 
-- `lub edit` に渡したゲームの `.csproj` を、lider は lub に入った tcs で変換し (`src/Core/GameBuild.cs`)、保存した file を変換し直して、動いているゲームに当てる。
-- `--` より後ろは lider の引数。`--active` は、起動したときからコードの窓を出し、focus をコードに置く。無ければ F1 で出す。lider が受ける引数は `src/Core/Options.cs` の先頭、key は `src/Lider.cs` の先頭にある。
-- lub のオプション (`--virtual`、`--state-dir` など) と `lub edit` の決まり (`work/`、`liderdata/`、`dict/`) は `docs/manual/11-export-and-run.md` の「lider で開く」。
+- Ctrl+S で保存すると、動いているゲームが新しいコードになる。外のエディタで保存しても同じである。
+- `--` より後ろは lider の引数。`--active` は、起動したときからコードの窓を出し、focus をコードに置く。無ければ F1 で出す。lider が受ける引数は `src/Core/Options.cs` の先頭、key の割り当ての既定は `src/Editor/Keymap.cs` の先頭にある。
+- lub のオプション (`--virtual`、`--state-dir` など) は `docs/manual/11-export-and-run.md` にある。
 
-lider もゲームと同じく、自分の project と mount のほかは見ない (`docs/manual/09-io.md` の「パスの規約」と「mount」)。
+lider もゲームと同じく、自分のディレクトリと、次の mount のほかは見ない (`docs/manual/09-io.md`)。どれも `--mount work=<dir>` のように、別の directory にできる。
 
 | mount | 中身 |
 | --- | --- |
@@ -27,10 +39,41 @@ lider もゲームと同じく、自分の project と mount のほかは見な�
 
 font は lider の project の `data/` から読む。
 
+### 操作
+
+操作はどれも名前のある命令で、Ctrl+P で名前か説明から探して実行できる。
+key は命令に割り当てる。`keys:set` で替え、`keys:reset` で既定に戻す。
+いま何ができるかは、画面の右下に、指している物に合わせて出る。
+
+- F1 で focus をゲームとコードの間で移す。押した窓にも移る。key は focus のある窓に、mouse は指している窓に届く。
+- F5 でゲームを止め、続ける。止めている間は F6 で 1 frame 戻し、F7 で進める。Shift+F5 で最初から作り直す。
+- 止めている間は、ゲームの絵の上の物を押すと、それを描いたコードを開く。手前にコードがあれば、中ボタンで後ろの物を指す。
+- Alt+D で、保存した版と、保存していない本文の版を並べる。もう一度で戻る。入力は両方に届き、`game:copy-to-draft` は保存した版の状態を写す。
+- Ctrl+E で、エラーの行を順に回る。
+- ファイルに書けなかったとき、直した初期値が動いている物に入らないときなどは、理由がコードの窓の下の帯に出る。
+- 保存した変更に今の状態を引き継げず、ゲームが最初からやり直したときは、そのことが理由と一緒に同じ帯に出る。
+- Alt+L で配置を替える。配置は、どの screen にどの窓をどの規則で並べるかで、`arrange:save` で名前を付けて控えられる。控えた配置は、ゲームの directory の `.lider/arrangements.txt` に残る。始めからあるのは、ゲームの右にコードを並べるものと、ゲームの上にコードを重ねるものである。
+- `state:save` で、今のゲームの状態を名前を付けて控える。lider を閉じるまで、`state:load:<名前>` で戻せる。
+- Alt と矢印で隣の窓へ、Alt と数字でその番号の窓へ移る。Alt+Shift と矢印で窓を並べ替える。
+- 窓を右ドラッグすると掴んで並べ替え、その間の wheel で大きさを変える。窓の外の右ドラッグは、窓の列を動かす。
+- Alt を押している間、screen の輪郭と名札が出る。名札を右ドラッグすると screen が動き、その間の wheel で近づけ、遠ざける。
+
+### XR での操作
+
+key はどれも XR でも使える。加えて、頭の向きと 2 つのコントローラーで次のことができる。
+
+- コードの窓を見つめると、focus がその窓に移る。
+- trigger は、手が指している所を押す。mouse の左ボタンと同じである。指している所には点が出る。
+- 右の grip を引いている間、指しているコードの窓が手に付いて動く。左の grip も引くと、両手の間を広げた分だけ窓が大きくなる。
+- 右の stick の上下で、focus のある窓を scroll する。インスペクタを指していれば、インスペクタを scroll する。
+- 左の stick を横に倒すと、止めているゲームを 1 frame ずつ戻し、進める。
+- X でインスペクタを、Y で画面のキーボードを出し、しまう。キーボードは両手の trigger で打つ。
+- focus がゲームにある間は、画面のキーボードだけを押せる。その F1 で focus をコードに戻す。
+
 ### lider を直す
 
-lub は build したときの lider (`src/` を変換した bytecode、`src/Lider.csproj`、`src/data/` の font) を埋め込んで持つ。
-`lub edit <Game>.csproj --mount lider=lider/src` で起動すると、lub は disk の `src/` で lider を build し、lider の C# を保存するたびに lider に hot reload する。
+lub は build したときの lider を中に持つ。
+`lub edit <Game>.csproj --mount lider=lider/src` で起動すると、lub は disk の `src/` の lider を動かし、lider の C# を保存するたびに lider に hot reload する。
 
 ### かな漢字変換の辞書
 
@@ -41,7 +84,7 @@ lub は build したときの lider (`src/` を変換した bytecode、`src/Lide
 ## ブラウザで動かす
 
 lub の web のサイトの入口 (`web/index.html`、`web/lider/main.ts`)。
-lub の wasm の build の `lub_edit` (lider を含む lub。`edit/lub.{js,wasm}`) を、page が `edit` の引数で起動する。ゲームの C# は lider が lub の tcs でブラウザの中で変換する。
+lub の wasm の build の `lub_edit` (lider を含む lub。`edit/lub.{js,wasm}`) を、page が `edit` の引数で起動する。ゲームの C# も、ブラウザの中の lub が読む。
 project は MEMFS の `/lider/project/` に置き、page は lider を `/lider` で起動するので、lider は project を `work/project/` (サンプルは `work/samples/<名前>/`) と見る。保存のたびに IndexedDB に写す。
 page は保存された `.cs` を整形して書き戻す。
 
@@ -53,7 +96,7 @@ cd web && npm run dev                    # http://localhost:5173/
 dotnet run -p:Web=true --project tests/lub-test -- --label web-site --web-url http://localhost:5173/   # 入口の page の検査 (../web/README.md)
 ```
 
-整形は tcs の .NET の wasm の CSharpier を使う (`npm run gen-tcs -- --publish`)。
+整形は、page の中の CSharpier (`src/tcs-format`) がする。
 `?gist=<gist の id か URL>` で開くと、公開の gist の file を project にして、ゲームだけで始まる。
 `#sample=<名前>` (メニューの「サンプル」) で開くと、lub のサンプルを project にする。
 
@@ -68,24 +111,45 @@ XR (OpenXR) で動かすには `--backend openxr` を渡す。
 
 ## 画面の組み立て
 
-- 空間 (`Space`) が基底で、画面はそれを視点から見た絵。
-- スクリーン (`Screen`、`src/Core/Screen.cs`) は空間に置く面で、上にウィンドウ (`Window`) を並べる。
-- どこに並べるかは配置の規則 (`ILayout`、`src/Core/Layout.cs`) が決め、ウィンドウは中身 (`IContent`、`src/Core/Content.cs`) を 1 つ映す。
-- ゲームの絵 (`GameView`) は、視点に固定して視野を覆う平面のスクリーン (背景) に映す。画面に描くのは `src/View/ScreenView.cs`。
-- コードの窓は、中身が `Code` (file を開いたタブの並び) のウィンドウで、世界に固定した円筒のスクリーンに、横一列 (`Strip`) で並べる。円筒は XR では曲げ、非 XR では平らに開く。
-- Alt+D (`game:compare`) で、保存した版 (`GameApp`) と編集中の版 (`DraftGame`。保存していない本文で変換する) のゲームを、スクリーンを左右に等分して (`Even`) 並べる。編集中の版は保存した版の状態を写して、同じ入力で動く。
-- 値の木の板、差分の板、検索、画像と音の板、案内のカードは、ウィンドウにせず、コードの窓の円筒の手前に描く。
+画面は、空間に置いた窓を、視点から見た絵である。
+
+- 空間 (`Space`) にスクリーン (`Screen`) を置き、スクリーンの上にウィンドウ (`Window`) を並べる。
+- スクリーンには、視点に固定して視野を覆う平面 (ゲームの絵の背景) と、世界に固定した円筒 (コードの窓) がある。円筒は、XR では曲げ、ほかでは平らに開く。
+- 並べ方は配置の規則 (`Layout`、`src/Core/Layout.cs`) が決める。ウィンドウは中身 (`Content`、`src/Core/Content.cs`) を 1 つ映す。中身は、ゲームの絵、コードを開いたタブの並び、値の木、差分、検索、画像と音、操作の案内、画面のキーボードのどれかである。
+- Alt+D (`game:compare`) で、保存した版と編集中の版のゲームを左右に並べる。編集中の版は保存した版の状態を写して、同じ入力で動く。
 
 ## 置き場所
 
 | 場所 | 中身 |
 |---|---|
-| `src/` | lider の本体 (lider の project)。entry は `src/Lider.cs`、引数は `src/Core/Options.cs`、ゲームを開いて進めるのは `src/Core/GameApp.cs` |
+| `src/` | lider の本体 (lider の project)。`src/Lider.cs` が `IGame` で、引数は `src/Core/Options.cs` |
 | `src/data/` | font |
 | `data/` | かな漢字変換の辞書 (`scripts/build-dict.sh` が作る。リポジトリに無い) |
 | `tests/` | runtime テスト。`tests/<name>/` は lider を動かす test、`tests/editor/` はエディタの core だけの test |
 | `samples/` | lider で開くゲームの例 |
 | `scripts/` | かな漢字変換の辞書を作る script |
+
+### `src/` の中
+
+`src/Lider.cs` を読むと、1 frame にすること、入力の行き先、命令ですることが、順に分かる。
+窓と、その見える所は `Stage` が持ち、ほかの部品は `Stage` を渡されて働く。
+部品は `Lider` を知らず、ほかの部品にしてほしいことは戻り値で返す。
+
+| 場所 | 中身 |
+|---|---|
+| `src/Stage.cs` | 窓の集まり (`Workspace`) と、窓の見える所と動き、光線が当たる窓 |
+| `src/GameWindows.cs`、`src/Picks.cs` | ゲームの絵の窓と、絵の中の mouse。絵を描いたコードを尋ねること |
+| `src/CodePanels.cs`、`src/Titles.cs`、`src/Edges.cs` | コードの窓の絵、窓の題、窓の縁 |
+| `src/InspectorPanel.cs` | 値と負荷の板 |
+| `src/ScreenTags.cs`、`src/Slide.cs`、`src/Hands.cs` | screen の名札、窓の列の横への動き、XR の手 |
+| `src/OnScreenKeyboard.cs`、`src/Palette.cs`、`src/HintPanel.cs` | 画面のキーボード、探す板と画像や音の板、右下の案内 |
+| `src/Effects.cs` | 保存、反映、エラー、打鍵に返す光と粒と音 |
+| `src/Arrangements.cs`、`src/SavedStates.cs`、`src/KeyFile.cs` | 名前を付けた配置と状態、利用者が替えた key |
+| `src/LiderCommand.cs` | lider の命令の名前と説明 |
+| `src/RecordingLog.cs` | 録画する道具に告げる、caret の位置と打鍵の行き先 |
+| `src/Core/` | 絵を描かない部分。ゲームの版 (`OpenGame`、`GameVersion`)、file と窓 (`Workspace`)、検索、配置の規則 |
+| `src/Editor/` | 本文の編集 (`Editor`)。key の割り当て、検索と置換、かな漢字変換 |
+| `src/View/` | 1 つの物の絵。視点 (`Eye`)、空間への描き方 (`Quad3d`)、窓の中身ごとの絵 |
 
 lub に入る lider の build と、かな漢字変換 (jamo) の link は、lub の `CMakeLists.txt` の `lub_editor`。
 

@@ -1,121 +1,62 @@
 // What a window shows (its content).
-using System.Collections.Generic;
 using Lub;
+using LiderEditor;
 
 namespace LiderCore;
 
-public interface IContent
+union Content(Code, Inspector, Diff, Hints, Asset, GameView, Osk, Search);
+
+static class Contents
 {
-    // The picture to show (null if none)
-    TextureRef? Texture();
+    // The picture to copy to the display (null for the contents that lider draws in front of the display itself, and while there is none)
+    public static TextureRef? Picture(this Content content) => content switch
+    {
+        Inspector inspector => inspector.View.Texture,
+        GameView view => view.Version is { } version ? version.Picture : null,
+        Code or Diff or Hints or Asset or Osk or Search => null,
+    };
 }
 
-// Code: a row of tabs with open files. Draws the text of the shown tab into the window (PanelView; it has no picture to copy to the display)
-public class Code : IContent
+// Code: a row of tabs with open files. PanelView draws the text of the shown tab into the window
+class Code
 {
     // Tabs (from the left) and the shown tab
-    public readonly List<Document> Tabs = new List<Document>();
-    public int Tab;
+    public List<Document> Tabs = [];
+    public int Tab = 0;
 
-    public Code(Document doc)
-    {
-        Tabs.Add(doc);
-    }
+    public static Code Make(Document doc) => new Code { Tabs = [doc] };
 
-    public Document Doc => Tabs[Tab];
+    public Document Doc() => Tabs[Tab];
     // Editor view of the shown tab
-    public int ViewId => Doc.Id;
-
-    public TextureRef? Texture()
-    {
-        return null;
-    }
+    public DocView View() => Doc().View;
 }
 
 // The game's value tree and the load list (a picture drawn by InspectView)
-public class Inspector : IContent
+class Inspector
 {
-    public readonly InspectView View;
-
-    public Inspector(InspectView view)
-    {
-        View = view;
-    }
-
-    public TextureRef? Texture()
-    {
-        // Copies only pictures declared in the previous frame (nothing is declared while lider is hidden)
-        return View.DeclaredAt == DeclareGap.Frame ? View.Texture : null;
-    }
+    public required InspectView View;
 }
 
-// A board showing the code next to the version the game is running (drawn by PanelView; it has no picture to copy to the display). It becomes a child of the code window
-public class Diff : IContent
+// A board showing the code next to the version the game is running (drawn by PanelView). It becomes a child of the code window
+class Diff
 {
-    public readonly Code Code;
-
-    public Diff(Code code)
-    {
-        Code = code;
-    }
-
-    public TextureRef? Texture()
-    {
-        return null;
-    }
+    public required Code Code;
 }
 
-// Control hints (drawn by HintCard; it has no picture to copy to the display)
-public class Hints : IContent
+// Control hints (drawn by HintCard)
+class Hints
 {
-    public readonly HintCard Card;
-
-    public Hints(HintCard card)
-    {
-        Card = card;
-    }
-
-    public TextureRef? Texture()
-    {
-        return null;
-    }
+    public required HintCard Card;
 }
 
-// Image and sound files (drawn by AssetView; it has no picture to copy to the display)
-public class Asset : IContent
+// Image and sound files (drawn by AssetView)
+class Asset
 {
-    public readonly AssetView View;
-
-    public Asset(AssetView view)
-    {
-        View = view;
-    }
-
-    public TextureRef? Texture()
-    {
-        return null;
-    }
+    public required AssetView View;
 }
 
-// Game versions: the saved version (GameApp) and the version being edited (DraftGame; compiled from the unsaved text)
-public enum GameVersion
+// The picture of a version of the game (null for none)
+class GameView
 {
-    Saved,
-    Draft,
-}
-
-// The game picture
-public class GameView : IContent
-{
-    public readonly GameVersion Version;
-
-    public GameView(GameVersion version = GameVersion.Saved)
-    {
-        Version = version;
-    }
-
-    public TextureRef? Texture()
-    {
-        return Version == GameVersion.Saved ? GameApp.Target : DraftGame.Target;
-    }
+    public GameVersion? Version = null;
 }

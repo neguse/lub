@@ -1,138 +1,108 @@
-// AppTimeline of the implementation library lubx.
-// Records the recent frames of an app opened with App.Use, pauses it, and goes back to past frames.
-
-using System;
-using Lub;
-
 namespace Lubx;
 
-/// <summary>
-/// Steps the opened app instead of App.Step, and for each frame records the state before stepping (App.Save), the input shown (StepInput.Keep), and dt.
-/// While paused, Step loads the state of the paused frame, recreates that frame with the recorded input and dt, and draws it (if the code is fixed, it redraws with the fixed code).
-/// The records use capacity slot numbers starting at firstSlot. Do not use the same numbers for other App.Save calls.
-/// The physics world, sound, and files are not rolled back (same as App.Load).
-/// </summary>
-public class AppTimeline
+using Lub;
+using TinySystem;
+
+/// 開いた app の最近の frame を覚えておき、止めて、過ぎた frame に戻る。
+/// `App.Step` の代わりに `Step` で進める。
+/// 覚えるのは、進める前の状態、見せた入力、dt。物理の world、音、file は戻らない (`App.Load` と同じ)。
+/// 控えの番号を FirstSlot から Capacity 個使うので、ほかの `App.Save` では使わない。
+class AppTimeline
 {
-    readonly int capacity;
-    readonly int firstSlot;
-    readonly float[] dts;
-    // Next position to write, and the number of recorded frames
-    int head;
-    int count;
-    // Paused position (how many frames back; 0 is the most recently recorded frame). -1 if not paused
-    int paused = -1;
+    /// 覚えておく frame の数。
+    public required int Capacity;
+    /// 控えに使う最初の番号。
+    public int FirstSlot = 0;
+    /// 覚えている frame の数。
+    public int Count = 0;
+    /// 止めている位置。0 が最後に進んだ frame で、1 つ増えるごとに 1 つ前。止めていなければ -1。
+    public int Position = -1;
 
-    public AppTimeline(int capacity, int firstSlot = 0)
-    {
-        this.capacity = capacity;
-        this.firstSlot = firstSlot;
-        dts = new float[capacity];
-    }
+    // Where the next frame is written, from 0 to Capacity - 1
+    int head = 0;
+    // The dt of the frame that is written at each place
+    Dictionary<int, float> dts = [];
+    // The next Step begins with the state of the frame that was shown until Resume
+    bool resuming = false;
 
-    /// <summary>Number of recorded frames.
-    /// </summary>
-    public int Count => count;
-
-    /// <summary>Paused position (how many frames back). -1 if not paused.
-    /// </summary>
-    public int Position => paused;
-
-    int Index(int back) => (head - 1 - back + capacity * 2) % capacity;
-
-    /// <summary>Pauses at the frame back frames ago (0 is the most recently recorded frame). Clamped to the recorded range. Does nothing if nothing is recorded.
-    /// </summary>
+    /// back 個前の frame で止める。
+    /// 覚えている範囲に収め、1 つも覚えていなければ何もしない。
     public void Pause(int back)
     {
-        if (count == 0) return;
-        paused = back < 0 ? 0 : back >= count ? count - 1 : back;
+        if (Count == 0) return;
+        Position = Math.Clamp(back, 0, Count - 1);
     }
 
-    /// <summary>Continues from the paused position. Records after it are discarded.
-    /// </summary>
+    /// 止めている frame から続ける。
+    /// それより後の frame は忘れる。
     public void Resume()
     {
-        if (paused < 0) return;
-        // The next Step recreates the paused frame from the same state and records it again
-        head = Index(paused);
-        count -= paused + 1;
-        resume = true;
-        paused = -1;
+        if (Position < 0) return;
+        // The frame that is shown runs once more and is written again
+        head = PlaceOf(Position);
+        Count -= Position + 1;
+        Position = -1;
+        resuming = true;
     }
 
-    // The first Step after Resume starts from the state of the paused frame
-    bool resume;
-
-    /// <summary>Advances the app by 1 frame (if paused, recreates the paused frame).
-    /// The return value and arguments are the same as App.Step. An app whose state cannot be recorded (App.Save returns false) is stepped without recording.
-    /// </summary>
-    public bool Step(AppRef app, TextureRef target, float dt, StepInput? input = null)
+    /// app を 1 frame 進める。引数と結果は `App.Step` と同じ。
+    /// 止めている間は進めず、止めている frame を、覚えている状態と入力でもう一度動かす。コードを直せば、直したコードで描かれる。
+    /// 状態を書けない app は、覚えずに進める。
+    public bool Step(AppRef app, TextureRef target, float dt, StepInput input)
     {
-        if (paused >= 0)
+        if (Position >= 0) return Replay(app, target, input);
+        var slot = FirstSlot + head;
+        if (resuming)
         {
-            var at = Index(paused);
-            if (!App.Load(app, firstSlot + at, out _)) return false;
-            // Show the recorded input, and the current XR (the viewer keeps moving even while paused)
-            return App.Step(app, target, dts[at], new StepInput
-            {
-                Xr = input?.Xr,
-                XrTargets = input?.XrTargets,
-                XrViewProjections = input?.XrViewProjections,
-                Replay = firstSlot + at,
-            });
+            resuming = false;
+            _ = App.Load(app, slot);
         }
-        var slot = firstSlot + head;
-        if (resume)
-        {
-            resume = false;
-            App.Load(app, slot, out _);
-        }
-        if (!App.Save(app, slot, out _))
-            return App.Step(app, target, dt, input);
+        if (App.Save(app, slot) != null) return App.Step(app, target, dt, input);
         dts[head] = dt;
-        head = (head + 1) % capacity;
-        if (count < capacity) count++;
-        return App.Step(app, target, dt, new StepInput
-        {
-            Keyboard = input?.Keyboard,
-            Mouse = input?.Mouse,
-            Gamepad = input?.Gamepad,
-            MouseX = input?.MouseX,
-            MouseY = input?.MouseY,
-            Xr = input?.Xr,
-            XrTargets = input?.XrTargets,
-            XrViewProjections = input?.XrViewProjections,
-            Replay = input?.Replay,
-            Keep = slot,
-        });
+        head = (head + 1) % Capacity;
+        Count = Math.Min(Count + 1, Capacity);
+        var keep = input.Keep;
+        input.Keep = slot;
+        var stepped = App.Step(app, target, dt, input);
+        input.Keep = keep;
+        return stepped;
     }
 
-    /// <summary>Rewrites the state of the paused frame.
-    /// change writes values (Sys.InspectSet etc.) into the app, which has loaded the state from before that frame was stepped. It returns true if it wrote them.
-    /// If change returns true, the rewritten state is recorded again and the records after it are discarded (the paused position becomes the most recent). The next Step recreates the paused frame from the rewritten state.
-    /// If not paused, if the state cannot be read or written, or if change returns false, returns false without changing the records.
-    /// </summary>
-    public bool Edit(AppRef app, Func<bool> change)
+    // The viewer moves on during a pause, so the eyes are the ones of now.
+    bool Replay(AppRef app, TextureRef target, StepInput input)
     {
-        if (paused < 0) return false;
-        var at = Index(paused);
-        if (!App.Load(app, firstSlot + at, out _)) return false;
-        if (!change()) return false;
-        if (!App.Save(app, firstSlot + at, out _)) return false;
-        head = (at + 1) % capacity;
-        count -= paused;
-        paused = 0;
-        return true;
+        var place = PlaceOf(Position);
+        var slot = FirstSlot + place;
+        if (App.Load(app, slot) != null) return false;
+        return App.Step(app, target, dts[place], new StepInput { Xr = input.Xr, Eyes = input.Eyes, Replay = slot });
     }
 
-    /// <summary>Discards all records.
-    /// </summary>
+    /// 止めている frame の、進める前の状態を書き換える。
+    /// change は `Sys.InspectSet` などで app を書き換え、できたら null、できなければ理由を返す。
+    /// 書き換えると、それより後の frame は忘れ、次の `Step` は書き換えた状態から動く。
+    /// できたら null、できなければ理由で、覚えている frame は変わらない。
+    public string? Edit(AppRef app, Func<string?> change)
+    {
+        if (Position < 0) return "not paused";
+        var place = PlaceOf(Position);
+        var slot = FirstSlot + place;
+        var failed = App.Load(app, slot) ?? change() ?? App.Save(app, slot);
+        if (failed != null) return failed;
+        head = (place + 1) % Capacity;
+        Count -= Position;
+        Position = 0;
+        return null;
+    }
+
+    /// 覚えている frame を全部忘れる。
     public void Clear()
     {
-        for (var i = 0; i < capacity; i++) App.Drop(firstSlot + i);
+        for (var i = 0; i < Capacity; i++) App.Drop(FirstSlot + i);
         head = 0;
-        count = 0;
-        paused = -1;
-        resume = false;
+        Count = 0;
+        Position = -1;
+        resuming = false;
     }
+
+    int PlaceOf(int back) => (head - 1 - back + Capacity * 2) % Capacity;
 }

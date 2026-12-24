@@ -1,110 +1,308 @@
-// Commands from key names (the default keymap of Lite XL's core/keymap.lua).
-// Combines the pressed key with the modifier keys into a name ("ctrl+shift+left") and tries the listed commands in order until one takes effect.
-// Key names are looked up by lub's EventData.Plain (the character without modifiers), so even on JIS, Ctrl+[ works with the key labeled [.
-// The table is the default bindings with the user's changes layered on top. The changes are read and written as text with one "key command" per line (a line without a command unbinds that key).
-using System;
-using System.Collections.Generic;
+// Which commands a key runs, by the name of the key with its modifiers ("ctrl+shift+left"): the first of them that applies.
+// Commands are held by name, so the commands of lider, which the editor does not know, stand beside those of the editor.
+// Key names are looked up by the character without modifiers (KeyDownEvent.Plain), so even on JIS, Ctrl+[ works with the key labeled [.
+// The user's changes lie over the defaults. They are read and written as text with one "key command" per line (a line without a command unbinds the key).
+using Lub;
 
 namespace LiderEditor;
 
-public static class Keymap
+// The modifier keys that are held
+record struct Mods(bool Ctrl, bool Shift, bool Alt)
 {
-    static readonly Dictionary<string, string> map = new Dictionary<string, string>();
-    // Default bindings and the user's changes (key to list of commands; empty unbinds that key)
-    static readonly Dictionary<string, string> defaults = new Dictionary<string, string>();
-    static readonly Dictionary<string, string> changes = new Dictionary<string, string>();
+    // The name of key together with them
+    public string Stroke(string key) => $"{(Ctrl ? "ctrl+" : "")}{(Shift ? "shift+" : "")}{(Alt ? "alt+" : "")}{key}";
+}
 
-    static void Add(string stroke, string commands)
+class Keymap
+{
+    static readonly Dictionary<string, string> defaults = [
+        // lider search (files, declarations, and commands). When running the editor alone, it becomes the editor's file search
+        ("ctrl+p", "search:open core:find-file"),
+        ("ctrl+o", "core:open-file"),
+        ("ctrl+n", "core:new-doc"),
+
+        ("ctrl+f", "find-replace:find"),
+        ("ctrl+r", "find-replace:replace"),
+        ("f3", "find-replace:repeat-find"),
+        ("shift+f3", "find-replace:previous-find"),
+        ("ctrl+i", "find-replace:toggle-sensitivity"),
+        ("ctrl+g", "doc:go-to-line"),
+        ("ctrl+s", "doc:save"),
+        ("ctrl+shift+s", "doc:save-as"),
+
+        ("ctrl+z", "doc:undo"),
+        ("ctrl+y", "doc:redo"),
+        ("ctrl+x", "doc:cut"),
+        ("ctrl+c", "doc:copy"),
+        ("ctrl+v", "doc:paste"),
+        ("ctrl+insert", "doc:copy"),
+        ("shift+insert", "doc:paste"),
+        ("escape", "command:escape doc:select-none dialog:select-no"),
+        ("tab", "command:complete doc:indent"),
+        ("shift+tab", "doc:unindent"),
+        ("backspace", "doc:backspace"),
+        ("shift+backspace", "doc:backspace"),
+        ("ctrl+backspace", "doc:delete-to-previous-word-start"),
+        ("ctrl+shift+backspace", "doc:delete-to-previous-word-start"),
+        ("delete", "doc:delete"),
+        ("shift+delete", "doc:delete"),
+        ("ctrl+delete", "doc:delete-to-next-word-end"),
+        ("ctrl+shift+delete", "doc:delete-to-next-word-end"),
+        ("return", "command:submit doc:newline dialog:select"),
+        ("keypad enter", "command:submit doc:newline dialog:select"),
+        ("ctrl+return", "doc:newline-below"),
+        ("ctrl+shift+return", "doc:newline-above"),
+        ("ctrl+j", "doc:join-lines"),
+        ("ctrl+a", "doc:select-all"),
+        ("ctrl+d", "find-replace:select-add-next doc:select-word"),
+        ("ctrl+f3", "find-replace:select-next"),
+        ("ctrl+shift+f3", "find-replace:select-previous"),
+        ("ctrl+l", "doc:select-lines"),
+        ("ctrl+shift+l", "find-replace:select-add-all doc:select-word"),
+        ("ctrl+/", "doc:toggle-line-comments"),
+        ("ctrl+shift+/", "doc:toggle-block-comments"),
+        ("ctrl+up", "doc:move-lines-up"),
+        ("ctrl+down", "doc:move-lines-down"),
+        ("ctrl+shift+d", "doc:duplicate-lines"),
+        ("ctrl+shift+k", "doc:delete-lines"),
+
+        ("left", "doc:move-to-previous-char dialog:previous-entry"),
+        ("right", "doc:move-to-next-char dialog:next-entry"),
+        ("up", "command:select-previous doc:move-to-previous-line"),
+        ("down", "command:select-next doc:move-to-next-line"),
+        ("ctrl+left", "doc:move-to-previous-word-start"),
+        ("ctrl+right", "doc:move-to-next-word-end"),
+        ("ctrl+[", "doc:move-to-previous-block-start"),
+        ("ctrl+]", "doc:move-to-next-block-end"),
+        ("home", "doc:move-to-start-of-indentation"),
+        ("end", "doc:move-to-end-of-line"),
+        ("ctrl+home", "doc:move-to-start-of-doc"),
+        ("ctrl+end", "doc:move-to-end-of-doc"),
+        ("pageup", "doc:move-to-previous-page"),
+        ("pagedown", "doc:move-to-next-page"),
+
+        ("shift+1lclick", "doc:select-to-cursor"),
+        ("ctrl+1lclick", "doc:split-cursor"),
+        ("1lclick", "doc:set-cursor"),
+        ("2lclick", "doc:set-cursor-word"),
+        ("3lclick", "doc:set-cursor-line"),
+        ("shift+left", "doc:select-to-previous-char"),
+        ("shift+right", "doc:select-to-next-char"),
+        ("shift+up", "doc:select-to-previous-line"),
+        ("shift+down", "doc:select-to-next-line"),
+        ("ctrl+shift+left", "doc:select-to-previous-word-start"),
+        ("ctrl+shift+right", "doc:select-to-next-word-end"),
+        ("ctrl+shift+[", "doc:select-to-previous-block-start"),
+        ("ctrl+shift+]", "doc:select-to-next-block-end"),
+        ("shift+home", "doc:select-to-start-of-indentation"),
+        ("shift+end", "doc:select-to-end-of-line"),
+        ("ctrl+shift+home", "doc:select-to-start-of-doc"),
+        ("ctrl+shift+end", "doc:select-to-end-of-doc"),
+        ("shift+pageup", "doc:select-to-previous-page"),
+        ("shift+pagedown", "doc:select-to-next-page"),
+        ("ctrl+shift+up", "doc:create-cursor-previous-line"),
+        ("ctrl+shift+down", "doc:create-cursor-next-line"),
+
+        // Game time and focus (operations pressed repeatedly, bound to a single unmodified key)
+        ("f1", "focus:game"),
+        ("f5", "game:pause"),
+        ("shift+f5", "game:restart"),
+        ("f6", "game:step-back"),
+        ("f7", "game:step-forward"),
+        // Operations on the content
+        ("ctrl+b", "code:go-to-definition"),
+        ("ctrl+-", "code:back"),
+        ("ctrl+e", "code:next-error"),
+        ("ctrl+w", "window:close"),
+        ("ctrl+tab", "tab:next"),
+        ("ctrl+shift+tab", "tab:previous"),
+        // Operations on windows and screens
+        ("alt+left", "window:focus-left"),
+        ("alt+right", "window:focus-right"),
+        ("alt+up", "window:focus-up"),
+        ("alt+down", "window:focus-down"),
+        ("shift+alt+left", "window:move-back"),
+        ("shift+alt+right", "window:move-forward"),
+        ("shift+alt+up", "window:move-back"),
+        ("shift+alt+down", "window:move-forward"),
+        ("alt+1", "window:focus-1"),
+        ("alt+2", "window:focus-2"),
+        ("alt+3", "window:focus-3"),
+        ("alt+4", "window:focus-4"),
+        ("alt+5", "window:focus-5"),
+        ("alt+6", "window:focus-6"),
+        ("alt+7", "window:focus-7"),
+        ("alt+8", "window:focus-8"),
+        ("alt+9", "window:focus-9"),
+        ("alt+pageup", "window:grow"),
+        ("alt+pagedown", "window:shrink"),
+        ("shift+alt+pageup", "window:widen"),
+        ("shift+alt+pagedown", "window:narrow"),
+        ("ctrl+alt+left", "tab:move-left"),
+        ("ctrl+alt+right", "tab:move-right"),
+        ("alt+return", "window:zen"),
+        ("alt+l", "arrange:next"),
+        ("alt+i", "inspector:toggle"),
+        ("alt+d", "game:compare"),
+    ];
+
+    // What the user changed ("" unbinds the key)
+    Dictionary<string, string> changes = [];
+
+    // Commands bound to stroke ("" if none)
+    public string CommandsOf(string stroke) => changes.GetOrNull(stroke) ?? defaults.GetOrNull(stroke) ?? "";
+
+    // Whether stroke has the command name among its commands
+    public bool Binds(string stroke, string name) => CommandsOf(stroke).SplitBy(" ").Contains(name);
+
+    // Runs the first command of stroke that applies. false if there is none. run runs the command of a name, and tells whether it applied
+    public bool Perform(string stroke, Func<string, bool> run) => CommandsOf(stroke).SplitBy(" ").Any(run);
+
+    // The first key whose commands fit: one with its default, or else one that the user changed
+    string? StrokeWhere(Func<string, bool> fits)
     {
-        defaults[stroke] = commands;
-        map[stroke] = commands;
+        foreach (var (stroke, commands) in defaults.Pairs())
+            if (!changes.ContainsKey(stroke) && fits(commands))
+                return stroke;
+        foreach (var (stroke, commands) in changes.Pairs())
+            if (commands != "" && fits(commands))
+                return stroke;
+        return null;
     }
 
-    // Layers the changes on top of the default bindings
-    static void Rebuild()
+    // The key of the command name ("" if none), and rather one that has no other command
+    public string StrokeOf(string name) =>
+        StrokeWhere(commands => commands == name) ?? StrokeWhere(commands => commands.SplitBy(" ").Contains(name)) ?? "";
+
+    // Binds stroke to the command name and to nothing else. Other keys that have only this command are unbound
+    public void Bind(string stroke, string name)
     {
-        map.Clear();
-        foreach (var pair in defaults)
-            if (!changes.ContainsKey(pair.Key))
-                map[pair.Key] = pair.Value;
-        foreach (var pair in changes)
-            if (pair.Value != "")
-                map[pair.Key] = pair.Value;
+        while (StrokeWhere(commands => commands == name) is { } other)
+            Change(other, "");
+        Change(stroke, name);
     }
 
-    // Sets the binding of stroke to commands (unbinds if empty). If it becomes the same as the default, removes it from the changes
-    static void Change(string stroke, string commands)
+    // The commands of stroke are now these. What is as in the defaults is no change
+    void Change(string stroke, string commands)
     {
-        var same = defaults.TryGetValue(stroke, out var was) ? was == commands : commands == "";
-        if (same)
+        if ((defaults.GetOrNull(stroke) ?? "") == commands)
             changes.Remove(stroke);
         else
             changes[stroke] = commands;
     }
 
-    // Binds command name to stroke. Other keys bound only to that command are unbound, and the previous binding of stroke is gone
-    public static void Bind(string stroke, string name)
+    // Back to the defaults
+    public void Reset()
     {
-        Init();
-        var old = new List<string>();
-        foreach (var pair in map)
-            if (pair.Value == name && pair.Key != stroke)
-                old.Add(pair.Key);
-        foreach (var key in old)
-            Change(key, "");
-        Change(stroke, name);
-        Rebuild();
+        changes.Clear();
     }
 
-    // Discards the changes and goes back to the default bindings
-    public static void Reset()
+    // Takes the changes from the lines of text
+    public void Load(string text)
     {
-        Init();
         changes.Clear();
-        Rebuild();
-    }
-
-    // Reloads the changes from the lines of text
-    public static void Load(string text)
-    {
-        Init();
-        changes.Clear();
-        foreach (var raw in text.Split('\n'))
+        foreach (var raw in text.SplitBy("\n"))
         {
-            var line = raw.Trim();
-            if (line == "" || line.StartsWith("#"))
-                continue;
-            var stroke = "";
-            var commands = new List<string>();
-            foreach (var word in line.Split(' '))
-            {
-                if (word == "")
-                    continue;
-                if (stroke == "")
-                    stroke = word;
-                else
-                    commands.Add(word);
-            }
-            Change(stroke, string.Join(" ", commands));
+            var words = raw.Trim().SplitBy(" ").Where(word => word != "");
+            if (words.Count > 0 && !words[0].StartsWith("#"))
+                Change(words[0], words.Skip(1).Join(" "));
         }
-        Rebuild();
     }
 
-    // Lines of the changes
-    public static List<string> Lines()
+    // The lines of the changes
+    public List<string> Lines()
     {
-        var lines = new List<string>();
-        foreach (var pair in changes)
-            lines.Add(pair.Value == "" ? pair.Key : pair.Key + " " + pair.Value);
+        List<string> lines = [];
+        foreach (var (stroke, commands) in changes.Pairs())
+            lines.Add(commands == "" ? stroke : $"{stroke} {commands}");
         return lines;
     }
 
-    // List of commands bound to stroke ("" if none)
-    public static string CommandsOf(string stroke)
+    // Name of the key (the name the keymap looks up; null if none).
+    // plain is the character the key types without modifiers. Symbol positions differ by layout, so the keymap looks up by this character.
+    // It is used only when it is ASCII, so that Ctrl+S and the like work even on non-ASCII layouts
+    public static string? NameOf(Key key, int plain) => plain > 32 && plain < 127 ? Texts.CharOf(plain).ToLowerAscii() : KeyName(key);
+
+    static string? KeyName(Key key) => key switch
     {
-        Init();
-        return map.TryGetValue(stroke, out var commands) ? commands : "";
-    }
+        Key.A => "a",
+        Key.B => "b",
+        Key.C => "c",
+        Key.D => "d",
+        Key.E => "e",
+        Key.F => "f",
+        Key.G => "g",
+        Key.H => "h",
+        Key.I => "i",
+        Key.J => "j",
+        Key.K => "k",
+        Key.L => "l",
+        Key.M => "m",
+        Key.N => "n",
+        Key.O => "o",
+        Key.P => "p",
+        Key.Q => "q",
+        Key.R => "r",
+        Key.S => "s",
+        Key.T => "t",
+        Key.U => "u",
+        Key.V => "v",
+        Key.W => "w",
+        Key.X => "x",
+        Key.Y => "y",
+        Key.Z => "z",
+        Key.Digit1 => "1",
+        Key.Digit2 => "2",
+        Key.Digit3 => "3",
+        Key.Digit4 => "4",
+        Key.Digit5 => "5",
+        Key.Digit6 => "6",
+        Key.Digit7 => "7",
+        Key.Digit8 => "8",
+        Key.Digit9 => "9",
+        Key.Digit0 => "0",
+        Key.F1 => "f1",
+        Key.F2 => "f2",
+        Key.F3 => "f3",
+        Key.F4 => "f4",
+        Key.F5 => "f5",
+        Key.F6 => "f6",
+        Key.F7 => "f7",
+        Key.F8 => "f8",
+        Key.F9 => "f9",
+        Key.F10 => "f10",
+        Key.F11 => "f11",
+        Key.F12 => "f12",
+        Key.Enter => "return",
+        Key.Escape => "escape",
+        Key.Backspace => "backspace",
+        Key.Tab => "tab",
+        Key.Space => "space",
+        Key.Minus => "-",
+        Key.Equals => "=",
+        Key.LeftBracket => "[",
+        Key.RightBracket => "]",
+        Key.Backslash => "\\",
+        Key.Semicolon => ";",
+        Key.Apostrophe => "'",
+        Key.Grave => "`",
+        Key.Comma => ",",
+        Key.Period => ".",
+        Key.Slash => "/",
+        Key.CapsLock => "capslock",
+        Key.Insert => "insert",
+        Key.Home => "home",
+        Key.PageUp => "pageup",
+        Key.Delete => "delete",
+        Key.End => "end",
+        Key.PageDown => "pagedown",
+        Key.Right => "right",
+        Key.Left => "left",
+        Key.Down => "down",
+        Key.Up => "up",
+        Key.KeypadEnter => "keypad enter",
+        _ => null,
+    };
 
     // Whether the key can be bound to a command.
     // Keys without modifiers or with only Shift are input to the content, so only keys with Ctrl or Alt and F keys can be bound
@@ -113,26 +311,25 @@ public static class Keymap
         if (stroke.Contains("ctrl+") || stroke.Contains("alt+"))
             return true;
         var key = stroke.Replace("shift+", "");
-        return key.StartsWith("f") && int.TryParse(key.Replace("f", ""), out _);
+        return key.StartsWith("f") && key.Replace("f", "").ToIntOrNull() != null;
     }
 
     // How key names are written when shown to people (names not here are uppercased)
-    static readonly Dictionary<string, string> shownNames = new Dictionary<string, string>
-    {
-        { "ctrl", "Ctrl" }, { "shift", "Shift" }, { "alt", "Alt" }, { "altgr", "AltGr" },
-        { "return", "Enter" }, { "escape", "Esc" }, { "tab", "Tab" }, { "space", "Space" },
-        { "backspace", "Backspace" }, { "delete", "Delete" }, { "insert", "Insert" },
-        { "home", "Home" }, { "end", "End" }, { "pageup", "PageUp" }, { "pagedown", "PageDown" },
-        { "left", "←" }, { "right", "→" }, { "up", "↑" }, { "down", "↓" },
-    };
+    static readonly Dictionary<string, string> shownNames = [
+        ("ctrl", "Ctrl"), ("shift", "Shift"), ("alt", "Alt"),
+        ("return", "Enter"), ("escape", "Esc"), ("tab", "Tab"), ("space", "Space"),
+        ("backspace", "Backspace"), ("delete", "Delete"), ("insert", "Insert"),
+        ("home", "Home"), ("end", "End"), ("pageup", "PageUp"), ("pagedown", "PageDown"),
+        ("left", "←"), ("right", "→"), ("up", "↑"), ("down", "↓"),
+    ];
 
     // Turns stroke into the form shown to people ("ctrl+shift+left" becomes "Ctrl+Shift+←")
     public static string Shown(string stroke)
     {
         if (stroke == "")
             return "";
-        var parts = new List<string>();
-        foreach (var part in stroke.Split('+'))
+        List<string> parts = [];
+        foreach (var part in stroke.SplitBy("+"))
         {
             // When the key is +, as in "ctrl++"
             if (part == "")
@@ -141,235 +338,11 @@ public static class Keymap
                     parts.Add("+");
                 continue;
             }
-            parts.Add(shownNames.TryGetValue(part, out var shown) ? shown : part.ToUpper());
+            parts.Add(shownNames.GetOrNull(part) ?? part.ToUpperAscii());
         }
-        return string.Join("+", parts);
+        return parts.Join("+");
     }
 
     // Display form of the key bound to command name ("" if none)
-    public static string ShownOf(string name)
-    {
-        return Shown(StrokeOf(name));
-    }
-
-    public static void Init()
-    {
-        if (defaults.Count > 0)
-            return;
-        // lider search (files, declarations, and commands). When running the editor alone, it becomes the editor's file search
-        Add("ctrl+p", "search:open core:find-file");
-        Add("ctrl+o", "core:open-file");
-        Add("ctrl+n", "core:new-doc");
-
-        Add("ctrl+f", "find-replace:find");
-        Add("ctrl+r", "find-replace:replace");
-        Add("f3", "find-replace:repeat-find");
-        Add("shift+f3", "find-replace:previous-find");
-        Add("ctrl+i", "find-replace:toggle-sensitivity");
-        Add("ctrl+g", "doc:go-to-line");
-        Add("ctrl+s", "doc:save");
-        Add("ctrl+shift+s", "doc:save-as");
-
-        Add("ctrl+z", "doc:undo");
-        Add("ctrl+y", "doc:redo");
-        Add("ctrl+x", "doc:cut");
-        Add("ctrl+c", "doc:copy");
-        Add("ctrl+v", "doc:paste");
-        Add("ctrl+insert", "doc:copy");
-        Add("shift+insert", "doc:paste");
-        Add("escape", "command:escape doc:select-none dialog:select-no");
-        Add("tab", "command:complete doc:indent");
-        Add("shift+tab", "doc:unindent");
-        Add("backspace", "doc:backspace");
-        Add("shift+backspace", "doc:backspace");
-        Add("ctrl+backspace", "doc:delete-to-previous-word-start");
-        Add("ctrl+shift+backspace", "doc:delete-to-previous-word-start");
-        Add("delete", "doc:delete");
-        Add("shift+delete", "doc:delete");
-        Add("ctrl+delete", "doc:delete-to-next-word-end");
-        Add("ctrl+shift+delete", "doc:delete-to-next-word-end");
-        Add("return", "command:submit doc:newline dialog:select");
-        Add("keypad enter", "command:submit doc:newline dialog:select");
-        Add("ctrl+return", "doc:newline-below");
-        Add("ctrl+shift+return", "doc:newline-above");
-        Add("ctrl+j", "doc:join-lines");
-        Add("ctrl+a", "doc:select-all");
-        Add("ctrl+d", "find-replace:select-add-next doc:select-word");
-        Add("ctrl+f3", "find-replace:select-next");
-        Add("ctrl+shift+f3", "find-replace:select-previous");
-        Add("ctrl+l", "doc:select-lines");
-        Add("ctrl+shift+l", "find-replace:select-add-all doc:select-word");
-        Add("ctrl+/", "doc:toggle-line-comments");
-        Add("ctrl+shift+/", "doc:toggle-block-comments");
-        Add("ctrl+up", "doc:move-lines-up");
-        Add("ctrl+down", "doc:move-lines-down");
-        Add("ctrl+shift+d", "doc:duplicate-lines");
-        Add("ctrl+shift+k", "doc:delete-lines");
-
-        Add("left", "doc:move-to-previous-char dialog:previous-entry");
-        Add("right", "doc:move-to-next-char dialog:next-entry");
-        Add("up", "command:select-previous doc:move-to-previous-line");
-        Add("down", "command:select-next doc:move-to-next-line");
-        Add("ctrl+left", "doc:move-to-previous-word-start");
-        Add("ctrl+right", "doc:move-to-next-word-end");
-        Add("ctrl+[", "doc:move-to-previous-block-start");
-        Add("ctrl+]", "doc:move-to-next-block-end");
-        Add("home", "doc:move-to-start-of-indentation");
-        Add("end", "doc:move-to-end-of-line");
-        Add("ctrl+home", "doc:move-to-start-of-doc");
-        Add("ctrl+end", "doc:move-to-end-of-doc");
-        Add("pageup", "doc:move-to-previous-page");
-        Add("pagedown", "doc:move-to-next-page");
-
-        Add("shift+1lclick", "doc:select-to-cursor");
-        Add("ctrl+1lclick", "doc:split-cursor");
-        Add("1lclick", "doc:set-cursor");
-        Add("2lclick", "doc:set-cursor-word");
-        Add("3lclick", "doc:set-cursor-line");
-        Add("shift+left", "doc:select-to-previous-char");
-        Add("shift+right", "doc:select-to-next-char");
-        Add("shift+up", "doc:select-to-previous-line");
-        Add("shift+down", "doc:select-to-next-line");
-        Add("ctrl+shift+left", "doc:select-to-previous-word-start");
-        Add("ctrl+shift+right", "doc:select-to-next-word-end");
-        Add("ctrl+shift+[", "doc:select-to-previous-block-start");
-        Add("ctrl+shift+]", "doc:select-to-next-block-end");
-        Add("shift+home", "doc:select-to-start-of-indentation");
-        Add("shift+end", "doc:select-to-end-of-line");
-        Add("ctrl+shift+home", "doc:select-to-start-of-doc");
-        Add("ctrl+shift+end", "doc:select-to-end-of-doc");
-        Add("shift+pageup", "doc:select-to-previous-page");
-        Add("shift+pagedown", "doc:select-to-next-page");
-        Add("ctrl+shift+up", "doc:create-cursor-previous-line");
-        Add("ctrl+shift+down", "doc:create-cursor-next-line");
-
-        // Game time and focus (operations pressed repeatedly, bound to a single unmodified key)
-        Add("f1", "focus:game");
-        Add("f5", "game:pause");
-        Add("shift+f5", "game:restart");
-        Add("f6", "game:step-back");
-        Add("f7", "game:step-forward");
-        // Operations on the content
-        Add("ctrl+b", "code:go-to-definition");
-        Add("ctrl+-", "code:back");
-        Add("ctrl+e", "code:next-error");
-        Add("ctrl+w", "window:close");
-        Add("ctrl+tab", "tab:next");
-        Add("ctrl+shift+tab", "tab:previous");
-        // Operations on windows and screens
-        Add("alt+left", "window:focus-left");
-        Add("alt+right", "window:focus-right");
-        Add("alt+up", "window:focus-up");
-        Add("alt+down", "window:focus-down");
-        Add("shift+alt+left", "window:move-back");
-        Add("shift+alt+right", "window:move-forward");
-        Add("shift+alt+up", "window:move-back");
-        Add("shift+alt+down", "window:move-forward");
-        for (var i = 1; i <= 9; i++)
-            Add("alt+" + i, "window:focus-" + i);
-        Add("alt+pageup", "window:grow");
-        Add("alt+pagedown", "window:shrink");
-        Add("shift+alt+pageup", "window:widen");
-        Add("shift+alt+pagedown", "window:narrow");
-        Add("ctrl+alt+left", "tab:move-left");
-        Add("ctrl+alt+right", "tab:move-right");
-        Add("alt+return", "window:zen");
-        Add("alt+l", "arrange:next");
-        Add("alt+i", "inspector:toggle");
-        Add("alt+d", "game:compare");
-    }
-
-    // Key bound to command name ("" if none). Shown in search and help
-    public static string StrokeOf(string name)
-    {
-        Init();
-        // Looks first at keys bound only to that command
-        foreach (var pair in map)
-            if (pair.Value == name)
-                return pair.Key;
-        foreach (var pair in map)
-            foreach (var command in pair.Value.Split(' '))
-                if (command == name)
-                    return pair.Key;
-        return "";
-    }
-
-    // Whether pressing key with the current modifier keys gives command name
-    public static bool Binds(string key, string name)
-    {
-        Init();
-        if (!map.TryGetValue(Stroke(key), out var commands))
-            return false;
-        foreach (var command in commands.Split(' '))
-            if (command == name)
-                return true;
-        return false;
-    }
-
-    // Changes state from a modifier key name. true if it is a modifier key
-    public static bool TrackModifier(string key, bool down)
-    {
-        if (key == "left ctrl" || key == "right ctrl")
-            EditorCore.Ctrl = down;
-        else if (key == "left shift" || key == "right shift")
-            EditorCore.Shift = down;
-        else if (key == "left alt")
-            EditorCore.Alt = down;
-        else if (key == "right alt")
-        {
-            EditorCore.AltGr = down;
-            // AltGr on Windows arrives as Ctrl+Alt
-            if (down)
-                EditorCore.Ctrl = false;
-        }
-        else
-            return false;
-        return true;
-    }
-
-    // Name prefixed with the held modifier keys
-    public static string Stroke(string key)
-    {
-        var s = "";
-        if (EditorCore.Ctrl)
-            s += "ctrl+";
-        if (EditorCore.Shift)
-            s += "shift+";
-        if (EditorCore.Alt)
-            s += "alt+";
-        if (EditorCore.AltGr)
-            s += "altgr+";
-        return s + key;
-    }
-
-    // A key was pressed. true if it became a command
-    public static bool OnKeyPressed(string key)
-    {
-        if (TrackModifier(key, true))
-            return false;
-        return Perform(Stroke(key), 0, 0, 0);
-    }
-
-    public static void OnKeyReleased(string key)
-    {
-        TrackModifier(key, false);
-    }
-
-    static bool Perform(string stroke, float x, float y, int clicks)
-    {
-        if (!map.TryGetValue(stroke, out var commands))
-            return false;
-        foreach (var name in commands.Split(' '))
-            if (Commands.Perform(name, x, y, clicks))
-                return true;
-        return false;
-    }
-
-    // The left button was pressed (clicks is the number of consecutive presses). true if it did not become a command
-    public static bool OnMousePressed(float x, float y, int clicks)
-    {
-        var n = (clicks - 1) % 3 + 1;
-        return !(Perform(Stroke(n + "lclick"), x, y, clicks) || Perform(Stroke("lclick"), x, y, clicks)
-            || Perform(Stroke(n + "click"), x, y, clicks) || Perform(Stroke("click"), x, y, clicks));
-    }
+    public string ShownOf(string name) => Shown(StrokeOf(name));
 }

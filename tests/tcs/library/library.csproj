@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Compares the standard library on .NET with the one in C. scripts/tcs-lib-test.sh runs it. This is ordinary C#, not TinyC#. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <TieredPGO>false</TieredPGO>
+  </PropertyGroup>
+  <Import Project="../../../src/tcs-system/tcs-system.props" />
+</Project>

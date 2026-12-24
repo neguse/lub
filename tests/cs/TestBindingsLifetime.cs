@@ -1,79 +1,67 @@
-// Even when many Bindings are created and discarded, the contents of retained Bindings survive across GC.
-// Also creates Bindings that do not fit in the built-in size, exercising the path that grows the block.
-// The contents are only blocks owned by the host GC, so freeing the released ones is left to the host GC.
-using System;
-using System.Collections.Generic;
+// A list of bindings that is kept holds its contents while many others are made and dropped, through many garbage collections.
+// It has a uniform of 200 values and more names than a small draw.
 using Lub;
 
-public static class TestBindingsLifetime
+class TestBindingsLifetime : IGame
 {
-    const string Fs = @"
-struct FsUniforms { float4 tint; float4 big[50]; };
-ConstantBuffer<FsUniforms> fu;
-struct FSIn { float4 pos : SV_Position; };
-[shader(""fragment"")] float4 fs_main(FSIn i) : SV_Target { return float4(fu.tint.rgb + fu.big[49].rgb, 1.0); }";
+    const string Fs = """
+
+        struct FsUniforms { float4 tint; float4 big[50]; };
+        ConstantBuffer<FsUniforms> fu;
+        struct FSIn { float4 pos : SV_Position; };
+        [shader("fragment")] float4 fs_main(FSIn i) : SV_Target { return float4(fu.tint.rgb + fu.big[49].rgb, 1.0); }
+        """;
 
     const int PerFrame = 2000;
     const int Frames = 50;
 
-    static Readback? rb;
-    static Bindings? kept;
-    static List<float>? big;
-    static int frames;
-    static bool requested;
+    List<Binding> kept = [];
+    List<float> big = [];
+    int frames = 0;
+    bool requested = false;
 
-    public static void OnInit()
+    public void Init()
     {
-        rb = Gfx.Readback("bindings_lifetime");
-        big = new List<float>();
-        // Only big[49] is green; it is visible if the values were copied when the block grew
+        // Only big[49] is green
         for (int i = 0; i < 200; i++) big.Add(i == 197 ? 1 : 0);
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
+        if (Check.Over()) return;
         frames++;
         Check.That(frames < Frames + 300, "test_bindings_lifetime: readback never became ready");
-        var sh = Gfx.UseShader("sh", BindingsTestUtil.Vs, Fs, 1);
-        if (sh == null)
-            return;
+        var sh = Gfx.UseShader("sh", BindingsTestUtil.Vs, Fs);
         var rt = BindingsTestUtil.Target("rt", 1, 1);
-        var filler = Gfx.UseTexture("filler", 1, 1, Gfx.PixelFormat.Rgba8, new List<int> { 0, 0, 0, 255 }, 1, new TextureOpts { Filter = Gfx.Filter.Nearest, Wrap = Gfx.Wrap.Clamp })!;
-        if (kept == null)
+        List<byte> pixels = [0, 0, 0, 255];
+        var filler = Gfx.UseTexture("filler", 1, 1, GfxPixelFormat.Rgba8, pixels, 1,
+            new TextureOptions { Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp });
+        if (kept.Count == 0)
         {
-            kept = new Bindings();
-            kept.Set("cell", new Vec4(0, 0, 1, 1));
-            kept.Set("tint", new Vec4(1, 0, 0, 1));
-            kept.Set("big", big!);
-            // Long names cannot be shader fields, so add them as textures the shader does not read
-            for (int j = 0; j < 8; j++) kept.Set("name_longer_than_the_inline_space_" + j, filler);
+            kept.Add(new Binding("cell", new Vec4(0, 0, 1, 1)));
+            kept.Add(new Binding("tint", new Vec4(1, 0, 0, 1)));
+            kept.Add(new Binding("big", big));
+            // Textures that the shader does not read
+            for (int j = 0; j < 8; j++) kept.Add(new Binding($"name_longer_than_the_inline_space_{j}", filler));
         }
         for (int i = 0; i < PerFrame; i++)
         {
-            var b = new Bindings();
-            b.Set("v", new Vec4(1, 2, 3, 4));
+            List<Binding> b = [new Binding("v", new Vec4(1, 2, 3, 4))];
             if (i % 2 == 0)
                 continue;
-            b.Set("big", big!);
-            for (int j = 0; j < 8; j++) b.Set("name_longer_than_the_inline_space_" + j, 1.0f);
+            b.Add(new Binding("big", big));
+            for (int j = 0; j < 8; j++) b.Add(new Binding($"name_longer_than_the_inline_space_{j}", 1.0f));
         }
-        Gfx.BeginPass(new PassOpts { Target = rt, ClearColor = new float[] { 0, 0, 0, 1 } });
-        Gfx.Draw(6, kept, BindingsTestUtil.Opts(sh));
+        Gfx.BeginPass(new PassOptions { Target = rt, ClearColor = new Color(0, 0, 0) });
+        Gfx.Draw(sh, 6, kept, BindingsTestUtil.Flat());
         Gfx.EndPass();
         BindingsTestUtil.EmptyMainPass();
         if (frames < Frames)
             return;
-        int? req = requested ? null : 1;
+        var picture = BindingsTestUtil.Read("bindings_lifetime", rt, !requested);
         requested = true;
-        var bytes = BindingsTestRead.Read(rb!, rt, req, out _);
-        if (bytes == null)
-            return;
-        Check.That(BindingsTestRead.Is(bytes, 0, 255, 255, 0), $"kept Bindings changed: {bytes.Get(0)} {bytes.Get(1)} {bytes.Get(2)}");
+        if (picture is not { } bytes) return;
+        Check.That(BindingsTestUtil.Is(bytes, 0, 255, 255, 0), $"the kept bindings changed: {bytes.At(0)} {bytes.At(1)} {bytes.At(2)}");
         Check.Pass();
-    }
-
-    public static ErrorAction OnError(string message)
-    {
-        return Check.OnError(message);
     }
 }

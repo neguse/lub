@@ -1,53 +1,55 @@
 namespace LubTest.Tests;
 
-/// <summary>The path where the tcs VM player runs from a .csproj (tests/vm/&lt;name&gt;/): the build on the compiler thread, hot reload, OnBuildFailed, the inspection entries of apps opened with App.Use, native extensions.
-/// A test rewrites its files, so it is copied to a temporary directory and run there.
-/// If the test has an `env` file, its lines (NAME=VALUE) are added to the environment, and with a `backend` file it draws with that backend (Run.DirBackend).
-/// With expect.txt the run must exit with 0 and each of its lines must appear in the output; with expect-crash.txt the run must fail and each of its lines must appear.</summary>
+/// <summary>Games that lub builds from their .csproj and plays (tests/vm/&lt;name&gt;/): hot reload, apps opened with App.Use, what Sys tells about a running app, C of a game.
+/// A game writes its own files, so each runs in a copy of its directory, which it sees as the mount `test`.
+/// The lines (NAME=VALUE) of a file `env` go to the environment, and a file `backend` names the one to draw with (Run.DirBackend).
+/// The run has to end with 0, or with expect-crash.txt it has to fail; and the output has to hold each line of expect.txt or expect-crash.txt.</summary>
 public static class VmProjects
 {
     public static IEnumerable<Test> All(Site site)
     {
-        // The native extensions of the tests are built with the C compiler of the OS as shared libraries (.so)
+        // The C and the C++ of a game are built with the compilers of the OS into a .so
         if (!site.Linux) yield break;
         foreach (var dir in Directory.GetDirectories(site.Path_("tests", "vm")).Order(StringComparer.Ordinal))
         {
             var name = Path.GetFileName(dir);
-            yield return new Test("vm." + name, ["vm", "tools"], run => One(run, dir));
+            yield return new Test("vm." + name, ["vm", "tools"], async run =>
+            {
+                await Prepare.Lub(run);
+                await Play(run, site.Lub, dir);
+            });
         }
     }
 
-    private static async Task One(Run run, string source)
+    /// <summary>Plays the game of a directory of tests/vm with a player. linked are the C and C++ files of the game that are part of the player already, so that it gets no library of them.</summary>
+    public static async Task Play(Run run, string player, string source, params string[] linked)
     {
         var site = run.Site;
-        await Prepare.Lub(run);
-        var dir = Path.Combine(run.Temp, "project");
+        var dir = Path.Combine(run.Temp, Path.GetFileNameWithoutExtension(player));
         CopyTree(source, dir);
         var game = Path.Combine(dir, "game");
-        // The C of a native extension is the lowercase .c next to <Name>.ref.cs, built into a shared library with the name of the reference
-        foreach (var reference in Directory.Exists(game) ? Directory.GetFiles(game, "*.ref.cs") : [])
+        // The C or C++ behind <Name>.ref.cs is <name>.c or <name>.cpp, and lub looks for it in <Name>.so
+        foreach (var file in Directory.GetFiles(game).Where(f => Path.GetExtension(f) is ".c" or ".cpp" && !linked.Contains(Path.GetFileName(f))))
         {
-            var stem = reference[..^".ref.cs".Length];
-            var c = Path.Combine(game, Path.GetFileName(stem).ToLowerInvariant() + ".c");
-            if (!File.Exists(c)) continue;
-            await run.Must(Environment.GetEnvironmentVariable("CC") ?? "cc",
-                ["-shared", "-fPIC", "-O2", "-I" + site.Path_("include"), "-I" + site.Path_("src", "tcs-vm"), c, "-o", stem + ".so"]);
+            var name = Path.GetFileNameWithoutExtension(file);
+            var library = Path.Combine(game, char.ToUpperInvariant(name[0]) + name[1..] + ".so");
+            var compiler = Path.GetExtension(file) == ".c" ? Environment.GetEnvironmentVariable("CC") ?? "cc" : Environment.GetEnvironmentVariable("CXX") ?? "c++";
+            await run.Must(compiler,
+                ["-shared", "-fPIC", "-O2", "-Wall", "-Wextra", "-Werror", "-I" + site.Path_("include"), "-I" + site.Path_("src", "tcs-runtime"), file, "-o", library]);
         }
-        // The game names its source, and the app it opens beside it, through the mount test (the directory of the test)
         var env = new Dictionary<string, string?>();
-        env["GAME_CS"] = "test/game/Game.cs";
         var envFile = Path.Combine(dir, "env");
         foreach (var line in File.Exists(envFile) ? File.ReadAllLines(envFile) : [])
         {
             int eq = line.IndexOf('=');
             if (eq > 0) env[line[..eq]] = line[(eq + 1)..];
         }
-        var output = await run.Headless(site.Lub, [Path.Combine(game, "Game.csproj"), "--mount", "test=" + dir], run.DirBackend(dir), env, timeout: TimeSpan.FromMinutes(3));
+        var output = await run.Headless(player, [Path.Combine(game, "Game.csproj"), "--mount", "test=" + dir], run.DirBackend(dir), env, timeout: TimeSpan.FromMinutes(3));
         var crash = Path.Combine(dir, "expect-crash.txt");
         var expect = Path.Combine(dir, "expect.txt");
         string? wanted = File.Exists(crash) ? crash : File.Exists(expect) ? expect : null;
         if (File.Exists(crash)) run.Check(!output.Ok, "did not crash");
-        else run.Check(output.Ok, "lub exited with " + output.ExitCode);
+        else run.Check(output.Ok, Path.GetFileName(player) + " exited with " + output.ExitCode);
         var missing = (wanted == null ? [] : File.ReadAllLines(wanted)).Where(want => !output.Text.Contains(want, StringComparison.Ordinal)).ToList();
         run.Check(missing.Count == 0, "missing in the output: " + string.Join(" ", missing.Select(m => "[" + m + "]")));
     }

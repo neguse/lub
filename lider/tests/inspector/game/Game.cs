@@ -1,11 +1,11 @@
 // The game ../TestInspector.cs opens in lider. Holds a class to show in the inspector, with a method that runs and a method that does not.
 // Only the second Crate runs Hit every frame.
 // Removes the first Crate on the RemoveFrame-th frame, and stops running Tick from the StopFrame-th frame.
-using System.Collections.Generic;
+using Lub;
 
-public class Crate
+class Crate
 {
-    public int Hp;
+    public int Hp = 0;
     public string Name = "";
 
     public void Hit()
@@ -14,11 +14,11 @@ public class Crate
     }
 }
 
-public static class Busy
+static class Busy
 {
-    public static int Count;
-    public static bool Stop;
-    public static List<Crate> Crates = new List<Crate>();
+    public static int Count = 0;
+    public static bool Stop = false;
+    public static List<Crate> Crates = [];
 
     public static void Tick()
     {
@@ -31,19 +31,19 @@ public static class Busy
     }
 }
 
-public static class Game
+class Game : IGame
 {
     const int RemoveFrame = 80;
     const int StopFrame = 140;
-    static int frames;
+    int frames = 0;
 
-    public static void OnInit()
+    public void Init()
     {
         Busy.Crates.Add(new Crate { Hp = 3, Name = "a" });
         Busy.Crates.Add(new Crate { Hp = 5, Name = "b" });
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
         frames++;
         if (frames == RemoveFrame)

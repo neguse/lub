@@ -1,19 +1,17 @@
 // Site entry (index.html): runs lider in the browser.
-// lider is inside the editor, lub_edit of the lub wasm build (wasm/edit/lub.{js,wasm}), which the page starts as `lub edit -- <lider's arguments>` (lider/src/Core/Options.cs).
-// The game (project) C# is compiled by the tcs inside lub and opened as a separate app (lider's first argument is the project directory).
-// The page starts lider in HOME, which lider sees as work/ (lub edit with no game), and places the project and the drafts under it.
-// So lider names the project, the drafts and the file to open by work/<path from HOME>.
-// The lub cs-lib compiled along with it is the one the player embeds (cs-lib/...).
-// When lider saves a project .cs, its MEMFS mtime changes, so the page watches for that, formats the file, and writes it back (lider then recompiles it).
+// lider is in the editor, lub_edit of the lub wasm build (wasm/edit/lub.{js,wasm}), which the page starts as `lub edit <the project's .csproj> -- <lider's arguments>` (lider/src/Core/Options.cs).
+// The game (project) is a directory with a .csproj in MEMFS, under HOME. lub builds it with the tcs inside of it.
+// HOME is work/ to lider, so lider names the project, the drafts and the file to open by work/<path from HOME>.
+// A .cs file that lider saves is formatted by the page before lub builds from it (formatSaves).
 // Project files are copied to IndexedDB on every save, and the next open starts from there.
 // Opening with ?gist=<gist id or URL> makes the files of the public gist the project and starts with only the game, without showing lider (F1 to edit).
 // That project is copied to a per-gist key and is not written to the regular project.
 // Opening with #sample=<sample name> makes the lub sample (samples/<name>) the project ("サンプル" in the menu).
-// A game reads files by paths relative to its project directory (lub opens the module lider builds in <project>/.lub/ with that directory as its root).
 // That project is also copied to a per-sample key.
 import { unzipSync, zipSync } from "fflate";
 import { initSlang } from "../lib/slang-bridge";
 import { formatCs } from "../lib/format";
+import templateCsproj from "../../templates/game/Game.csproj?raw";
 
 const BASE = import.meta.env.BASE_URL;
 // Files placed in MEMFS (LIDER_TREE in vite.config.ts) and their list
@@ -59,11 +57,10 @@ function sampleKeys(name: string): Keys {
   return { project: `sample:${name}`, drafts: `sample:${name}:drafts` };
 }
 
-// sample-assets.json: per-sample data (samples) and .cs (sources), and entry class (entries). Paths are from the lub root
+// sample-assets.json: the program (sources) and the data (samples) of each sample. Paths are from the lub root
 type SampleList = {
   samples: Record<string, string[]>;
   sources: Record<string, string[]>;
-  entries: Record<string, string>;
 };
 
 let sampleList: Promise<SampleList> | null = null;
@@ -77,7 +74,7 @@ function fetchSampleList(): Promise<SampleList> {
   return sampleList;
 }
 
-// Names of samples that have .cs (in name order)
+// Names of the samples (in name order)
 async function sampleNames(): Promise<string[]> {
   const list = await fetchSampleList();
   return Object.keys(list.sources)
@@ -85,7 +82,7 @@ async function sampleNames(): Promise<string[]> {
     .sort();
 }
 
-// Files of a sample (.cs and data). Paths are from the sample directory
+// Files of a sample. Paths are from the sample directory
 async function fetchSample(name: string): Promise<Files> {
   const list = await fetchSampleList();
   if (!list.sources[name]?.length)
@@ -184,16 +181,32 @@ function saveFiles(key: string, files: Files) {
   return storeRequest("readwrite", (s) => s.put(files, key));
 }
 
-// Name of the class that has OnFrame
-function findEntry(files: Files): string | null {
+// Whether a class of the project is a game: one that says `: IGame`
+function hasGame(files: Files): boolean {
   const text = new TextDecoder();
-  for (const [p, b] of [...files].sort(([a], [c]) => (a < c ? -1 : 1))) {
-    if (!isSource(p)) continue;
-    const src = text.decode(b);
-    const name = /\bstatic\s+class\s+(\w+)/.exec(src);
-    if (name && /\bstatic\s+void\s+OnFrame\s*\(/.test(src)) return name[1];
-  }
-  return null;
+  return [...files].some(
+    ([p, b]) => isSource(p) && /\bIGame\b/.test(text.decode(b)),
+  );
+}
+
+// The project's .csproj, which is at its top. A project without one gets that of the template (lub runs its only game, whatever the name)
+function findProject(files: Files): string {
+  const found = [...files.keys()].filter((p) => /^[^/]+\.csproj$/.test(p));
+  if (found.length > 0) return found.sort()[0];
+  files.set("Game.csproj", new TextEncoder().encode(templateCsproj));
+  return "Game.csproj";
+}
+
+// The file to begin with: that of the game's class
+function firstFile(files: Files, csproj: string): string {
+  const named = csproj.replace(/\.csproj$/, ".cs");
+  if (files.has(named)) return named;
+  const sources = [...files.keys()].filter(isSource).sort();
+  return (
+    sources.find((p) => hasGame(new Map([[p, files.get(p)!]]))) ??
+    sources[0] ??
+    ""
+  );
 }
 
 // The gist id from a ?gist= value (a gist id, or a URL like https://gist.github.com/<owner>/<id>). null if it cannot be parsed
@@ -262,9 +275,9 @@ async function fetchGist(id: string): Promise<Files> {
       ),
     ),
   );
-  if (!findEntry(files))
+  if (!hasGame(files))
     throw new Error(
-      `gist error: gist ${id} に OnFrame を持つ static class がありません`,
+      `gist error: gist ${id} に IGame のクラスがありません (class Game : IGame のように書いたもの)`,
     );
   return files;
 }
@@ -286,9 +299,9 @@ function resizeCanvas() {
 function start(
   device: any,
   tree: Files,
+  csproj: string,
   open: string,
   active: boolean,
-  entry: string | null,
 ): Promise<any> {
   return new Promise((resolve) => {
     const m: any = {
@@ -299,8 +312,10 @@ function start(
       locateFile: (p: string) => PLAYER_URL + p,
       arguments: [
         "edit",
+        `${PROJECT_DIR}/${csproj}`,
+        "--mount",
+        `work=${HOME}`,
         "--",
-        work(PROJECT_DIR),
         "--root",
         work(PROJECT_DIR),
         "--open",
@@ -311,7 +326,6 @@ function start(
         "--pixel-ratio",
         String(window.devicePixelRatio || 1),
         ...(active ? ["--active"] : []),
-        ...(entry ? ["--entry", entry] : []),
       ],
       preRun: [
         () => {
@@ -413,48 +427,48 @@ function draftTimes(FS: any, files: Files) {
   );
 }
 
-// Formats saved .cs files and writes them back (lider copies the write-back into its window and recompiles).
-// seen holds, for each file, the version (mtime) known to need no formatting.
-// Only the version that format answers for is recorded: a save that lands while another file or version is being formatted keeps a newer mtime, and the next poll formats it
-function watch(m: any, seen: Map<string, number>) {
-  const poll = async () => {
-    try {
-      const now = mtimes(m.FS);
-      for (const [p, t] of now)
-        if (seen.get(p) !== t && isSource(p))
-          seen.set(p, await format(m, p, t));
-      for (const p of [...seen.keys()]) if (!now.has(p)) seen.delete(p);
-    } finally {
-      setTimeout(poll, POLL_MS);
+// Formats the .cs files that lider saves, before lub builds the game from them, so that a save is one build. lider takes the formatted text over (--follow-disk).
+// lub asks filesReady before it looks for changed files (src/watch.c). While a file is with the formatter the answer is no.
+// A file saved before the formatter is loaded, or where it does not run, stays as it was typed.
+function formatSaves(m: any) {
+  // The version (mtime) of each file that needs no formatting
+  const seen = mtimes(m.FS);
+  let runs = false;
+  let formatting = 0;
+  formatCs("", FORMAT_WIDTH).then(
+    () => {
+      runs = true;
+      console.log("[lider] formatter ready");
+    },
+    (e) => console.warn("[lider] 整形できないので、整形しない:", e),
+  );
+  m.filesReady = () => {
+    const now = mtimes(m.FS);
+    for (const [p, t] of now) {
+      if (seen.get(p) === t) continue;
+      seen.set(p, t);
+      if (!runs || !isSource(p)) continue;
+      formatting++;
+      format(m, p, seen).finally(() => formatting--);
     }
+    for (const p of [...seen.keys()]) if (!now.has(p)) seen.delete(p);
+    return formatting === 0;
   };
-  setTimeout(poll, POLL_MS);
 }
 
-let formatBroken = false;
-
-// Formats the file whose version is version, and returns the version that needs no formatting: the one it wrote back, or version.
-// A file saved again during formatting is not overwritten, and its newer version is left for the next poll
-async function format(m: any, path: string, version: number): Promise<number> {
-  // Even where the formatting worker (.NET wasm) does not run, lider compilation does not stop
-  if (formatBroken) return version;
+async function format(m: any, path: string, seen: Map<string, number>) {
   const file = `${GAME}/${path}`;
-  const content = m.FS.readFile(file, { encoding: "utf8" });
-  let formatted: string;
+  const read = () => m.FS.readFile(file, { encoding: "utf8" });
   try {
-    formatted = await formatCs(content, FORMAT_WIDTH);
+    const text = read();
+    const formatted = await formatCs(text, FORMAT_WIDTH);
+    // What was saved in the meantime is newer, and filesReady sees it
+    if (formatted === text || read() !== text) return;
+    m.FS.writeFile(file, formatted);
+    seen.set(path, mtime(m.FS, file));
   } catch (e) {
-    formatBroken = true;
-    console.warn("[lider] 整形できないので、整形しない:", e);
-    return version;
+    console.warn(`[lider] ${path} を整形できない:`, e);
   }
-  if (
-    formatted === content ||
-    m.FS.readFile(file, { encoding: "utf8" }) !== content
-  )
-    return version;
-  m.FS.writeFile(file, formatted);
-  return mtime(m.FS, file);
 }
 
 function template(tree: Files, prefix: string): Files {
@@ -512,8 +526,8 @@ async function importZip(file: File, keys: Keys) {
   const files: Files = new Map(
     Object.entries(all).filter(([p]) => !p.endsWith("/")),
   );
-  if (!findEntry(files)) {
-    say(`${file.name} に OnFrame を持つ static class がありません`);
+  if (!hasGame(files)) {
+    say(`${file.name} に IGame のクラスがありません`);
     return;
   }
   await replaceProject(keys, files);
@@ -651,7 +665,7 @@ async function main() {
   bindTools(() => m, keys, gist, sample);
   say("読み込み中...");
   const paths = await fetchList();
-  const [all, adapter, saved, drafts, entries] = await Promise.all([
+  const [all, adapter, saved, drafts] = await Promise.all([
     fetchTree(paths),
     (navigator as any).gpu.requestAdapter(),
     // For gists and samples, start from the original if there is no copy
@@ -661,9 +675,6 @@ async function main() {
         (sample ? fetchSample(sample) : gist ? fetchGist(gist) : undefined),
     ),
     loadFiles(keys.drafts),
-    sample
-      ? fetchSampleList().then((l) => l.entries)
-      : ({} as Record<string, string>),
     initSlang(),
   ]);
   if (!adapter) fail("WebGPU の adapter を取れません");
@@ -678,9 +689,7 @@ async function main() {
   // The game examples are project templates and are not placed in MEMFS
   const project = saved ?? template(all, FLAPPY);
   if (gist && !project.has(FONT)) project.set(FONT, await fetchBytes(FONT_URL));
-  // Even if the project does not compile, lider starts and shows the compile error (fixing it starts the game).
-  // The sample entry is the .csproj basename (some samples have several classes with OnFrame)
-  const entry = (sample && entries[sample]) || findEntry(project) || "Game";
+  const csproj = findProject(project);
   resizeCanvas();
   // Right-drag moves the window, so the browser menu is not shown
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
@@ -699,9 +708,6 @@ async function main() {
     { capture: true },
   );
   window.addEventListener("resize", resizeCanvas);
-  const open = project.has(`${entry}.cs`)
-    ? `${entry}.cs`
-    : ([...project.keys()].find(isSource) ?? "");
   m = await start(
     device,
     new Map([
@@ -710,15 +716,15 @@ async function main() {
         ([p, b]) => [`${DRAFTS_DIR}/${p}`, b] as [string, Uint8Array],
       ),
     ]),
-    open,
+    csproj,
+    firstFile(project, csproj),
     !gist,
-    sample ? entry : null,
   );
   // The SDL window starts at the App.Config size, so the canvas size is passed in (Gfx.Size returns it)
   window.dispatchEvent(new Event("resize"));
   canvas.focus();
   persist(m.FS, keys);
-  watch(m, mtimes(m.FS));
+  formatSaves(m);
   if (gist) showHint();
   say("ready");
 }

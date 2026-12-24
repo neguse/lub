@@ -1,51 +1,26 @@
-// Entry of lub's samples/07_compute.
-// Run: lub samples/07_compute/Compute07.csproj (transpile + watch + hot reload)
-//
-// Compute writes 3 vertices (vec4 = position.xy + color.rg) into a storage
-// buffer. The render pass then rebinds the same buffer as a VERTEX buffer
-// and draws a triangle whose vertex positions/colors came from the GPU.
-
-using System;
+// A compute shader writes the corners of a triangle into a buffer, and the pass after it draws them.
+// The game itself never has the corners.
+// Run: lub samples/07_compute/Compute07.csproj
 using Lub;
+using Lubx;
 
-public static class Compute07
+class Compute07 : IGame
 {
-    // 3 vertices * 4 floats (vec2 pos + vec2 col) = 12 floats.
-    const int vertFloats = 12;
+    // Three vertices of 4 floats: a position (x, y) and two parts of a color
+    const int VertexBytes = 3 * 4 * 4;
 
-    public static void OnInit()
+    public void Init() { }
+
+    public void Frame(float dt)
     {
-    }
+        if (Assets.ComputeShader("gen", "data/07_gen_verts.cs.slang") is not { } generate) return;
+        if (Assets.Shader("render", "data/07_render.vs.slang", "data/07_render.fs.slang") is not { } draw) return;
+        var vertices = Gfx.UseBufferEmpty("compute_verts", VertexBytes);
 
-    public static void OnFrame(float dt)
-    {
-        Io.LoadText("data/07_gen_verts.cs.slang",
-            out var cs, out var csv, out _, out _);
-        Io.LoadText("data/07_render.vs.slang",
-            out var vs, out var vsv, out _, out _);
-        Io.LoadText("data/07_render.fs.slang",
-            out var fs, out var fsv, out _, out _);
-        if (cs == null || vs == null || fs == null) return;
+        Gfx.Dispatch(generate, 1, 1, 1, [new Binding("out_verts", vertices)]);
 
-        var vbuf = Gfx.UseBufferEmpty("compute_verts", Gfx.BufferType.Storage, vertFloats, 1);
-        var shC = Gfx.UseShaderCompute("gen", cs, csv);
-        var shR = Gfx.UseShader("render", vs, fs, vsv * 31 + fsv);
-        if (vbuf == null || shC == null || shR == null) return;
-
-        var bindings = new Bindings();
-        bindings.Set("out_verts", vbuf);
-        Gfx.Dispatch(1, 1, 1, bindings,
-            new DispatchOpts { Shader = shC });
-
-        Gfx.BeginPass(new PassOpts
-        {
-            Target = Gfx.MainTex,
-            ClearColor = new float[] { 0.05f, 0.05f, 0.1f, 1.0f },
-        });
-        bindings.Clear();
-        bindings.Set("verts", vbuf);
-        Gfx.Draw(3, bindings,
-            new DrawOpts { Shader = shR, Depth = false, Cull = Gfx.Cull.None });
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.05f, 0.05f, 0.1f) });
+        Gfx.Draw(draw, 3, [new Binding("verts", vertices)], new DrawOptions { Depth = false, Cull = GfxCull.None });
         Gfx.EndPass();
     }
 }

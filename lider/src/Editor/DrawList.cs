@@ -1,154 +1,103 @@
-// List of commands that drew a view (rect, text, clip). Read by lider on the side that draws into the window texture.
-// Fonts are measured with the dimensions of lider's single monospace font: width is the sum per character, full-width characters take 2 columns, and tab takes Style.TabSize columns.
-using System;
-using System.Collections.Generic;
+// What a view draws: rects, texts and clips in the order in which they are painted, in px of the view. lider paints them into the texture of the window.
+using Lub;
 
 namespace LiderEditor;
 
-public static class DrawList
+enum DrawKind { Rect, Text, Clip }
+
+enum Align { Left, Center, Right }
+
+// Color has RGBA packed into 32 bits (R in the top 8 bits).
+// Line is the line of the text that is drawn: 0 for what belongs to no line, such as the gutter, and DrawList.InFront for what covers the text
+record struct DrawCommand(DrawKind Kind, float X, float Y, float W, float H, int Color, string Text, int Line);
+
+record struct Area(float X, float Y, float W, float H);
+
+// How large text is. lider has a single monospace font, in which a character is one or two columns wide
+class Metrics
 {
-    public const int KindRect = 1;
-    public const int KindText = 2;
-    public const int KindClip = 3;
-
     // Column width and line height (px)
-    public static float CellW = 8;
-    public static float LineH = 16;
+    public float CellW = 8;
+    public float LineH = 16;
+    // Whether line numbers are drawn, and the least width of their column (lider draws the load there instead)
+    public bool LineNumbers = true;
+    public float MinNumberWidth = 0;
 
-    public static int Count;
-    public static readonly List<int> Kind = new List<int>();
-    public static readonly List<float> X = new List<float>();
-    public static readonly List<float> Y = new List<float>();
-    public static readonly List<float> W = new List<float>();
-    public static readonly List<float> H = new List<float>();
-    public static readonly List<int> Color = new List<int>();
-    public static readonly List<string> Text = new List<string>();
-    public static readonly List<int> Font = new List<int>();
-    public static readonly List<int> Line = new List<int>();
+    public float Width(string text) => Str.Columns(text, Style.TabSize) * CellW;
+}
 
-    // Line number attached to commands (the line while drawing a text line, otherwise 0). -1 during Overlay
-    public static int Tag;
-    public static bool Overlay;
+class DrawList
+{
+    // Line of the commands that cover the text: the bars and the candidates of the conversion
+    public const int InFront = -1;
 
-    // Stack of clip rectangles (a sequence of x, y, w, h)
-    static readonly List<float> clips = new List<float>();
+    public required Metrics Metrics;
+    public List<DrawCommand> Commands = [];
+    // Top left of each cursor. They are no commands, because lider draws them outside of the texture and lets them slide
+    public List<Vec2> Carets = [];
+    // The line of the commands that come next
+    public int Line = 0;
+    // The area to which it is clipped now, behind those to which PopClip goes back
+    List<Area> clips = [];
 
-    public static void Clear(float w, float h)
+    // For a view of w x h px
+    public static DrawList Of(Metrics metrics, float w, float h)
     {
-        Count = 0;
-        Tag = 0;
-        Overlay = false;
-        clips.Clear();
-        clips.Add(0);
-        clips.Add(0);
-        clips.Add(w);
-        clips.Add(h);
+        var list = new DrawList { Metrics = metrics };
+        list.Clip(new Area(0, 0, w, h));
+        return list;
     }
 
-    public static float FontHeight()
+    // Clips to the part of the area that is inside of the current one
+    public void PushClip(float x, float y, float w, float h)
     {
-        return LineH;
+        var outer = clips[clips.Count - 1];
+        var left = Math.Max(x, outer.X);
+        var top = Math.Max(y, outer.Y);
+        Clip(new Area(left, top, Math.Min(x + w, outer.X + outer.W) - left, Math.Min(y + h, outer.Y + outer.H) - top));
     }
 
-    public static float Width(string text)
+    // Goes back to the area before the last PushClip
+    public void PopClip()
     {
-        return Str.Cells(text, Style.TabSize) * CellW;
+        clips.RemoveAt(clips.Count - 1);
+        var outer = clips[clips.Count - 1];
+        clips.RemoveAt(clips.Count - 1);
+        Clip(outer);
     }
 
-    static void Push(int kind, float x, float y, float w, float h, int color, string text, int font)
+    void Clip(Area area)
     {
-        var i = Count;
-        Count++;
-        if (i == Kind.Count)
-        {
-            Kind.Add(kind);
-            X.Add(x);
-            Y.Add(y);
-            W.Add(w);
-            H.Add(h);
-            Color.Add(color);
-            Text.Add(text);
-            Font.Add(font);
-            Line.Add(0);
-        }
-        else
-        {
-            Kind[i] = kind;
-            X[i] = x;
-            Y[i] = y;
-            W[i] = w;
-            H[i] = h;
-            Color[i] = color;
-            Text[i] = text;
-            Font[i] = font;
-        }
-        Line[i] = Overlay ? -1 : Tag;
+        clips.Add(area);
+        Commands.Add(new DrawCommand(DrawKind.Clip, area.X, area.Y, area.W, area.H, 0, "", Line));
     }
 
-    public static void SetClip(float x, float y, float w, float h)
+    public void Rect(float x, float y, float w, float h, int color)
     {
-        Push(KindClip, x, y, w, h, 0, "", 0);
+        Commands.Add(new DrawCommand(DrawKind.Rect, x, y, w, h, color, "", Line));
     }
 
-    // Clips to the part overlapping the current rectangle
-    public static void PushClip(float x, float y, float w, float h)
+    // Places text and returns the x of its right edge. Tabs become spaces, so that lider only has to put characters on columns
+    public float Text(string text, float x, float y, int color)
     {
-        var n = clips.Count;
-        var x2 = clips[n - 4];
-        var y2 = clips[n - 3];
-        var r = x + w;
-        var b = y + h;
-        var r2 = x2 + clips[n - 2];
-        var b2 = y2 + clips[n - 1];
-        x = Math.Max(x, x2);
-        y = Math.Max(y, y2);
-        b = Math.Min(b, b2);
-        r = Math.Min(r, r2);
-        clips.Add(x);
-        clips.Add(y);
-        clips.Add(r - x);
-        clips.Add(b - y);
-        SetClip(x, y, r - x, b - y);
-    }
-
-    public static void PopClip()
-    {
-        var n = clips.Count;
-        if (n <= 4)
-            return;
-        for (var i = 0; i < 4; i++)
-            clips.RemoveAt(clips.Count - 1);
-        n = clips.Count;
-        SetClip(clips[n - 4], clips[n - 3], clips[n - 2], clips[n - 1]);
-    }
-
-    public static void Rect(float x, float y, float w, float h, int color)
-    {
-        Push(KindRect, x, y, w, h, color, "", 0);
-    }
-
-    // Places text and returns the x of the right edge. Tabs are passed as spaces for their column count (lider only places characters on columns)
-    public static float DrawText(int font, string text, float x, float y, int color)
-    {
-        var w = Width(text);
-        Push(KindText, x, y, w, LineH, color, Str.ExpandTabs(text, Style.TabSize), font);
+        var w = Metrics.Width(text);
+        Commands.Add(new DrawCommand(DrawKind.Text, x, y, w, Metrics.LineH, color, text.Replace("\t", Style.TabText), Line));
         return x + w;
     }
 
-    // Places it aligned within w x h (align: 0 = left, 1 = center, 2 = right)
-    public static float DrawAligned(int font, int color, string text, int align, float x, float y, float w, float h)
+    // Places text within an area, in the middle of its height
+    public float TextIn(Area area, string text, int color, Align align)
     {
-        var tw = Width(text);
-        if (align == 1)
-            x = x + (w - tw) / 2;
-        else if (align == 2)
-            x = x + (w - tw);
-        y = Round(y + (h - LineH) / 2);
-        return DrawText(font, text, x, y, color);
+        var free = area.W - Metrics.Width(text);
+        var x = align switch
+        {
+            Align.Left => area.X,
+            Align.Center => area.X + free / 2,
+            Align.Right => area.X + free,
+        };
+        return Text(text, x, Round(area.Y + (area.H - Metrics.LineH) / 2), color);
     }
 
-    public static float Round(float n)
-    {
-        return n >= 0 ? (float)Math.Floor(n + 0.5f) : (float)Math.Ceiling(n - 0.5f);
-    }
+    // To the nearest px, and away from 0 in the middle
+    public static float Round(float n) => n >= 0 ? Math.Floor(n + 0.5f) : Math.Ceiling(n - 0.5f);
 }

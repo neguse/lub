@@ -1,69 +1,71 @@
 // Checks that reasserting a Lubx.Atlas keeps the version, and that it is recreated after a sweep.
-using System;
-using System.Collections.Generic;
 using Lub;
 using Lubx;
 
-public static class TestAtlas
+class TestAtlas : IGame
 {
     const int sweepFrames = 2;
 
-    static int frame;
-    static Atlas? dynamicAtlas;
-    static Atlas? fixedAtlas;
-    static int firstVersion;
+    int frame = 0;
+    Atlas atlas = new Atlas { Key = "atlas" };
+    int firstVersion = 0;
 
-    static List<int> Pixels()
+    static List<byte> Pixels()
     {
-        var px = new List<int>();
+        List<byte> px = [];
         for (int i = 0; i < 2 * 2 * 4; i++)
             px.Add(255);
         return px;
     }
 
-    public static void OnInit()
+    public void Init()
     {
-        App.Config(new ConfigOpts
+        App.Config(new ConfigOptions
         {
             Width = 320,
             Height = 180,
             ResourceSweepAfterFrames = sweepFrames,
         });
-        dynamicAtlas = Atlas.FromPixels("atlas_dynamic", 2, 2, Pixels());
-        fixedAtlas = Atlas.FromPixels("atlas_fixed", 2, 2, Pixels(), 7);
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
+        if (Check.Over()) return;
         frame++;
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { 0, 0, 0, 1 } });
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();
-        var d = dynamicAtlas!;
-        var f = fixedAtlas!;
 
         if (frame == 1)
         {
-            Check.That(d.Ensure() && f.Ensure(), "first ensure must upload");
-            firstVersion = d.Texture!.Version;
+            Check.That(!atlas.Ready() && atlas.Texture == null, "an atlas without an image is not ready");
+            atlas.SetPixels(2, 2, Pixels());
+            Check.That(atlas.Changed(), "the image is not on the GPU yet");
+            firstVersion = Declared();
+            Check.That(!atlas.Changed() && atlas.Ready(), "the image is on the GPU");
         }
         else if (frame == 2)
         {
-            Check.That(d.Ensure(), "reassertion must succeed");
-            Check.That(d.Texture!.Version == firstVersion, "reassertion must keep the version");
-            Check.That(f.Ensure(), "constant version must succeed");
+            Check.That(Declared() == firstVersion, "reassertion must keep the version");
         }
         else if (frame == 3 + sweepFrames + 1)
         {
-            Check.That(Gfx.LookupTexture("atlas_dynamic") == null, "unused atlas must be swept");
-            Check.That(d.Ensure(), "swept atlas must be recreated");
-            Check.That(Gfx.LookupTexture("atlas_dynamic") != null, "recreated atlas must be live");
-            d.UpdatePixels(Pixels());
-            int before = d.Texture!.Version;
-            d.Ensure();
-            Check.That(d.Texture!.Version != before, "update_pixels must issue a new version");
+            // KeepBuffer would be an error if the texture was still there
+            Check.That(Gfx.KeepBuffer("atlas", 0) == null, "unused atlas must be swept");
+            Check.That(Declared() == firstVersion, "swept atlas must be recreated");
+            Check.That(Gfx.KeepTexture("atlas", firstVersion) != null, "swept atlas must be declared");
+        }
+        else if (frame == 3 + sweepFrames + 2)
+        {
+            atlas.SetPixels(2, 2, Pixels());
+            Check.That(Declared() != firstVersion, "new pixels must have a new version");
             Check.Pass();
         }
     }
 
-    public static ErrorAction OnError(string message) { return Check.OnError(message); }
+    // The version of the texture that the atlas declares
+    int Declared()
+    {
+        atlas.Ensure();
+        return atlas.Texture is { } texture ? texture.Version : throw new Exception("no texture");
+    }
 }

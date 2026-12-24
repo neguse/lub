@@ -1,7 +1,7 @@
 namespace LubTest.Tests;
 
 /// <summary>The release kit (the output of scripts/package-release.sh), given with --kit: the path of writing and running the template game in a place where only the kit is extracted.
-/// The tcs and cs-lib of the repo are not used.
+/// Nothing of the repo is used.
 /// The tests run only when chosen (--label kit), because they need the kit; the .NET execution needs the .NET SDK, and the two that render need a display or the CPU rasterizer of the OS.</summary>
 public static class Kit
 {
@@ -12,7 +12,7 @@ public static class Kit
         // What the kit carries besides the programs
         yield return Make("contents", (run, kit) =>
         {
-            foreach (var file in new[] { "manual/tcs-support-matrix.md", "bin/wasm/xr.mjs", "COMMIT", "lider/data/mozc.dict" })
+            foreach (var file in new[] { "manual/tinycs.md", "bin/wasm/xr.mjs", "COMMIT", "lider/data/mozc.dict" })
                 NotEmpty(run, Path.Combine(kit, file));
             return Task.CompletedTask;
         });
@@ -31,18 +31,7 @@ public static class Kit
             var game = Template(run, kit);
             await run.Must(Program(site, kit, "bin/lub"), ["check", "Game.csproj"], WithoutDotnet(), game);
         });
-        // With no dotnet in PATH, the lub-gen of the kit reads the stub and makes the glue code of the template (as with tcs c, the inputs are the game and then the cs-lib implementation)
-        yield return Make("lub-gen", async (run, kit) =>
-        {
-            var game = Template(run, kit);
-            var sources = new List<string> { Path.Combine(game, "Game.cs") };
-            foreach (var dir in new[] { "lub", "lubx" })
-                sources.AddRange(Directory.GetFiles(Path.Combine(kit, "cs-lib", dir), "*.cs").Order(StringComparer.Ordinal));
-            await run.Must(Program(site, kit, "bin/tcs/lub-gen"),
-                ["tcs", "--stub", Path.Combine(kit, "cs-lib", "lub_stub.cs"), .. sources.SelectMany(s => new[] { "--source", s }), "-o", "binding.c"], WithoutDotnet(), game);
-            NotEmpty(run, Path.Combine(game, "binding.c"));
-        });
-        // .NET execution: dotnet run builds the template with the .NET assemblies of the kit and runs it on the liblub of the kit; it ends after capturing a picture.
+        // .NET execution: dotnet run builds the template with the sources of the kit and runs it on the liblub of the kit; it ends after capturing a picture.
         // The template was copied out of the kit, so LubRoot points at the kit. The variable Platform that Windows sets would change the output directory of the build
         yield return Make("dotnet", async (run, kit) =>
         {
@@ -52,16 +41,22 @@ public static class Kit
             run.Check(output.ExitCode == 0, $"dotnet run exited with {output.ExitCode}");
             NotEmpty(run, Path.Combine(game, "dotnet.png"));
         });
-        // lub edit opens the template in lider, which converts it with the tcs inside lub and runs it; the converted module is written to .lub/Game.tcsb.
+        // lub edit opens the template in lider, and the game runs there: it writes a line.
         // lider's data directory (the mount liderdata) goes into a state directory of the test's own, not the user's
         yield return Make("lider", async (run, kit) =>
         {
             var game = Template(run, kit);
+            const string Line = "the game of the kit runs";
+            var source = Path.Combine(game, "Game.cs");
+            var text = File.ReadAllText(source);
+            const string Init = "public void Init()\n    {\n";
+            run.Check(text.Contains(Init, StringComparison.Ordinal), "templates/game/Game.cs has no Init to write a line in");
+            File.WriteAllText(source, text.Replace(Init, Init + $"        Console.WriteLine(\"{Line}\");\n", StringComparison.Ordinal));
             var output = await run.Headless(Program(site, kit, "bin/lub"),
                 ["edit", "Game.csproj", "--capture", "lider.png", "--capture-frame", "120", "--state-dir", Path.Combine(run.Temp, "state")], cwd: game);
             run.Check(output.ExitCode == 0, $"lub edit exited with {output.ExitCode}");
             NotEmpty(run, Path.Combine(game, "lider.png"));
-            NotEmpty(run, Path.Combine(game, ".lub", "Game.tcsb"));
+            run.Check(output.Text.Contains(Line, StringComparison.Ordinal), "the game wrote no line");
         });
     }
 

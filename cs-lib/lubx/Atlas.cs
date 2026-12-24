@@ -1,119 +1,78 @@
-// Atlas of the implementation library lubx.
-using System.Collections.Generic;
-using Lub;
-
 namespace Lubx;
 
-/// <summary>
-/// Texture atlas for SpriteBatch.
-/// Created from a PNG (fromPng) or raw pixels (fromPixels), and usable for drawing from the frame in which ensure() returns true (on the web, false until loading completes).
-/// </summary>
-public class Atlas
+using Lub;
+using TinySystem;
+
+/// `SpriteBatch` で描く画像。1 枚の中に、いくつもの sprite や文字を並べておける。
+///
+/// ```
+/// Atlas sheet = new Atlas { Key = "sheet", Path = "data/sheet.png" };
+/// ```
+///
+/// 画像は PNG の file を読むか、`SetPixels` で渡す。
+/// 画像が来るまでは何も描かない。file を書き換えると、次の frame から新しい画像になる。
+class Atlas
 {
+    /// texture の key。
+    public required string Key;
+    /// PNG の file。`SetPixels` で渡すなら null。
+    public string? Path = null;
+    /// 初めは、なめらかに拡大し、端の外は端の色。
+    public TextureOptions Options = new TextureOptions { Filter = GfxFilter.Linear, Wrap = GfxWrap.Clamp };
+
+    /// 宣言した texture。`Ensure` が決め、画像が来るまでは null。
     public TextureRef? Texture = null;
+    /// 画像の大きさ (px)。`Ensure` が決め、画像が来るまでは 0。
     public int W = 0;
     public int H = 0;
-    public string Key;
 
-    private string? path = null;
-    private List<int>? pixels = null;
-    private Gfx.PixelFormat format = Gfx.PixelFormat.Rgba8;
-    private int? version = null;
-    private bool dirty = true;
-    private TextureOpts? opts = null;
+    List<byte>? pixels = null;
+    int version = 0;
 
-    public Atlas(string key)
+    // Counts what was given to all atlases, so two atlases with the same key never share a number
+    static int given = 0;
+
+    /// 画像を、画素の並び (Rgba8、上の行から) で渡す。
+    /// `Path` の file は読まなくなる。
+    public void SetPixels(int w, int h, List<byte> pixels)
     {
-        this.Key = key;
-    }
-
-    public static Atlas FromPng(string key, string path, TextureOpts? opts = null)
-    {
-        var a = new Atlas(key);
-        a.path = path;
-        a.opts = opts;
-        return a;
-    }
-
-    /// <summary>
-    /// Pass version only when there is an identity value derivable from the content (a constant for immutable content).
-    /// If omitted, Atlas manages "declaring changes + re-asserting ref.version" internally.
-    /// </summary>
-    public static Atlas FromPixels(string key, int w, int h, List<int> pixels,
-        int? version = null, TextureOpts? opts = null)
-    {
-        var a = new Atlas(key);
-        a.W = w;
-        a.H = h;
-        a.pixels = pixels;
-        a.version = version;
-        a.format = Gfx.PixelFormat.Rgba8;
-        a.opts = opts;
-        return a;
-    }
-
-    /// <summary> Whether ensure() has not been called yet since UpdatePixels (the next ensure() uploads).
-    /// </summary>
-    public bool Changed => pixels != null && dirty;
-
-    /// <summary> For dynamic atlases: replaces the pixel array and declares a change.
-    /// Re-uploaded at the next ensure() (used by glyph additions in Lubx.Text).
-    /// </summary>
-    public void UpdatePixels(List<int> pixels)
-    {
+        given++;
+        W = w;
+        H = h;
         this.pixels = pixels;
-        this.dirty = true;
+        version = given;
     }
 
-    private TextureOpts TextureOpts()
+    /// 渡した画素を、まだ GPU に送っていないか。
+    public bool Changed() => pixels != null && !(Texture is { } texture && texture.Version == version);
+
+    /// 画像が来たか。
+    public bool Ready()
     {
-        if (opts != null)
-        {
-            return opts;
-        }
-        return new TextureOpts { Filter = Gfx.Filter.Linear, Wrap = Gfx.Wrap.Clamp };
+        Ensure();
+        return Texture != null;
     }
 
-    public bool Ensure()
+    /// texture を宣言する。
+    /// `SpriteBatch` は描く前に呼ぶ。
+    /// 描かない frame が続くときに呼んでおくと、次に描く frame で GPU に送り直さない。
+    public void Ensure()
     {
-        if (pixels != null)
+        if (pixels is { } made)
         {
-            // Identity value provided by the caller, or the previous effective version if nothing changed
-            int? claim = version;
-            if (claim == null && !dirty && Texture != null)
-                claim = Texture.Version;
-            // The binding converts every element of pixels before looking at version, so do not pass pixels while the runtime holds the same version
-            var live = claim != null ? Gfx.LookupTexture(Key) : null;
-            if (live != null && live.Version == claim)
-            {
-                Texture = Gfx.UseTexture(Key, W, H, format, null, claim,
-                    TextureOpts());
-            }
-            else
-            {
-                // An omitted version declares a change: the runtime issues one and always uploads
-                Texture = Gfx.UseTexture(Key, W, H, format, pixels, version,
-                    TextureOpts());
-                dirty = false;
-            }
-            return true;
+            Texture = Gfx.UseTexture(Key, W, H, GfxPixelFormat.Rgba8, made, version, Options);
+            return;
         }
-
-        if (path == null || path == "")
+        if (Path is not { } path) return;
+        var image = Png.Load(path);
+        Assets.Tell(path, image.Error);
+        if (image.Pixels is not { } loaded)
         {
-            return Texture != null;
+            Texture = null;
+            return;
         }
-
-        Png.Load(path, out var bytes, out var pw, out var ph, out var pfmt,
-            out _, out var pv, out _, out _);
-        if (bytes == null)
-        {
-            return false;
-        }
-        W = pw;
-        H = ph;
-        Texture = Gfx.UseTextureBytes(Key, pw, ph, (Gfx.PixelFormat)pfmt, bytes,
-            pv, TextureOpts());
-        return true;
+        W = image.Width;
+        H = image.Height;
+        Texture = Gfx.UseTexture(Key, W, H, image.Format, loaded, image.Version, Options);
     }
 }

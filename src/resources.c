@@ -16,14 +16,13 @@ static uint32_t hash_str(const char *s) {
   return h;
 }
 
-void res_table_init(ResTable *t, int32_t *counter) {
+void res_table_init(ResTable *t, int32_t *counter, Versions *versions) {
   memset(t, 0, sizeof(*t));
   t->next_handle = counter;
+  t->versions = versions;
 }
 
-int64_t res_table_next_revision(ResTable *t) { return ++t->revision; }
-
-static void res_entry_release(ResEntry *e) {
+static void res_entry_release(ResTable *t, ResEntry *e) {
   switch (e->kind) {
   case RES_BUFFER:
     if (e->u.buf.h)
@@ -38,11 +37,14 @@ static void res_entry_release(ResEntry *e) {
       g_backend->destroy_shader(e->u.sh.h);
     if (e->u.sh.pick_h)
       g_backend->destroy_shader(e->u.sh.pick_h);
+    free(e->u.sh.text);
+    free(e->u.sh.error);
     free(e->u.sh.vs_src);
     break;
   default:
     break;
   }
+  version_drop(t->versions, &e->version);
   free(e->key);
   free(e);
 }
@@ -77,7 +79,7 @@ void res_table_shutdown(ResTable *t) {
     ResEntry *e = t->buckets[i];
     while (e) {
       ResEntry *n = e->next;
-      res_entry_release(e);
+      res_entry_release(t, e);
       e = n;
     }
     t->buckets[i] = NULL;
@@ -86,19 +88,6 @@ void res_table_shutdown(ResTable *t) {
   t->by_handle = NULL;
   t->handle_cap = 0;
   t->handle_count = 0;
-}
-
-ResEntry *res_table_get_n(ResTable *t, const char *key, size_t len) {
-  uint32_t h = 2166136261u;
-  for (size_t k = 0; k < len; ++k) {
-    h ^= (uint8_t)key[k];
-    h *= 16777619u;
-  }
-  for (ResEntry *e = t->buckets[h & (RES_BUCKETS - 1)]; e; e = e->next) {
-    if (strlen(e->key) == len && memcmp(e->key, key, len) == 0)
-      return e;
-  }
-  return NULL;
 }
 
 // Handle table (ResTable.by_handle).
@@ -222,7 +211,7 @@ ResEntry *res_table_get_or_create(ResTable *t, const char *key, ResKind kind) {
     return NULL;
   }
   e->kind = kind;
-  e->version = -1;
+  e->version.key = version_key(VERSION_RESOURCE, key);
   e->last_seen_frame = -1;
   if (!res_table_assign_handle(t, e)) {
     free(e->key);
@@ -260,7 +249,7 @@ void res_table_sweep(ResTable *t, int64_t current_frame,
         *prev = next;
         res_table_note_swept(t, e, current_frame - e->last_seen_frame);
         handle_remove(t, e);
-        res_entry_release(e);
+        res_entry_release(t, e);
       } else {
         prev = &e->next;
       }

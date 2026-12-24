@@ -38,12 +38,22 @@ EM_JS(bool, read_input, (int hand, float *values, unsigned char *buttons), {
   HEAPU8.set([input.primary, input.secondary, input.menu, input.stickClick], buttons);
   return true;
 })
+EM_JS(bool, read_hand_pose, (int hand, bool grip, float *position, float *orientation), {
+  var state = Module.lubXR, input = state && state.inputs && state.inputs[hand];
+  if (!state || !state.focused || !input || !input.active) return false;
+  var pose = grip ? input.gripPose : input.aimPose;
+  if (!pose) return false;
+  var at = pose.position, rotation = pose.orientation;
+  HEAPF32.set([at.x, at.y, at.z], position >> 2);
+  HEAPF32.set([rotation.x, rotation.y, rotation.z, rotation.w], orientation >> 2);
+  return true;
+})
 // clang-format on
 
 bool lubwebxr_view(int eye, float near_plane, float far_plane, LubXrView *out) {
   int size[2];
-  if (!read_view(eye, near_plane, far_plane, size, out->position,
-                 out->orientation, out->view_projection))
+  if (!read_view(eye, near_plane, far_plane, size, &out->position.x,
+                 &out->orientation.x, &out->view_projection.m00))
     return false;
   out->width = size[0];
   out->height = size[1];
@@ -56,14 +66,17 @@ bool lubwebxr_input(int hand, LubXrInput *out) {
   float values[4] = {0};
   unsigned char buttons[4] = {0};
   out->active = read_input(hand, values, buttons);
-  out->stick_x = values[0];
-  out->stick_y = values[1];
+  out->stick = (LubVec2){values[0], values[1]};
   out->trigger = values[2];
   out->grip = values[3];
   out->primary = buttons[0];
   out->secondary = buttons[1];
   out->menu = buttons[2];
   out->stick_click = buttons[3];
+  out->has_aim_pose = read_hand_pose(hand, false, &out->aim_pose.position.x,
+                                     &out->aim_pose.orientation.x);
+  out->has_grip_pose = read_hand_pose(hand, true, &out->grip_pose.position.x,
+                                      &out->grip_pose.orientation.x);
   return true;
 }
 

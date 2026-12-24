@@ -1,0 +1,713 @@
+==== the lines that ran, and the last value of each variable
+namespace Cave;
+record struct Cell(int X, int Y);
+class Hero
+{
+    public Cell At = new Cell(0, 0);
+    public string Name = "Ann";
+}
+static class Game
+{
+    static int score = 1;
+    static Hero hero = new Hero { };
+    static List<int> items = [0, 0];
+    static void Main()
+    {
+        if (score > 5)
+        {
+            score = 0;
+        }
+        var by = 2;
+        for (var i = 0; i < 2; i++) items[i] = score + i;
+        score += by;
+        hero.At = hero.At with { X = score };
+        hero.At = new Cell(hero.At.X, 4);
+        hero.Name = $"{hero.Name}!";
+        List<string> names = [hero.Name, "Bob"];
+        foreach (var name in names) Say(name);
+    }
+    static void Say(string text) => Console.WriteLine(text);
+}
+----
+> main
+Ann!
+Bob
+done
+> lines
+
+> values
+> watch lines
+> main
+Ann!!
+Bob
+done
+> lines
+13 15 19 20 21 22 23 24 25 26 28
+> values
+19:9 by = 2
+20:18 i = 0
+20:32 i = 2
+20:37 [] = 4
+21:9 Cave.Game.score = 5
+22:9 At = Cell { X = 5, Y = 4 }
+23:9 At = Cell { X = 5, Y = 4 }
+24:9 Name = "Ann!!"
+25:9 names = [2]
+26:9 name = "Bob"
+> lines
+
+> values
+> main
+Ann!!!
+Bob
+done
+> values
+19:9 by = 2
+20:18 i = 0
+20:32 i = 2
+20:37 [] = 6
+21:9 Cave.Game.score = 7
+22:9 At = Cell { X = 7, Y = 4 }
+23:9 At = Cell { X = 7, Y = 4 }
+24:9 Name = "Ann!!!"
+25:9 names = [2]
+26:9 name = "Bob"
+> watch
+> main
+Ann!!!!
+Bob
+done
+> lines
+13 15 17 19 20 21 22 23 24 25 26 28
+> values
+> unwatch
+> main
+Ann!!!!!
+Bob
+done
+> lines
+
+==== what the lines cost
+using Host;
+namespace Cave;
+class Hero
+{
+    public List<int> Items = [];
+}
+static class Game
+{
+    static List<Hero> all = [];
+    static string title = "one";
+    static void Main()
+    {
+        Debugger.Tick(5);
+        var hero = new Hero { };
+        for (var i = 0; i < 3; i++)
+            Debugger.Tick(10 + i);
+        Give(hero);
+        all.Add(hero);
+        var text = $"{all.Count}";
+        var parts = "one two".SplitBy(" ");
+        Console.WriteLine(text);
+    }
+    static void Give(Hero hero)
+    {
+        hero.Items.Add(4);
+        Debugger.Tick(100);
+    }
+}
+----
+> watch costs
+> main
+1
+done
+> costs
+5: 0 microseconds, 1 things
+13: 5 microseconds, 0 things
+14: 0 microseconds, 1 things
+16: 33 microseconds, 0 things
+18: 0 microseconds, 1 things
+19: 0 microseconds, 1 things
+20: 0 microseconds, 4 things
+25: 0 microseconds, 1 things
+26: 100 microseconds, 0 things
+> costs
+> set Cave.Game.title "two"
+> costs
+> main
+2
+done
+> costs
+5: 0 microseconds, 1 things
+13: 5 microseconds, 0 things
+14: 0 microseconds, 1 things
+16: 33 microseconds, 0 things
+19: 0 microseconds, 1 things
+20: 0 microseconds, 4 things
+25: 0 microseconds, 1 things
+26: 100 microseconds, 0 things
+> watch
+> main
+3
+done
+> costs
+==== a list becomes longer where it stands, in one statement after the other
+namespace Cave;
+static class Game
+{
+    static void Main()
+    {
+        List<int> items = [];
+        items.Add(1);
+        for (var i = 0; i < 40; i++)
+            items.Add(i);
+        Console.WriteLine($"{items.Count}");
+    }
+}
+----
+> watch costs
+> main
+41
+done
+> costs
+6: 0 microseconds, 1 things
+7: 0 microseconds, 1 things
+9: 0 microseconds, 4 things
+10: 0 microseconds, 1 things
+==== what stays after a call, by who holds it
+namespace Cave;
+class Hero
+{
+    public List<int> Items = [];
+    public Hero? Friend = null;
+}
+static class Game
+{
+    static List<Hero> all = [];
+    static Dictionary<string, Hero> byName = [];
+    static string last = "";
+    static void Main()
+    {
+        var gone = new Hero { };
+        gone.Items.Add(1);
+        var hero = new Hero { };
+        all.Add(hero);
+        last = $"hero {all.Count}";
+        byName[last] = new Hero { Friend = hero };
+        all[0].Items.Add(3);
+    }
+}
+----
+> watch kept
+> main
+done
+> kept
+4: 1 things in Cave.Game.all
+4: 1 things in Cave.Game.byName
+16: 1 things in Cave.Game.all
+17: 1 things in Cave.Game.all
+18: 1 things in Cave.Game.last
+19: 4 things in Cave.Game.byName
+20: 1 things in Cave.Game.all
+> main
+done
+> kept
+4: 1 things in Cave.Game.all
+4: 1 things in Cave.Game.byName
+16: 1 things in Cave.Game.all
+18: 1 things in Cave.Game.last
+19: 1 things in Cave.Game.byName
+> kept
+> watch
+> main
+done
+> kept
+==== of one object alone
+namespace Cave;
+class Hero
+{
+    public int Hp = 3;
+    public void Hurt(int by)
+    {
+        var left = Hp - by;
+        Hp = left;
+        if (left < 0)
+            Die();
+    }
+    void Die()
+    {
+        Hp = 0;
+    }
+}
+static class Game
+{
+    static Hero ann = new Hero { };
+    static Hero bob = new Hero { Hp = 1 };
+    static void Main()
+    {
+        ann.Hurt(1);
+        bob.Hurt(2);
+    }
+}
+----
+> watch lines
+> main
+done
+> lines
+5 7 8 9 10 12 14 21 23 24
+> values
+7:9 left = -1
+8:9 Hp = -1
+14:9 Hp = 0
+> only Cave.Game.ann
+> main
+done
+> lines
+5 7 8 9 21 23 24
+> values
+7:9 left = 1
+8:9 Hp = 1
+> only Cave.Game.bob
+> main
+done
+> lines
+5 7 8 9 10 12 14 21 23 24
+> values
+7:9 left = -2
+8:9 Hp = -2
+14:9 Hp = 0
+> only
+> main
+done
+> lines
+5 7 8 9 10 12 14 21 23 24
+==== the functions that are under way, with whose method it is
+using Host;
+namespace Cave;
+class Hero
+{
+    public string Name = "Ann";
+    public int Show(int one)
+    {
+        Debugger.Stack();
+        return one;
+    }
+}
+static class Game
+{
+    static Hero ann = new Hero { };
+    static void Main()
+    {
+        _ = ann.Show(1);
+        var got = Debugger.Call(one => ann.Show(one), 2);
+    }
+}
+----
+> main
+0 Cave.Hero.Show 8:9
+1 Cave.Game.Main 17:9
+0 Cave.Hero.Show 8:9
+1 Cave.Game.Main#0 18:40
+2 Cave.Game.Main 18:9
+done
+> watch
+> main
+0 Cave.Hero.Show 8:9 of 1
+1 Cave.Game.Main 17:9
+0 Cave.Hero.Show 8:9 of 1
+1 Cave.Game.Main#0 18:40
+2 Cave.Game.Main 18:9
+done
+> look Cave.Game.ann
+Cave.Game.ann = Hero { Name = "Ann" } (Cave.Hero) id 1
+==== a reload with the same types keeps the watching and the breakpoints
+namespace Cave;
+static class Game
+{
+    static int score = 0;
+    static void Main()
+    {
+        Next();
+        score += 1;
+    }
+    static void Next()
+    {
+        score += 2;
+    }
+}
+----
+namespace Cave;
+static class Game
+{
+    static int score = 0;
+    static void Main()
+    {
+        // Another line.
+        Next();
+        score += 1;
+    }
+    static void Next()
+    {
+        score += 20;
+        score += 200;
+    }
+}
+----
+> watch lines
+> break 12
+line 12
+> main
+paused at 0 Cave.Game.Next 12:9
+1 Cave.Game.Main 7:9
+> go
+done
+> edit
+> main
+paused at 0 Cave.Game.Next 13:9
+1 Cave.Game.Main 8:9
+> go
+done
+> lines
+5 8 9 11 13 14
+> values
+9:9 Cave.Game.score = 224
+13:9 Cave.Game.score = 23
+14:9 Cave.Game.score = 223
+==== a breakpoint stays in its line when an edit moves a function that stays as it is
+namespace Cave;
+static class Game
+{
+    static int score = 0;
+    static void Main()
+    {
+        score = 0;
+        Next();
+    }
+    static void Next()
+    {
+        score += 1;
+        score += 2;
+        score += 3;
+    }
+}
+----
+namespace Cave;
+static class Game
+{
+    static int score = 0;
+    // Another line.
+    static void Main()
+    {
+        score = 0;
+        Next();
+    }
+    static void Next()
+    {
+        score += 1;
+        score += 2;
+        score += 3;
+    }
+}
+----
+> watch
+> break 13
+line 13
+> main
+paused at 0 Cave.Game.Next 13:9
+1 Cave.Game.Main 8:9
+> look Cave.Game.score
+Cave.Game.score = 1 (int)
+> go
+done
+> edit
+> main
+paused at 0 Cave.Game.Next 13:9
+1 Cave.Game.Main 9:9
+> look Cave.Game.score
+Cave.Game.score = 0 (int)
+> go
+done
+> unbreak 13
+line 13
+> main
+done
+==== a reload with another type keeps the watching, and the values that are there can be taken
+namespace Cave;
+record struct Cell(int X, int Y);
+class Hero
+{
+    public Cell At = new Cell(1, 2);
+    public string Name = "Ann";
+}
+static class Game
+{
+    static Hero hero = new Hero { };
+    static int count = 0;
+    static void Main()
+    {
+        var at = hero.At;
+        hero.At = at with { X = at.X + 1 };
+        var who = hero;
+        Count(1);
+    }
+    static void Count(int by)
+    {
+        var next = count + by;
+        count = next;
+    }
+}
+----
+namespace Cave;
+record struct Cell(int Y, int X, int Depth = 5);
+class Hero
+{
+    public string Name = "Ann";
+    public Cell At = new Cell(2, 1);
+    public int Hp = 3;
+}
+static class Game
+{
+    static Hero hero = new Hero { };
+    static List<int> more = [1, 2, 3];
+    static int count = 0;
+    static void Main()
+    {
+        var at = hero.At;
+        hero.At = at with { X = at.X + 1 };
+        var who = hero;
+        Count(1);
+    }
+    static void Count(int by)
+    {
+        var next = count + by;
+        count = next;
+    }
+}
+----
+> watch lines costs kept
+> only Cave.Game.hero
+> main
+done
+> edit
+> lines
+2 3 5 6 7 12 21 23 24
+> values
+5:26 Name = "Ann"
+6:22 At = Cell { Y = 2, X = 1, Depth = 5 }
+7:21 Hp = 3
+23:9 next = 1
+24:9 Cave.Game.count = 1
+> costs
+> kept
+> main
+done
+> lines
+14 16 17 18 19 21 23 24
+> values
+16:9 at = Cell { Y = 2, X = 2, Depth = 5 }
+17:9 At = Cell { Y = 2, X = 3, Depth = 5 }
+18:9 who = Hero { At = Cell { Y = 2, X = 3, Depth = 5 }, Name = "Ann", Hp = 3 }
+23:9 next = 2
+24:9 Cave.Game.count = 2
+> break 22
+line 23
+> main
+paused at 0 Cave.Game.Count 23:9
+1 Cave.Game.Main 19:9
+> inside 1:
+1:at = Cell { Y = 2, X = 3, Depth = 5 } (Cave.Cell)
+1:who = Hero { At = Cell { Y = 2, X = 4, Depth = 5 }, Name = "Ann", Hp = 3 } (Cave.Hero) id 1
+> go
+done
+==== a field is gone, and those behind it keep their names
+namespace Cave;
+class Hero
+{
+    public int Old = 1;
+    public int Hp = 2;
+    public string Name = "Ann";
+}
+static class Game
+{
+    static Hero hero = new Hero { };
+    static void Main()
+    {
+        hero.Hp = 5;
+        hero.Name = "Bob";
+    }
+}
+----
+namespace Cave;
+class Hero
+{
+    public int Hp = 2;
+    public string Name = "Ann";
+}
+static class Game
+{
+    static Hero hero = new Hero { };
+    static void Main()
+    {
+        hero.Hp = 6;
+        hero.Name = "Cid";
+    }
+}
+----
+> watch lines
+> main
+done
+> values
+13:9 Hp = 5
+14:9 Name = "Bob"
+> edit
+> main
+done
+> values
+12:9 Hp = 6
+13:9 Name = "Cid"
+==== an object that has no values yet, made in a file that nobody watches
+namespace Cave;
+class Hero
+{
+    public required string Name;
+    public required List<int> Items;
+    public int Hp = 3;
+    public Hero? Friend = null;
+}
+static class Game
+{
+    static void Main() => Console.WriteLine($"{Maker.Made("Ann").Name}");
+}
+//---- Other.cs
+namespace Cave;
+static class Maker
+{
+    public static Hero Made(string name)
+    {
+        var old = new Hero { Name = $"old {name}", Items = [1, 2] };
+        return new Hero { Name = name, Items = [], Friend = old };
+    }
+}
+----
+> watch
+> break 6
+line 6
+> main
+paused at 0 new(Cave.Hero) 6:21 of 1
+1 Cave.Maker.Made 6:9
+2 Cave.Game.Main 11:27
+> inside 0:this
+0:this.Name = - (string)
+0:this.Items = - (TinySystem.List<int>)
+0:this.Hp = 0 (int)
+0:this.Friend = null (Cave.Hero?)
+> unbreak 6
+line 6
+> go
+Ann
+done
+==== nothing can be changed under a call that has paused
+namespace Cave;
+static class Game
+{
+    static int score = 0;
+    static void Main()
+    {
+        score += 1;
+        score += 1;
+    }
+}
+----
+namespace Cave;
+static class Game
+{
+    static int score = 0;
+    static void Main() { score += 1; }
+}
+----
+> save
+> watch
+> break 8
+line 8
+> main
+paused at 0 Cave.Game.Main 8:9
+> load
+no: a state can not be loaded while the program runs
+> save
+no: a state can not be saved while the program runs
+> watch lines
+no
+> unwatch
+no
+> edit
+again: the program can not be changed while it runs
+> look Cave.Game.score
+Cave.Game.score = 1 (int)
+> go
+done
+> look Cave.Game.score
+Cave.Game.score = 2 (int)
+> load
+> look Cave.Game.score
+Cave.Game.score = 0 (int)
+==== two heaps run one program, and each is watched on its own
+namespace Cave;
+static class Game
+{
+    static int score = 0;
+    static void Main()
+    {
+        score += 1;
+    }
+}
+----
+namespace Cave;
+static class Game
+{
+    static int score = 0;
+    static void Main()
+    {
+        score += 10;
+        score += 100;
+    }
+}
+----
+> watch lines
+> main
+done
+> heap 2
+> main
+done
+> lines
+
+> values
+> break 7
+line 0
+> watch
+> break 7
+line 7
+> main
+paused at 0 Cave.Game.Main 7:9
+> heap 1
+> main
+done
+> values
+7:9 Cave.Game.score = 2
+> heap 2
+> look Cave.Game.score
+Cave.Game.score = 1 (int)
+> go
+done
+> look Cave.Game.score
+Cave.Game.score = 2 (int)
+> edit
+> main
+paused at 0 Cave.Game.Main 7:9
+> heap 1
+> look Cave.Game.score
+Cave.Game.score = 2 (int)
+> main
+done
+> values
+7:9 Cave.Game.score = 12
+8:9 Cave.Game.score = 112

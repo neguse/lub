@@ -1,0 +1,47 @@
+==== a program with a value that is known before it runs
+---- Game.cs
+static class Program
+{
+    const int Size = 3;
+    static int Twice(int x) => x * 2;
+    static void Main() => Console.WriteLine($"{Twice(Size)}");
+}
+==== a type that can not be
+---- Game.cs
+static class Program
+{
+    static Dictionary<List<int>, int> sizes = [];
+    const int Size = 3;
+    static int Twice(int x) => x * 2;
+    static void Main() => Console.WriteLine($"{Twice(Size)}");
+}
+==== it goes on being wrong, and all that stands behind it moves once more
+---- Game.cs
+static class Program
+{
+    static Dictionary<List<int>, int> sizes = [];
+
+    const int Size = 3;
+    static int Twice(int x) => x * 2;
+    static void Main() => Console.WriteLine($"{Twice(Size)}");
+}
+==== the type is right
+---- Game.cs
+static class Program
+{
+    static Dictionary<string, int> sizes = [];
+
+    const int Size = 3;
+    static int Twice(int x) => x * 2;
+    static void Main() => Console.WriteLine($"{Twice(Size)}");
+}
+==== the same wrong type once more, which is known to be wrong
+---- Game.cs
+static class Program
+{
+    static Dictionary<List<int>, int> sizes = [];
+
+    const int Size = 3;
+    static int Twice(int x) => x * 2;
+    static void Main() => Console.WriteLine($"{Twice(Size)}");
+}

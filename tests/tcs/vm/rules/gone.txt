@@ -1,0 +1,564 @@
+==== a case that is gone, in a static, a field and a T?
+record struct Idle();
+record struct Over(int Points);
+union Scene(Idle, Over);
+class Hero
+{
+    public Scene Now = new Idle();
+    public Scene? Next = null;
+}
+static class Game
+{
+    static Scene scene = new Idle();
+    static Scene? maybe = null;
+    static Hero hero = new Hero { };
+    static void Main()
+    {
+        scene = new Over(1);
+        maybe = new Over(2);
+        hero.Now = new Over(3);
+        hero.Next = new Over(4);
+    }
+}
+----
+record struct Idle();
+record struct Run(int Floor);
+union Scene(Idle, Run);
+class Hero
+{
+    public Scene Now = new Run(8);
+    public Scene? Next = null;
+}
+static class Game
+{
+    static Scene scene = new Idle();
+    static Scene? maybe = null;
+    static Hero hero = new Hero { };
+    static string Said(Scene scene) => scene switch { Idle => "idle", Run x => $"run {x.Floor}" };
+    static void Main() => Console.WriteLine($"{Said(scene)} {(maybe is { } x ? Said(x) : "null")} {Said(hero.Now)} {(hero.Next is { } y ? Said(y) : "null")}");
+}
+----
+Cave.Game.scene: Cave.Over is no Cave.Scene any more, so it has its initial value again
+Cave.Game.maybe and 1 more: Cave.Over is no Cave.Scene any more, so it is null now
+Cave.Game.hero.Now: Cave.Over is no Cave.Scene any more, so it has its initial value again
+----
+idle null run 8 null
+==== a list, a queue and a dictionary go as a whole
+record struct Idle();
+record struct Over(int Points);
+union Scene(Idle, Over);
+class Hero
+{
+    public List<Scene> Past = [];
+    public Queue<Scene> Coming = [];
+    public Dictionary<string, Scene> ByName = [];
+    public Dictionary<Scene, int> Counts = [];
+    public Queue<Scene> Fine = [];
+}
+static class Game
+{
+    static Hero hero = new Hero { };
+    static void Main()
+    {
+        hero.Past = [new Idle(), new Over(1)];
+        hero.Coming.Enqueue(new Over(2));
+        hero.ByName["a"] = new Idle();
+        hero.ByName["b"] = new Over(3);
+        hero.Counts[new Over(3)] = 1;
+        hero.Fine.Enqueue(new Idle());
+    }
+}
+----
+record struct Idle();
+record struct Run();
+union Scene(Idle, Run);
+class Hero
+{
+    public List<Scene> Past = [new Run()];
+    public Queue<Scene> Coming = [];
+    public Dictionary<string, Scene> ByName = [];
+    public Dictionary<Scene, int> Counts = [];
+    public Queue<Scene> Fine = [];
+}
+static class Game
+{
+    static Hero hero = new Hero { };
+    static void Main() => Console.WriteLine($"{hero.Past.Count} {hero.Coming.Count} {hero.ByName.Count} {hero.Counts.Count} {hero.Fine.Count}");
+}
+----
+Cave.Game.hero.Past and 3 more: Cave.Over is no Cave.Scene any more, so it has its initial value again
+----
+1 0 0 0 1
+==== a list of lists goes as a whole, and one that two hold goes for both
+record struct Idle();
+record struct Over();
+union Scene(Idle, Over);
+static class Game
+{
+    static List<List<Scene>> rows = [];
+    static List<Scene> one = [];
+    static List<Scene> same = [];
+    static List<List<Scene>> fine = [];
+    static void Main()
+    {
+        one = [new Over()];
+        same = one;
+        rows = [[new Idle()], one];
+        fine = [[new Idle()], []];
+    }
+}
+----
+record struct Idle();
+record struct Run();
+union Scene(Idle, Run);
+static class Game
+{
+    static List<List<Scene>> rows = [];
+    static List<Scene> one = [];
+    static List<Scene> same = [];
+    static List<List<Scene>> fine = [];
+    static void Main() => Console.WriteLine($"{rows.Count} {one.Count} {same.Count} {fine.Count}");
+}
+----
+Cave.Game.rows: Cave.Over is no Cave.Scene any more, so it has its initial value again
+Cave.Game.one: Cave.Over is no Cave.Scene any more, so it has its initial value again
+Cave.Game.same: Cave.Over is no Cave.Scene any more, so it has its initial value again
+----
+0 0 0 2
+==== a part that is a T? stops it, and any other does not
+record struct Idle();
+record struct Over();
+union Scene(Idle, Over);
+record struct Slot(int Number, Scene Scene);
+record struct Hand(string Name, Slot? Slot = null);
+static class Game
+{
+    static List<Slot> slots = [];
+    static List<Hand> hands = [];
+    static void Main()
+    {
+        slots = [new Slot(1, new Over())];
+        hands = [new Hand("a", new Slot(1, new Over()))];
+    }
+}
+----
+record struct Idle();
+record struct Run();
+union Scene(Idle, Run);
+record struct Slot(int Number, Scene Scene);
+record struct Hand(string Name, Slot? Slot = null);
+static class Game
+{
+    static List<Slot> slots = [];
+    static List<Hand> hands = [];
+    static void Main() => Console.WriteLine($"{slots.Count} {hands[0].Name} {(hands[0].Slot == null ? "null" : "slot")}");
+}
+----
+Cave.Game.slots: Cave.Over is no Cave.Scene any more, so it has its initial value again
+Cave.Game.hands[0].Slot: Cave.Over is no Cave.Scene any more, so it is null now
+----
+0 a null
+==== a required field has nothing to go back to
+record struct Idle();
+record struct Over();
+union Scene(Idle, Over);
+class Hero { public required Scene Now; }
+static class Game
+{
+    static List<Hero> all = [];
+    static void Main()
+    {
+        all.Add(new Hero { Now = new Over() });
+        Console.WriteLine($"{all.Count}");
+    }
+}
+----
+record struct Idle();
+record struct Run();
+union Scene(Idle, Run);
+class Hero { public required Scene Now; }
+static class Game
+{
+    static List<Hero> all = [];
+    static void Main() => Console.WriteLine("never");
+}
+----
+again: Cave.Game.all[0].Now: Cave.Over is no Cave.Scene any more
+----
+2
+==== what lies in a content that is gone is not looked at
+record struct Idle();
+record struct Over(Hero Who);
+union Scene(Idle, Over);
+class Hero { public int Hp = 1; }
+static class Game
+{
+    static Scene scene = new Idle();
+    static void Main() { scene = new Over(new Hero { }); }
+}
+----
+record struct Idle();
+record struct Run();
+union Scene(Idle, Run);
+class Hero { public required int Mp; }
+static class Game
+{
+    static Scene scene = new Idle();
+    static void Main() => Console.WriteLine($"{new Hero { Mp = 3 }.Mp}");
+}
+----
+Cave.Game.scene: Cave.Over is no Cave.Scene any more, so it has its initial value again
+----
+3
+==== a tree goes from its leaves to its root
+record struct Nothing();
+record struct Both(Tree Left, Tree Right);
+union Tree(int, Nothing, Both);
+static class Game
+{
+    static Tree tree = 0;
+    static Tree fine = 0;
+    static void Main()
+    {
+        tree = new Both(1, new Both(new Both(2, new Nothing()), 3));
+        fine = new Both(1, new Both(2, 3));
+    }
+}
+----
+record struct Both(Tree Left, Tree Right);
+union Tree(Both, int);
+static class Game
+{
+    static Tree tree = 0;
+    static Tree fine = 0;
+    static string Said(Tree tree) => tree switch { int x => $"{x}", Both x => $"({Said(x.Left)} {Said(x.Right)})" };
+    static void Main() => Console.WriteLine($"{Said(tree)} {Said(fine)}");
+}
+----
+Cave.Game.tree: Cave.Nothing is no Cave.Tree any more, so it has its initial value again
+----
+0 (1 (2 3))
+==== the first T? outwards decides, wherever it stands
+record struct Idle();
+record struct Over();
+record struct Run();
+union Scene(Idle, Over, Run);
+record struct Slot(int Number, Scene Scene);
+record struct Pair(int Number, Scene Scene);
+class Hero { public required Scene? Now; }
+static class Game
+{
+    static Hero? hero = null;
+    static List<Scene?> all = [];
+    static List<Slot?> slots = [];
+    static Dictionary<string, Scene?> byName = [];
+    static List<Pair> pairs = [];
+    static void Main()
+    {
+        hero = new Hero { Now = new Over() };
+        all = [new Idle(), new Over(), new Run()];
+        slots = [new Slot(1, new Over()), new Slot(2, new Run())];
+        byName["a"] = new Over();
+        pairs = [new Pair(3, new Over())];
+    }
+}
+----
+record struct Idle();
+record struct Run();
+union Scene(Idle, Run);
+record struct Slot(int Number, Scene Scene);
+record struct Pair(int Number, Scene Scene);
+class Hero { public required Scene? Now; }
+static class Game
+{
+    static Hero? hero = null;
+    static List<Scene?> all = [];
+    static List<Slot?> slots = [];
+    static Dictionary<string, Scene?> byName = [];
+    static List<Pair> pairs = [];
+    static string Said(Scene? scene) => scene is { } x ? x switch { Idle => "idle", Run => "run" } : "null";
+    static void Main()
+    {
+        Console.WriteLine($"{(hero is { } one ? Said(one.Now) : "-")} {Said(all[0])} {Said(all[1])} {Said(all[2])}");
+        Console.WriteLine($"{slots[0] == null} {(slots[1] is { } slot ? slot.Number : 0)} {byName.Count} {Said(byName["a"])} {pairs.Count}");
+    }
+}
+----
+Cave.Game.pairs: Cave.Over is no Cave.Scene any more, so it has its initial value again
+Cave.Game.hero.Now and 3 more: Cave.Over is no Cave.Scene any more, so it is null now
+----
+null idle null run
+True 2 1 null 0
+==== a union in a union, and a grid
+record struct Idle();
+record struct Over();
+record struct Run();
+union Scene(Idle, Over, Run);
+union Thing(Scene, int);
+static class Game
+{
+    static Thing thing = 3;
+    static Thing fine = 3;
+    static Grid<Scene> grid = Grid<Scene>.Make(2, 2, new Idle());
+    static Grid<Scene> good = Grid<Scene>.Make(2, 2, new Idle());
+    static void Main()
+    {
+        Scene over = new Over();
+        Scene run = new Run();
+        thing = over;
+        fine = run;
+        grid[1, 1] = new Over();
+        grid[0, 0] = new Run();
+        good[0, 1] = new Run();
+    }
+}
+----
+record struct Idle();
+record struct Run();
+union Scene(Run, Idle);
+union Thing(Scene, int);
+static class Game
+{
+    static Thing thing = 3;
+    static Thing fine = 3;
+    static Grid<Scene> grid = Grid<Scene>.Make(2, 2, new Idle());
+    static Grid<Scene> good = Grid<Scene>.Make(2, 2, new Idle());
+    static string Said(Scene scene) => scene switch { Idle => "idle", Run => "run" };
+    static string Of(Thing thing) => thing switch { Scene x => Said(x), int x => $"{x}" };
+    static void Main() => Console.WriteLine($"{Of(thing)} {Of(fine)} {Said(grid[0, 0])} {Said(grid[1, 1])} {Said(good[0, 1])} {Said(good[1, 0])}");
+}
+----
+Cave.Game.thing: Cave.Over is no Cave.Scene any more, so it has its initial value again
+Cave.Game.grid: Cave.Over is no Cave.Scene any more, so it has its initial value again
+----
+3 run idle idle run idle
+==== a case that is another type now
+record struct Idle();
+record struct Over(int Points);
+union Scene(Idle, Over);
+static class Game
+{
+    static Scene scene = new Idle();
+    static void Main() { scene = new Over(3); }
+}
+----
+record struct Idle();
+class Over { public int Points = 0; }
+union Scene(Idle, Over);
+static class Game
+{
+    static Scene scene = new Idle();
+    static void Main() => Console.WriteLine("never");
+}
+----
+again: Cave.Game.scene: Cave.Over was a record struct and is a class
+----
+==== a type that has got a T is another type
+record struct Slot(int Count);
+static class Game
+{
+    static Slot slot = new Slot(3);
+    static int kept = 1;
+    static void Main()
+    {
+        slot = new Slot(5);
+        kept = 2;
+    }
+}
+----
+record struct One<T>(T It);
+record struct None();
+union Slot<T>(One<T>, None);
+static class Game
+{
+    static Slot<int> slot = new One<int>(4);
+    static int kept = 1;
+    static void Main() => Console.WriteLine($"{(slot is One<int> x ? x.It : 0)} {kept}");
+}
+----
+Cave.Game.slot: it has another type, so it has its initial value again
+----
+4 2
+==== what was taken out of a container is not alive
+record struct Idle();
+record struct Over();
+record struct Run();
+union Scene(Idle, Over, Run);
+class Hero { public int Hp = 1; }
+static class Game
+{
+    static Queue<Scene> coming = [];
+    static Dictionary<string, Scene> byName = [];
+    static HashSet<Scene> all = [];
+    static Queue<Hero> heroes = [];
+    static void Main()
+    {
+        for (var i = 0; i < 3; i++) coming.Enqueue(new Over());
+        for (var i = 0; i < 9; i++) coming.Enqueue(i % 2 == 0 ? new Idle() : new Run());
+        for (var i = 0; i < 3; i++) _ = coming.Dequeue();
+        for (var i = 0; i < 9; i++) byName[$"{i}"] = i % 3 == 0 ? new Over() : new Run();
+        for (var i = 0; i < 9; i++)
+            if (i % 3 == 0) byName.Remove($"{i}");
+        all = [new Over(), new Idle(), new Run()];
+        all.Remove(new Over());
+        heroes.Enqueue(new Hero { });
+        _ = heroes.Dequeue();
+    }
+}
+----
+record struct Idle();
+record struct Run();
+union Scene(Idle, Run);
+class Hero { public required int Mp; }
+static class Game
+{
+    static Queue<Scene> coming = [];
+    static Dictionary<string, Scene> byName = [];
+    static HashSet<Scene> all = [];
+    static Queue<Hero> heroes = [];
+    static string Said(Scene scene) => scene switch { Idle => "idle", Run => "run" };
+    static void Main()
+    {
+        Console.WriteLine($"{coming.Count} {Said(coming.Dequeue())} {Said(coming.Dequeue())}");
+        Console.WriteLine($"{byName.Count} {byName.ContainsKey("0")} {byName.ContainsKey("1")} {Said(byName["8"])}");
+        byName["0"] = new Idle();
+        byName.Remove("4");
+        Console.WriteLine($"{byName.Count} {Said(byName["0"])} {all.Count} {all.Contains(new Idle())} {all.Contains(new Run())} {heroes.Count}");
+    }
+}
+----
+----
+9 idle run
+6 False True run
+6 idle 2 True True 0
+==== the last case of a union of plain values is gone
+union Mark(int, byte, long);
+record struct Slot(Mark Mark, int Number);
+class Bat { public Mark Mark = 0; public int Hp = 1; }
+static class Game
+{
+    static Mark one = 1;
+    static Mark? maybe = null;
+    static List<Mark> all = [];
+    static List<Mark> fine = [];
+    static List<Slot> slots = [];
+    static Dictionary<Mark, int> byMark = [];
+    static Bat bat = new Bat { };
+    static Bat other = new Bat { };
+    static void Main()
+    {
+        one = 7000000000L;
+        maybe = 7000000001L;
+        all = [1, 7000000002L];
+        fine = [1, (byte)2, 3];
+        slots = [new Slot(4, 40), new Slot((byte)5, 50)];
+        byMark[6] = 60;
+        byMark[(byte)6] = 61;
+        bat = new Bat { Mark = 7000000003L, Hp = 80 };
+        other = new Bat { Mark = 9, Hp = 90 };
+    }
+}
+----
+union Mark(int, byte);
+record struct Slot(Mark Mark, int Number);
+class Bat { public Mark Mark = 0; public int Hp = 1; }
+static class Game
+{
+    static Mark one = 1;
+    static Mark? maybe = null;
+    static List<Mark> all = [];
+    static List<Mark> fine = [];
+    static List<Slot> slots = [];
+    static Dictionary<Mark, int> byMark = [];
+    static Bat bat = new Bat { };
+    static Bat other = new Bat { };
+    static string Said(Mark mark) => mark switch { int x => $"int {x}", byte x => $"byte {x}" };
+    static void Main()
+    {
+        Console.WriteLine($"{Said(one)}, {(maybe is { } x ? Said(x) : "null")}, {all.Count}, {fine.Select(mark => Said(mark)).Join(" ")}");
+        Console.WriteLine($"{slots.Select(slot => $"{Said(slot.Mark)} {slot.Number}").Join(", ")}, {Said(bat.Mark)} {bat.Hp}, {Said(other.Mark)} {other.Hp}");
+        Console.WriteLine($"{byMark.Count} {byMark[6]} {byMark[(byte)6]}");
+    }
+}
+----
+Cave.Game.one: long is no Cave.Mark any more, so it has its initial value again
+Cave.Game.maybe: long is no Cave.Mark any more, so it is null now
+Cave.Game.all: long is no Cave.Mark any more, so it has its initial value again
+Cave.Game.bat.Mark: long is no Cave.Mark any more, so it has its initial value again
+----
+int 1, null, 0, int 1 byte 2 int 3
+int 4 40, byte 5 50, int 0 80, int 9 90
+2 60 61
+==== a case that is gone at the end of a chain that goes deeper than the stack of C
+record struct Leaf();
+union Mark(int, Leaf, bool);
+class Link { public Mark Mark = 0; public Link? Next = null; }
+static class Game
+{
+    static Link? first = null;
+    static void Main()
+    {
+        first = new Link { Mark = new Leaf() };
+        for (var i = 0; i < 200000; i++) first = new Link { Mark = i, Next = first };
+    }
+}
+----
+union Mark(int, bool);
+class Link { public Mark Mark = 0; public Link? Next = null; }
+static class Game
+{
+    static Link? first = null;
+    static void Main()
+    {
+        var count = 0;
+        var at = first;
+        while (at is { } link)
+        {
+            count++;
+            at = link.Next;
+        }
+        Console.WriteLine($"{count}");
+    }
+}
+----
+Cave.Game.first.….Next.Next.Next.Next.Next.Next.Next.Next.Next.Next.Next.Next.Next.Next.Next.Mark: Cave.Leaf is no Cave.Mark any more, so it has its initial value again
+----
+200001
+==== a type that is gone counts no more when the others are laid out anew
+record struct Nothing(bool Is);
+class Hero
+{
+    public int Life = 1;
+}
+static class Game
+{
+    static Hero hero = new Hero { };
+    static void Main() => Console.WriteLine($"{hero.Life} {new Nothing(true).Is}");
+}
+----
+class Hero
+{
+    public int Life = 1;
+}
+static class Game
+{
+    static Hero hero = new Hero { };
+    static void Main() => Console.WriteLine($"{hero.Life}");
+}
+----
+----
+1
+----
+class Hero
+{
+    public int Life = 1;
+    public int Lives = 3;
+}
+static class Game
+{
+    static Hero hero = new Hero { };
+    static void Main() => Console.WriteLine($"{hero.Life} {hero.Lives}");
+}
+----
+----
+1 3

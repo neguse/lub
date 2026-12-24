@@ -1,0 +1,536 @@
+==== an object is the same object, with another method
+class Actor
+{
+    public required string Name;
+    public string Said() => Name;
+}
+static class Game
+{
+    static Actor? hero = null;
+    static List<Actor> all = [];
+    static void Main()
+    {
+        var ann = new Actor { Name = "Ann" };
+        hero = ann;
+        all = [new Actor { Name = "Bob" }, ann];
+    }
+}
+----
+class Actor
+{
+    public required string Name;
+    public string Said() => $"<{Name}>";
+}
+static class Game
+{
+    static Actor? hero = null;
+    static List<Actor> all = [];
+    static void Main()
+    {
+        if (hero is { } one) Console.WriteLine($"{all[0].Said()} {all[1].Said()} {all[1] == one}");
+    }
+}
+----
+----
+<Bob> <Ann> True
+==== a new field has its initial value, and fields may stand in another order
+class Actor
+{
+    public int Hp = 3;
+    public string Name = "";
+}
+static class Game
+{
+    static List<Actor> all = [];
+    static void Main() { all = [new Actor { Hp = 1, Name = "a" }, new Actor { Hp = 2, Name = "b" }]; }
+}
+----
+class Actor
+{
+    public string Name = "";
+    public List<int> Items = [7];
+    public int Hp = 3;
+    public int Most = 3 * 4;
+}
+static class Game
+{
+    static List<Actor> all = [];
+    static void Main()
+    {
+        all[0].Items.Add(8);
+        foreach (var one in all) Console.WriteLine($"{one.Name} {one.Hp} {one.Items.Count} {one.Most}");
+    }
+}
+----
+----
+a 1 2 12
+b 2 1 12
+==== a field goes and comes back empty
+class Actor
+{
+    public int Hp = 3;
+    public string Name = "none";
+}
+static class Game
+{
+    static Actor one = new Actor { };
+    static void Main() { one.Name = "Ann"; }
+}
+----
+class Actor
+{
+    public int Hp = 3;
+}
+static class Game
+{
+    static Actor one = new Actor { };
+    static void Main() => Console.WriteLine($"{one.Hp}");
+}
+----
+----
+3
+==== a field of another type has its initial value
+class Actor
+{
+    public int Hp = 3;
+    public int Mp = 4;
+}
+static class Game
+{
+    static List<Actor> all = [];
+    static void Main() { all = [new Actor { Hp = 1, Mp = 1 }, new Actor { Hp = 2, Mp = 2 }, new Actor { }]; }
+}
+----
+class Actor
+{
+    public long Hp = 30L;
+    public int Mp = 4;
+}
+static class Game
+{
+    static List<Actor> all = [];
+    static void Main() => Console.WriteLine($"{all[0].Hp} {all[1].Hp} {all[1].Mp}");
+}
+----
+Cave.Game.all[0] and 2 more: Cave.Actor.Hp has another type, so it has its initial value
+----
+30 30 2
+==== another text behind the = of a field changes nothing that is alive
+class Actor { public int Hp = 3; }
+static class Game
+{
+    static Actor one = new Actor { };
+    static void Main() { }
+}
+----
+class Actor { public int Hp = 5; }
+static class Game
+{
+    static Actor one = new Actor { };
+    static void Main() => Console.WriteLine($"{one.Hp} {new Actor { }.Hp}");
+}
+----
+----
+3 5
+==== a new required field, and an object that has no value for it
+class Actor { public int Hp = 3; }
+static class Game
+{
+    static List<Actor> all = [];
+    static void Main()
+    {
+        all.Add(new Actor { });
+        Console.WriteLine($"{all.Count}");
+    }
+}
+----
+class Actor
+{
+    public int Hp = 3;
+    public required string Name;
+}
+static class Game
+{
+    static List<Actor> all = [];
+    static void Main() => Console.WriteLine("never");
+}
+----
+again: Cave.Game.all[0]: Cave.Actor.Name is new, and there is no initial value for it
+----
+2
+==== a new required field, and no object is alive
+class Actor { public int Hp = 3; }
+static class Game
+{
+    static List<Actor> all = [];
+    static void Main() => all.Add(new Actor { });
+}
+----
+class Actor
+{
+    public int Hp = 3;
+    public required string Name;
+}
+static class Game
+{
+    static List<Actor> others = [];
+    static void Main()
+    {
+        others.Add(new Actor { Name = "a" });
+        Console.WriteLine($"{others[0].Name}");
+    }
+}
+----
+----
+a
+==== a required field of another type
+class Actor { public required int Hp; }
+static class Game
+{
+    static Actor one = new Actor { Hp = 4 };
+    static void Main() => Console.WriteLine($"{one.Hp}");
+}
+----
+class Actor { public required float Hp; }
+static class Game
+{
+    static Actor one = new Actor { Hp = 4f };
+    static void Main() => Console.WriteLine("never");
+}
+----
+Cave.Game.one: what stands behind its = is something else, so it has its initial value again
+----
+never
+==== a required field of another type, and nothing that begins again
+class Actor { public required int Hp; }
+static class Game
+{
+    static Actor? one = null;
+    static void Main()
+    {
+        var made = new Actor { Hp = 4 };
+        one = made;
+        Console.WriteLine($"{made.Hp}");
+    }
+}
+----
+class Actor { public required float Hp; }
+static class Game
+{
+    static Actor? one = null;
+    static void Main() => Console.WriteLine("never");
+}
+----
+again: Cave.Game.one: Cave.Actor.Hp has another type, and there is no initial value for it
+----
+4
+==== a class that is gone, in a place for an interface
+interface INamed { string Name(); }
+class Door : INamed { public string Name() => "door"; }
+class Sign : INamed { public string Name() => "sign"; }
+static class Game
+{
+    static List<INamed> all = [];
+    static void Main()
+    {
+        all = [new Door { }, new Sign { }];
+        Console.WriteLine($"{all.Count}");
+    }
+}
+----
+interface INamed { string Name(); }
+class Door : INamed { public string Name() => "door"; }
+static class Game
+{
+    static List<INamed> all = [];
+    static void Main() => Console.WriteLine("never");
+}
+----
+again: Cave.Game.all[1]: Cave.Sign is gone
+----
+2
+==== a class that is no INamed any more, in a place for an INamed
+interface INamed { string Name(); }
+class Door : INamed { public string Name() => "door"; }
+static class Game
+{
+    static INamed? one = null;
+    static Door? other = null;
+    static void Main()
+    {
+        var door = new Door { };
+        other = door;
+        one = door;
+        Console.WriteLine(one is { } x ? x.Name() : "-");
+    }
+}
+----
+interface INamed { string Name(); }
+class Door { public string Name() => "door"; }
+static class Game
+{
+    static INamed? one = null;
+    static Door? other = null;
+    static void Main() => Console.WriteLine("never");
+}
+----
+again: Cave.Game.one: Cave.Door is no Cave.INamed any more
+----
+door
+==== a class that is no INamed any more, and only in places of its own
+interface INamed { string Name(); }
+class Door : INamed { public int Key = 0; public string Name() => "door"; }
+static class Game
+{
+    static INamed? one = null;
+    static Door? other = null;
+    static void Main() { other = new Door { Key = 7 }; }
+}
+----
+interface INamed { string Name(); }
+class Door { public int Key = 0; public string Name() => "gate"; }
+static class Game
+{
+    static INamed? one = null;
+    static Door? other = null;
+    static void Main() => Console.WriteLine($"{(other is { } x ? x.Name() : "-")} {(other is { } y ? y.Key : 0)}");
+}
+----
+----
+gate 7
+==== an interface has another method, and a class more has it
+interface INamed { string Name(); }
+class Door : INamed { public int Key = 3; public string Name() => "door"; }
+class Sign { public string Text = "sign"; }
+static class Game
+{
+    static List<INamed> all = [];
+    static List<Sign> signs = [];
+    static void Main()
+    {
+        all.Add(new Door { });
+        signs.Add(new Sign { });
+    }
+}
+----
+interface INamed { int Size(); string Name(); }
+class Door : INamed { public int Key = 3; public string Name() => "door"; public int Size() => Key; }
+class Sign : INamed { public string Text = "sign"; public string Name() => Text; public int Size() => 100; }
+static class Game
+{
+    static List<INamed> all = [];
+    static List<Sign> signs = [];
+    static void Main()
+    {
+        all.Add(signs[0]);
+        foreach (var one in all) Console.WriteLine($"{one.Name()} {one.Size()}");
+    }
+}
+----
+----
+door 3
+sign 100
+==== a class becomes a record struct
+class Cell { public int X = 0; }
+static class Game
+{
+    static List<Cell> all = [];
+    static void Main()
+    {
+        all.Add(new Cell { });
+        Console.WriteLine($"{all.Count}");
+    }
+}
+----
+record struct Cell(int X);
+static class Game
+{
+    static List<Cell> all = [];
+    static void Main() => Console.WriteLine("never");
+}
+----
+again: Cave.Game.all[0]: Cave.Cell was a class and is a record struct
+----
+2
+==== a type changes its kind, and none of its values is alive
+class Cell { public int X = 0; }
+static class Game
+{
+    static List<Cell> all = [];
+    static int score = 0;
+    static void Main() { score = 3; }
+}
+----
+record struct Cell(int X);
+static class Game
+{
+    static List<Cell> all = [];
+    static int score = 0;
+    static void Main()
+    {
+        all.Add(new Cell(5));
+        Console.WriteLine($"{all[0].X} {score}");
+    }
+}
+----
+----
+5 3
+==== objects that hold each other
+class Node
+{
+    public Node? Next = null;
+    public int Value = 0;
+}
+static class Game
+{
+    static Node? first = null;
+    static void Main()
+    {
+        var one = new Node { Value = 1 };
+        var two = new Node { Value = 2, Next = one };
+        one.Next = two;
+        first = one;
+    }
+}
+----
+class Node
+{
+    public int Extra = 9;
+    public Node? Next = null;
+    public int Value = 0;
+}
+static class Game
+{
+    static Node? first = null;
+    static void Main()
+    {
+        if (first is not { } one || one.Next is not { } two) return;
+        Console.WriteLine($"{one.Value} {two.Value} {two.Next == one} {one.Extra + two.Extra}");
+    }
+}
+----
+----
+1 2 True 18
+==== the initial value of a new field is a bug
+class Actor { public int Hp = 3; }
+static class Game
+{
+    static Actor? one = null;
+    static int zero = 0;
+    static void Main()
+    {
+        one = new Actor { };
+        Console.WriteLine($"{zero}");
+    }
+}
+----
+class Actor
+{
+    public int Hp = 3;
+    public List<int> Items = Lists.Repeat(1, -5);
+}
+static class Game
+{
+    static Actor? one = null;
+    static int zero = 0;
+    static void Main() => Console.WriteLine("never");
+}
+----
+again: Cave.cs:5: an initial value stops: a list of -5 items
+----
+0
+==== an int becomes an int?
+class Actor { public int Hp = 3; public List<int> Items = []; }
+static class Game
+{
+    static List<Actor> all = [];
+    static void Main() { all = [new Actor { Hp = 1, Items = [1, 2] }]; }
+}
+----
+class Actor { public int? Hp = null; public List<long> Items = [9L]; }
+static class Game
+{
+    static List<Actor> all = [];
+    static void Main() => Console.WriteLine($"{all[0].Hp ?? -1} {all[0].Items.Count} {all[0].Items[0]}");
+}
+----
+Cave.Game.all[0]: Cave.Actor.Hp has another type, so it has its initial value
+Cave.Game.all[0]: Cave.Actor.Items has another type, so it has its initial value
+----
+-1 1 9
+==== an interface becomes a class
+interface INamed { string Name(); }
+class Door : INamed { public string Name() => "door"; }
+static class Game
+{
+    static List<INamed> all = [];
+    static void Main()
+    {
+        all.Add(new Door { });
+        Console.WriteLine($"{all.Count}");
+    }
+}
+----
+class INamed { public string Text = ""; public string Name() => Text; }
+static class Game
+{
+    static List<INamed> all = [];
+    static void Main() => Console.WriteLine("never");
+}
+----
+again: Cave.Game.all[0]: Cave.INamed was an interface and is a class
+----
+2
+==== a game with another name starts again
+class Cat : IGame
+{
+    int at = 0;
+    public void Init() { at = 7; }
+    public void Frame(float dt)
+    {
+        at += 1;
+        Console.WriteLine($"{at}");
+    }
+}
+----
+class Lion : IGame
+{
+    int at = 0;
+    public void Init() { at = 7; }
+    public void Frame(float dt) { at += 1; }
+}
+----
+again: there is no game Cave.Cat any more
+----
+8
+==== a bug has stopped the program, and what it left can not go on
+class Hero { public int Hp = 1; }
+static class Game
+{
+    static List<Hero> all = [];
+    static void Main()
+    {
+        all.Add(new Hero { });
+        Hurt(all[0], 1);
+    }
+    static void Hurt(Hero hero, int by)
+    {
+        if (by == 0) hero = all[5];
+        Hurt(hero, by - 1);
+    }
+}
+----
+class Hero { public required string Name; }
+static class Game
+{
+    static List<Hero> all = [];
+    static void Main() => Hurt(3);
+    static void Hurt(int by) => Console.WriteLine($"{all.Count} {by}");
+}
+----
+again: Cave.Game.all[0]: Cave.Hero.Name is new, and there is no initial value for it
+----
+stopped: index 5 is outside a list of 2
+  at Cave.cs:13:22 Cave.Game.Hurt
+  at Cave.cs:14:9 Cave.Game.Hurt
+  at Cave.cs:9:9 Cave.Game.Main

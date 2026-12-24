@@ -1,30 +1,33 @@
 // App.Use / App.Step: opens another app in the same process and receives its image as a texture.
 // TestOpenApp opens TestOpenAppChild from the same bytecode, advances it every frame, and reads back the texture it drew.
 // The opened app has its own VM, so its statics are separate from those of the opener.
-// Build diagnostics (.errors) placed next to the module go into the Status of the opened app.
-using System;
+// A module that cannot be read is an error in the Status of the opened app, and the opener goes on.
 using Lub;
 
-public static class TestOpenAppShared
+static class TestOpenAppShared
 {
     // Only the opener writes it. The opened app sees its initial value
-    public static int Mark;
+    public static int Mark = 0;
 }
 
-public static class TestOpenAppChild
+class TestOpenAppChild : IGame
 {
-    static int frame;
+    int frame = 0;
 
     // The red of main at frame k
     public static int Red(int k) { return (k % 4) * 64; }
 
-    public static void OnFrame(float dt)
+    public void Init()
     {
-        Gfx.Size(out var w, out var h);
+    }
+
+    public void Frame(float dt)
+    {
+        var (w, h) = Gfx.Size();
         // Green tells whether the size of main is the target size, blue whether the opener's static is invisible
         var green = w == 8 && h == 4 ? 1.0f : 0.0f;
         var blue = TestOpenAppShared.Mark == 0 ? 0.0f : 1.0f;
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { Red(frame) / 255.0f, green, blue, 1.0f } });
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(Red(frame) / 255.0f, green, blue) });
         // Ui.* in the opened app does nothing
         Ui.Text("ignored");
         Ui.Render();
@@ -33,65 +36,69 @@ public static class TestOpenAppChild
     }
 }
 
-public static class TestOpenApp
+class TestOpenApp : IGame
 {
     const int frames = 8;
-    static Readback? rb;
-    static int frame;
+    int frame = 0;
 
-    public static void OnInit()
+    public void Init()
     {
-        App.Config(new ConfigOpts
+        App.Config(new ConfigOptions
         {
             ReadbackFixedLatency = true,
         });
-        rb = Gfx.Readback("open_app");
         TestOpenAppShared.Mark = 1;
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
-        Check.Frame();
-        var rt = Gfx.UseTexture("child", 8, 4, Gfx.PixelFormat.Rgba8, null, 1,
-            new TextureOpts { Target = true, Filter = Gfx.Filter.Nearest });
-        Check.That(rt != null, "UseTexture failed");
-        if (rt == null) return;
-        var child = App.Use("child", ".lub/all.tcsb", "TestOpenAppChild");
-        // Build diagnostics placed next to the module go into the Status of the opened app at the next Step, and the file is removed
-        if (frame == 3)
-            Io.SaveText(".lub/all.errors", "Child.cs(1,1): error: boom");
-        Check.That(App.Step(child, rt, dt), $"frame {frame}: Step failed");
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { 0, 0, 0, 1 } });
+        if (Check.Over()) return;
+        var rt = Gfx.UseTextureEmpty("child", 8, 4, GfxPixelFormat.Rgba8,
+            new TextureOptions { Target = true, Filter = GfxFilter.Nearest });
+        var child = App.Use("child", "all.tcsb", "TestOpenAppChild");
+        Check.That(App.Step(child, rt, dt, new StepInput { }), $"frame {frame}: Step failed");
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();
-        Gfx.ReadTexture(rb!, rt, frame, out var st, out var bytes, out _, out _, out _, out _, out var id, out _, out var err);
+        Gfx.RequestRead("open_app", rt, frame);
+        var readOrNull = Gfx.TakeRead("open_app");
         if (frame >= 2)
         {
-            Check.That(st == Gfx.ReadbackStatus.Ready, $"frame {frame}: got {st} {err}, want Ready");
-            if (st != Gfx.ReadbackStatus.Ready) return;
-            var want = new int[] { TestOpenAppChild.Red(id), 255, 0, 255 };
+            Check.That(readOrNull != null, $"frame {frame}: the picture is not there");
+            if (readOrNull is not { } read) return;
+            List<int> want = [TestOpenAppChild.Red(read.Id), 255, 0, 255];
             for (var i = 0; i < 4; i++)
             {
-                var got = bytes!.Get(i);
-                Check.That(Math.Abs(got - want[i]) <= 1, $"frame {id} byte {i}: got {got}, want {want[i]}");
+                var got = read.Pixels.At(i);
+                Check.That(Math.Abs(got - want[i]) <= 1, $"frame {read.Id} byte {i}: got {got}, want {want[i]}");
             }
         }
         if (frame == 3)
         {
-            var status = App.Status(child);
-            Check.That(status.Running && status.BuildError.Contains("boom"), $"the build error did not arrive: {status.BuildError}");
-            Io.LoadText(".lub/all.errors", out var left, out _, out _, out _);
-            Check.That(left == null, "the build error file was not removed");
+            var running = App.Status(child);
+            Check.That(running.Running && running.BuildErrors.Count == 0, "the opened app must run without a build error");
+            var missing = App.Use("missing", ".lub/missing.tcsb", "TestOpenAppChild");
+            Check.That(!App.Step(missing, rt, dt, new StepInput { }), "Step of a missing module must be false");
+            var status = App.Status(missing);
+            Check.That(!status.Running && status.BuildErrors.Any(e => e.Path == ".lub/missing.tcsb"), "a missing module must be an error of the opened app");
         }
         frame++;
         if (frame == frames)
         {
             Check.Error("Step inside a pass", "outside a pass");
-            Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex });
-            App.Step(child, rt, dt);
+            Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
+            _ = App.Step(child, rt, dt, new StepInput { });
         }
         if (frame == frames + 1)
+        {
+            Check.Error("a text for a file that is no source", "app_edit: path must be that of a .cs file");
+            App.Edit(child, "notes.txt", "");
+        }
+        if (frame == frames + 2)
+        {
+            Check.Error("a text for a path of the machine", "app_edit: path must be that of a .cs file");
+            App.Edit(child, "/Child.cs", "");
+        }
+        if (frame == frames + 3)
             Check.Pass();
     }
-
-    public static ErrorAction OnError(string message) { return Check.OnError(message); }
 }

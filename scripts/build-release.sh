@@ -2,7 +2,8 @@
 set -euo pipefail
 
 build_dir="build-release-linux"
-target="lub"
+# lub, and the shared library that a game needs to run on .NET (dotnet/Lub/Game.props)
+targets=(lub lub_shared)
 configure_only=0
 no_configure=0
 defines=()
@@ -15,7 +16,7 @@ Usage: bash scripts/build-release.sh [options]
 
 Options:
   --build-dir DIR                 Build directory (default: build-release-linux)
-  --target NAME                   CMake target (default: lub)
+  --target NAME                   CMake target (default: lub and lub_shared)
   --configure-only                Configure but do not build
   --no-configure                  Build from an existing configure step
   -DNAME=VALUE                    Passed to the CMake configure step
@@ -29,7 +30,7 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     --target)
-      target="$2"
+      targets=("$2")
       shift 2
       ;;
     --configure-only)
@@ -86,6 +87,6 @@ if [[ "$no_configure" -eq 0 ]]; then
 fi
 
 if [[ "$configure_only" -eq 0 ]]; then
-  echo "> cmake --build $build_path --target $target --parallel"
-  cmake --build "$build_path" --target "$target" --parallel
+  echo "> cmake --build $build_path --target ${targets[*]} --parallel"
+  cmake --build "$build_path" --target "${targets[@]}" --parallel
 fi

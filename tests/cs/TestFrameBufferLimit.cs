@@ -1,50 +1,44 @@
-// The limit for a single FrameBuffer call is 128 MiB; it draws up to the limit and stops with an error beyond it.
-using System;
+// The limit for a single call of FrameData is 128 MiB; it draws up to the limit and stops with an error beyond it.
 using Lub;
 
-public static class TestFrameBufferLimit
+class TestFrameBufferLimit : IGame
 {
     const int MaxFloats = 128 * 1024 * 1024 / 4;
-    static float[]? data;
-    static int frame;
+    List<float> data = [];
+    int frame = 0;
 
-    public static void OnInit()
+    public void Init()
     {
-        App.Config(new ConfigOpts { Width = 64, Height = 64 });
-        data = new float[MaxFloats + 4];
+        App.Config(new ConfigOptions { Width = 64, Height = 64 });
+        data = Lists.Repeat(0.0f, MaxFloats);
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
-        Check.Frame();
-        Io.LoadText("data/test_buffer_recording_order.vs.slang", out var vs, out var verVs, out _, out _);
-        Io.LoadText("data/test_buffer_recording_order.fs.slang", out var fs, out var verFs, out _, out _);
-        if (vs == null || fs == null)
+        if (Check.Over()) return;
+        var vsOrNull = Io.LoadText("data/test_buffer_recording_order.vs.slang").Text;
+        var fsOrNull = Io.LoadText("data/test_buffer_recording_order.fs.slang").Text;
+        if (vsOrNull is not { } vs || fsOrNull is not { } fs)
             return;
-        var sh = Gfx.UseShader("sh", vs, fs, verVs ^ verFs)!;
+        var sh = Gfx.UseShader("sh", vs, fs);
         frame++;
         if (frame == 1)
         {
-            var bindings = new Bindings();
-            bindings.Set("col", Gfx.FrameBufferArray(Gfx.BufferType.Storage, data!, MaxFloats));
-            bindings.Set("side", new Vec4(0, 0, 0, 0));
-            Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { 0, 0, 0, 1 } });
-            Gfx.Draw(6, bindings, new DrawOpts { Shader = sh, Depth = false, Cull = Gfx.Cull.None });
+            var col = Gfx.FrameData(data);
+            Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
+            Gfx.Draw(sh, 6, [new Binding("col", col), new Binding("side", new Vec4(0, 0, 0, 0))],
+                new DrawOptions { Depth = false, Cull = GfxCull.None });
             Gfx.EndPass();
         }
         else if (frame == 2)
         {
+            for (var i = 0; i < 4; i++) data.Add(0);
             Check.Error("a range over the limit must fail", "over the limit");
-            Gfx.FrameBufferArray(Gfx.BufferType.Storage, data!, MaxFloats + 4);
+            _ = Gfx.FrameData(data);
         }
         else
         {
             Check.Pass();
         }
-    }
-
-    public static ErrorAction OnError(string message)
-    {
-        return Check.OnError(message);
     }
 }

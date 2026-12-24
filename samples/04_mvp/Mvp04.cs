@@ -1,61 +1,38 @@
-// Entry of lub's samples/04_mvp.
-// Run: lub samples/04_mvp/Mvp04.csproj (transpile + watch + hot reload)
-using System;
-using System.Collections.Generic;
+// A triangle that turns: the shader multiplies each corner with a matrix that is new in every frame.
+// Run: lub samples/04_mvp/Mvp04.csproj
 using Lub;
 
-public static class Mvp04
+// The same as V in data/04_mvp.vs.slang
+record struct Vertex(Vec3 Position, float Pad, Color Color);
+
+class Mvp04 : IGame
 {
-    // pos.x, pos.y, pos.z, pad0, color.r, color.g, color.b, color.a
-    static List<float> verts = new List<float>
+    static readonly List<Vertex> Triangle = [
+        new Vertex(new Vec3(0, 0.5f, 0), 0, new Color(1, 0, 0)),
+        new Vertex(new Vec3(-0.5f, -0.5f, 0), 0, new Color(0, 1, 0)),
+        new Vertex(new Vec3(0.5f, -0.5f, 0), 0, new Color(0, 0, 1)),
+    ];
+
+    // Seconds since the start
+    float time = 0;
+
+    public void Init() { }
+
+    public void Frame(float dt)
     {
-         0.0f,  0.5f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f,
-        -0.5f, -0.5f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f,
-         0.5f, -0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f,
-    };
+        time += dt;
 
-    static float t = 0;
+        var vertex = Io.LoadText("data/04_mvp.vs.slang").Text;
+        var fragment = Io.LoadText("data/04_mvp.fs.slang").Text;
+        if (vertex is not { } vs || fragment is not { } fs) return;
 
-    public static void OnInit()
-    {
-    }
+        var shader = Gfx.UseShader("mvp_shader", vs, fs);
+        var vertices = Gfx.UseBuffer("mvp_verts", Triangle, 1);
 
-    public static void OnEvent(EventData e)
-    {
-    }
-
-    public static void OnQuit()
-    {
-    }
-
-    public static void OnFrame(float dt)
-    {
-        t = t + dt;
-        Io.LoadText("data/04_mvp.vs.slang",
-            out var vs, out var vsv, out _, out _);
-        Io.LoadText("data/04_mvp.fs.slang",
-            out var fs, out var fsv, out _, out _);
-        if (vs == null || fs == null) return;
-
-        var shader = Gfx.UseShader("mvp_shader", vs, fs, vsv * 31 + fsv);
-        var vbuf = Gfx.UseBuffer("mvp_verts", Gfx.BufferType.Storage, verts);
-        if (shader == null || vbuf == null) return;
-
-        Gfx.BeginPass(new PassOpts
-        {
-            Target = Gfx.MainTex,
-            ClearColor = new float[] { 0.1f, 0.1f, 0.2f, 1.0f },
-        });
-        var bindings = new Bindings();
-        bindings.Set("verts", vbuf);
-        bindings.Set("mvp", Mat4.RotateZ(-t));
-        Gfx.Draw(3, bindings,
-            new DrawOpts
-            {
-                Shader = shader,
-                Depth = false,
-                Cull = Gfx.Cull.None,
-            });
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.1f, 0.1f, 0.2f) });
+        // One radian in a second, clockwise
+        Gfx.Draw(shader, 3, [new Binding("verts", vertices), new Binding("mvp", Mat4.RotateZ(-time))],
+            new DrawOptions { Depth = false, Cull = GfxCull.None });
         Gfx.EndPass();
     }
 }

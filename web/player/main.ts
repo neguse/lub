@@ -3,10 +3,10 @@
 //   1. Starts slang-wasm (lib/slang-bridge.ts) and sets window.slangCompile before the wasm main (shader_compile calls it synchronously from EM_JS).
 //   2. Sends wasm print / printErr and the JS console to the parent window with postMessage (to itself when opened at top level).
 //   3. Creates the WebGPU device and passes it to lub.js via Module.preinitializedWebGPUDevice.
-//   4. Receives `setFiles` (start: files, entry, argv, env) and `syncFiles` (re-place files after start).
+//   4. Receives `setFiles` (start: files, entry, argv, env) and `syncFiles` (writes files again while the game runs, which Io then reads anew).
 //   5. Places files a sample may read into MEMFS before main (the runtime's Io only looks at MEMFS).
 //   6. With --control in argv, window.lubControl.send(line) drives the player with the lines of the protocol (docs/manual/11-export-and-run.md).
-// The C side checks the entry's .batch and the module mtime every frame (src/vm_player.c), and Io checks the mtime when reading (src/api_io.c), so syncFiles only needs to rewrite the files.
+// The player has no compiler: the program is the .tcsb it starts with. The page with lider (../lider/main.ts) runs C# from its source.
 
 import { initSlang } from "../lib/slang-bridge";
 
@@ -76,12 +76,12 @@ window.addEventListener("error", (e) => {
   relayLog("[error] " + msg, "err");
 });
 
-// tcs VM player: wasm/vm/lub.js. The module (.tcsb) and the reload batch (.batch) arrive as base64
+// The player: wasm/vm/lub.js. A program (.tcsb) arrives as base64
 const wasmDir = "wasm/vm/";
 
 function decodeBinary(path: string, content: string | Uint8Array) {
   if (typeof content !== "string") return content;
-  if (!path.endsWith(".tcsb") && !path.endsWith(".batch")) return content;
+  if (!path.endsWith(".tcsb")) return content;
   const raw = atob(content);
   const bytes = new Uint8Array(raw.length);
   for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
@@ -184,7 +184,7 @@ let wasmStarted = false;
 const pendingSyncBatches: Record<string, string>[] = [];
 
 // Edited files arrive relative to samples/.
-// Paths starting with "/" are placed as-is as absolute MEMFS paths (the path verify A9 uses to feed in the tests/cs bytecode and the files the test reads).
+// Paths starting with "/" are placed as-is as absolute MEMFS paths (what the tests give: the .tcsb and the files it reads).
 function fsPath(p: string): string {
   if (p.startsWith("/")) return p.slice(1);
   return p.startsWith("samples/") ? p : "samples/" + p;
@@ -329,7 +329,7 @@ function watchLoop() {
 
 // --control: the program's end of the protocol, as stdin and stdout are on native.
 // send(line) gives lub one command line, and resolves with the lines lub writes from the answer before it up to its answer (the last one):
-// the events of the frames it ran, then the answer. Lines lub writes before the first answer (OnInit) come with the first command.
+// the events of the frames it ran, then the answer. Lines lub writes before the first answer (those of Init) come with the first command.
 // One answer comes per line, in order, so the page matches answers to commands by order.
 // send may be called at any time: lines wait here until lub takes them, at the start of the next iteration of its frame loop.
 // So a run of N frames is answered after N animation frames at least.
@@ -444,7 +444,6 @@ window.addEventListener("message", (e: MessageEvent) => {
       return;
     }
     writeSyncBatch(FS, d.files || {});
-    // mtime poll on C side picks it up next frame.
   }
 });
 

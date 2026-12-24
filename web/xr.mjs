@@ -1,4 +1,5 @@
-export function readInputs(sources) {
+// The controllers of a frame, left and right (null for a hand without one). poseOf gives the position and orientation of a space (null while it is not known)
+export function readInputs(sources, poseOf = () => null) {
   const inputs = [null, null],
     ranks = [-1, -1];
   for (const source of sources) {
@@ -21,6 +22,8 @@ export function readInputs(sources) {
       secondary: pressed(5),
       menu: pressed(6),
       stickClick: pressed(3),
+      aimPose: poseOf(source.targetRaySpace),
+      gripPose: poseOf(source.gripSpace),
     };
   }
   return inputs;
@@ -267,6 +270,8 @@ export async function createXR({
         if (session !== current) return;
         try {
           const pose = xrFrame.getViewerPose(reference);
+          const poseOf = (space) =>
+            (space && xrFrame.getPose(space, reference)?.transform) ?? null;
           const views =
             pose &&
             ["left", "right"].map((eye) =>
@@ -299,7 +304,9 @@ export async function createXR({
             width,
             height,
             focused,
-            inputs: focused ? readInputs(current.inputSources) : [null, null],
+            inputs: focused
+              ? readInputs(current.inputSources, poseOf)
+              : [null, null],
             rendered: false,
           };
           getModule().lubXR = state;

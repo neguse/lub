@@ -6,11 +6,15 @@ public static class CsSteps
     public static IEnumerable<Test> All(Site site)
     {
         var list = new CsList(site);
-        // .NET execution shares the C runtime with the tcs VM player, so it is run on one OS
-        string[] runners = site.Linux ? ["vm", "dotnet"] : ["vm"];
-        // Runs one entry on the tcs VM player or on .NET execution
+        // .NET execution and the C of tcs share the C runtime with the tcs VM player, so they are run on one OS
+        string[] runners = site.Linux ? ["vm", "dotnet", "c"] : ["vm"];
         Task<Output> On(Run run, string runner, string entry, IEnumerable<string> args, IDictionary<string, string?>? env = null) =>
-            runner == "vm" ? CsRuntime.OnVm(run, entry, site.Backend, args, env) : CsRuntime.OnDotnet(run, entry, args, env);
+            runner switch
+            {
+                "vm" => CsRuntime.OnVm(run, entry, site.Backend, args, env),
+                "dotnet" => CsRuntime.OnDotnet(run, entry, args, env),
+                _ => CsRuntime.OnC(run, entry, args, env),
+            };
 
         foreach (var runner in runners)
         {
@@ -49,27 +53,22 @@ public static class CsSteps
                     run.Check(File.Exists(saved) && File.ReadAllText(saved).Trim() == "saved", "expected 'saved' in " + saved);
                     run.Check(Directory.GetFileSystemEntries(data).Length == 0, "the run wrote into the user's data directory " + data);
                 });
-                // The test checks the capture PNG in OnQuit, with and without loading it back. It reads the capture through the mount out
-                foreach (var noLoad in new[] { "0", "1" })
+                // The test checks the capture PNG in its last frame, with and without loading it back. It reads the capture through the mount out
+                foreach (var word in new[] { "load", "no-load" })
                 {
-                    yield return new Test($"cs.TestReadbackCapture.{(noLoad == "0" ? "load" : "noload")}.{runner}", ["cs", "cs-steps"], async run =>
-                    {
-                        var png = Path.Combine(run.Temp, "capture.png");
-                        var env = new Dictionary<string, string?> { ["LUB_READBACK_CAPTURE_TEST_OUT"] = "out/capture.png", ["LUB_READBACK_CAPTURE_TEST_NO_LOAD"] = noLoad };
-                        await On(run, runner, "TestReadbackCapture",
-                            [.. list.Args, "--capture", png, "--capture-frame", "5", "--fixed-dt", CsRuntime.FixedDt, "--mount", "out=" + run.Temp], env);
-                    });
+                    yield return new Test($"cs.TestReadbackCapture.{word}.{runner}", ["cs", "cs-steps"], run =>
+                        On(run, runner, "TestReadbackCapture", [.. list.Args, "--capture", Path.Combine(run.Temp, "capture.png"), "--capture-frame", "5",
+                            "--fixed-dt", CsRuntime.FixedDt, "--mount", "out=" + run.Temp, "--", "out=out/capture.png", word]));
                 }
             }
-            // Blend is a value struct record: the per-frame digests (which include the Blend of the draws) are the same on the tcs VM player and on .NET execution
+            // Blend is a value: the per-frame digests (which include the Blend of the draws) are the same however the program runs
             yield return new Test("cs.TestBlendValue.digest", ["cs", "cs-steps"], async run =>
             {
                 string[] args = [.. list.Args, "--fixed-dt", CsRuntime.FixedDt, "--digest"];
                 var vm = await On(run, "vm", "TestBlendValue", args);
-                var dotnet = await On(run, "dotnet", "TestBlendValue", args);
-                SameDigests(run, "the tcs VM player", vm, ".NET execution", dotnet);
+                foreach (var other in runners.Skip(1)) SameDigests(run, "vm", vm, other, await On(run, other, "TestBlendValue", args));
             });
-            // Bindings made new every frame, reused, and cleared and refilled make the same C API calls, on the tcs VM player and on .NET execution
+            // Bindings made new every frame, reused, and cleared and refilled make the same C API calls, however the program runs
             yield return new Test("cs.TestBindingsDigest", ["cs", "cs-steps"], async run =>
             {
                 Output? first = null;
@@ -77,8 +76,7 @@ public static class CsSteps
                 {
                     foreach (var mode in new[] { "new", "reuse", "clear" })
                     {
-                        var output = await On(run, runner, "TestBindingsDigest", ["--fixed-dt", CsRuntime.FixedDt, "--digest"],
-                            new Dictionary<string, string?> { ["LUB_TEST_BINDINGS_MODE"] = mode });
+                        var output = await On(run, runner, "TestBindingsDigest", ["--fixed-dt", CsRuntime.FixedDt, "--digest", "--", "mode=" + mode]);
                         first ??= output;
                         SameDigests(run, "vm new", first, runner + " " + mode, output);
                     }
@@ -86,7 +84,7 @@ public static class CsSteps
             });
         }
 
-        // `lub export` uses neither the GPU nor a display: it compiles the shaders used in OnExport for the players of the target, puts them in cache/shader/ of the snapshot, and copies the files.
+        // `lub export` uses neither the GPU nor a display: it compiles the shaders of the game for the players of the target, puts them in cache/shader/ of the snapshot, and copies the files.
         // The player started inside the snapshot draws the same picture as the one run from the repository
         if (!site.Mac)
         {
@@ -95,9 +93,8 @@ public static class CsSteps
                 yield return new Test($"cs.export.{entry}", ["cs", "cs-steps", "export"], async run =>
                 {
                     await Prepare.Lub(run);
-                    await Prepare.CsTests(run);
                     var snapshot = Path.Combine(run.Temp, "snapshot");
-                    await run.Must(site.Lub, ["export", site.Os, Prepare.AllTcsb(site), "--entry", entry, "-o", snapshot],
+                    await run.Must(site.Lub, ["export", site.Os, Prepare.CsProject(site, entry), "-o", snapshot],
                         new Dictionary<string, string?> { ["DISPLAY"] = null, ["WAYLAND_DISPLAY"] = null });
                     string[] capture = ["--capture-frame", "5", "--fixed-dt", CsRuntime.FixedDt];
                     var fromRepo = Path.Combine(run.Temp, "repo.png");
@@ -129,9 +126,8 @@ public static class CsSteps
         async Task<string> Export(Run run, string entry)
         {
             await Prepare.Lub(run);
-            await Prepare.CsTests(run);
             var snapshot = Path.Combine(run.Temp, "snapshot-" + entry + "-" + Directory.GetDirectories(run.Temp).Length);
-            await run.Must(site.Lub, ["export", "macos", Prepare.AllTcsb(site), "--entry", entry, "-o", snapshot]);
+            await run.Must(site.Lub, ["export", "macos", Prepare.CsProject(site, entry), "-o", snapshot]);
             return snapshot;
         }
         // One test, so that only one share of the tests builds the second player
@@ -155,25 +151,6 @@ public static class CsSteps
             run.Check(output.Text.Contains("this player has no shader compiler", StringComparison.Ordinal), "expected a shader cache miss error");
         })
         { Timeout = TimeSpan.FromHours(1) };
-    }
-
-    /// <summary>.NET execution on Windows: the facade calls the shared library (lub.dll) through P/Invoke, and the frame digests of one sample are the same as on the tcs VM player.</summary>
-    public static IEnumerable<Test> DotnetSample(Site site)
-    {
-        if (!site.Windows) yield break;
-        yield return new Test("samples.00_hello.dotnet-digest", ["dotnet-digest"], async run =>
-        {
-            await Prepare.Lub(run);
-            await Prepare.Target(run, "lub_shared");
-            var module = await Prepare.SampleModule(run, "00_hello");
-            string[] args = ["--capture-frame", "30", "--fixed-dt", CsRuntime.FixedDt, "--digest"];
-            var vm = await CsRuntime.OnVm(run, "Hello00", site.Backend, ["--capture", Path.Combine(run.Temp, "vm.png"), .. args], module: module);
-            await run.Must("dotnet", ["build", "dotnet/SampleRunner", "-p:Sample=00_hello", "-nologo", "-v", "q"], timeout: TimeSpan.FromMinutes(20));
-            var dotnet = await run.Headless(site.Path_("dotnet", "SampleRunner", "bin", "00_hello", "lub-sample-00_hello.exe"),
-                ["--capture", Path.Combine(run.Temp, "dotnet.png"), .. args], site.Backend, Prepare.NativeLib(site));
-            run.Check(dotnet.Ok, ".NET execution exited with " + dotnet.ExitCode);
-            SameDigests(run, "the tcs VM player", vm, ".NET execution", dotnet);
-        });
     }
 
     /// <summary>The `digest ` lines of two runs must be the same, and there must be some.</summary>

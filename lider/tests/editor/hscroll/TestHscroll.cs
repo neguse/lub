@@ -1,44 +1,37 @@
 // Horizontal scrolling.
 //   - When the cursor goes past the right side of the window, scroll horizontally until the cursor is visible
 //   - When the cursor comes back to where it is visible without scrolling, scroll back to the left edge so the start of lines is not cut off
-using System;
 using Lub;
-using LiderEditor;
 
-public static class TestHscroll
+class TestHscroll : IGame
 {
-    static bool ran;
+    bool ran = false;
 
-    public static void OnInit()
+    public void Init()
     {
-        App.Config(new ConfigOpts { Width = 320, Height = 180 });
+        App.Config(new ConfigOptions { Width = 320, Height = 180 });
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
+        Test.CheckError();
         if (ran)
             return;
         ran = true;
-        Ed.Boot();
         var text = "using System;\nclass A\n{\n    // xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n    int x = 1;\n}\n";
-        var id = Ed.Open(Ed.Write("Hscroll.cs", text));
-        var left = EditorHost.TextX(id);
+        var view = Ed.Open(Ed.Write("Hscroll.cs", text));
+        var left = Ed.TextX(view);
         // To the end of line 4 (a line longer than the window)
-        EditorHost.SetCursor(id, 4, 78);
-        EditorHost.Step();
-        EditorHost.Draw(id, 640, 360);
-        Ed.Check(EditorHost.TextX(id) < left, "the end of the long line did not scroll: text at " + EditorHost.TextX(id) + ", left " + left);
+        Ed.SetCursor(view, 4, 78);
+        Ed.Step();
+        _ = Ed.Draw(view);
+        Test.Check(Ed.TextX(view) < left, $"the end of the long line did not scroll: text at {Ed.TextX(view)}, left {left}");
         // To the end of the short line below (column 9): visible without scrolling
-        Ed.Press(Ed.Down);
-        EditorHost.Step();
-        EditorHost.Draw(id, 640, 360);
-        Ed.CheckCursor(id, 5, 15);
-        Ed.Check(EditorHost.TextX(id) == left, "the view stayed scrolled on a short line: text at " + EditorHost.TextX(id) + ", want " + left);
-        Ed.Pass();
-    }
-
-    public static ErrorAction OnError(string message)
-    {
-        return Ed.OnError(message);
+        Ed.Press(Key.Down);
+        Ed.Step();
+        _ = Ed.Draw(view);
+        Ed.CheckCursor(view, 5, 15);
+        Test.Check(Ed.TextX(view) == left, $"the view stayed scrolled on a short line: text at {Ed.TextX(view)}, want {left}");
+        Test.Pass();
     }
 }

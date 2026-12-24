@@ -1,4 +1,4 @@
-public static class Target
+static class Target
 {
     static int One(int a,int b)
     {

@@ -3,53 +3,36 @@
 //   - The board aligns the line corresponding to the one near the cursor at the same height as in the window
 //   - code:diff-side toggles between side-by-side and inline, and the board is not shown while inline
 //   - When a reload is applied and the difference goes away, the board is removed
-using System;
-using System.Collections.Generic;
 using Lub;
 using LiderCore;
 using LiderEditor;
 
-public static class TestDiffSide
+class TestDiffSide : IGame
 {
-    static int frames;
-    static bool failed;
+    LiderTest lider = new LiderTest { };
+    int frames = 0;
     // Angle of the value tree board before typing, and the width (angle) between the live version board and the window
-    static float boardBefore;
-    static float oldSpan;
+    float boardBefore = 0;
+    float oldSpan = 0;
 
-    public static void OnInit()
+    public void Init()
     {
-        TestInit();
-        Lider.OnInit();
+        lider.Init(1280, 720);
     }
 
-    public static void OnEvent(EventData e)
+    public void Frame(float dt)
     {
-        Lider.OnEvent(e);
-    }
-
-    public static void OnQuit()
-    {
-        Lider.OnQuit();
-    }
-
-    public static void OnFrame(float dt)
-    {
+        Test.CheckError();
         TestFrame(dt);
-        Lider.OnFrame(dt);
+        lider.Frame(dt);
     }
 
-    static void TestInit()
+    void TestFrame(float dt)
     {
-        App.Config(new ConfigOpts { Width = 1280, Height = 720 });
-    }
-
-    static void TestFrame(float dt)
-    {
-        if (failed)
+        if (Test.Failed)
             return;
         frames++;
-        var w = Lider.Work!;
+        var w = lider.Work();
         if (frames == 2)
             w.FocusOn(Options.TestFile);
         // After lider places the window, advance 1 second until the window finishes expanding (do not rely on the progress made by the heavy frame that opened it)
@@ -58,81 +41,61 @@ public static class TestDiffSide
         // Wait until the window has opened and finished moving (the angle of the value tree board is determined by the window's moving angle and size)
         if (frames < 60)
             return;
-        var window = w.FocusWindow!;
-        var doc = window.Code.Doc;
-        var panel = Lider.Panel(window);
+        var window = lider.FocusWindow();
+        var doc = window.Code().Doc();
+        var panel = lider.Panel(window);
         if (frames == 60)
         {
-            Check(!doc.Differs() && !panel.OldShown, "the board is shown before editing");
-            boardBefore = Lider.BoardAngle;
+            Test.Check(!doc.Differs() && !panel.OldShown, "the board is shown before editing");
+            boardBefore = lider.BoardAngle();
             // Add one line below the '{' of Step (line 7)
-            doc.MoveTo(6, Utf8.Bytes(doc.Text(6)));
-            doc.Type("\n        var x = 0;");
-            EditorHost.Step();
+            doc.MoveTo(6, doc.Text(6).ByteCount());
+            Ed.Put(doc, "\n        var x = 0;");
+            Ed.Step();
         }
         // After the live version board appears, advance until the board and the window finish moving into place
         if (frames == 61)
             Settle(w);
         if (frames == 62)
         {
-            Check(doc.Differs() && panel.OldShown, "the board is not shown after typing");
+            Test.Check(doc.Differs() && panel.OldShown, "the board is not shown after typing");
             // The cursor is on the added line (which has no counterpart), so the '{' above it is aligned
-            var lh = EditorHost.LineHeight(window.Code.ViewId);
-            Check(Math.Abs(panel.OldTop(doc) + 6 * lh - EditorHost.LineY(window.Code.ViewId, 7)) < 0.5f,
-                "the live line 7 is at " + (panel.OldTop(doc) + 6 * lh) + ", want " + EditorHost.LineY(window.Code.ViewId, 7));
+            var lh = Ed.LineHeight(window.Code().View());
+            Test.Check(Math.Abs(panel.OldTop() + 6 * lh - Ed.LineY(window.Code().View(), 7)) < 0.5f,
+                $"the live line 7 is at {panel.OldTop() + 6 * lh}, want {Ed.LineY(window.Code().View(), 7)}");
             oldSpan = (PanelView.OldW * window.Scale + PanelView.OldGap) / Space.R;
-            Check(Math.Abs(boardBefore - Lider.BoardAngle) < oldSpan * 0.01f, "the inspector moved by " + (boardBefore - Lider.BoardAngle));
-            Lider.Run("code:diff-side");
+            Test.Check(Math.Abs(boardBefore - lider.BoardAngle()) < oldSpan * 0.01f, $"the inspector moved by {boardBefore - lider.BoardAngle()}");
+            lider.Run("code:diff-side");
         }
         if (frames == 64)
         {
-            Check(!PanelView.SideBySide && !panel.OldShown, "code:diff-side did not hide the board");
-            Check(Lider.DiffOf(window) == null && window.Children.Count == 0, "the hidden board is still a child of the window");
-            Check(Math.Abs(Lider.BoardAngle - boardBefore) < oldSpan * 0.01f, "the inspector moved: " + Lider.BoardAngle + ", want " + boardBefore);
-            Lider.Run("code:diff-side");
+            Test.Check(!lider.DiffBeside() && !panel.OldShown, "code:diff-side did not hide the board");
+            Test.Check(CodePanels.OldOf(window) == null && window.Children.Count == 0, "the hidden board is still a child of the window");
+            Test.Check(Math.Abs(lider.BoardAngle() - boardBefore) < oldSpan * 0.01f, $"the inspector moved: {lider.BoardAngle()}, want {boardBefore}");
+            lider.Run("code:diff-side");
         }
         if (frames == 66)
         {
-            Check(PanelView.SideBySide && panel.OldShown, "code:diff-side did not bring the board back");
+            Test.Check(lider.DiffBeside() && panel.OldShown, "code:diff-side did not bring the board back");
             // The board is a child of the code window, is not in the screen's order, and sits in front of and to the left of its parent
-            var board = Lider.DiffOf(window);
-            Check(board != null && board.Parent == window && board.Content is Diff, "the board is not a child of the code window");
-            Check(board != null && !w.ScreenOf(window)!.Windows.Contains(board), "the board is in the order of the screen");
-            Check(board != null && board.Position!.Value.X < -window.UnscaledSize.X * window.Scale * 0.5f && board.Position.Value.Z < 0,
+            var board = CodePanels.OldOf(window) ?? throw new Exception("the code window has no board beside it");
+            Test.Check(board.Parent == window && board.Content is Diff, "the board is not a child of the code window");
+            Test.Check(w.ScreenOf(window) is { } screen && !screen.Windows.Contains(board), "the board is in the order of the screen");
+            Test.Check(LiderTest.PositionOf(board).X < -window.UnscaledSize().X * window.Scale * 0.5f && LiderTest.PositionOf(board).Z < 0,
                 "the board is not at the front left of its parent");
-            doc.Save();
-            doc.Reloaded();
+            Ed.SaveFile(doc);
+            _ = doc.Reloaded(new DeclarationReader { });
         }
         if (frames == 68)
         {
-            Check(!doc.Differs() && !panel.OldShown, "the board is still shown after the reload");
-            if (!failed)
-            {
-                Console.WriteLine("PASS");
-                App.Quit(0);
-            }
+            Test.Check(!doc.Differs() && !panel.OldShown, "the board is still shown after the reload");
+            Test.Pass();
         }
     }
 
-    static void Press(int key)
-    {
-        Lider.OnEvent(new EventData { Kind = EventKind.KeyDown, Key = key, Mods = 0, Typed = 0, Plain = 0 });
-        Lider.OnEvent(new EventData { Kind = EventKind.KeyUp, Key = key, Mods = 0, Typed = 0, Plain = 0 });
-    }
-
-    static void Check(bool ok, string message)
-    {
-        if (ok || failed)
-            return;
-        failed = true;
-        Console.WriteLine("FAIL " + message);
-        App.Quit(1);
-    }
-
     // Advance the window animation by 1 second
-    static void Settle(Workspace w)
+    void Settle(Workspace w)
     {
-        for (var i = 0; i < 60; i++)
-            Lider.Animate(w, 1.0f / 60);
+        lider.Animate(60);
     }
 }

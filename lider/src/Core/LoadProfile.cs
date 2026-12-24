@@ -4,45 +4,43 @@
 // Weight levels are relative to the frame budget (Budget). They are shown in the numbers by the line numbers and the labels at the right edge of windows, in the inspector's load list, and in the label shown when pointing.
 // Per-line CPU time and allocations, GC pauses, carry-overs and passes are filled from lub (Sys.TakeProfile, Sys.TakeGcPauses, Sys.TakeKept, Sys.TakeGpuPasses).
 // On backends that cannot measure GPU time, pass GPU time is 0 (not shown in the list).
-using System;
-using System.Collections.Generic;
 using Lub;
 
 namespace LiderCore;
 
 // Load of one line
-public class LineCost
+class LineCost
 {
     public string Path = "";
-    public int Line;
+    public required int Line;
     // CPU time (ms)
-    public float Ms;
-    public float Bytes;
+    public float Ms = 0;
+    public float Bytes = 0;
     // Number of objects carried over across frames, and the fields holding them ("Type.field")
-    public float Carry;
+    public float Carry = 0;
     public string Holder = "";
     // GPU time of the passes this line started (ms)
-    public float Gpu;
+    public float Gpu = 0;
 }
 
 // Load of one GPU pass
-public class PassCost
+class PassCost
 {
     public string Name = "";
     public string Path = "";
-    public int Line;
-    public float Gpu;
-    public int Draws;
+    public required int Line;
+    public float Gpu = 0;
+    public int Draws = 0;
 }
 
 // One GC pause
-public class GcStop
+class GcStop
 {
-    public int Frame;
-    public float Ms;
+    public required int Frame;
+    public required float Ms;
 }
 
-public class LoadProfile
+class LoadProfile
 {
     // Budget of 1 frame (ms)
     public const float Budget = 1000.0f / 60;
@@ -54,24 +52,23 @@ public class LoadProfile
     public const int Cpu = 0;
     public const int Mem = 1;
     public const int Gpu = 2;
-    public static readonly string[] MetricNames = new string[] { "CPU", "MEM", "GPU" };
+    public static readonly List<string> MetricNames = ["CPU", "MEM", "GPU"];
     // Number of frames GC pauses are remembered for
     const int StopFrames = 600;
 
     public bool Enabled = true;
     // Resource selected in the list
-    public int Metric;
+    public int Metric = 0;
     // Whether the load list is shown (window labels also show numbers; Lider sets it every frame)
-    public bool Viewing;
-    public int Frame;
-    public readonly List<LineCost> Lines = new List<LineCost>();
-    public readonly List<PassCost> Passes = new List<PassCost>();
-    public readonly List<GcStop> Stops = new List<GcStop>();
-    readonly Dictionary<string, LineCost> byKey = new Dictionary<string, LineCost>();
-    readonly List<string> paths = new List<string>();
+    public bool Viewing = false;
+    public int Frame = 0;
+    public List<LineCost> Lines = [];
+    public List<PassCost> Passes = [];
+    public List<GcStop> Stops = [];
+    Dictionary<string, LineCost> byKey = [];
+    List<string> paths = [];
     // lider path → load path (as in TraceLog, paths written differently are the same file if their tails match)
-    Dictionary<string, string> alias = new Dictionary<string, string>();
-
+    Dictionary<string, string> alias = [];
 
     // Level for time (CPU and GPU)
     public static int MsLevel(float ms)
@@ -124,42 +121,42 @@ public class LoadProfile
     // Fields holding carry-overs are long, so they go on the line below MEM, and pass names ("a, b") wrap to the next line if they do not fit on the GPU line
     public static List<string> Detail(LineCost c, string place, string passes)
     {
-        var lines = new List<string>();
+        List<string> lines = [];
         lines.Add(place);
-        lines.Add("CPU " + PadLeft(Dec1(c.Ms), 6) + " ms/f  " + (int)(c.Ms / Budget * 100 + 0.5f) + "% of " + Dec1(Budget) + " ms");
-        lines.Add("MEM " + PadLeft(Dec1(c.Bytes / 1024), 6) + " KB/f" + (c.Carry > 0 ? "  kept " + Dec1(c.Carry) + "/f" : ""));
+        lines.Add($"CPU {PadLeft(Dec1(c.Ms), 6)} ms/f  {(int)(c.Ms / Budget * 100 + 0.5f)}% of {Dec1(Budget)} ms");
+        lines.Add($"MEM {PadLeft(Dec1(c.Bytes / 1024), 6)} KB/f{(c.Carry > 0 ? $"  kept {Dec1(c.Carry)}/f" : "")}");
         if (c.Carry > 0 && c.Holder != "")
-            lines.Add("    in " + c.Holder);
-        var gpu = "GPU " + PadLeft(Dec1(c.Gpu), 6) + " ms/f";
-        if (passes == "" || Utf8.Cells(gpu + "  " + passes, Utf8.Bytes(gpu + "  " + passes)) <= DetailCells)
+            lines.Add($"    in {c.Holder}");
+        var gpu = $"GPU {PadLeft(Dec1(c.Gpu), 6)} ms/f";
+        if (passes == "" || Cells.Of($"{gpu}  {passes}") <= DetailCells)
         {
-            lines.Add(passes != "" ? gpu + "  " + passes : gpu);
+            lines.Add(passes != "" ? $"{gpu}  {passes}" : gpu);
             return lines;
         }
         lines.Add(gpu);
         var row = "";
-        foreach (var part in passes.Split(','))
+        foreach (var part in passes.SplitBy(","))
         {
-            var name = part.StartsWith(" ") ? Utf8.Sub(part, 1) : part;
+            var name = part.StartsWith(" ") ? part.Slice(1) : part;
             if (name == "")
                 continue;
-            var next = row == "" ? name : row + ", " + name;
-            if (row != "" && Utf8.Cells("    " + next, Utf8.Bytes("    " + next)) > DetailCells)
+            var next = row == "" ? name : $"{row}, {name}";
+            if (row != "" && Cells.Of($"    {next}") > DetailCells)
             {
-                lines.Add("    " + row);
+                lines.Add($"    {row}");
                 next = name;
             }
             row = next;
         }
         if (row != "")
-            lines.Add("    " + row);
+            lines.Add($"    {row}");
         return lines;
     }
 
     static string PadLeft(string s, int cells)
     {
-        while (Utf8.Cells(s, Utf8.Bytes(s)) < cells)
-            s = " " + s;
+        while (Cells.Of(s) < cells)
+            s = $" {s}";
         return s;
     }
 
@@ -167,7 +164,7 @@ public class LoadProfile
     public static string Dec1(float v)
     {
         var t = (int)(v * 10 + 0.5f);
-        return t / 10 + "." + t % 10;
+        return $"{t / 10}.{t % 10}";
     }
 
     // The largest value of the selected resource among the current lines (the reference for bar lengths in the window column)
@@ -183,7 +180,7 @@ public class LoadProfile
     public LineCost? At(string path, int line)
     {
         var name = Name(path);
-        return name != "" && byKey.TryGetValue(name + ":" + line, out var c) ? c : null;
+        return name != "" ? byKey.GetOrNull($"{name}:{line}") : null;
     }
 
     // Names of the passes started by line line of the window's path ("hdr, bloom"; "" if none)
@@ -193,17 +190,14 @@ public class LoadProfile
         var s = "";
         foreach (var p in Passes)
             if (p.Path == name && p.Line == line)
-                s += (s == "" ? "" : ", ") + p.Name;
+                s = $"{s}{(s == "" ? "" : ", ")}{p.Name}";
         return s;
     }
 
     string Name(string path)
     {
-        if (!alias.TryGetValue(path, out var name))
-        {
-            name = TraceLog.Match(path, paths) ?? "";
-            alias[path] = name;
-        }
+        var name = alias.GetOrNull(path) ?? TraceLog.Match(path, paths) ?? "";
+        alias[path] = name;
         return name;
     }
 
@@ -222,15 +216,13 @@ public class LoadProfile
     }
 
     // Number of frames counted, the per-line sums over them (trace key → sum), and the counts per field holding carry-overs (trace key → field → sum)
-    int counted;
-    bool counting;
-    int seenSwitches;
-    readonly Dictionary<string, LineCost> sums = new Dictionary<string, LineCost>();
-    readonly List<string> sumKeys = new List<string>();
-    readonly Dictionary<string, Dictionary<string, float>> holders = new Dictionary<string, Dictionary<string, float>>();
-    // Sums per pass (trace key and render target → sum) and their order
-    readonly Dictionary<string, PassCost> passSums = new Dictionary<string, PassCost>();
-    readonly List<string> passKeys = new List<string>();
+    int counted = 0;
+    // The version that counts now (null if none does)
+    GameVersion? counting = null;
+    Dictionary<string, LineCost> sums = [];
+    Dictionary<string, Dictionary<string, float>> holders = [];
+    // Sums per pass (trace key and render target → sum)
+    Dictionary<string, PassCost> passSums = [];
 
     // Called every frame. Counting is done by lub's Sys.ProfileLines; while counting, game statements run slower, and each carry-over collection walks the whole game state.
     // Normally it counts only 1 frame in every SampleEvery frames (used for the labels on severe lines), and counts every frame while the load list is shown.
@@ -239,24 +231,24 @@ public class LoadProfile
     const int Window = 20;
     const int SampleWindow = 4;
 
-    public void Refresh()
+    public void Refresh(GameVersion game)
     {
         Frame++;
         if (!Enabled)
             return;
-        if (counting)
-            Take();
-        // When the watched game changes, starts over by having the new game count
-        if (seenSwitches != Watched.Switches)
+        // When another version is watched, the one before stops, and the new one counts from its next frame on
+        if (counting is { } before && before != game)
         {
-            seenSwitches = Watched.Switches;
-            counting = false;
+            before.ProfileLines(false);
+            counting = null;
         }
+        if (counting != null)
+            Take(game);
         var want = Viewing || Frame % SampleEvery == 0;
-        if (want != counting)
+        if (want != (counting != null))
         {
-            Watched.ProfileLines(want);
-            counting = want;
+            game.ProfileLines(want);
+            counting = want ? game : null;
         }
         if (counted >= (Viewing ? Window : SampleWindow))
             Publish();
@@ -265,65 +257,53 @@ public class LoadProfile
     }
 
     // Adds the 1 frame since counting last started
-    void Take()
+    void Take(GameVersion game)
     {
         counted++;
-        foreach (var p in Watched.TakeProfile())
+        foreach (var p in game.TakeProfile())
         {
-            var sum = SumAt(p.Site);
-            if (sum == null)
+            if (SumAt(p.Site) is not { } sum)
                 continue;
-            sum.Ms += p.Ms;
+            sum.Ms += p.Seconds * 1000;
             sum.Bytes += p.Bytes;
         }
-        foreach (var k in Watched.TakeKept())
+        foreach (var k in game.TakeKept())
         {
-            var sum = SumAt(k.Site);
-            if (sum == null)
+            if (SumAt(k.Site) is not { } sum)
                 continue;
             sum.Carry += k.Count;
-            if (!holders.TryGetValue(k.Site, out var by))
-            {
-                by = new Dictionary<string, float>();
-                holders[k.Site] = by;
-            }
-            by.TryGetValue(k.Holder, out var n);
-            by[k.Holder] = n + k.Count;
+            var by = holders.GetOrNull(k.Site) ?? [];
+            holders[k.Site] = by;
+            by[k.Holder] = (by.GetOrNull(k.Holder) ?? 0) + k.Count;
         }
-        foreach (var g in Watched.TakeGpuPasses())
+        foreach (var g in game.TakeGpuPasses())
         {
-            var sum = SumAt(g.Site);
-            if (sum == null)
+            if (SumAt(g.Site) is not { } sum)
                 continue;
-            var key = g.Site + "\n" + g.Target;
-            if (!passSums.TryGetValue(key, out var pass))
-            {
-                pass = new PassCost { Name = g.Target, Path = sum.Path, Line = sum.Line };
-                passSums[key] = pass;
-                passKeys.Add(key);
-            }
+            var key = $"{g.Site}\n{g.Target}";
+            var pass = passSums.GetOrNull(key) ?? new PassCost { Name = g.Target, Path = sum.Path, Line = sum.Line };
+            passSums[key] = pass;
             pass.Draws += g.Draws;
-            if (g.Ms > 0)
+            if (g.Seconds is { } seconds)
             {
-                pass.Gpu += g.Ms;
-                sum.Gpu += g.Ms;
+                pass.Gpu += seconds * 1000;
+                sum.Gpu += seconds * 1000;
             }
         }
-        foreach (var g in Watched.TakeGcPauses())
-            Stops.Add(new GcStop { Frame = Frame, Ms = g.Ms });
+        foreach (var g in game.TakeGcPauses())
+            Stops.Add(new GcStop { Frame = Frame, Ms = g.Seconds * 1000 });
     }
 
     // Sum for the trace key ("file:line") (null if the key cannot be parsed)
     LineCost? SumAt(string site)
     {
-        if (sums.TryGetValue(site, out var sum))
-            return sum;
+        if (sums.GetOrNull(site) is { } known)
+            return known;
         var colon = TraceLog.LastColon(site);
-        if (colon <= 0 || !int.TryParse(Utf8.Sub(site, colon + 1), out var line))
+        if (colon <= 0 || site.Slice(colon + 1).ToIntOrNull() is not { } line)
             return null;
-        sum = new LineCost { Path = Utf8.Sub(site, 0, colon), Line = line };
+        var sum = new LineCost { Path = site.Slice(0, colon), Line = line };
         sums[site] = sum;
-        sumKeys.Add(site);
         return sum;
     }
 
@@ -332,12 +312,12 @@ public class LoadProfile
     {
         var top = "";
         var most = 0f;
-        if (holders.TryGetValue(site, out var by))
-            foreach (var kv in by)
-                if (kv.Value > most)
+        if (holders.GetOrNull(site) is { } by)
+            foreach (var (key, value) in by.Pairs())
+                if (value > most)
                 {
-                    most = kv.Value;
-                    top = kv.Key;
+                    most = value;
+                    top = key;
                 }
         return top;
     }
@@ -347,33 +327,25 @@ public class LoadProfile
     {
         Lines.Clear();
         byKey.Clear();
-        foreach (var key in sumKeys)
-        {
-            var sum = sums[key];
+        foreach (var (key, sum) in sums.Pairs())
             Set(new LineCost { Path = sum.Path, Line = sum.Line, Ms = sum.Ms / counted, Bytes = sum.Bytes / counted, Carry = sum.Carry / counted, Holder = TopHolder(key), Gpu = sum.Gpu / counted });
-        }
         Passes.Clear();
-        foreach (var key in passKeys)
-        {
-            var pass = passSums[key];
+        foreach (var (_, pass) in passSums.Pairs())
             Passes.Add(new PassCost { Name = pass.Name, Path = pass.Path, Line = pass.Line, Gpu = pass.Gpu / counted, Draws = (pass.Draws + counted / 2) / counted });
-        }
         sums.Clear();
-        sumKeys.Clear();
         holders.Clear();
         passSums.Clear();
-        passKeys.Clear();
         counted = 0;
     }
 
     void Set(LineCost c)
     {
         Lines.Add(c);
-        byKey[c.Path + ":" + c.Line] = c;
+        byKey[$"{c.Path}:{c.Line}"] = c;
         if (!paths.Contains(c.Path))
         {
             paths.Add(c.Path);
-            alias = new Dictionary<string, string>();
+            alias = [];
         }
     }
 }

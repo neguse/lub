@@ -6,7 +6,7 @@ description: lub のゲーム、hot reload、lider (エディタ)、窓ありの
 # verify-lub
 
 `lub <Entry>.csproj --virtual` で起動すると、lub は窓を出さず、標準入力の命令で frame を進め、入力を入れ、撮り、値を読み、reload を待つ。
-`--virtual` の run は、決まった dt で進み、その OS の CPU の device で描き、変換の出力もセーブも自分の一時 directory に書いて終わるときに消す。同じ source を複製せずに、いくつでも同時に動かせる。
+`--virtual` の run は、決まった dt で進み、その OS の CPU の device で描き、セーブを自分の一時 directory に書いて終わるときに消す。同じ source を複製せずに、いくつでも同時に動かせる。
 命令と答えの形、`--virtual` が何の switch をまとめているかは `docs/manual/11-export-and-run.md` にある。何を確かめるかは [features/README.md](features/README.md) にある。
 
 ## Launch
@@ -15,7 +15,7 @@ description: lub のゲーム、hot reload、lider (エディタ)、窓ありの
 
 ```sh
 git submodule update --init
-scripts/build-release.sh        # build-release-linux/lub (ゲームを変換する tcs も中に入る)
+scripts/build-release.sh        # build-release-linux/lub (C# を読む tcs も中に入る)
 ```
 
 確かめるたびに、次を決める。
@@ -28,9 +28,9 @@ R=$(mktemp -d $REPO/.verify/<name>-XXXX)   # 証拠を置く directory
 ```
 
 - lub はどの directory から起動してもよい。ゲームは asset (`data/...`) を project の directory からの相対 path で読み (`docs/manual/09-io.md`)、cs-lib と lider は lub に埋め込まれている。
-- lub 自身の `cs-lib` を直したことを確かめるときは、`--virtual` の後ろに `--mount cs-lib=$REPO/cs-lib` を足す。足さなければ、build したときの cs-lib で変換する。
+- lub 自身の `cs-lib` を直したことを確かめるときは、`--virtual` の後ろに `--mount cs-lib=$REPO/cs-lib` を足す。足さなければ、build したときの cs-lib を使う。
 
-最初の命令の答えが来たら使える状態になっている (lub は最初の変換が終わるまで命令を読まない)。
+最初の命令の答えが来たら使える状態になっている (lub は、ゲームが始まってから命令を読む)。
 
 ## Doctor
 
@@ -59,18 +59,18 @@ $S/scripts/drive.py $S/features/template-game.cmds $R -- $LUB templates/game/Gam
 - `{"cmd":...}` の行は lub に送る。`$ <shell>` の行は `drive.py` を起動した directory で shell を走らせる (source を直す `.cmds` は、ゲームの複製の directory で起動する)。`#` の行と空の行は飛ばす。
 - `"capture"` の相対 path は `$R` の下に書く。
 - 全部の命令が `"ok":true` を返し、`$` の行が全部終了コード 0 で、lub が終了コード 0 で終われば exit 0。最後の行は `# <失敗の数> failed, lub exit <code>`。
-- `drive.py` は期限を持たない。ゲームが hook (`OnFrame` など) から 10 秒戻らなければ、lub が失敗の答え (`... has not returned in 10 seconds`) を返して終了コード 1 で終わる。`drive.py` が止められれば標準入力が閉じ、lub も終わる。全体を区切りたいときは `timeout <秒> $S/scripts/drive.py ...` とする。
+- `drive.py` は期限を持たない。ゲームが `Init` か `Frame` から 10 秒戻らなければ、lub が失敗の答え (`... has not returned in 10 seconds`) を返して終了コード 1 で終わる。`drive.py` が止められれば標準入力が閉じ、lub も終わる。全体を区切りたいときは `timeout <秒> $S/scripts/drive.py ...` とする。
 - 個別の switch は `--virtual` の後ろに書けば勝つ: `--virtual --backend vulkan:lavapipe`、`--virtual --fixed-dt 0.02`。セーブを証拠に残すときは `--virtual --state-dir $R/state` (`$R/state/save/<名前>/` に残る)。人が窓で見るときは `--virtual --window`。
 - source を書き換える手順 (hot reload、lider) だけは、ゲームを `$R` に複製してから動かす。repo の source を書き換えないためで、ほかの手順は複製しない。
 
-窓を出して OS の入力 (X server → SDL → `OnEvent`) を通すときだけは `os-input.sh` を使う ([features/os-input.md](features/os-input.md))。`--virtual` ではなく、自分用の Xvfb に窓を出す。
+窓を出して OS の入力 (X server → SDL → `Input`) を通すときだけは `os-input.sh` を使う ([features/os-input.md](features/os-input.md))。`--virtual` ではなく、自分用の Xvfb に窓を出す。
 
 ## Evidence
 
 証拠は `$R` に残す。
 
 - `transcript.txt`: 送った命令 (`>`)、受けた行 (`<`、ゲームのログと error の event を含む)、shell (`$`) とその終了コード (`=`)、最後に失敗の数と lub の終了コード。
-- `stderr.txt`: lub のログ (どの backend と device で描いたか、変換の出力)。
+- `stderr.txt`: lub のログ (どの backend と device で描いたか、reload にかかった時間、C# の間違い)。
 - 撮った PNG。
 
 証拠にするときは次を守る。
@@ -82,7 +82,7 @@ $S/scripts/drive.py $S/features/template-game.cmds $R -- $LUB templates/game/Gam
 
 ## Cleanup
 
-`--virtual` の run は、終われば何も残さない (変換の出力とセーブは一時 directory ごと消える)。片付けるのは、自分で `$R` に作ったゲームの複製と `--state-dir` の directory だけで、証拠 (`transcript.txt`、`stderr.txt`、PNG) は残す。
+`--virtual` の run は、終われば何も残さない (セーブは一時 directory ごと消える)。片付けるのは、自分で `$R` に作ったゲームの複製と `--state-dir` の directory だけで、証拠 (`transcript.txt`、`stderr.txt`、PNG) は残す。
 
 - lub は `drive.py` や pipe の相手が終われば終わる。名前で process を止めない。止めるのは自分が起こした pid だけ。
 - lub が SIGKILL されるか crash したときだけ、一時 directory (`$TMPDIR` の `lub*`) が残る。crash の core は OS の設定しだいで別に残る (`coredumpctl list lub`)。証拠なので消さない。

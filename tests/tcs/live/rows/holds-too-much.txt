@@ -1,0 +1,136 @@
+==== a union and its case lead to each other, and one of the parts gets larger until both hold too much
+---- Game.cs
+record struct Two<T>(T A, T B);
+record struct Most(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> A, Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> B);
+union Tree(int, Fork, Most);
+record struct Fork(Tree? Left, int Right);
+record struct More(Most Of);
+static class Program
+{
+    static Tree? tree = null;
+    static void Main() => Console.WriteLine($"{tree == null}");
+}
+==== the union takes the larger one, and is one too large
+---- Game.cs
+record struct Two<T>(T A, T B);
+record struct Most(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> A, Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> B);
+union Tree(int, Fork, More);
+record struct Fork(Tree? Left, int Right);
+record struct More(Most Of);
+static class Program
+{
+    static Tree? tree = null;
+    static void Main() => Console.WriteLine($"{tree == null}");
+}
+==== another part of its case changes
+---- Game.cs
+record struct Two<T>(T A, T B);
+record struct Most(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> A, Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> B);
+union Tree(int, Fork, More);
+record struct Fork(Tree? Left, long Right);
+record struct More(Most Of);
+static class Program
+{
+    static Tree? tree = null;
+    static void Main() => Console.WriteLine($"{tree == null}");
+}
+==== another case of the union changes
+---- Game.cs
+record struct Two<T>(T A, T B);
+record struct Most(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> A, Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> B);
+union Tree(long, Fork, More);
+record struct Fork(Tree? Left, long Right);
+record struct More(Most Of);
+static class Program
+{
+    static Tree? tree = null;
+    static void Main() => Console.WriteLine($"{tree == null}");
+}
+==== the case is too large by itself
+---- Game.cs
+record struct Two<T>(T A, T B);
+record struct Most(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> A, Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> B);
+union Tree(long, Fork, More);
+record struct Fork(Tree? Left, long Right);
+record struct More(Most Of, int N);
+static class Program
+{
+    static Tree? tree = null;
+    static void Main() => Console.WriteLine($"{tree == null}");
+}
+==== the case stands above the union
+---- Game.cs
+record struct Two<T>(T A, T B);
+record struct Most(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> A, Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> B);
+record struct Fork(Tree? Left, long Right);
+union Tree(int, Fork, More);
+record struct More(Most Of);
+static class Program
+{
+    static Tree? tree = null;
+    static void Main() => Console.WriteLine($"{tree == null}");
+}
+==== it fits
+---- Game.cs
+record struct Two<T>(T A, T B);
+record struct Most(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> A, Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> B);
+record struct Fork(Tree? Left, long Right);
+union Tree(int, Fork, More);
+record struct More(Kind? Of, Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<byte>>>>>>>>>>> All);
+class Kind { }
+static class Program
+{
+    static Tree? tree = null;
+    static void Main() => Console.WriteLine($"{tree == null}");
+}
+==== a class of it becomes an enum, so that its ? is one more value
+---- Game.cs
+record struct Two<T>(T A, T B);
+record struct Most(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> A, Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> B);
+record struct Fork(Tree? Left, long Right);
+union Tree(int, Fork, More);
+record struct More(Kind? Of, Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<byte>>>>>>>>>>> All);
+enum Kind { One }
+static class Program
+{
+    static Tree? tree = null;
+    static void Main() => Console.WriteLine($"{tree == null}");
+}
+==== the case does not lead back to the union any more, so it stands in it and not behind a pointer
+---- Game.cs
+record struct Two<T>(T A, T B);
+record struct Fork(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<byte>>>>>>>>>>> All, Kind? Of, Tree? Left);
+union Tree(int, Fork);
+enum Kind { One }
+static class Program
+{
+    static Tree? tree = null;
+    static void Main() => Console.WriteLine($"{tree == null}");
+}
+====
+---- Game.cs
+record struct Two<T>(T A, T B);
+record struct Fork(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<byte>>>>>>>>>>> All, Kind? Of);
+union Tree(int, Fork);
+enum Kind { One }
+static class Program
+{
+    static Tree? tree = null;
+    static void Main() => Console.WriteLine($"{tree == null}");
+}
+==== ever larger types for a while
+---- Game.cs
+union Json<T>(int, Json<List<T>>, List<Json<T>>);
+static class Program
+{
+    static Json<int>? json = null;
+    static void Main() => Console.WriteLine($"{json == null}");
+}
+==== and they end
+---- Game.cs
+union Json<T>(int, List<Json<T>>);
+static class Program
+{
+    static Json<int>? json = null;
+    static void Main() => Console.WriteLine($"{json == null}");
+}

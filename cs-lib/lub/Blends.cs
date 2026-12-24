@@ -1,39 +1,20 @@
-// Commonly used Blend presets.
-// Blend is a value (struct), so copying a preset into a variable and updating its fields does not change the preset itself.
 namespace Lub;
 
-public static class Blends
+/// よく使う混ぜ方。
+static class Blends
 {
-    // Translucent: color is blended by the alpha of the drawn value, and alpha becomes the opacity of the composited result.
-    public static readonly Blend Alpha = new Blend
-    {
-        Src = Gfx.BlendFactor.SrcAlpha,
-        Dst = Gfx.BlendFactor.OneMinusSrcAlpha,
-        Op = Gfx.BlendOp.Add,
-        SrcAlpha = Gfx.BlendFactor.One,
-        DstAlpha = Gfx.BlendFactor.OneMinusSrcAlpha,
-        OpAlpha = Gfx.BlendOp.Add,
-    };
+    /// 半透明。描く色を、その alpha の分だけ target の色に重ねる。
+    public static readonly Blend Alpha = new Blend(
+        GfxBlendFactor.SrcAlpha, GfxBlendFactor.OneMinusSrcAlpha, GfxBlendOp.Add,
+        GfxBlendFactor.One, GfxBlendFactor.OneMinusSrcAlpha, GfxBlendOp.Add);
 
-    // Additive: adds both color and alpha.
-    public static readonly Blend Additive = new Blend
-    {
-        Src = Gfx.BlendFactor.One,
-        Dst = Gfx.BlendFactor.One,
-        Op = Gfx.BlendOp.Add,
-        SrcAlpha = Gfx.BlendFactor.One,
-        DstAlpha = Gfx.BlendFactor.One,
-        OpAlpha = Gfx.BlendOp.Add,
-    };
+    /// 足し算。色も alpha も足す。
+    public static readonly Blend Additive = new Blend(
+        GfxBlendFactor.One, GfxBlendFactor.One, GfxBlendOp.Add,
+        GfxBlendFactor.One, GfxBlendFactor.One, GfxBlendOp.Add);
 
-    // Multiply: multiplies both color and alpha by the target value.
-    public static readonly Blend Multiply = new Blend
-    {
-        Src = Gfx.BlendFactor.Dst,
-        Dst = Gfx.BlendFactor.Zero,
-        Op = Gfx.BlendOp.Add,
-        SrcAlpha = Gfx.BlendFactor.DstAlpha,
-        DstAlpha = Gfx.BlendFactor.Zero,
-        OpAlpha = Gfx.BlendOp.Add,
-    };
+    /// 掛け算。色も alpha も target の値に掛ける。
+    public static readonly Blend Multiply = new Blend(
+        GfxBlendFactor.Dst, GfxBlendFactor.Zero, GfxBlendOp.Add,
+        GfxBlendFactor.DstAlpha, GfxBlendFactor.Zero, GfxBlendOp.Add);
 }

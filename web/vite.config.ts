@@ -14,9 +14,8 @@ const ARTIFACT_DIRS = new Set(["bin", "obj", ".lub"]);
 
 // Inventory of sample files (sample-assets.json).
 // The runtime's Io reads only files in MEMFS, so the player page (player/main.ts) and the entry page that opens samples (lider/main.ts) place them into MEMFS before startup.
-//   samples: data under samples/<name>/** that a sample may read (excluding .cs and .csproj)
-//   sources: the sample's .cs (opened as a project by the entry page)
-//   entries: the sample's entry class (basename of <Entry>.csproj)
+//   sources: the sample's .csproj and .cs
+//   samples: the other files under samples/<name>/, which the sample may read
 function listFiles(
   dir: string,
   rel: string,
@@ -32,29 +31,30 @@ function listFiles(
   return out;
 }
 
-const isAsset = (name: string) => !/\.(cs|csproj)$/.test(name);
-const isSource = (name: string) => name.endsWith(".cs");
+const isSource = (name: string) => /\.(cs|csproj)$/.test(name);
+const isAsset = (name: string) => !isSource(name);
 
 function sampleAssets(): string {
   const root = resolve(import.meta.dirname, "../samples");
   const samples: Record<string, string[]> = {};
   const sources: Record<string, string[]> = {};
-  const entries: Record<string, string> = {};
   for (const e of readdirSync(root, { withFileTypes: true })) {
     if (!e.isDirectory()) continue;
     const dir = resolve(root, e.name);
     samples[e.name] = listFiles(dir, `samples/${e.name}`, isAsset, []);
     sources[e.name] = listFiles(dir, `samples/${e.name}`, isSource, []);
-    const proj = readdirSync(dir).find((f) => f.endsWith(".csproj"));
-    if (proj) entries[e.name] = proj.slice(0, -".csproj".length);
   }
-  return JSON.stringify({ samples, sources, entries });
+  return JSON.stringify({ samples, sources });
 }
 
 // Files the entry page (index.html; lider/main.ts) places in MEMFS (paths from lider/): the game examples used as project templates.
 // lider itself is in the editor (wasm/edit/lub.{js,wasm}, lub_edit of the lub wasm build).
 const LIDER_ROOT = resolve(import.meta.dirname, "../lider");
-const LIDER_TREE = ["samples/flappy/*.cs", "samples/empty/*.cs"];
+const LIDER_TREE = [
+  "samples/flappy/*.csproj",
+  "samples/flappy/*.cs",
+  "samples/empty/*.cs",
+];
 // The font the entry page gives a gist's game that has none (the game reads it by relative path), fetched only then
 const LIDER_FONT = "src/data/UDEVGothic-Regular.ttf";
 
@@ -140,8 +140,8 @@ export default defineConfig({
         serveDir(base + "samples", resolve(import.meta.dirname, "../samples"));
         serveDir(base + "cs-lib", resolve(import.meta.dirname, "../cs-lib"));
         serveDir(
-          base + "tcs-wasm",
-          resolve(import.meta.dirname, "tcs-wasm-assets"),
+          base + "format",
+          resolve(import.meta.dirname, "format-assets"),
         );
         serveDir(base + "wasm", resolve(import.meta.dirname, "../build/wasm"));
         // Files of the entry page are returned as they are (the same bytes as the build copy)
@@ -186,8 +186,7 @@ export default defineConfig({
           recursive: true,
           filter: noArtifacts,
         });
-        if (existsSync("tcs-wasm-assets"))
-          cpSync("tcs-wasm-assets", "dist/tcs-wasm", { recursive: true });
+        cpSync("format-assets", "dist/format", { recursive: true });
         // tcs VM player, and the editor (lub with lider) of the entry page
         for (const dir of ["vm", "edit"]) {
           mkdirSync(`dist/wasm/${dir}`, { recursive: true });

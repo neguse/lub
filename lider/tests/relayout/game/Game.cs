@@ -1,12 +1,18 @@
-// The game ../TestRelayout.cs opens in lider. Increases the count by 1 every frame and reads the value of Target.cs.
-public static class Game
-{
-    public static int Count;
-    public static int Seen;
+// The game ../TestRelayout.cs opens in lider. Increases the count by 1 every frame and holds a Target.
+using Lub;
 
-    public static void OnFrame(float dt)
+class Game : IGame
+{
+    public int Count = 0;
+    public Target? Seen = null;
+
+    public void Init()
+    {
+        Seen = Target.Make();
+    }
+
+    public void Frame(float dt)
     {
         Count++;
-        Seen = Target.Value;
     }
 }

@@ -1,0 +1,135 @@
+==== all is as large as it may be, or good for what it is used for
+---- Types.cs
+record struct Two<T>(T A, T B);
+record struct One<T>(T Of);
+record struct Key(int X);
+record struct Inner(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> A, Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> B);
+union Pick(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<byte>>>>>>>>>>>, int);
+---- Game.cs
+static class Program
+{
+    static Dictionary<Key, int> all = [];
+    static List<One<Inner>> held = [];
+    static List<Pick> picks = [];
+    static void Main() => Console.WriteLine($"{all.Count + held.Count + picks.Count}");
+}
+==== the key gets a part that can not be compared
+---- Types.cs
+record struct Two<T>(T A, T B);
+record struct One<T>(T Of);
+record struct Key(int X, List<int> More);
+record struct Inner(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> A, Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> B);
+union Pick(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<byte>>>>>>>>>>>, int);
+---- Game.cs
+static class Program
+{
+    static Dictionary<Key, int> all = [];
+    static List<One<Inner>> held = [];
+    static List<Pick> picks = [];
+    static void Main() => Console.WriteLine($"{all.Count + held.Count + picks.Count}");
+}
+==== and is a good key again
+---- Types.cs
+record struct Two<T>(T A, T B);
+record struct One<T>(T Of);
+record struct Key(int X);
+record struct Inner(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> A, Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> B);
+union Pick(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<byte>>>>>>>>>>>, int);
+---- Game.cs
+static class Program
+{
+    static Dictionary<Key, int> all = [];
+    static List<One<Inner>> held = [];
+    static List<Pick> picks = [];
+    static void Main() => Console.WriteLine($"{all.Count + held.Count + picks.Count}");
+}
+==== one more value in what the other file has inside of something
+---- Types.cs
+record struct Two<T>(T A, T B);
+record struct One<T>(T Of);
+record struct Key(int X);
+record struct Inner(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> A, Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> B, int More);
+union Pick(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<byte>>>>>>>>>>>, int);
+---- Game.cs
+static class Program
+{
+    static Dictionary<Key, int> all = [];
+    static List<One<Inner>> held = [];
+    static List<Pick> picks = [];
+    static void Main() => Console.WriteLine($"{all.Count + held.Count + picks.Count}");
+}
+==== and it fits again
+---- Types.cs
+record struct Two<T>(T A, T B);
+record struct One<T>(T Of);
+record struct Key(int X);
+record struct Inner(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> A, Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> B);
+union Pick(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<byte>>>>>>>>>>>, int);
+---- Game.cs
+static class Program
+{
+    static Dictionary<Key, int> all = [];
+    static List<One<Inner>> held = [];
+    static List<Pick> picks = [];
+    static void Main() => Console.WriteLine($"{all.Count + held.Count + picks.Count}");
+}
+==== the union becomes a record struct of its cases, which has room for all of them at a time
+---- Types.cs
+record struct Two<T>(T A, T B);
+record struct One<T>(T Of);
+record struct Key(int X);
+record struct Inner(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> A, Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> B);
+record struct Pick(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<byte>>>>>>>>>>> All, int One);
+---- Game.cs
+static class Program
+{
+    static Dictionary<Key, int> all = [];
+    static List<One<Inner>> held = [];
+    static List<Pick> picks = [];
+    static void Main() => Console.WriteLine($"{all.Count + held.Count + picks.Count}");
+}
+==== and a union again
+---- Types.cs
+record struct Two<T>(T A, T B);
+record struct One<T>(T Of);
+record struct Key(int X);
+record struct Inner(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> A, Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> B);
+union Pick(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<byte>>>>>>>>>>>, int);
+---- Game.cs
+static class Program
+{
+    static Dictionary<Key, int> all = [];
+    static List<One<Inner>> held = [];
+    static List<Pick> picks = [];
+    static void Main() => Console.WriteLine($"{all.Count + held.Count + picks.Count}");
+}
+==== all three at a time
+---- Types.cs
+record struct Two<T>(T A, T B);
+record struct One<T>(T Of);
+class Key { }
+record struct Inner(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> A, Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> B, int More);
+record struct Pick(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<byte>>>>>>>>>>> All, int One);
+---- Game.cs
+static class Program
+{
+    static Dictionary<Key, int> all = [];
+    static List<One<Inner>> held = [];
+    static List<Pick> picks = [];
+    static void Main() => Console.WriteLine($"{all.Count + held.Count + picks.Count}");
+}
+====
+---- Types.cs
+record struct Two<T>(T A, T B);
+record struct One<T>(T Of);
+record struct Key(int X);
+record struct Inner(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> A, Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<int>>>>>>>>>> B);
+union Pick(Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<Two<byte>>>>>>>>>>>, int);
+---- Game.cs
+static class Program
+{
+    static Dictionary<Key, int> all = [];
+    static List<One<Inner>> held = [];
+    static List<Pick> picks = [];
+    static void Main() => Console.WriteLine($"{all.Count + held.Count + picks.Count}");
+}

@@ -6,11 +6,11 @@
   "license": "MIT",
   "scripts": {
     "dev": "npm run gen-api && vite",
-    "build": "npm run gen-api && vite build",
+    "build": "npm run gen-api && vite build && wrangler deploy --dry-run",
     "gen-api": "node scripts/gen-api-docs.mjs",
     "preview": "vite preview",
     "fetch-slang": "bash scripts/fetch-slang-wasm.sh",
-    "gen-tcs": "node scripts/gen-tcs-assets.mjs",
+    "gen-format": "node scripts/gen-format.mjs",
     "format": "prettier --write 'lider/**/*.ts' 'player/**/*.ts' 'docs/**/*.ts' 'lib/**/*.ts' vite.config.ts",
     "format:check": "prettier --check 'lider/**/*.ts' 'player/**/*.ts' 'docs/**/*.ts' 'lib/**/*.ts' vite.config.ts",
     "deploy": "npm run build && wrangler deploy",

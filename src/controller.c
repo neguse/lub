@@ -10,7 +10,7 @@
 #include "api_internal.h"
 #include "app.h"
 #include "control.h"
-#include "host_api.h"
+#include "game_host.h"
 #include "watchdog.h"
 #include <SDL3/SDL.h>
 #include <errno.h>
@@ -40,7 +40,7 @@ typedef struct Controller {
   // The command being run (RUN, WAIT_RELOAD, WAIT_LOG)
   ControlCmd cmd;
   bool busy;
-  // quit came: it is answered when lub ends, after the lines of OnQuit
+  // quit came: it is answered when lub ends, after the lines of the last frame
   bool quitting;
   // RUN, WAIT_LOG: frames still to run
   int32_t left;
@@ -53,9 +53,6 @@ typedef struct Controller {
   // Input for the next frame
   InputEvent *queue;
   int32_t nqueue, capqueue;
-  // From the input of a frame to its end: what the game writes meanwhile
-  // belongs to that frame
-  bool stepping;
   // What the game has written of a line that has no newline yet
   char *partial;
   size_t partial_len, partial_cap;
@@ -84,7 +81,7 @@ bool control_on(void) { return g_ctl.on; }
 // number of frames run so far
 static int64_t control_frame(void) {
   App *app = lub_api_app(g_ctl.ctx);
-  return (int64_t)app->frame_index + (g_ctl.stepping ? 1 : 0);
+  return (int64_t)app->frame_index + (app->proc->in_frame ? 1 : 0);
 }
 
 #ifdef __EMSCRIPTEN__
@@ -197,10 +194,9 @@ void control_write(void *user, const char *text, size_t len) {
 
 static void control_digest(void *user, uint64_t frame, uint64_t hash) {
   (void)user;
-  (void)frame;
   control_line_printf(
       &g_ctl.line, "{\"event\":\"digest\",\"frame\":%lld,\"hash\":\"%016llx\"}",
-      (long long)control_frame(), (unsigned long long)hash);
+      (long long)frame + 1, (unsigned long long)hash);
   control_send();
 }
 
@@ -433,7 +429,7 @@ void control_hang(const char *error) {
   // The main thread is in a hook of the game and has not left it, so what it
   // writes between hooks holds still. The command the program waits on is the
   // one that runs, quit (answered when lub ends), or the next line not taken
-  // yet: the first build runs OnInit before any line is taken
+  // yet: the first build runs Init before any line is taken
   bool waited_on = g_ctl.busy || g_ctl.quitting;
   if (!waited_on) {
     queue_lock();
@@ -453,20 +449,13 @@ void control_hang(const char *error) {
 #endif
 
 // One frame with the queued input. The input reaches the game as the OS's
-// does: folded into the state and passed to OnEvent, before the frame. It is
-// given once even if the frame has to start again.
+// does. It is given once even if the frame has to start again.
 static bool control_step(void) {
   App *app = lub_api_app(g_ctl.ctx);
-  g_ctl.stepping = true;
-  for (int32_t i = 0; i < g_ctl.nqueue; i++) {
-    LubEventData e;
-    lub_host_input(app, &g_ctl.queue[i], &e);
-    g_ctl.player.event(g_ctl.player.user, &e);
-  }
+  for (int32_t i = 0; i < g_ctl.nqueue; i++)
+    game_host_input(app, &g_ctl.queue[i]);
   g_ctl.nqueue = 0;
-  bool ran = g_ctl.player.frame(g_ctl.player.user);
-  g_ctl.stepping = false;
-  return ran;
+  return g_ctl.player.frame(g_ctl.player.user);
 }
 
 static void control_queue(const ControlCmd *cmd) {
@@ -494,7 +483,7 @@ static void control_queue(const ControlCmd *cmd) {
 static void control_inspect(const ControlCmd *cmd) {
   App *app = lub_api_app(g_ctl.ctx);
   // Only the tcs VM player keeps the value tree (Sys.Inspect)
-  if (!app->debug_hooks || !app->debug_hooks->inspect) {
+  if (!app->host.debug || !app->host.debug->inspect) {
     control_line_error(&g_ctl.line, control_frame(),
                        "this player cannot inspect (the tcs VM player can)");
     control_send();
@@ -503,8 +492,8 @@ static void control_inspect(const ControlCmd *cmd) {
   const LubInspectNode *nodes = NULL;
   int32_t n = 0;
   LubStr path = {cmd->path, (int32_t)strlen(cmd->path)};
-  if (!app->debug_hooks->inspect(app, path, cmd->offset, cmd->count, &nodes,
-                                 &n)) {
+  if (!app->host.debug->inspect(app, app, path, cmd->offset, cmd->count, &nodes,
+                                &n)) {
     control_line_error(&g_ctl.line, control_frame(),
                        "no value to inspect at \"%s\"", cmd->path);
     control_send();
@@ -578,7 +567,7 @@ static void control_begin(const char *text, size_t len) {
   }
   if (cmd.kind == CONTROL_WAIT_RELOAD && !g_ctl.player.reload) {
     control_line_error(&g_ctl.line, control_frame(),
-                       "this player does not reload");
+                       "this game does not reload");
     control_send();
     control_cmd_free(&cmd);
     return;
@@ -653,7 +642,7 @@ static void control_wait_reload(void) {
   }
 #ifndef __EMSCRIPTEN__
   // On the web the browser paces the loop, and a delay would only spin
-  SDL_Delay(10);
+  SDL_Delay(1);
 #endif
 }
 
@@ -717,7 +706,7 @@ void control_iterate(void) {
       proc->quit_requested = true;
     SDL_free(line);
   }
-  if (g_ctl.busy && !lub_host_quit_requested(g_ctl.ctx)) {
+  if (g_ctl.busy && !game_host_quits(lub_api_app(g_ctl.ctx))) {
     if (g_ctl.cmd.kind == CONTROL_WAIT_RELOAD)
       control_wait_reload();
     else

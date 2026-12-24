@@ -21,8 +21,8 @@ public sealed class CsList
     }
 }
 
-/// <summary>The runtime tests of tests/cs: lub runs one entry of the module of all of tests/cs, and the exit code is the result.
-/// Each runs on every backend and device pair of the OS with the tcs VM player, and once on .NET execution (the backend is inside the C runtime, which .NET execution shares).</summary>
+/// <summary>The runtime tests of tests/cs: lub runs the project of the test, and the exit code is the result.
+/// Each runs on every backend and device pair of the OS with the tcs VM player, and once on .NET execution and once as C (the backend is inside the C runtime, which all of them share).</summary>
 public static class CsRuntime
 {
     // The frame time that makes a run the same on every machine
@@ -35,9 +35,10 @@ public static class CsRuntime
         {
             foreach (var pair in site.Backends)
                 yield return new Test($"cs.{name}.{Site.BackendOf(pair)}", ["cs", "cs-vm", Site.BackendOf(pair)], run => OnVm(run, name, pair, list.Args));
-            // .NET execution shares the C runtime with the tcs VM player, so it is run on one OS
-            if (site.Linux && !list.DotnetSkip.Contains(name))
-                yield return new Test($"cs.{name}.dotnet", ["cs", "cs-dotnet"], run => OnDotnet(run, name, list.Args));
+            // .NET execution and the C of tcs share the C runtime with the tcs VM player, so they are run on one OS
+            if (!site.Linux || list.DotnetSkip.Contains(name)) continue;
+            yield return new Test($"cs.{name}.dotnet", ["cs", "cs-dotnet"], run => OnDotnet(run, name, list.Args));
+            yield return new Test($"cs.{name}.c", ["cs", "cs-c"], run => OnC(run, name, list.Args)) { Timeout = TimeSpan.FromHours(1) };
         }
     }
 
@@ -63,13 +64,14 @@ public static class CsRuntime
         string? cwd = null, string? module = null, bool window = false)
     {
         await Prepare.Lub(run);
+        // The tests of App.Use open this module, whatever they are started from
         if (module == null) await Prepare.CsTests(run);
         var all = new Dictionary<string, string?>(env ?? new Dictionary<string, string?>());
         bool d3d12 = Site.BackendOf(pair) == "d3d12";
         // The debug layer of D3D12 reports what the backend did wrong; an error there fails the test
         if (d3d12) all.TryAdd("LUB_D3D12_DEBUG", "1");
         Output output;
-        string[] vmArgs = [module ?? Prepare.AllTcsb(run.Site), "--entry", entry, .. args];
+        string[] vmArgs = [module ?? Prepare.CsProject(run.Site, entry), .. args];
         using (await OneAtATime(entry))
             output = window ? await run.Windowed(run.Site.Lub, vmArgs, pair, all, cwd) : await run.Headless(run.Site.Lub, vmArgs, pair, all, cwd);
         run.Check(output.Ok, $"{entry} ({pair}) exited with {output.ExitCode}");
@@ -84,16 +86,27 @@ public static class CsRuntime
         return output;
     }
 
+    /// <summary>Runs one entry as the C of `tcs c`, which has no project file when it runs, and returns the output.</summary>
+    public static async Task<Output> OnC(Run run, string entry, IEnumerable<string> args, IDictionary<string, string?>? env = null)
+    {
+        var tests = await Prepare.CsTestsInC(run);
+        Output output;
+        using (await OneAtATime(entry))
+            output = await run.Headless(tests, ["--entry", entry, .. args], run.Site.Backend, env, run.Site.Path_("tests", "cs"));
+        run.Check(output.Ok, $"{entry} (C) exited with {output.ExitCode}");
+        return output;
+    }
+
     /// <summary>Runs one entry on .NET execution and returns the output.
     /// .NET execution has no project file when it runs: its relative paths go to the working directory, which is tests/cs as for the tcs VM player.</summary>
     public static async Task<Output> OnDotnet(Run run, string entry, IEnumerable<string> args, IDictionary<string, string?>? env = null)
     {
-        await Prepare.DotnetCsTests(run);
+        var tests = await Prepare.CsTestsOnDotnet(run);
         var all = new Dictionary<string, string?>(Prepare.NativeLib(run.Site));
         foreach (var (key, value) in env ?? new Dictionary<string, string?>()) all[key] = value;
         Output output;
         using (await OneAtATime(entry))
-            output = await run.Headless(Prepare.DotnetTests(run.Site), ["--entry", entry, .. args], run.Site.Backend, all, run.Site.Path_("tests", "cs"));
+            output = await run.Headless(tests, ["--entry", entry, .. args], run.Site.Backend, all, run.Site.Path_("tests", "cs"));
         run.Check(output.Ok, $"{entry} (.NET) exited with {output.ExitCode}");
         return output;
     }

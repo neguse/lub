@@ -1,110 +1,92 @@
-// C API for fonts.
-// Wraps the pure functions of src/font.c and returns the results (bitmap /
-// mesh) as views valid until the end of the frame (the backing data is created
-// per call and handed to frame garbage).
+// C API of Font. Wraps the pure functions of src/font.c.
 #include "api_internal.h"
 #include "font.h"
-#include <stdlib.h>
 #include <string.h>
 
 static void bitmap_free(void *bytes) {
   font_glyph_bitmap_free((unsigned char *)bytes);
 }
 
-static bool font_arg(App *app, LubStr ttf, const char *fn) {
-  if (!ttf.ptr || ttf.len <= 0) {
-    lub_api_fail(app, "%s: font data required", fn);
+static bool font_data(App *app, const LubByteSource *font, const char *fn,
+                      const uint8_t **data, size_t *size) {
+  int32_t count;
+  if (!lub_api_source(app, font, data, &count))
     return false;
-  }
-  return true;
+  if (count <= 0)
+    lub_api_fail(app, "%s: the font is empty", fn);
+  *size = (size_t)count;
+  return count > 0;
 }
 
-LubStatus lub_font_metrics(LubContext *ctx, const uint8_t *ttf_ptr,
-                           int32_t ttf_len, LubFontMetrics *out) {
-  LubStr ttf = {(const char *)ttf_ptr, ttf_len};
+LubStatus lub_font_metrics(LubContext *ctx, const LubByteSource *font,
+                           LubFontMetrics *out) {
   App *app = lub_api_app(ctx);
-  if (!font_arg(app, ttf, "font_metrics"))
+  const uint8_t *data;
+  int32_t size;
+  if (!lub_api_source(app, font, &data, &size))
     return LUB_ERROR;
-  if (!font_metrics_get((const uint8_t *)ttf.ptr, (size_t)ttf.len, &out->ascent,
-                        &out->descent, &out->line_gap))
-    return lub_api_fail(app, "font: invalid font data");
-  return LUB_OK;
+  return font_metrics_get(data, (size_t)size, &out->ascent, &out->descent,
+                          &out->line_gap)
+             ? LUB_OK
+             : LUB_NONE;
 }
 
-LubStatus lub_font_glyph(LubContext *ctx, const uint8_t *ttf_ptr,
-                         int32_t ttf_len, int32_t codepoint, float px,
-                         LubGlyphBitmap *out, bool *has) {
-  LubStr ttf = {(const char *)ttf_ptr, ttf_len};
+LubStatus lub_font_glyph(LubContext *ctx, const LubByteSource *font,
+                         int32_t codepoint, float px, LubGlyphBitmap *out) {
   App *app = lub_api_app(ctx);
-  memset(out, 0, sizeof(*out));
-  *has = false;
-  if (!font_arg(app, ttf, "font_glyph"))
+  const uint8_t *data;
+  size_t size;
+  if (!font_data(app, font, "font_glyph", &data, &size))
     return LUB_ERROR;
   if (!(px > 0.0f) || px > 4096.0f)
-    return lub_api_fail(app, "font_glyph: px out of range");
+    return lub_api_fail(app, "font_glyph: px must be above 0, up to 4096");
   int w = 0, h = 0, xo = 0, yo = 0;
-  float adv = 0;
+  float advance = 0;
   unsigned char *bytes = NULL;
-  int r = font_glyph_bitmap((const uint8_t *)ttf.ptr, (size_t)ttf.len,
-                            codepoint, px, &w, &h, &xo, &yo, &adv, &bytes);
+  int r = font_glyph_bitmap(data, size, codepoint, px, &w, &h, &xo, &yo,
+                            &advance, &bytes);
   if (r < 0)
     return lub_api_fail(app, "font: invalid font data");
   if (r == 0)
-    return LUB_OK; // has = false
-  app_frame_garbage_push_fn(app, bytes, bitmap_free);
-  *has = true;
-  out->w = w;
-  out->h = h;
-  out->xoff = xo;
-  out->yoff = yo;
-  out->advance = adv;
-  if (bytes) {
-    out->bytes.ptr = bytes;
-    out->bytes.len = w * h;
-    out->bytes.frame = (int32_t)app->frame_index;
-  }
+    return LUB_NONE;
+  if (bytes)
+    app_frame_garbage_push_fn(app, bytes, bitmap_free);
+  else
+    w = h = 0;
+  *out = (LubGlyphBitmap){w, h, xo, yo, advance, bytes, w * h};
   return LUB_OK;
 }
 
-void lub_mesh_view_from_sn(const SnMesh *m, LubMeshData *out);
-void lub_mesh_frame_garbage(App *app, SnMesh *m);
-
-LubStatus lub_font_glyph_mesh(LubContext *ctx, const uint8_t *ttf_ptr,
-                              int32_t ttf_len, int32_t codepoint,
-                              const float *tolerance_p, LubGlyphMesh *out,
-                              bool *has) {
-  LubStr ttf = {(const char *)ttf_ptr, ttf_len};
+LubStatus lub_font_glyph_mesh(LubContext *ctx, const LubByteSource *font,
+                              int32_t codepoint, float tolerance,
+                              LubGlyphMesh *out) {
   App *app = lub_api_app(ctx);
-  memset(out, 0, sizeof(*out));
-  *has = false;
-  float tolerance = tolerance_p ? *tolerance_p : 0.0f;
-  if (!font_arg(app, ttf, "font_glyph_mesh"))
+  const uint8_t *data;
+  size_t size;
+  if (!font_data(app, font, "font_glyph_mesh", &data, &size))
     return LUB_ERROR;
+  if (!(tolerance > 0))
+    return lub_api_fail(app, "font_glyph_mesh: tolerance must be > 0");
   char err[256];
-  float adv = 0;
   SnMesh mesh = {0};
-  int r = font_glyph_mesh_build((const uint8_t *)ttf.ptr, (size_t)ttf.len,
-                                codepoint, tolerance > 0 ? tolerance : 0.002f,
-                                &mesh, &adv, err, sizeof(err));
+  int r = font_glyph_mesh_build(data, size, codepoint, tolerance, &mesh,
+                                &out->advance, err, sizeof(err));
   if (r < 0)
     return lub_api_fail(app, "%s", err);
   if (r == 0)
-    return LUB_OK;
-  *has = true;
-  out->advance = adv;
-  lub_mesh_view_from_sn(&mesh, &out->mesh);
-  lub_mesh_frame_garbage(app, &mesh);
+    return LUB_NONE;
+  api_mesh_take(app, &mesh, &out->mesh);
   return LUB_OK;
 }
 
-LubStatus lub_font_kern(LubContext *ctx, const uint8_t *ttf_ptr,
-                        int32_t ttf_len, int32_t cp1, int32_t cp2, float *out) {
-  LubStr ttf = {(const char *)ttf_ptr, ttf_len};
+LubStatus lub_font_kern(LubContext *ctx, const LubByteSource *font,
+                        int32_t left, int32_t right, float *out) {
   App *app = lub_api_app(ctx);
-  *out = 0;
-  if (!font_arg(app, ttf, "font_kern"))
+  const uint8_t *data;
+  size_t size;
+  if (!font_data(app, font, "font_kern", &data, &size))
     return LUB_ERROR;
-  if (!font_kern_get((const uint8_t *)ttf.ptr, (size_t)ttf.len, cp1, cp2, out))
+  if (!font_kern_get(data, size, left, right, out))
     return lub_api_fail(app, "font: invalid font data");
   return LUB_OK;
 }

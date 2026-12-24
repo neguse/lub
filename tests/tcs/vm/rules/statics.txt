@@ -1,0 +1,419 @@
+==== a static keeps its value, wherever it stands
+static class Game
+{
+    static int score = 1;
+    static string name = "a";
+    static List<int> items = [];
+    static void Main()
+    {
+        score = 7;
+        name = "b";
+        items.Add(3);
+    }
+}
+----
+static class Game
+{
+    static List<int> items = [];
+    static string name = "a";
+    static int more = 5;
+    static int score = 1;
+    static void Main() => Console.WriteLine($"{score} {name} {items[0]} {more}");
+}
+----
+----
+7 b 3 5
+==== only a method is another one
+static class Game
+{
+    static int score = 1;
+    static int Next(int of) => of + 1;
+    static void Main() { score = Next(score); }
+}
+----
+static class Game
+{
+    static int score = 1;
+    static int Next(int of) => of * 10;
+    static void Main()
+    {
+        score = Next(score);
+        Console.WriteLine($"{score}");
+    }
+}
+----
+----
+20
+==== a static with another text behind its = begins again
+static class Game
+{
+    static int score = 1;
+    static int other = 2;
+    static void Main()
+    {
+        score = 7;
+        other = 8;
+    }
+}
+----
+static class Game
+{
+    static int score = 1 + 4;
+    static int other = /* the same */ 2;
+    static void Main() => Console.WriteLine($"{score} {other}");
+}
+----
+Cave.Game.score: what stands behind its = is something else, so it has its initial value again
+----
+5 8
+==== a static of another type begins again
+static class Game
+{
+    static int score = 1;
+    static void Main() { score = 7; }
+}
+----
+static class Game
+{
+    static int? score = 1;
+    static void Main() => Console.WriteLine($"{score ?? -1}");
+}
+----
+Cave.Game.score: it has another type, so it has its initial value again
+----
+1
+==== a static begins again when a const behind its = has another value
+static class Game
+{
+    const int Most = 3;
+    static int left = Most;
+    static int other = 1;
+    static void Main()
+    {
+        left = 0;
+        other = 9;
+    }
+}
+----
+static class Game
+{
+    const int Most = 5;
+    static int left = Most;
+    static int other = 1;
+    static void Main() => Console.WriteLine($"{left} {other}");
+}
+----
+Cave.Game.left: what stands behind its = is something else, so it has its initial value again
+----
+5 9
+==== a static begins again when a static readonly behind its = has another value
+record struct Cell(int X, int Y);
+static class Game
+{
+    static readonly Cell Start = new Cell(1, 2);
+    static readonly Cell End = new Cell(5, 6);
+    static Cell at = Start;
+    static Cell there = End;
+    static void Main()
+    {
+        at = new Cell(9, 9);
+        there = new Cell(8, 8);
+    }
+}
+----
+record struct Cell(int X, int Y);
+static class Game
+{
+    static readonly Cell Start = new Cell(1, 3);
+    static readonly Cell End = new Cell(5, 5 + 1);
+    static Cell at = Start;
+    static Cell there = End;
+    static void Main() => Console.WriteLine($"{at} {there} {Start}");
+}
+----
+Cave.Game.at: Cave.Game.Start, which it is made from, has another value, so it has its initial value again
+----
+Cell { X = 1, Y = 3 } Cell { X = 8, Y = 8 } Cell { X = 1, Y = 3 }
+==== a static begins again when a static readonly behind its = has the same numbers in another type
+record struct Cell(int X, int Y);
+record struct Size(int X, int Y);
+static class Game
+{
+    static readonly Cell Start = new Cell(1, 2);
+    static readonly Size All = new Size(1, 2);
+    static int left = Start.X;
+    static int other = All.X;
+    static void Main()
+    {
+        left = 7;
+        other = 8;
+        Console.WriteLine($"{Start} {All}");
+    }
+}
+----
+record struct Cell(int X, int Y);
+record struct Size(int X, int Y);
+static class Game
+{
+    static readonly Size Start = new Size(1, 2);
+    static readonly Size All = new Size(1, 2);
+    static int left = Start.X;
+    static int other = All.X;
+    static void Main() => Console.WriteLine($"{left} {other} {Start} {new Cell(3, 4)}");
+}
+----
+Cave.Game.left: Cave.Game.Start, which it is made from, has another value, so it has its initial value again
+----
+1 8 Size { X = 1, Y = 2 } Cell { X = 3, Y = 4 }
+==== an object stays when what its fields were made from has another value
+record struct Cell(int X, int Y);
+static class Map
+{
+    public static readonly Cell Start = new Cell(1, 2);
+}
+class Actor
+{
+    public Cell At = Map.Start;
+    public int Hp = 3;
+}
+static class Game
+{
+    static Actor one = new Actor { };
+    static void Main() { one.Hp = 1; }
+}
+----
+record struct Cell(int X, int Y);
+static class Map
+{
+    public static readonly Cell Start = new Cell(1, 7);
+}
+class Actor
+{
+    public Cell At = Map.Start;
+    public int Hp = 3;
+}
+static class Game
+{
+    static Actor one = new Actor { };
+    static void Main() => Console.WriteLine($"{one.Hp} {one.At} {new Actor { }.At}");
+}
+----
+----
+1 Cell { X = 1, Y = 2 } Cell { X = 1, Y = 7 }
+==== a static readonly has another value because the default value of a part is another one
+record struct Cell(int X, int Light = 1);
+static class Game
+{
+    static readonly Cell Start = new Cell(2);
+    static readonly List<Cell> all = [];
+    static readonly Cell Behind = Start with { X = 5 };
+    static Cell at = Behind;
+    static int score = 0;
+    static void Main()
+    {
+        at = Start;
+        score = 3;
+    }
+}
+----
+record struct Cell(int X, int Light = 7);
+static class Game
+{
+    static readonly Cell Start = new Cell(2);
+    static readonly List<Cell> all = [];
+    static readonly Cell Behind = Start with { X = 5 };
+    static Cell at = Behind;
+    static int score = 0;
+    static void Main() => Console.WriteLine($"{Start} {Behind} {at} {score}");
+}
+----
+Cave.Game.at: Cave.Game.Behind, which it is made from, has another value, so it has its initial value again
+----
+Cell { X = 2, Light = 7 } Cell { X = 5, Light = 7 } Cell { X = 5, Light = 7 } 3
+==== a static readonly that holds a list goes on
+static class Game
+{
+    static readonly List<int> all = [1, 2];
+    static void Main() => all.Add(3);
+}
+----
+static class Game
+{
+    static readonly List<int> all = [1, 2];
+    static void Main()
+    {
+        all.Add(4);
+        Console.WriteLine($"{all.Count}");
+    }
+}
+----
+----
+4
+==== a static readonly that holds a list begins again with another list behind its =
+static class Game
+{
+    static readonly List<int> all = [1, 2];
+    static List<int> seen = [];
+    static void Main()
+    {
+        all.Add(9);
+        seen.Add(all.Count);
+    }
+}
+----
+static class Game
+{
+    static readonly List<int> all = [1, 2, 3];
+    static List<int> seen = [];
+    static void Main() => Console.WriteLine($"{all.Count} {all[2]} {seen[0]}");
+}
+----
+Cave.Game.all: what stands behind its = is something else, so it has its initial value again
+----
+3 3 3
+==== a static becomes readonly and has the value that is written there
+record struct Cell(int X, int Y);
+static class Game
+{
+    static Cell size = new Cell(4, 4);
+    static Cell same = new Cell(5, 5);
+    static void Main() { size = new Cell(9, 9); }
+}
+----
+record struct Cell(int X, int Y);
+static class Game
+{
+    static readonly Cell size = new Cell(4, 4);
+    static readonly Cell same = new Cell(5, 5);
+    static void Main() => Console.WriteLine($"{size} {same}");
+}
+----
+Cave.Game.size: it is readonly, so it has its initial value
+----
+Cell { X = 4, Y = 4 } Cell { X = 5, Y = 5 }
+==== a static that was readonly begins with the value that it had
+record struct Cell(int X, int Y);
+static class Game
+{
+    static readonly Cell size = new Cell(4, 4);
+    static void Main() { }
+}
+----
+record struct Cell(int X, int Y);
+static class Game
+{
+    static Cell size = new Cell(4, 4);
+    static void Main()
+    {
+        size = size with { X = size.X + 1 };
+        Console.WriteLine($"{size}");
+    }
+}
+----
+----
+Cell { X = 5, Y = 4 }
+==== another name is another static
+static class Game
+{
+    static int score = 1;
+    static void Main() { score = 7; }
+}
+----
+static class Game
+{
+    static int points = 1;
+    static void Main() => Console.WriteLine($"{points}");
+}
+----
+----
+1
+==== a static goes, and what another one holds stays
+class Actor { public int Hp = 1; }
+static class Game
+{
+    static Actor one = new Actor { };
+    static Actor other = new Actor { Hp = 2 };
+    static void Main() { other = one; }
+}
+----
+class Actor { public int Hp = 1; }
+static class Game
+{
+    static Actor other = new Actor { Hp = 2 };
+    static void Main() => Console.WriteLine($"{other.Hp}");
+}
+----
+----
+1
+==== an initial value that is a bug
+static class Game
+{
+    const int None = 0;
+    static int score = 1;
+    static List<int> half = [4];
+    static List<string> names = ["a"];
+    static void Main()
+    {
+        score++;
+        names.Add("b");
+        Console.WriteLine($"{score} {half.Count} {names.Count}");
+    }
+}
+----
+static class Game
+{
+    const int None = 0;
+    static int score = 1;
+    static List<int> half = Lists.Repeat(1, None - 5);
+    static List<string> names = ["c"];
+    static void Main() => Console.WriteLine("never");
+}
+----
+again: Cave.cs:6: an initial value stops: a list of -5 items
+----
+3 1 3
+==== a new static that is a bug
+static class Game
+{
+    static int score = 1;
+    static void Main()
+    {
+        score++;
+        Console.WriteLine($"{score}");
+    }
+}
+----
+static class Game
+{
+    static int score = 1;
+    static List<int> word = Lists.Repeat(1, -5);
+    static void Main() => Console.WriteLine("never");
+}
+----
+again: Cave.cs:5: an initial value stops: a list of -5 items
+----
+3
+==== a game goes on when a static that its Frame reads begins again
+class Cat : IGame
+{
+    static readonly List<int> steps = [1, 2];
+    int at = 0;
+    public void Init() { at = 7; }
+    public void Frame(float dt) { at += steps[0]; }
+}
+----
+class Cat : IGame
+{
+    static readonly List<int> steps = [10, 2];
+    int at = 0;
+    public void Init() { at = 7; }
+    public void Frame(float dt)
+    {
+        at += steps[0];
+        Console.WriteLine($"{at}");
+    }
+}
+----
+Cave.Cat.steps: what stands behind its = is something else, so it has its initial value again
+----
+17

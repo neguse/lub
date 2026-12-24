@@ -35,7 +35,7 @@ typedef struct PickUniform {
 typedef struct PickDraw {
   int index; // Index of the draw within the frame
   int target;
-  int32_t shader; // LubHandle
+  int32_t shader; // Id of the ShaderRef
   BindingsDesc bind;
   int cull, prim;
   bool depth_test, depth_write;
@@ -55,7 +55,8 @@ typedef struct PickState {
   bool recording;
   int pass_target;
   int draw_count;
-  PickDraw *draws;
+  float clear_depth;
+  PickDraw *draws; // those since the target was cleared
   int n_draws, cap_draws;
   // Replay destination
   BackendImage color, depth;
@@ -77,10 +78,6 @@ typedef struct PickState {
   bool ready;
   int result_draw;
   char *result_site;
-  // The call site list split out of result_site and the per-level self Ids,
-  // returned by pick_result
-  char *out_site;
-  char *out_self;
   // Call sites of the draws until the readback arrives (looked up by index)
   char **sites;
   int n_sites;
@@ -122,19 +119,14 @@ static void free_sites(PickState *p) {
   p->n_sites = 0;
 }
 
-void pick_set_sites(App *app, PickSitesFn fn, void *user) {
-  app->pick_sites = fn;
-  app->pick_sites_user = user;
-}
-
 // Has the player function write the current call sites (malloc, NULL if
 // missing)
 static char *call_sites(App *app) {
-  if (!app->pick_sites)
+  if (!app->host.call_sites)
     return NULL;
   char buf[PICK_SITES_MAX];
   buf[0] = '\0';
-  app->pick_sites(app->pick_sites_user, buf, sizeof(buf));
+  app->host.call_sites(app->host.user, buf, sizeof(buf));
   buf[sizeof(buf) - 1] = '\0';
   return buf[0] ? strdup(buf) : NULL;
 }
@@ -169,12 +161,21 @@ void pick_frame_begin(App *app) {
   p->recording = true;
   p->draw_count = 0;
   p->pass_target = -2;
+  p->clear_depth = 1.0f;
   free_draws(p);
 }
 
-void pick_begin_pass(App *app, int target) {
-  if (app->pick)
-    app->pick->pass_target = target;
+void pick_begin_pass(App *app, int target, SglLoadAction load,
+                     float clear_depth) {
+  PickState *p = app->pick;
+  if (!p)
+    return;
+  p->pass_target = target;
+  if (p->recording && target == p->target && load == SGL_LOAD_CLEAR) {
+    // Nothing of the draws before is left to see
+    free_draws(p);
+    p->clear_depth = clear_depth;
+  }
 }
 
 void pick_record_draw(App *app, ResEntry *sh, const BindingsDesc *bind,
@@ -393,7 +394,7 @@ static ReplayResult replay(App *app, PickState *p) {
   SglPixelFormat fmt = SGL_PF_RGBA8;
   const float clear[1][4] = {{0, 0, 0, 0}};
   pass_state_begin_ex(&app->pass, 1, &p->color, &fmt, w, h, clear, p->depth,
-                      SGL_PF_DEPTH24_STENCIL8, 1.0f, SGL_LOAD_CLEAR);
+                      SGL_PF_DEPTH24_STENCIL8, p->clear_depth, SGL_LOAD_CLEAR);
   g_backend->set_scissor(p->x, p->y, 1, 1);
   for (int i = 0; i < p->n_draws; ++i) {
     const PickDraw *d = &p->draws[i];
@@ -541,51 +542,12 @@ bool pick_due_ready(App *app) {
   return !p->waiting;
 }
 
-// Splits the call site list written by the player (one "file:line" per line,
-// followed by "\t" and the Id if there is a self) into the list and the
-// per-level Ids. If no line has an Id, the Id list is empty
-static void split_sites(const char *raw, char **site, char **self) {
-  size_t n = strlen(raw);
-  *site = (char *)malloc(n + 1);
-  *self = (char *)malloc(n + 1);
-  if (!*site || !*self)
-    return;
-  size_t s = 0, d = 0;
-  bool any = false;
-  for (const char *line = raw; *line;) {
-    const char *end = strchr(line, '\n');
-    if (!end)
-      end = line + strlen(line);
-    const char *tab = memchr(line, '\t', (size_t)(end - line));
-    const char *cut = tab ? tab : end;
-    if (s)
-      (*site)[s++] = '\n';
-    if (line != raw)
-      (*self)[d++] = '\n';
-    memcpy(*site + s, line, (size_t)(cut - line));
-    s += (size_t)(cut - line);
-    if (tab) {
-      any = true;
-      memcpy(*self + d, tab + 1, (size_t)(end - tab - 1));
-      d += (size_t)(end - tab - 1);
-    }
-    line = *end ? end + 1 : end;
-  }
-  (*site)[s] = '\0';
-  (*self)[any ? d : 0] = '\0';
-}
-
-bool pick_result(App *app, int *draw, const char **site, const char **self) {
+bool pick_result(App *app, int *draw, const char **callers) {
   PickState *p = app->pick;
   if (!p || !p->ready)
     return false;
   *draw = p->result_draw;
-  free(p->out_site);
-  free(p->out_self);
-  p->out_site = p->out_self = NULL;
-  split_sites(p->result_site ? p->result_site : "", &p->out_site, &p->out_self);
-  *site = p->out_site ? p->out_site : "";
-  *self = p->out_self ? p->out_self : "";
+  *callers = p->result_site ? p->result_site : "";
   return true;
 }
 
@@ -597,8 +559,6 @@ void pick_shutdown(App *app) {
   free(p->draws);
   free_sites(p);
   free(p->result_site);
-  free(p->out_site);
-  free(p->out_self);
   if (g_backend)
     destroy_kept(p);
   free(p->kept_bufs);

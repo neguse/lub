@@ -22,9 +22,10 @@ bool pass_state_in_pass(const PassState *p) { return p->in_pass; }
 
 void pass_state_label(PassState *p, const char *label) { p->label = label; }
 
-// The eye images of both XR runtimes (OpenXR, WebXR) are RGBA8 sRGB.
+// The eyes of both XR runtimes (OpenXR, WebXR) are RGBA8 and take colors as
+// they are seen, like the main image. Neither converts what is written.
 void pass_state_begin_xr(PassState *p, int xr_eye, const float clear[4],
-                         SglLoadAction load) {
+                         float clear_depth, SglLoadAction load) {
   if (p->in_pass) {
     SDL_Log("begin_pass called while already in pass (nested passes not "
             "supported)");
@@ -32,9 +33,9 @@ void pass_state_begin_xr(PassState *p, int xr_eye, const float clear[4],
   }
   PassBeginDesc d = {
       .n_color_targets = 1,
-      .color_fmts = {SGL_PF_RGBA8_SRGB},
+      .color_fmts = {SGL_PF_RGBA8},
       .clear = {{clear[0], clear[1], clear[2], clear[3]}},
-      .clear_depth = 1.0f,
+      .clear_depth = clear_depth,
       .has_depth = true,
       .depth_fmt = SGL_PF_DEPTH24_STENCIL8,
       .load = load,
@@ -46,7 +47,7 @@ void pass_state_begin_xr(PassState *p, int xr_eye, const float clear[4],
   p->label = NULL;
   p->in_pass = true;
   p->current_n_color_targets = 1;
-  p->current_color_fmts[0] = SGL_PF_RGBA8_SRGB;
+  p->current_color_fmts[0] = SGL_PF_RGBA8;
   p->current_has_depth = true;
   p->current_depth_fmt = SGL_PF_DEPTH24_STENCIL8;
 }

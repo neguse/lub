@@ -1,7 +1,7 @@
 // The file tests/liveline opens and edits.
-public static class LiveLineTarget
+static class LiveLineTarget
 {
-    public static int Hp;
+    public static int Hp = 0;
 
     public static void Step()
     {

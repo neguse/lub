@@ -54,6 +54,9 @@ void digest_frame_end(App *app) {
     return;
   uint64_t h = app->digest.h ? app->digest.h : FNV_OFFSET;
   app->digest.h = 0;
+  // The last frame comes on top of the frames that the run was asked for
+  if (app->quitting)
+    return;
   if (app->digest.sink) {
     app->digest.sink(app->digest.sink_user, app->frame_index, h);
     return;

@@ -12,12 +12,10 @@
 //                                       // payload arrives as Uint8Array
 //   };
 //
-// C API (include/lub/lub_api.h): lub_host_available / lub_host_send /
-// lub_host_poll.
-// The C# surface is generated from Host in cs-lib/lub_stub.cs.
+// The game sees it as Host (cs-lib/Lub.ref.cs).
 //
 // Native builds have no hosting page: available() is false, send drops,
-// poll returns false.
+// poll gives nothing.
 
 #include "api_internal.h"
 #include <stdlib.h>
@@ -77,57 +75,44 @@ EM_JS(unsigned char *, lub_host_poll_js, (int *topic_len, int *payload_len), {
 // clang-format on
 #endif
 
-bool lub_host_available(LubContext *ctx) {
+LubStatus lub_host_available(LubContext *ctx, bool *out) {
   (void)ctx;
 #ifdef __EMSCRIPTEN__
-  return lub_host_available_js() != 0;
+  *out = lub_host_available_js() != 0;
 #else
-  return false;
+  *out = false;
 #endif
+  return LUB_OK;
 }
 
-void lub_host_send(LubContext *ctx, LubStr topic, LubStr payload) {
-  (void)ctx;
+LubStatus lub_host_send(LubContext *ctx, LubStr topic, LubStr payload) {
 #ifdef __EMSCRIPTEN__
   char tbuf[256];
   if (!lub_str_copy(topic, tbuf, sizeof(tbuf)))
-    return;
+    return lub_api_fail(lub_api_app(ctx), "host.send: topic is too long");
   lub_host_send_js(tbuf, (const unsigned char *)payload.ptr, payload.len);
 #else
+  (void)ctx;
   (void)topic;
   (void)payload;
 #endif
+  return LUB_OK;
 }
 
-LubStatus lub_host_poll(LubContext *ctx, LubStr *topic, LubStr *payload) {
-  App *app = lub_api_app(ctx);
-  if (topic) {
-    topic->ptr = NULL;
-    topic->len = 0;
-  }
-  if (payload) {
-    payload->ptr = NULL;
-    payload->len = 0;
-  }
+LubStatus lub_host_poll(LubContext *ctx, LubHostMessage *out) {
 #ifdef __EMSCRIPTEN__
   int topic_len = 0;
   int payload_len = 0;
   unsigned char *buf = lub_host_poll_js(&topic_len, &payload_len);
   if (buf) {
-    // The view's backing data is reclaimed at the end of the frame
-    app_frame_garbage_push(app, buf);
-    if (topic) {
-      topic->ptr = (const char *)buf;
-      topic->len = topic_len;
-    }
-    if (payload) {
-      payload->ptr = (const char *)buf + topic_len;
-      payload->len = payload_len;
-    }
+    app_frame_garbage_push(lub_api_app(ctx), buf);
+    out->topic = (LubStr){(const char *)buf, topic_len};
+    out->payload = (LubStr){(const char *)buf + topic_len, payload_len};
     return LUB_OK;
   }
 #else
-  (void)app;
+  (void)ctx;
+  (void)out;
 #endif
-  return LUB_NOT_FOUND;
+  return LUB_NONE;
 }

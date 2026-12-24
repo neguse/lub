@@ -8,12 +8,10 @@ using LubTest;
 //   --skip-label L   no test with this label (repeatable)
 //   --name REGEX     only tests whose name matches
 //   --shard K/N      the K-th of N shares of the selected tests (CI runs the shares as separate jobs)
-//   --jobs N         how many tests run at the same time (default: the number of cores)
+//   --jobs N         how many tests run at the same time, and with how many processes a build of lub goes (default: the number of cores)
 //   --backend PAIR   a graphics backend and device pair the games draw with, as `lub --backend` takes it (repeatable; default: the pairs of the OS in Site.Backends)
 //   --build DIR      the build directory of lub (default: build-release-linux, build-mac or build-release, by OS)
 //   --logs DIR       where the files of failed tests are kept (default: a directory under the temporary directory)
-//   --fuzz-count N   how many inputs the fuzz tests generate (default: a small number for each test; the long sweeps of label fuzz default to 500)
-//   --fuzz-seed N    the first seed of the fuzz tests
 //   --leak-frames N  how many frames the leak tests run (default 3000)
 //   --web-url URL    the address of the served web site, for the tests of label web (default: the environment variable LUB_URL)
 //   --no-build       does not run cmake on the lub build directory (for executables built elsewhere and copied in)
@@ -21,22 +19,19 @@ using LubTest;
 //   --update-goldens writes the captures of the golden tests as the new goldens
 //   --list           prints the selected tests and their labels without running them
 string root = AppContext.BaseDirectory;
-while (!File.Exists(Path.Combine(root, "tcs.slnx")))
+while (!File.Exists(Path.Combine(root, "global.json")))
     root = Path.GetDirectoryName(root) ?? throw new InvalidOperationException("the repo root was not found above " + AppContext.BaseDirectory);
 
 // Tools that share code with the tests, for the scripts and for use by hand:
-//   lub-test gen-api                 writes the files generated from the API description (GenApi.cs)
-//   lub-test cs-tests                compiles all of tests/cs into tests/cs/.lub/all.tcsb (what lub runs with --entry <Entry>)
+//   lub-test cs-tests                compiles all of tests/cs into tests/cs/all.tcsb (what lub runs with --entry <Entry>)
 //   lub-test png-diff <a> <b>        compares two captures within the tolerance of the golden tests (PngDiff)
-if (args is ["gen-api"] or ["cs-tests"])
+if (args is ["cs-tests"])
 {
     var tool = new Site(root, null, 1, null);
     var work = new Run(tool, new Test(args[0], [], _ => Task.CompletedTask), CancellationToken.None);
     try
     {
-        if (args[0] == "gen-api") await GenApi.Generate(work, check: false);
-        else await Prepare.CsTests(work);
-        foreach (var line in work.LogText.Split('\n').Where(l => l.StartsWith("gen-api: ", StringComparison.Ordinal))) Console.WriteLine(line);
+        await Prepare.CsTests(work);
         Directory.Delete(tool.Logs, true);
         return 0;
     }
@@ -63,7 +58,6 @@ string? logs = null;
 string? webUrl = Environment.GetEnvironmentVariable("LUB_URL");
 string? kit = null;
 int leakFrames = 3000;
-int? fuzzCount = null, fuzzSeed = null;
 int shardK = 1, shardN = 1;
 int jobs = Environment.ProcessorCount;
 bool list = false, update = false, noBuild = false;
@@ -80,8 +74,6 @@ for (int i = 0; i < args.Length; i++)
         case "--logs": logs = Value(); break;
         case "--web-url": webUrl = Value(); break;
         case "--leak-frames": leakFrames = int.Parse(Value()); break;
-        case "--fuzz-count": fuzzCount = int.Parse(Value()); break;
-        case "--fuzz-seed": fuzzSeed = int.Parse(Value()); break;
         case "--jobs": jobs = int.Parse(Value()); break;
         case "--shard":
             var parts = Value().Split('/');
@@ -100,7 +92,11 @@ for (int i = 0; i < args.Length; i++)
 
 var site = new Site(root, build, jobs, logs)
 {
-    UpdateGoldens = update, FuzzCount = fuzzCount, FuzzSeed = fuzzSeed, LeakFrames = leakFrames, WebUrl = webUrl, NoBuild = noBuild, Kit = kit,
+    UpdateGoldens = update,
+    LeakFrames = leakFrames,
+    WebUrl = webUrl,
+    NoBuild = noBuild,
+    Kit = kit,
     Backends = backends.Count > 0 ? [.. backends] : Site.DefaultBackends,
 };
 
