@@ -300,6 +300,7 @@ set(LUB_SOURCES
   src/gpu_time.c
   src/resources.c
   src/versions.c
+  src/content_hash.c
   src/physics_box2d.c
   src/physics_box3d.c
   src/shader.cpp
@@ -858,6 +859,12 @@ if(NOT LUB_WASM)
     src/versions.c
   )
   target_include_directories(lub_resources_smoke PRIVATE src include)
+
+  add_executable(lub_content_hash_smoke
+    tests/c/content_hash_smoke.c
+    src/content_hash.c
+  )
+  target_include_directories(lub_content_hash_smoke PRIVATE src)
 
   add_executable(lub_use_buffer_smoke tests/c/use_buffer_smoke.c)
   target_link_libraries(lub_use_buffer_smoke PRIVATE lub_objs)

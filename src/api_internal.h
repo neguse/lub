@@ -113,8 +113,6 @@ void api_app_close_unused(App *app, bool all);
 void api_app_shutdown(App *app);
 void api_io_shutdown(App *app);
 
-uint64_t lub_io_fnv1a64(const void *data, size_t len);
-
 // Audio.KeepSound for the function fn, which an error names. LUB_NONE: the
 // sound has to be declared.
 LubStatus api_audio_keep_sound(App *app, LubStr key, int32_t version,

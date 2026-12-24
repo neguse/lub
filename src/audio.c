@@ -1,4 +1,5 @@
 #include "audio.h"
+#include "content_hash.h"
 
 #include <SDL3/SDL.h>
 #include <math.h>
@@ -31,7 +32,7 @@ typedef struct Snd {
   uint32_t frames;
   uint32_t channels; // 1 or 2
   uint32_t rate;
-  uint64_t hash;       // For content dedupe (audio_contents)
+  uint64_t hash;       // For content dedupe (content_hash)
   bool from_source;    // hash is AudioForm.contents, and pcm cannot be compared
   AudioSource source;  // Gives the frames from `there` on. Empty at the end
   SDL_AtomicInt there; // How many frames of pcm the audio thread may read
@@ -99,23 +100,6 @@ static float b2f(uint32_t b) {
   float f;
   memcpy(&f, &b, sizeof(f));
   return f;
-}
-
-uint64_t audio_contents(const void *data, size_t len) {
-  const uint8_t *p = (const uint8_t *)data;
-  uint64_t h = 14695981039346656037ULL ^ len;
-  while (len > 0) {
-    // 8 bytes at a time: a song has millions of them, and is hashed in the
-    // frame that declares it
-    uint64_t word = 0;
-    size_t n = len < sizeof(word) ? len : sizeof(word);
-    memcpy(&word, p, n);
-    h = (h ^ word) * 0x9E3779B97F4A7C15ULL;
-    h ^= h >> 32; // The product moves bits up only
-    p += n;
-    len -= n;
-  }
-  return h;
 }
 
 // ---------------------------------------------------------------------------
@@ -360,7 +344,7 @@ int audio_snd_from_pcm(AudioState *st, const float *interleaved,
   if (!interleaved)
     return 0;
   size_t bytes = (size_t)frames * channels * sizeof(float);
-  AudioForm form = {audio_contents(interleaved, bytes), frames, channels, rate};
+  AudioForm form = {content_hash(interleaved, bytes), frames, channels, rate};
   Snd *snd = snd_again(st, &form, interleaved);
   if (snd)
     return snd_id(st, snd);
