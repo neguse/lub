@@ -66,6 +66,8 @@ const lines = await window.lubControl.send('{"cmd":"run","frames":10,"capture":"
 const png = window.FS.readFile("/ten.png");
 ```
 
+入口の page も、`?control` を付けて開くと同じ `window.lubControl` で動かせる。付けると lider に `--control` が付くので、命令を送るまで 1 frame も進まない。
+
 - `send` は、前の答えの後に lub が書いた行を配列で返す。最後の行がその命令の答えで、前の行はその間の event である。
 - `send` は、前の答えを待たずに続けて呼べる。答えは送った順に返る。
 - ブラウザの描画の 1 回に 1 frame 進むので、`run` の N frame には描画 N 回の時間がかかる。
