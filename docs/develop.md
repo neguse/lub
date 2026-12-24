@@ -122,6 +122,7 @@ scripts/tcs-test.sh                                              # 名前の一�
 | `tests/apps/` | `App.Use` で 2 つのゲームを開くゲームと、開かれるゲーム |
 | `tests/golden/` | `tests/cs/` のうち、描いたものを比べるテストの正解の画像 |
 | `tests/c/` | C の部品 (CMake の `lub_*_smoke`) |
+| `tests/xr/` | XR のゲームの終わり方。ヘッドセットの代わりに、OpenXR のランタイムの偽物 (`tests/c/openxr_runtime.c`) で動かす |
 | `tests/vm/` | ホットリロード、拡張、デバッガなど、プレイヤーの動きを調べるゲーム |
 | `tests/dotnet/` | .NET とエンジンのつなぎ |
 | `tests/cmake/` | ほかの CMake のプロジェクトから `find_package(lub)` で使えること |
