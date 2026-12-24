@@ -265,8 +265,11 @@ class Cutter
         List<Held?> of = [];
         for (var i = 0; i < cases.Count; i++)
         {
-            if (i > 0) number = Select(IsCaseOf(value, i), Plain(Host.Int(i)), number);
-            of.Add(cases[i] == Types.None ? null : Opened(CaseOf(value, i, cases[i])));
+            var isThere = IsCaseOf(value, i);
+            if (i > 0) number = Select(isThere, Plain(Host.Int(i)), number);
+            // An object does not go to the GPU. That there is none can be known there
+            var isNone = cases[i] == Types.None || !HasZero(cases[i]) && KnownBool(isThere) == false;
+            of.Add(isNone ? null : Opened(CaseOf(value, i, cases[i])));
         }
         return new OneOf(number, of, type);
     }

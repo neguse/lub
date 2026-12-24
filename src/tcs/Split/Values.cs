@@ -7,7 +7,7 @@ namespace Split;
 //   Once    the CPU knows it before the draw: the number of an expression in HostCode. When is the condition under which it may be calculated
 //   Later   one number that differs from corner to corner or from pixel to pixel: an expression of the stage
 //   Parts   a value with parts, each of them for itself
-//   OneOf   a union or a T?: which case it is, and what each case holds (null for a case without parts)
+//   OneOf   a union or a T?: which case it is, and what each case holds (null for a case without parts, and for an object that is known not to be there)
 //   Row     something in an item of a list that the CPU has, when only the GPU knows which item
 //   Fun     a function that is handed over
 union Held(Once, Later, Parts, OneOf, Row, Fun);
