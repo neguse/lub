@@ -138,6 +138,9 @@ typedef struct App {
   // Set by App.Restart. The next frame is a last one (quitting), and the game
   // is made anew behind it
   bool restart_requested;
+  // Set by App.Restart of the app that opened this one, whose word wins over
+  // that of the game: over App.Quit too, and over an end that has come
+  bool restart_by_opener;
   // Where the game is. in_init: from its creation to its first frame, when
   // App.Config may be called. quitting: App.Quitting of this frame.
   // just_loaded: no frame has ended yet with this code and this state

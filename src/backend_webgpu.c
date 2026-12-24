@@ -3,7 +3,7 @@
 // Emscripten-only for now. Uses the browser's native WebGPU API via
 // emdawnwebgpu. Shaders arrive as WGSL source from shader.cpp.
 //
-// Bind group layout (matches shader.cpp's remap_wgsl_groups):
+// Bind group layout (matches shader.cpp's wgsl_place_for_name):
 //   @group(0): uniform buffers (b0, b1)
 //   @group(1): textures, samplers, storage buffers, storage textures
 #ifdef __EMSCRIPTEN__

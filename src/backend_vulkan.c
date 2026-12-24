@@ -1437,7 +1437,8 @@ static bool vkb_init(Process *proc) {
   const char *layers[1] = {"VK_LAYER_KHRONOS_validation"};
   VkApplicationInfo appi = {
       .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
-      .pApplicationName = "lub",
+      .pApplicationName =
+          SDL_GetAppMetadataProperty(SDL_PROP_APP_METADATA_NAME_STRING),
       .apiVersion = VK_API_VERSION_1_3,
   };
   VkInstanceCreateInfo ici = {
