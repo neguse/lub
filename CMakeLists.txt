@@ -868,6 +868,9 @@ if(NOT LUB_WASM)
   add_executable(lub_window_input_smoke tests/c/window_input_smoke.c)
   target_link_libraries(lub_window_input_smoke PRIVATE lub_objs)
 
+  add_executable(lub_app_name_smoke tests/c/app_name_smoke.c)
+  target_link_libraries(lub_app_name_smoke PRIVATE lub_objs)
+
 endif()
 
 if(LUB_HAS_SLANG)
