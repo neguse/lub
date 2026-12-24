@@ -217,7 +217,7 @@ public static class Files
                 }
                 var took = began.ElapsedMilliseconds;
                 var reload = await waiting;
-                if (took >= 100 && reload["reload"]?.GetValue<string>() == "failed")
+                if (took >= 100 && reload["reload"]?.GetValue<string>() != "applied")
                     reload = await lub.Must("""{"cmd":"wait","for":"reload","timeout":120}""", TimeSpan.FromMinutes(3));
                 run.Check(reload["reload"]?.GetValue<string>() == "applied", $"save {save} ({way}, in {took} ms) did not reload as its text: " + reload.ToJsonString());
                 await lub.Must("""{"cmd":"run","frames":1}""");
