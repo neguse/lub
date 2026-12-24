@@ -67,13 +67,11 @@ class Changes
     {
         var entry = to.Entry;
         if (Declared.Names.Types[method.In.Number] is not { } type) return;
-        var name = $"{(type.Space == "" ? "" : $"{type.Space}_")}{Table.NameOf(method.In)}_{method.Name}";
         var parameters = method.Parameters.Select(parameter => Table.Fill(parameter.Type, entry.Arguments));
-        if (!method.IsAlone && parameters.Count > 0) name = $"{name}_{Table.Short(parameters[0])}";
         if (method.Kind == MethodKind.Instance) parameters = [Table.MakeDeclared(method.In, entry.Arguments), .. parameters];
         var made = new External
         {
-            Name = name,
+            Name = Declared.NameInC(method, entry.Arguments),
             IsRuntime = Known.IsOfLibrary(type.Space),
             Parameters = parameters.Select(one => to.Type(one, Nowhere)),
             Result = to.Type(Table.Fill(method.Result, entry.Arguments), Nowhere),

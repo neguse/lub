@@ -175,6 +175,20 @@ static class Here
     static int Of(int n) => Bats.Twice(n) + Wolves.Twice(n);
     static int Of2(int n) => n.Twice(); //! Twice
 }
+//---- two methods in C with one name there, in two namespaces
+//-- cave.ref.cs
+namespace Cave;
+static partial class Bat_Wing { public static partial int Of(); }
+static partial class Wolf { public static partial int Of(); }
+//-- hill.ref.cs
+namespace Cave_Bat;
+static partial class Wing { public static partial int Of(); } //! Wing.Of() and Bat_Wing.Of() are both Cave_Bat_Wing_Of
+static partial class Wolf { public static partial int Of(); }
+//-- game.ref.cs
+static partial class Cave_Wolf { public static partial int Of(); } //! Cave_Wolf.Of() and Wolf.Of() are both Cave_Wolf_Of
+static partial class Cave_Hill { public static partial int Of(); }
+//-- game.cs
+static class Cave_Bat_Wolf { static int Of() => 3; }
 //---- an extension method of a namespace without using
 //-- cave.cs
 namespace Cave;
