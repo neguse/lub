@@ -468,8 +468,8 @@ class CFunction
         List<string> places = [];
         for (var i = 0; i < x.Arguments.Count; i++)
         {
-            values.Add($"{CTypeOf(x.Arguments[i])} a{i} = {R(x.Arguments[i])}; ");
-            places.Add($"&a{i}");
+            values.Add($"{CTypeOf(x.Arguments[i])} v{i} = {R(x.Arguments[i])}; ");
+            places.Add($"&v{i}");
         }
         var isNone = Types.IsNone(external.Result);
         var into = isNone ? "" : $"{Types.Name(external.Result)} into; ";
