@@ -50,13 +50,12 @@ static class Assignments
         return [.. first, Store(body, at, held, Back(body, at, by, result, right, TypeOf(held)))];
     }
 
-    // The result as the type of the target. As in C#, a byte takes the int that comes out when it would take the right side by itself.
+    // The result as the type of the target. As in C#, a byte takes the int that comes out when it would take the right side by itself. So where the
+    // result is a wider kind of number, the right side is what is wrong.
     static Expression Back(BodyReader body, Place at, BinaryOperator by, Operand result, Operand right, TypeId type)
     {
-        if (result.Form is Typed value && type == Types.Byte && Numbers.KindOf(value.Type) is { } kind && kind != NumberKind.Byte
-            && (IsShift(by) || Conversions.Can(body, right, type)))
-            return new Convert(kind, NumberKind.Byte, value.Code);
-        return Conversions.To(body, result, type);
+        if (result.Form is not Typed value || Numbers.KindOf(value.Type) is not { } kind || Numbers.KindOf(type) is not { } own || kind <= own) return Conversions.To(body, result, type);
+        return IsShift(by) || Conversions.Can(body, right, type) ? new Convert(kind, own, value.Code) : Conversions.To(body, right, type);
     }
 
     static bool IsShift(BinaryOperator by) => by == BinaryOperator.ShiftLeft || by == BinaryOperator.ShiftRight || by == BinaryOperator.ShiftRightUnsigned;

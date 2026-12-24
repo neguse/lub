@@ -161,3 +161,50 @@ static class Reading
     static int Of(IActor actor) => actor.Act(by: 3);
     static int All() => Of(new Enemy { }) + new Enemy { }.Act(4) + Enemy.Make(Kind.Bat).Hidden(3);
 }
+
+// What the errors say to write.
+record struct Told(int X, int Y = Told.Top) { const int Top = 3; }
+static class Telling
+{
+    static int None() => 1;
+    static int Three(int a, int b, int c) => a;
+    static int Take(Func<int> f) => f();
+    static int TakeThree(Func<int, int, int, int> f) => f(1, 2, 3);
+    static int Of() => Take(() => None()) + TakeThree((x1, x2, x3) => Three(x1, x2, x3));
+    static void Of2(byte k, int n, int? maybe)
+    {
+        k += (byte)5L;
+        k += (byte)n;
+        var most = int.MaxValue;
+        n = most + 1;
+        _ = maybe == null;
+        int? some = null;
+    }
+    const double Half = 0.5;
+    const byte Letter = (byte)'a';
+    static int Ask(byte k) => k switch { 98 => 1, Letter => 2, _ => 3 };
+    static int Next(this int n) => n + 1;
+    static int Cast(byte k, byte? maybe, int n, float f, bool on)
+    {
+        k = (byte)(k + 1);
+        k = (byte)(maybe ?? n);
+        k = (byte)(on ? n : k);
+        k = (byte)(n switch { 1 => n, _ => k });
+        k += (byte)(n + 1);
+        k = (byte)-n;
+        k = (byte)~n;
+        k = (byte)Next(n);
+        k = (byte)'a';
+        n = (int)5L;
+        n = (int)(5L + 5);
+        n = ((int)'a').Next();
+        f = -1.5f;
+        f = (float)-(1.5);
+        f = (float)(f * 1.5);
+        f = (float)Half;
+        f = (float)(Half * 1e300);
+        var both = on ? ((int)'a', 1) : ('b', 2);
+        List<int> all = [1, 2];
+        return all.Count;
+    }
+}
