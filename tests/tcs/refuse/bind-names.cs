@@ -332,6 +332,33 @@ static class Bags
     static int C() => Bag.Size; //! Size
     static int D() => Bag.Weigh(); //! Weigh
 }
+//---- the name of a type with arguments, alone, is a value that is called the same
+record struct Box<T>(T X)
+{
+    public static int Two() => 2;
+    public int One() => 1;
+}
+union Held(Box<int>, string);
+class Cave
+{
+    Box<int> Box = new Box<int>(3);
+    int A() => Box.One() + Box.X + Box<int>.Two();
+    int B() => Box.Two(); //! Two belongs to the type; write Box<int>.Two(...)
+    static int C() => Box.Two(); //! Box belongs to an object
+}
+static class Caves
+{
+    static readonly Box<long> Box = new Box<long>(3);
+    static int A() => Box.Two(); //! write Box<long>.Two(...)
+    static int B(Box<int> Box) => Box.Two(); //! write Box<int>.Two(...)
+    static int C(Held held) => held is Box<int> Box ? Box.Two() : 0; //! write Box<int>.Two(...)
+    static int D(List<Box<int>> all)
+    {
+        foreach (var Box in all) return Box.Two(); //! write Box<int>.Two(...)
+        return 0;
+    }
+    static Grid<int> E(Grid<int> Grid) => Grid.Make(2, 2, 0); //! write Grid<int>.Make(...)
+}
 //---- a method without its ( ), and a field that is called
 class Bag
 {
@@ -348,6 +375,26 @@ static class Bags
     static int C(Bag bag) => bag.Size(); //! Size is no method; without the ( ) it is a value
     static int D(int size) => size(); //! size
 }
+//---- a method that is handed over without a lambda
+static class Tools
+{
+    static int None() => 1;
+    static int One(int a) => a;
+    static int Three(int a, int b, int c) => a;
+    static int Take(Func<int> f) => f();
+    static int TakeOne(Func<int, int> f) => f(1);
+    static int TakeThree(Func<int, int, int, int> f) => f(1, 2, 3);
+    static int A() => Take(None); //! None is a method; it is called with ( ), and a lambda hands it over: () => None()
+    static int B() => TakeOne(One); //! a lambda hands it over: x => One(x)
+    static int C() => TakeThree(Three); //! a lambda hands it over: (x1, x2, x3) => Three(x1, x2, x3)
+}
+//---- what a value behind the = of a part can not read
+record struct A(int X, int Y = X); //! X is a part, and the value behind a = reads none; write a literal, a const, or a calculation with them
+record struct B(int X, int Y = X + 1); //! X is a part
+record struct C(int X = X); //! X is a part
+record struct D(int X, int Y = Top) { const int Top = 3; } //! write D.Top between the ( )
+record struct E(int X, B Y = Top) { public static readonly B Top = new B(1, 2); } //! this has to be known before the program runs
+record struct F(int X, int Y = Get) { public static int Get() => 3; } //! this has to be known before the program runs
 //---- a method hides the type of its name
 enum Kind { Bat, Slime }
 class Enemy

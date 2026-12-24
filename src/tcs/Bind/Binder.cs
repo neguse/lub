@@ -116,6 +116,7 @@ class Steps
         Types.Update();
         HashSet<TypeId> said = [];
         if (Types.HasWrong()) Types.AddErrors(Readings(), errors, said);
+        Types.AddFields(errors);
         return Gatherer.Gather(files, main, games, said, errors);
     }
 
