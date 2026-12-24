@@ -223,6 +223,8 @@ lub は `Init` と、`App.Exporting()` が `true` の `Frame` を 1 回だけ動
 
 `--entry` を付けて書き出すと、`.tcsb` と `.csproj` は、`--entry` に書いた名前になる (`--entry Cave.Game` なら `Cave.Game.tcsb`)。その `.tcsb` を起動すると、そのクラスが動く。
 
+書き出しの間、`save/` と `AppData` のマウントは空の一時ディレクトリを指し、終わると消える。自分の記録は書き換わらず、`dist` の中身も自分の記録では変わらない。`--state-dir` を付けると、そのディレクトリを使う。
+
 この 1 フレームで使わなかったファイルとシェーダは入らない。先の場面で使うものがあれば、`App.Exporting()` のときにまとめて読む。
 
 ```csharp members
