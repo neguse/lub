@@ -141,7 +141,8 @@ static void test_mount(void) {
                           {"given", FILE_MOUNT_APP_DATA}},
                          3};
   FileProject game = {
-      "A-Game-Whose-Name-Is-Longer-Than-What-The-Directory-Of-Its-AppData-Takes",
+      "A-Game-Whose-Name-Is-Longer-Than-What-The-Directory-Of-Its-AppData-"
+      "Takes",
       {{"userdata", FILE_MOUNT_APP_DATA}, {"given", FILE_MOUNT_APP_DATA}},
       2};
   char game_dir[512];
