@@ -36,6 +36,16 @@ static class Gpu
         }
     }
 
+    /// `DrawMany` with pixels that also tell how far away they are.
+    public static void DrawManyDeep<V>(int corners, int many, Func<int, int, Corner<V>> corner, Func<V, Pixel?> pixel, DrawOptions options)
+    {
+        Split.Keep(options);
+        for (var k = 0; k < many; k++)
+        {
+            for (var i = 0; i + 2 < corners; i += 3) Picture.Triangle(corner(i, k), corner(i + 1, k), corner(i + 2, k), passed => Dot.Deep(pixel(passed)));
+        }
+    }
+
     /// a, b and c mixed: every number by its shares.
     public static V Mix<V>(V a, V b, V c, float ofA, float ofB, float ofC) => a;
 
