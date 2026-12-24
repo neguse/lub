@@ -4,6 +4,7 @@
 // and what it holds stays until the end of the frame when it is replaced.
 #include "api_internal.h"
 #include "backend.h"
+#include "content_hash.h"
 #include "gltf.h"
 #include "state_dir.h"
 #include "stb_image.h"
@@ -17,16 +18,6 @@
 unsigned char *stbi_write_png_to_mem(const unsigned char *pixels,
                                      int stride_bytes, int x, int y, int n,
                                      int *out_len);
-
-uint64_t lub_io_fnv1a64(const void *data, size_t len) {
-  uint64_t h = 0xcbf29ce484222325ULL;
-  const unsigned char *p = (const unsigned char *)data;
-  for (size_t i = 0; i < len; ++i) {
-    h ^= p[i];
-    h *= 0x100000001b3ULL;
-  }
-  return h;
-}
 
 // -------------------------------------------------------- save directory
 // save/<name>/<file> refers to the user's save location.
@@ -262,7 +253,7 @@ static IoEntry *io_entry_get(App *app, const char *path, IoKind kind,
     if (!app->io_cache)
       return NULL;
   }
-  uint32_t h = (uint32_t)lub_io_fnv1a64(path, strlen(path)) & (IO_BUCKETS - 1);
+  uint32_t h = (uint32_t)content_hash(path, strlen(path)) & (IO_BUCKETS - 1);
   for (IoEntry *e = app->io_cache->buckets[h]; e; e = e->next)
     if (e->kind == kind && strcmp(e->path, path) == 0)
       return e;
@@ -468,7 +459,7 @@ static void io_look(App *app, IoEntry *e, const FileView *view,
   }
   if (!save)
     export_read(view, e->path, bytes, len);
-  uint64_t hash = lub_io_fnv1a64(bytes, len);
+  uint64_t hash = content_hash(bytes, len);
   if (e->parsed_ok && e->hash == hash) {
     e->read = st;
     SDL_free(bytes);

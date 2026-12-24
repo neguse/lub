@@ -160,6 +160,30 @@ static class Here
     static int Of(int n) => n.Twice();
     static string Of2(string text) => text.Twice();
 }
+//---- the nearer extension method, also where only a ? or an interface makes it fit
+//-- cave.cs
+namespace Cave;
+interface IActor { int Act(); }
+interface IHolds<T> { T Get(); }
+class Bat : IActor, IHolds<string?> { public int Act() => 3; public string? Get() => null; }
+static class Bats
+{
+    public static int Near(this Bat bat) => 1;
+    public static int Held(this Bat bat) => 1;
+}
+//-- hill.cs
+using Cave;
+namespace Hill;
+static class Wolves
+{
+    public static string Near(this IActor? actor) => "a";
+    public static string Held(this IHolds<string> holds) => "b";
+}
+static class Here
+{
+    static string Of(Bat bat) => bat.Near();
+    static string Of2(Bat bat) => bat.Held(); //! Bat, not
+}
 //---- two extension methods that are equally far away
 //-- cave.cs
 namespace Cave;
@@ -175,6 +199,20 @@ static class Here
     static int Of(int n) => Bats.Twice(n) + Wolves.Twice(n);
     static int Of2(int n) => n.Twice(); //! Twice
 }
+//---- two methods in C with one name there, in two namespaces
+//-- cave.ref.cs
+namespace Cave;
+static partial class Bat_Wing { public static partial int Of(); }
+static partial class Wolf { public static partial int Of(); }
+//-- hill.ref.cs
+namespace Cave_Bat;
+static partial class Wing { public static partial int Of(); } //! Wing.Of() and Bat_Wing.Of() are both Cave_Bat_Wing_Of
+static partial class Wolf { public static partial int Of(); }
+//-- game.ref.cs
+static partial class Cave_Wolf { public static partial int Of(); } //! Cave_Wolf.Of() and Wolf.Of() are both Cave_Wolf_Of
+static partial class Cave_Hill { public static partial int Of(); }
+//-- game.cs
+static class Cave_Bat_Wolf { static int Of() => 3; }
 //---- an extension method of a namespace without using
 //-- cave.cs
 namespace Cave;
