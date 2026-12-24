@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- All C# of the repo in one project, in which scripts/format.sh looks at how things are named (.editorconfig).
+       It is never built: its programs do not fit into one, but what each name stands for can be told all the same.
+       Left out are generated files, and the programs that show what TinyC# takes, which name things in every way -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../**/*.cs" Exclude="../../**/.*/**;../../build*/**;../../third_party/**;../../**/bin/**;../../**/obj/**;../../**/node_modules/**;../../**/*.g.cs;
+      ../../tests/tcs/accept/**;../../tests/tcs/programs/**;../../tests/tcs/props/**;../../tests/tcs/refuse/**;../../tests/tcs/run/**;../../tests/tcs/standard/**;../../tests/tcs/vm/**" />
+  </ItemGroup>
+</Project>
