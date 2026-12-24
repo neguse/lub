@@ -52,6 +52,29 @@ static class Tools
     public static int First(int a) => a;
     internal static int First(long a) => 2; //! already a First
 }
+//---- two methods in C with one name there
+static partial class A_B { public static partial int C(); }
+static partial class A
+{
+    public static partial int B_C(); //! in C, A.B_C() and A_B.C() are both A_B_C; give one of them another name
+    public static partial int b_C();
+    public static int B_c() => 3;
+}
+static class A_ { public static int B_C() => 3; }
+interface IA { int B_C(); }
+partial class Voice { public partial int Of(int channel); }
+static partial class Voice_Of { public static partial int Of(); }
+//---- methods for several kinds of numbers, by the first parameter alone
+static partial class Api
+{
+    public static partial int Of(int x);
+    public static partial int Of(float x);
+    public static partial int Of_int(float x); //! Api.Of_int(float) and Api.Of(int) are both Api_Of_int
+    public static partial int Of_float(); //! Api.Of_float() and Api.Of(float) are both Api_Of_float
+    public static partial int Of_long();
+    public static partial int Named(string name, int x);
+    public static partial int Named(string name, long x); //! Api.Named(string, long) and Api.Named(string, int) are both Api_Named_string
+}
 //---- methods of an object and of an interface
 class Tool
 {

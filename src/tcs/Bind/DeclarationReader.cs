@@ -662,6 +662,14 @@ class DeclarationReader
         Backlog.End(reading);
     }
 
+    // What a method that is written in C is called there, with these types for its T's.
+    public string NameInC(Method method, List<TypeId> arguments)
+    {
+        var space = TypeOf(method.In).Space;
+        var name = $"{(space == "" ? "" : $"{space}_")}{Table.NameOf(method.In)}_{method.Name}";
+        return method.IsAlone || method.Parameters.Count == 0 ? name : $"{name}_{Table.Short(Table.Fill(method.Parameters[0].Type, arguments))}";
+    }
+
     // For as long as its name in the program stays, only what is made of it has to be written again.
     void SetMethod(DeclaredMethod method, Method made)
     {
