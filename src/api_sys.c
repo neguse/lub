@@ -101,9 +101,14 @@ LubStatus lub_app_take_error(LubContext *ctx, LubStr *out) {
 }
 
 LubStatus lub_app_restart(LubContext *ctx, LubAppRef of) {
-  App *app = api_app_observed(lub_api_app(ctx), of);
-  if (app && app->host.restarts)
+  App *asker = lub_api_app(ctx);
+  App *app = api_app_observed(asker, of);
+  if (!app || !app->host.restarts)
+    return LUB_OK;
+  if (app == asker)
     app->restart_requested = true;
+  else
+    app->restart_by_opener = true;
   return LUB_OK;
 }
 

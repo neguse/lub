@@ -2076,6 +2076,7 @@ LUB_API LubStatus lub_phys3d_set_target(LubContext *ctx, LubBodyRef3d body, LubV
 // ---- Vorbis
 
 LUB_API LubStatus lubx_vorbis_decode(LubContext *ctx, const LubByteSource *file, LubDecodedAudio *out);
+LUB_API LubStatus lubx_vorbis_use_sound(LubContext *ctx, LubStr key, const LubByteSource *file, int32_t version, LubSoundRef *out);
 
 #ifdef __cplusplus
 }

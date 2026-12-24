@@ -50,6 +50,40 @@ class TypeChecks
                 }
     }
 
+    // The first field of each class with which its objects hold too much, and the first static with which all statics do.
+    public void AddFields(List<Error> errors)
+    {
+        var inStatics = 0;
+        foreach (var type in Declared.Names.InOrder)
+        {
+            var inObject = 0;
+            foreach (var field in type.Fields)
+                switch (field.Syntax.Kind)
+                {
+                    case FieldKind.Instance: inObject = With(inObject, field, "the fields of an object", errors); break;
+                    case FieldKind.Static or FieldKind.StaticReadonly: inStatics = With(inStatics, field, "all static fields together", errors); break;
+                    case FieldKind.Const: break;
+                }
+        }
+    }
+
+    int With(int count, DeclaredField field, string all, List<Error> errors)
+    {
+        if (count > Bulk.MostSideBySide) return count;
+        var sum = count + CountOf(field.Type);
+        if (sum > Bulk.MostSideBySide) errors.Add(new Error(field.Syntax.Name.At, $"with this one, {all} hold more than {Bulk.MostSideBySide} values; put a List or a class between"));
+        return sum;
+    }
+
+    // With a T in it, as many as there can be: then it is right for every type that stands for the T.
+    int CountOf(TypeId type)
+    {
+        if (Declared.Table.IsOpen(type)) return Bulk.Most;
+        var check = CheckOf(type);
+        if (check.Bulk == null) Find(check);
+        return check.Bulk is { } bulk ? bulk.Count : 1;
+    }
+
     // Why there can be no such type, or null, also when that is said where a type in it is declared.
     public string? WhyNot(TypeId type)
     {

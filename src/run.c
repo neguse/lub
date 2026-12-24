@@ -2,7 +2,6 @@
 #include "run.h"
 #include "api_internal.h"
 #include "game_host.h"
-#include "player_args.h"
 #include <SDL3/SDL.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,126 +17,6 @@ static struct {
   bool is_started; // the game has run Init, and what it draws with is open
   bool (*finish)(void);
 } run;
-
-// ---- The command line
-
-bool run_add_line(LubStr *lines, const char *line) {
-  size_t size = (size_t)lines->len + strlen(line) + 2;
-  char *all = (char *)malloc(size);
-  if (!all)
-    return false;
-  SDL_snprintf(all, size, "%.*s%s\n", (int)lines->len,
-               lines->len ? lines->ptr : "", line);
-  *lines = lub_str_c(all);
-  return true;
-}
-
-bool run_options(RunOptions *out, int argc, char **argv, int first) {
-  *out = (RunOptions){0};
-  LubHostOpts *host = &out->host;
-  PlayerArgs args = {.argc = argc, .argv = argv, .next = first};
-  const char *value;
-  char *end;
-  for (PlayerArg arg;
-       (arg = player_arg_next(&args, &value)) != PLAYER_ARG_END;) {
-    switch (arg) {
-    case PLAYER_ARG_END:
-    case PLAYER_ARG_COUNT:
-    case PLAYER_ARG_VIRTUAL: // the switches that it names come by themselves
-      break;
-    case PLAYER_ARG_BAD:
-      SDL_Log("lub: %s", args.error);
-      return false;
-    case PLAYER_ARG_POSITIONAL:
-      if (out->word_count == RUN_WORDS) {
-        SDL_Log("lub: unknown argument %s", value);
-        return false;
-      }
-      out->words[out->word_count++] = value;
-      break;
-    case PLAYER_ARG_ENTRY:
-      out->entry = value;
-      break;
-    case PLAYER_ARG_OUT:
-      out->out = value;
-      break;
-    case PLAYER_ARG_EXTENSION:
-      if (out->extension_count == RUN_EXTENSIONS) {
-        SDL_Log("lub: --extension: too many");
-        return false;
-      }
-      out->extensions[out->extension_count++] = value;
-      break;
-    case PLAYER_ARG_BACKEND:
-      host->backend = lub_str_c(value);
-      break;
-    case PLAYER_ARG_CAPTURE:
-      host->capture_path = lub_str_c(value);
-      if (!host->capture_frame)
-        host->capture_frame = 30;
-      break;
-    case PLAYER_ARG_CAPTURE_FRAME: {
-      long frame = strtol(value, &end, 10);
-      if (*end || frame <= 0 || frame > INT32_MAX) {
-        SDL_Log("lub: --capture-frame needs N > 0, not %s", value);
-        return false;
-      }
-      host->capture_frame = (int32_t)frame;
-      break;
-    }
-    case PLAYER_ARG_FIXED_DT:
-      host->fixed_dt = strtof(value, &end);
-      if (*end || !(host->fixed_dt > 0 && host->fixed_dt <= 0.25f)) {
-        SDL_Log("lub: --fixed-dt needs 0 < S <= 0.25, not %s", value);
-        return false;
-      }
-      break;
-    case PLAYER_ARG_DIGEST:
-      host->digest = true;
-      break;
-    case PLAYER_ARG_READBACK_FIXED_LATENCY:
-      host->readback_fixed_latency = true;
-      break;
-    case PLAYER_ARG_HEADLESS:
-      host->headless = true;
-      break;
-    case PLAYER_ARG_WINDOW:
-      host->headless = false;
-      break;
-    case PLAYER_ARG_CONTROL:
-      out->controlled = true;
-      break;
-    case PLAYER_ARG_DEBUG:
-      host->debug = true;
-      break;
-    case PLAYER_ARG_STATE_DIR:
-#ifdef __EMSCRIPTEN__
-      SDL_Log("lub: on the web the saves are in the page, so there is no "
-              "--state-dir");
-      return false;
-#else
-      if (value)
-        host->state_dir = lub_str_c(value);
-      else
-        host->state_dir_temporary = true;
-      break;
-#endif
-    case PLAYER_ARG_MOUNT:
-      if (!run_add_line(&host->mounts, value))
-        return false;
-      break;
-    }
-  }
-  size_t size = 0;
-  char *words = player_args_app(&args, &size);
-  if (words)
-    host->args = (LubStr){words, (int32_t)size};
-  if (out->controlled && host->capture_path.len > 0) {
-    SDL_Log("lub: under --control the command run captures, not --capture");
-    return false;
-  }
-  return true;
-}
 
 // ---- The loop
 

@@ -95,3 +95,59 @@ static class Game
 ----
 ----
 74
+==== a lambda keeps one value more, and no code calls a function of C any more that the others stood behind
+static class Game
+{
+    static int Ask(Func<int, int> of) => of(10);
+    static void Main()
+    {
+        var x = 1;
+        var y = 100;
+        Console.WriteLine($"{Math.Sin(x)} {Ask(i => i + x)} {y}");
+    }
+}
+----
+static class Game
+{
+    static int Ask(Func<int, int> of) => of(10);
+    static void Main()
+    {
+        var x = 1;
+        var y = 100;
+        Console.WriteLine($"{Ask(i => i + x + y)} {y}");
+    }
+}
+----
+----
+111 100
+==== a lambda keeps one value more, and the statics are at other places
+record struct Spot(int X);
+static class Game
+{
+    static Spot spot = new Spot(3);
+    static int behind = 4;
+    static int Ask(Func<int, int> of) => of(10);
+    static void Main()
+    {
+        var x = 1;
+        var y = 100;
+        Console.WriteLine($"{Ask(i => i + x)} {y} {spot.X} {behind}");
+    }
+}
+----
+record struct Spot(int X, int Y = 5);
+static class Game
+{
+    static Spot spot = new Spot(3);
+    static int behind = 4;
+    static int Ask(Func<int, int> of) => of(10);
+    static void Main()
+    {
+        var x = 1;
+        var y = 100;
+        Console.WriteLine($"{Ask(i => i + x + y)} {y} {spot.X} {behind}");
+    }
+}
+----
+----
+111 100 3 4

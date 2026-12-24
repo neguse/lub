@@ -5729,6 +5729,31 @@ void Lubx_Vorbis_Decode(TcsHeap *heap, void *into, void *const *arguments, const
   }
 }
 
+void Lubx_Vorbis_UseSound(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
+  (void)into;
+  (void)arguments;
+  (void)types;
+  LubContext *ctx = tcs_host(heap);
+  TcsString *const *p_key = arguments[0];
+  assert(types->parameters[0]->size == sizeof(*p_key));
+  G_ByteSource const *p_file = arguments[1];
+  assert(types->parameters[1]->size == sizeof(*p_file));
+  LubByteSource a_file;
+  in_ByteSource(ctx, &(*p_file), &a_file);
+  int32_t const *p_version = arguments[2];
+  assert(types->parameters[2]->size == sizeof(*p_version));
+  LubSoundRef r_out;
+  memset(&r_out, 0, sizeof(r_out));
+  bool has = done(heap, ctx, lubx_vorbis_use_sound(ctx, text((*p_key)), &a_file, *p_version, &r_out));
+  G_Maybe_SoundRef *to = into;
+  assert(types->result->size == sizeof(*to));
+  memset(to, 0, sizeof(*to));
+  if (has) {
+    to->has = 1;
+    to->value = r_out;
+  }
+}
+
 const TcsExternal lub_externals[] = {
   {"Lub_App_Config", Lub_App_Config},
   {"Lub_App_Quit", Lub_App_Quit},
@@ -5949,5 +5974,6 @@ const TcsExternal lub_externals[] = {
   {"Lub_Phys3d_Teleport", Lub_Phys3d_Teleport},
   {"Lub_Phys3d_SetTarget", Lub_Phys3d_SetTarget},
   {"Lubx_Vorbis_Decode", Lubx_Vorbis_Decode},
+  {"Lubx_Vorbis_UseSound", Lubx_Vorbis_UseSound},
 };
 const int32_t lub_externals_count = (int32_t)(sizeof(lub_externals) / sizeof(lub_externals[0]));

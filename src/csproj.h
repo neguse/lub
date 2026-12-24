@@ -20,10 +20,10 @@ bool csproj_items(const char *text, const char *element, CsprojItemFn fn,
 bool csproj_attr(const char *tag, size_t len, const char *name, char *out,
                  size_t outsz);
 
-// What csproj declares: the name of the app (the file's name, lowercased:
-// Lider.csproj is lider) and its mounts, one for each
-// <LubMount Include="<prefix>" Kind="AppData|WorkDir" />. csproj is a path in
-// source, or with source NULL a file of this machine. false with err when it
-// cannot be read, or an item has no Include, or a Kind lub does not know.
+// What csproj declares: its name (Lider.csproj is Lider) and its mounts, one
+// for each <LubMount Include="<prefix>" Kind="AppData|WorkDir" />. csproj is a
+// path in source, or with source NULL a file of this machine. false with err
+// when it cannot be read, or an item has no Include, or a Kind lub does not
+// know.
 bool csproj_mounts(const FileSource *source, const char *csproj,
                    FileProject *out, FileError *err);
