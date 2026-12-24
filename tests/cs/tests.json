@@ -58,6 +58,7 @@
     "TestGfxInInitTexture",
     "TestInstanceCountZero",
     "TestDrawCounts",
+    "TestCosts",
     "TestSweptRefError",
     "TestShaderKeyConflict",
     "TestShaderLimits",

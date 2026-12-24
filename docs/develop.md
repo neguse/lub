@@ -103,6 +103,7 @@ dotnet run --project tests/lub-test -- --label cs                # ラベルで�
 dotnet run --project tests/lub-test -- --name TestFixedDt        # 名前の正規表現で選ぶ
 dotnet run --project tests/lub-test -- --label golden --update-goldens   # 正解の画像を作り直す
 dotnet run --project tests/lub-test -- --label leak --leak-frames 60000  # サンプルを長く動かし、メモリと GPU の資源が増えないことを見る
+dotnet run --project tests/lub-test -- costs                     # マニュアルの「速さの目安」の表を、この機械で測り直す
 ./build/lub tests/cs/<Entry>.csproj                              # tests/cs の 1 つを手で動かす
 ```
 
