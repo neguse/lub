@@ -155,6 +155,12 @@ static class Shed
     static int Of(Held held) => Crate<int>.Two() + (held switch { Crate<int> => 1, string => 2 }) + Crate(1);
 }
 
+// With < > behind it the name is that of the type, also beside a parameter that is called the same.
+static class Store
+{
+    static int Of(Crate<int> Crate) => Crate.X + Crate<int>.Two();
+}
+
 static class Reading
 {
     // The names of parameters may differ from those of the interface, and an object goes where its interface stands.

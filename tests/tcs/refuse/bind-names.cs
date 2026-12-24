@@ -332,6 +332,33 @@ static class Bags
     static int C() => Bag.Size; //! Size
     static int D() => Bag.Weigh(); //! Weigh
 }
+//---- the name of a type with arguments, alone, is a value that is called the same
+record struct Box<T>(T X)
+{
+    public static int Two() => 2;
+    public int One() => 1;
+}
+union Held(Box<int>, string);
+class Cave
+{
+    Box<int> Box = new Box<int>(3);
+    int A() => Box.One() + Box.X + Box<int>.Two();
+    int B() => Box.Two(); //! Two belongs to the type; write Box<int>.Two(...)
+    static int C() => Box.Two(); //! Box belongs to an object
+}
+static class Caves
+{
+    static readonly Box<long> Box = new Box<long>(3);
+    static int A() => Box.Two(); //! write Box<long>.Two(...)
+    static int B(Box<int> Box) => Box.Two(); //! write Box<int>.Two(...)
+    static int C(Held held) => held is Box<int> Box ? Box.Two() : 0; //! write Box<int>.Two(...)
+    static int D(List<Box<int>> all)
+    {
+        foreach (var Box in all) return Box.Two(); //! write Box<int>.Two(...)
+        return 0;
+    }
+    static Grid<int> E(Grid<int> Grid) => Grid.Make(2, 2, 0); //! write Grid<int>.Make(...)
+}
 //---- a method without its ( ), and a field that is called
 class Bag
 {
