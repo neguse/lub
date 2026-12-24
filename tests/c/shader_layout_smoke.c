@@ -677,6 +677,52 @@ static void run_ub_limit_target(ShaderTargetBackend target) {
     shader_blob_free(&csb);
 }
 
+// The rows of a matrix and the elements of an array each begin at a multiple of
+// 16 bytes, whichever reflection tells of them, so there is no gap after 4
+// values. In Metal there is none after 1 and 2 values either.
+static void run_uniform_target(ShaderTargetBackend target) {
+  const char *vs =
+      "[shader(\"vertex\")] float4 vs_main(uint v : LUB_VERTEX_ID) "
+      ": SV_Position { return float4(v, 0.0, 0.0, 1.0); }\n";
+  const char *fs =
+      "struct U { float a[4]; float2 b[3]; float3 c[2]; float4 d[2];\n"
+      "  float e[2][3]; float2x2 f; float3x3 g; float4x3 h; float3x4 i;\n"
+      "  column_major float4x3 j; column_major float3x4 k; float4x4 l;\n"
+      "  float2x2 m[3]; float3x3 n[2]; float3 o; float p; };\n"
+      "ConstantBuffer<U> u;\n"
+      "[shader(\"fragment\")] float4 fs_main() : SV_Target {\n"
+      "  return float4(u.o, u.p); }\n";
+  static const struct {
+    int count, run; // The values of all, and of one row or element
+  } want[] = {{4, 1},  {6, 2},  {6, 3},  {8, 4},  {6, 1},  {4, 2},
+              {9, 3},  {12, 3}, {12, 4}, {12, 4}, {12, 3}, {16, 4},
+              {12, 2}, {18, 3}, {3, 3},  {1, 1}};
+  enum { COUNT = sizeof(want) / sizeof(want[0]) };
+  ShaderBlob vsb = {0}, fsb = {0};
+  ShaderReflection refl;
+  char err[1024] = {0};
+  bool ok = shader_compile(vs, fs, target, &vsb, &fsb, &refl, err, sizeof(err));
+  CHECK(ok, "uniforms: compile failed: %s", err);
+  if (!ok)
+    return;
+  const ShaderUniformBlock *u = &refl.ubs[0];
+  CHECK(refl.ub_count == 1 && u->member_count == COUNT, "uniforms: %d of %d",
+        u->member_count, COUNT);
+  for (int i = 0; i < COUNT && i < u->member_count; ++i) {
+    const ShaderUniformMember *m = &u->members[i];
+    bool has_gaps = want[i].count > want[i].run && want[i].run < 4 &&
+                    (target != SHADER_TARGET_METAL || want[i].run == 3);
+    CHECK(m->comp_count == want[i].count &&
+              m->run_floats == (has_gaps ? want[i].run : want[i].count),
+          "uniform %s: %d values in runs of %d", m->name, m->comp_count,
+          m->run_floats);
+    CHECK(!has_gaps || m->stride_floats == 4,
+          "uniform %s: a run every %d floats", m->name, m->stride_floats);
+  }
+  shader_blob_free(&vsb);
+  shader_blob_free(&fsb);
+}
+
 static bool same_shader(const ShaderBlob *a, const ShaderBlob *b,
                         const ShaderReflection *ra,
                         const ShaderReflection *rb) {
@@ -736,6 +782,9 @@ static void run_shared_stage(ShaderTargetBackend target) {
 }
 
 int main(void) {
+  run_uniform_target(SHADER_TARGET_SDLGPU);
+  run_uniform_target(SHADER_TARGET_WGSL);
+  run_uniform_target(SHADER_TARGET_METAL);
   run_target(SHADER_TARGET_SDLGPU);
   run_texture_target(SHADER_TARGET_SDLGPU);
   run_spirv_version();
@@ -753,6 +802,9 @@ int main(void) {
   run_texture_target(SHADER_TARGET_METAL);
   run_ub_limit_target(SHADER_TARGET_METAL);
   run_shared_stage(SHADER_TARGET_METAL);
+#ifdef _WIN32
+  run_uniform_target(SHADER_TARGET_D3D12);
+#endif
   if (g_failures) {
     printf("%d failure(s)\n", g_failures);
     return 1;

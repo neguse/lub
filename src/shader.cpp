@@ -708,12 +708,38 @@ int component_count_of(TypeReflection *t) {
   if (kind == TypeReflection::Kind::Matrix) {
     return (int)(t->getRowCount() * t->getColumnCount());
   }
-  if (kind == TypeReflection::Kind::Array) {
-    // e.g. float4x4 bones[8] = 128 floats (uniform packing treats the
-    // member as one flat float run)
+  if (kind == TypeReflection::Kind::Array) // float4x4 bones[8] = 128 floats
     return (int)t->getElementCount() * component_count_of(t->getElementType());
-  }
   return 0;
+}
+
+// Where the values of a uniform lie (the runs of ShaderUniformMember).
+static void find_runs(TypeLayoutReflection *l, ShaderUniformMember *m) {
+  TypeReflection *t = l->getType();
+  int count = component_count_of(t);
+  m->run_floats = m->stride_floats = 1;
+  if (count <= 0)
+    return;
+  size_t runs = 1, stride = 0;
+  if (l->getKind() == TypeReflection::Kind::Array) {
+    TypeLayoutReflection *element = l->getElementTypeLayout();
+    find_runs(element, m);
+    if (m->run_floats < component_count_of(element->getType()))
+      return; // There are gaps inside the elements, as wide as those between
+    runs = t->getElementCount();
+    stride = l->getElementStride(SLANG_PARAMETER_CATEGORY_UNIFORM);
+  } else if (l->getKind() == TypeReflection::Kind::Matrix) {
+    runs = l->getMatrixLayoutMode() == SLANG_MATRIX_LAYOUT_COLUMN_MAJOR
+               ? t->getColumnCount()
+               : t->getRowCount();
+    // The last run may end before its stride
+    size_t bytes = l->getSize(SLANG_PARAMETER_CATEGORY_UNIFORM);
+    size_t align = l->getAlignment(SLANG_PARAMETER_CATEGORY_UNIFORM);
+    stride = ((bytes + runs - 1) / runs + align - 1) / align * align;
+  }
+  bool has_gaps = runs > 1 && stride != count / runs * 4;
+  m->run_floats = has_gaps ? count / (int)runs : count;
+  m->stride_floats = has_gaps ? (int)(stride / 4) : count;
 }
 
 // false means a field name that does not fit in the reflection (reason in err).
@@ -763,6 +789,7 @@ bool fill_uniform_block(VariableLayoutReflection *p, SglShaderStage stage,
     m->comp_count = component_count_of(mt);
     if (m->comp_count <= 0)
       m->comp_count = 1;
+    find_runs(fl->getTypeLayout(), m);
   }
   return true;
 }
@@ -2073,8 +2100,6 @@ int comp_count_of_type_json(const json &t) {
     return rc * cc;
   }
   if (kind == "array") {
-    // e.g. float4x4 bones[8] = 128 floats (treated as a flat float count, the
-    // same as component_count_of on the native side)
     int ec = t.value("elementCount", 0);
     int inner = t.contains("elementType")
                     ? comp_count_of_type_json(t["elementType"])
@@ -2126,9 +2151,13 @@ bool fill_uniform_block_from_json(const json &p, int slot, SglShaderStage stage,
     }
     m->offset_floats = off_bytes / 4;
     int cc = f.contains("type") ? comp_count_of_type_json(f["type"]) : 0;
+    // In WGSL every row and every element takes 16 bytes
+    int run = cc > 0 && size_bytes > 16 ? cc / ((size_bytes + 15) / 16) : 4;
     if (cc <= 0)
       cc = (size_bytes + 3) / 4;
     m->comp_count = cc;
+    m->run_floats = run < 4 ? run : cc;
+    m->stride_floats = run < 4 ? 4 : cc;
     int end_bytes = off_bytes + size_bytes;
     if (end_bytes > total_bytes)
       total_bytes = end_bytes;

@@ -94,6 +94,7 @@
     "TestBindingsDispatch",
     "TestBindingsMainTex",
     "TestUniformMatch",
+    "TestUniformLayout",
     "TestGpuPassTime",
     "TestOpenApp",
     "TestAppState",
