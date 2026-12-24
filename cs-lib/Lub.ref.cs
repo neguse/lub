@@ -169,7 +169,9 @@ static partial class App
     /// ゲームが動きながら作ったものは始めに戻る。変数は初期値に、物理の world と `App.Use` で開いた app は無くなり、`App.Config` の設定と `Audio.MasterVolume` も既定に戻る。
     /// 残るのは、shader と、`Io` か `Png` の Version で宣言した GPU の資源と音だけ。ほかの資源と音は、次に宣言したときに中身を渡し直す。
     /// .NET で動かしているときは何もしない。
-    /// `App.Use` で開いた app なら、次の `Step` が `Quitting` の frame になり、その後に作り直す。閉じた app では何もしない。
+    /// `App.Use` で開いた app なら、次の `Step` が `Quitting` の frame になり、その後に作り直す。
+    /// 開いた app が `App.Quit` で終わっていれば、最後の frame はもう済んでいるので、次の `Step` が `Init` と最初の frame を動かす。
+    /// 閉じた app では何もしない。
     public static partial void Restart(AppRef app);
 
     /// 別の app を key で宣言する。
@@ -204,7 +206,8 @@ static partial class App
     /// target は `Target = true` で宣言した color の texture。
     /// `Frame` の中で、pass の外から呼ぶ。
     /// 進めた frame が最後まで動いたら true。
-    /// 動くプログラムが無いか、`Frame` が途中で止まったか、app が `App.Quit` を呼んだ後なら false。
+    /// 動くプログラムが無いか、`Frame` が途中で止まったか、app が `App.Quit` で終わっていれば false。
+    /// 終わった app は、`Restart` で作り直すまで動かない。
     /// 開いた app の中では、`Ui` は何もせず、`App.Use` は error になる。
     public static partial bool Step(AppRef app, TextureRef target, float dt, StepInput input);
 
@@ -1118,7 +1121,7 @@ static partial class Audio
 // ---------------------------------------------------------------- sys
 
 /// `Sys.TakeValues` の 1 件。
-/// Site は "file:line:col:代入先"。col は文の始まり、代入先は変数か field の名前。
+/// Site は "file:line:col:代入先"。col は文の始まり、代入先は変数か field の名前で、`xs[i]`、`map[key]`、`grid[x, y]` への代入なら `[]`。
 /// Text は値を短い文字にしたもので、`InspectNode` と同じ。
 record struct TraceValue(string Site, string Text);
 
@@ -1152,7 +1155,7 @@ record struct KeptObject(string Site, string Holder, int Count, int Bytes);
 
 /// `Sys.TakeGpuPasses` の 1 件 (1 frame の 1 つの pass)。
 /// Site は pass を始めた行 ("file:line"。負荷を数えていない間は空)、Target は描き先 (texture の key、MainTex は "main"、XR の眼は "xr0" と "xr1"、depth だけの pass は depth の key)。
-/// Seconds は pass の GPU の秒で、測れない backend (metal、webgpu、sdlgpu) と測れなかった pass では null。Draws はその pass の draw の数。
+/// Seconds は pass の GPU の秒で、測れない backend (metal、sdlgpu、`timestamp-query` の無いブラウザの webgpu) と測れなかった pass では null。Draws はその pass の draw の数。
 record struct GpuPass(string Site, string Target, float? Seconds, int Draws);
 
 /// 時計と、動いている app の観察。
@@ -1702,6 +1705,7 @@ static partial class Phys2d
     /// filter は、当たりそうな 2 つの shape を当てるか。
     /// preSolve は、PreSolve を付けた shape の接触を、この刻みで効かせるか。
     /// friction と restitution は、2 つの材質の値を混ぜる。渡さなければ、摩擦は積の平方根、反発は大きいほう。
+    /// どちらかを渡すと、動いていない物の接触も刻みごとに求め直すので、遅くなる。
     /// どの関数も `Step` の間だけ呼ばれ、中で `Phys2d` は呼べない。
     public static partial void Step(WorldRef2d world, float dt,
         Func<ShapeView2d, ShapeView2d, bool>? filter = null,
@@ -2320,6 +2324,7 @@ static partial class Phys3d
     /// preSolve は、PreSolve を付けた shape の接触を、この刻みで効かせるか。
     /// 片方が三角形の mesh、地形、複合の shape なら聞かれず、いつも効く。
     /// friction と restitution は、2 つの材質の値を混ぜる。渡さなければ、摩擦は積の平方根、反発は大きいほう。
+    /// preSolve、friction、restitution のどれかを渡すと、動いていない物の接触も刻みごとに求め直すので、遅くなる。
     /// どの関数も `Step` の間だけ呼ばれ、中で `Phys3d` は呼べない。
     public static partial void Step(WorldRef3d world, float dt,
         Func<ShapeView3d, ShapeView3d, bool>? filter = null,

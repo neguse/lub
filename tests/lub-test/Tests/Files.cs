@@ -22,6 +22,8 @@ public static class Files
         yield return new Test("files.arrive", ["tools", "files", "process"], Arrive);
         // The snapshot runs a copy of the lub executable, which finds its shared libraries only on Linux
         if (site.Linux) yield return new Test("files.bundle", ["tools", "files"], Bundle);
+        // The user's data directory can be put into the test's own ($XDG_DATA_HOME) only there
+        if (site.Linux) yield return new Test("files.export-saves", ["tools", "files", "export"], ExportSaves);
     }
 
     /// <summary>The template copied to run.Temp/game, and an empty directory to start lub in.</summary>
@@ -215,7 +217,7 @@ public static class Files
                 }
                 var took = began.ElapsedMilliseconds;
                 var reload = await waiting;
-                if (took >= 100 && reload["reload"]?.GetValue<string>() == "failed")
+                if (took >= 100 && reload["reload"]?.GetValue<string>() != "applied")
                     reload = await lub.Must("""{"cmd":"wait","for":"reload","timeout":120}""", TimeSpan.FromMinutes(3));
                 run.Check(reload["reload"]?.GetValue<string>() == "applied", $"save {save} ({way}, in {took} ms) did not reload as its text: " + reload.ToJsonString());
                 await lub.Must("""{"cmd":"run","frames":1}""");
@@ -401,6 +403,68 @@ public static class Files
         File.WriteAllText(csproj, "<Project>\n  <ItemGroup>\n    <LubMount Include=\"keep\" Kind=\"Home\" />\n  </ItemGroup>\n</Project>\n");
         var unknown = await run.Exec(run.Site.Lub, [csproj, "--headless"], env, start);
         run.Check(!unknown.Ok && unknown.Text.Contains("Kind=\"Home\"", StringComparison.Ordinal), "a Kind lub does not know was taken: " + unknown.Text);
+    }
+
+    /// <summary>`lub export` runs a frame of the game as for someone who plays it for the first time: the saves and the AppData mounts of the developer are neither read nor written,
+    /// what the frame writes there it can read back, and nothing of it is left.
+    /// With --state-dir they are in that directory, so a save that was put there decides what the game reads.</summary>
+    private static async Task ExportSaves(Run run)
+    {
+        await Prepare.Lub(run);
+        var game = Path.Combine(run.Temp, "game");
+        Directory.CreateDirectory(Path.Combine(game, "data"));
+        foreach (var name in new[] { "a", "b" }) File.WriteAllText(Path.Combine(game, "data", name + ".txt"), name);
+        File.WriteAllText(Path.Combine(game, "Saves.csproj"), """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <ItemGroup>
+                <LubMount Include="settings" Kind="AppData" />
+              </ItemGroup>
+            </Project>
+            """);
+        File.WriteAllText(Path.Combine(game, "Saves.cs"), """
+            using Lub;
+
+            class Saves : IGame
+            {
+                public void Init() { }
+
+                public void Frame(float dt)
+                {
+                    var place = Io.LoadText("save/saves/place.txt").Text ?? "a";
+                    var key = Io.LoadText("settings/key.txt").Text ?? "none";
+                    _ = Io.LoadText($"data/{place}.txt");
+                    _ = Io.SaveText("save/saves/score.txt", "0");
+                    _ = Io.SaveText("settings/key.txt", "new");
+                    Console.WriteLine($"place {place}, key {key}, score {Io.LoadText("save/saves/score.txt").Text ?? "none"}");
+                }
+            }
+            """);
+        // Of the developer: saves/ has both the save and the AppData mount, since the project and the save have one name
+        var data = Path.Combine(run.Temp, "data", "saves");
+        var temporary = Path.Combine(run.Temp, "tmp");
+        foreach (var made in new[] { data, temporary }) Directory.CreateDirectory(made);
+        var own = new Dictionary<string, string> { ["score.txt"] = "100", ["place.txt"] = "b", ["key.txt"] = "old" };
+        foreach (var (name, text) in own) File.WriteAllText(Path.Combine(data, name), text);
+        var env = new Dictionary<string, string?> { ["XDG_DATA_HOME"] = Path.GetDirectoryName(data), ["TMPDIR"] = temporary, ["DISPLAY"] = null, ["WAYLAND_DISPLAY"] = null };
+
+        async Task Export(string name, string says, string reads, params string[] args)
+        {
+            var snapshot = Path.Combine(run.Temp, name);
+            var output = await run.Must(run.Site.Lub, ["export", run.Site.Os, Path.Combine(game, "Saves.csproj"), "-o", snapshot, .. args], env);
+            run.Check(output.Stdout.Contains(says + "\n", StringComparison.Ordinal), $"{name}: the game did not say `{says}`");
+            var packed = Directory.GetFileSystemEntries(snapshot, "*", SearchOption.AllDirectories).Where(File.Exists).Select(file => Path.GetRelativePath(snapshot, file)).Order(StringComparer.Ordinal);
+            run.Check(packed.SequenceEqual(["Saves.csproj", "Saves.tcsb", reads]), $"{name}: wrote {string.Join(", ", packed)}");
+            foreach (var (file, text) in own) run.Check(File.ReadAllText(Path.Combine(data, file)) == text, $"{name}: the {file} of the developer became {File.ReadAllText(Path.Combine(data, file))}");
+            run.Check(Directory.GetFiles(data).Length == own.Count, $"{name}: wrote into the user's data directory");
+            run.Check(Directory.GetFileSystemEntries(temporary).Length == 0, $"{name}: left {string.Join(", ", Directory.GetFileSystemEntries(temporary))}");
+        }
+        await Export("first", "place a, key none, score 0", Path.Combine("data", "a.txt"));
+
+        var state = Path.Combine(run.Temp, "state");
+        Directory.CreateDirectory(Path.Combine(state, "save", "saves"));
+        File.WriteAllText(Path.Combine(state, "save", "saves", "place.txt"), "b");
+        await Export("later", "place b, key none, score 0", Path.Combine("data", "b.txt"), "--state-dir", state);
+        run.Check(File.ReadAllText(Path.Combine(state, "save", "saves", "score.txt")) == "0", "--state-dir: the save is not in the directory");
     }
 
     /// <summary>`lub export` of the template, with the lub executable next to the snapshot and started without arguments in another directory:

@@ -12,6 +12,8 @@
 - `docs.html` (`docs/main.ts`): ガイド (`docs/manual/*.md`) と API reference (`cs-lib/Lub.ref.cs` の説明)。
 - `lider.html`: 前の lider の page の URL。query と hash を付けたまま入口へ移る。
 
+lub が描く WebGPU の device は、どの page でも `lib/device.mjs` が作る。`lub export web` が書く page にも、同じファイルがそのまま入る (`src/export_web.c`)。
+
 ## 前提アセット(ローカルビルド由来・gitignore)
 
 `npm run dev` / `build` の前に用意する:
@@ -65,6 +67,8 @@ window.postMessage({
 const lines = await window.lubControl.send('{"cmd":"run","frames":10,"capture":"/ten.png"}');
 const png = window.FS.readFile("/ten.png");
 ```
+
+入口の page も、`?control` を付けて開くと同じ `window.lubControl` で動かせる。付けると lider に `--control` が付くので、命令を送るまで 1 frame も進まない。
 
 - `send` は、前の答えの後に lub が書いた行を配列で返す。最後の行がその命令の答えで、前の行はその間の event である。
 - `send` は、前の答えを待たずに続けて呼べる。答えは送った順に返る。

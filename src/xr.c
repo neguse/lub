@@ -127,10 +127,14 @@ bool lubxr_init(void) {
     names[n_names++] = "XR_VALVE_frame_controller_interaction";
   XrInstanceCreateInfo info = {
       .type = XR_TYPE_INSTANCE_CREATE_INFO,
-      .applicationInfo = {.applicationName = "lub",
-                          .engineName = "lub",
+      .applicationInfo = {.engineName = "lub",
                           .apiVersion = XR_API_VERSION_1_0},
       .enabledExtensionNames = names};
+  // The person in the headset sees it. A letter cut in two would make it no
+  // UTF-8, which OpenXR does not allow
+  SDL_utf8strlcpy(info.applicationInfo.applicationName,
+                  SDL_GetAppMetadataProperty(SDL_PROP_APP_METADATA_NAME_STRING),
+                  sizeof(info.applicationInfo.applicationName));
 #ifdef SDL_PLATFORM_ANDROID
   names[n_names++] = XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME;
   XrInstanceCreateInfoAndroidKHR android = {

@@ -300,6 +300,7 @@ set(LUB_SOURCES
   src/gpu_time.c
   src/resources.c
   src/versions.c
+  src/content_hash.c
   src/physics_box2d.c
   src/physics_box3d.c
   src/shader.cpp
@@ -342,8 +343,16 @@ list(APPEND LUB_SOURCES src/control.c src/controller.c)
 list(APPEND LUB_SOURCES src/player_args.c src/state_dir.c src/watchdog.c)
 if(NOT LUB_WASM)
   list(APPEND LUB_SOURCES src/backend_sdlgpu.c)
-  # Export backend (`lub export`, does not use the GPU)
-  list(APPEND LUB_SOURCES src/backend_export.c src/export_web.c)
+  # Export backend (`lub export`, does not use the GPU). The page of `lub export web` makes the WebGPU device with the module that the pages of the site use
+  set(WEB_DEVICE_PACK_C "${CMAKE_CURRENT_BINARY_DIR}/web_device_pack.c")
+  add_custom_command(OUTPUT "${WEB_DEVICE_PACK_C}"
+    COMMAND "${CMAKE_COMMAND}" -DFILES=web/lib/device.mjs -DFROM=web/lib -DNAME=lub_web_device_pack -DWORK=${CMAKE_CURRENT_BINARY_DIR}/web-device-pack
+      -DOUT=${WEB_DEVICE_PACK_C} -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/web/lib/device.mjs" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
+    COMMENT "Packing the module that makes the WebGPU device"
+    VERBATIM)
+  list(APPEND LUB_SOURCES src/backend_export.c src/export_web.c "${WEB_DEVICE_PACK_C}")
   if(WIN32)
     # D3D12 backend ("d3d12", Windows default).
     list(APPEND LUB_SOURCES src/backend_d3d12.cpp)
@@ -864,14 +873,26 @@ if(NOT LUB_WASM)
   )
   target_include_directories(lub_resources_smoke PRIVATE src include)
 
+  add_executable(lub_content_hash_smoke
+    tests/c/content_hash_smoke.c
+    src/content_hash.c
+  )
+  target_include_directories(lub_content_hash_smoke PRIVATE src)
+
   add_executable(lub_use_buffer_smoke tests/c/use_buffer_smoke.c)
   target_link_libraries(lub_use_buffer_smoke PRIVATE lub_objs)
+
+  add_executable(lub_audio_smoke tests/c/audio_smoke.c)
+  target_link_libraries(lub_audio_smoke PRIVATE lub_objs)
 
   add_executable(lub_gamepad_smoke tests/c/gamepad_smoke.c)
   target_link_libraries(lub_gamepad_smoke PRIVATE lub_objs)
 
   add_executable(lub_window_input_smoke tests/c/window_input_smoke.c)
   target_link_libraries(lub_window_input_smoke PRIVATE lub_objs)
+
+  add_executable(lub_app_name_smoke tests/c/app_name_smoke.c)
+  target_link_libraries(lub_app_name_smoke PRIVATE lub_objs)
 
 endif()
 

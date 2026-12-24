@@ -135,13 +135,14 @@ static void test_mount(void) {
   temporary(state, sizeof(state));
   files_from_cwd(".", cwd, sizeof(cwd));
   files_from_cwd("tests", tests, sizeof(tests));
-  FileProject project = {"files",
+  FileProject project = {"Files",
                          {{"data", FILE_MOUNT_APP_DATA},
                           {"work", FILE_MOUNT_WORK_DIR},
                           {"given", FILE_MOUNT_APP_DATA}},
                          3};
   FileProject game = {
-      "game",
+      "A-Game-Whose-Name-Is-Longer-Than-What-The-Directory-Of-Its-AppData-"
+      "Takes",
       {{"userdata", FILE_MOUNT_APP_DATA}, {"given", FILE_MOUNT_APP_DATA}},
       2};
   char game_dir[512];
@@ -168,7 +169,7 @@ static void test_mount(void) {
   expect("AppData has a real path",
          files_real_path(&started, "data/x.txt", real, sizeof(real)));
   SDL_snprintf(want, sizeof(want), "%s/appdata/files/x.txt", state);
-  expect_str("AppData is appdata/<app> in the state directory", real, want);
+  expect_str("AppData is appdata/<the name in small letters>", real, want);
   SDL_snprintf(want, sizeof(want), "%s/appdata/files", state);
   SDL_PathInfo info;
   expect("AppData is made",
@@ -216,8 +217,11 @@ static void test_mount(void) {
   FileView edited;
   files_view(&edited, game_dir, true);
   files_real_path(&edited, "userdata/x.txt", real, sizeof(real));
-  SDL_snprintf(want, sizeof(want), "%s/appdata/game/x.txt", state);
-  expect_str("the game's AppData", real, want);
+  static const char cut[] =
+      "appdata/"
+      "a-game-whose-name-is-longer-than-what-the-directory-of-its-appd";
+  SDL_snprintf(want, sizeof(want), "%s/%s/x.txt", state, cut);
+  expect_str("the game's AppData, whose name is cut", real, want);
   files_real_path(&edited, "given/files_smoke.c", real, sizeof(real));
   files_from_cwd("tests/c/files_smoke.c", want, sizeof(want));
   expect_str("--mount gives the game's declared prefix", real, want);
@@ -245,7 +249,7 @@ static void test_mount(void) {
   files_free(text);
   expect("a file of the pack root has no real path",
          !files_real_path(&packed, "Lub.ref.cs", real, sizeof(real)));
-  const char *made[] = {"appdata/files", "appdata/game", "appdata"};
+  const char *made[] = {"appdata/files", cut, "appdata"};
   for (size_t i = 0; i < SDL_arraysize(made); i++) {
     SDL_snprintf(want, sizeof(want), "%s/%s", state, made[i]);
     SDL_RemovePath(want);

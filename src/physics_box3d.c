@@ -121,6 +121,7 @@ typedef struct Phys3dWorld {
   double accumulator;
   uint64_t generation; // counts Begin
   bool begun, prune, begin_missed;
+  bool asked; // the last Step had a function that a contact is worked out with
   Phys3dEntry *bodies[BODY_BUCKETS];
   Phys3dEntry *joints[JOINT_BUCKETS];
   Phys3dList commands; // Phys3dCommand
@@ -2157,18 +2158,11 @@ static void read_joint_events(Phys3dWorld *w) {
   }
 }
 
-// Box3D keeps the contact of bodies that hardly move as it worked it out,
-// together with the material that it mixed for it then. In the first fixed step
-// every contact is worked out, so that what the game changed since the last
-// Step, or answers differently in its mixing functions, gets there. That misses
-// the bodies that are asleep and wake up in it: their contacts have to be
-// forgotten one by one, which any setter of a shape does.
-static void forget_sleeping_contacts(Phys3dWorld *w) {
+// Any setter of a shape makes Box3D forget the contacts of the shape.
+static void forget_contacts(Phys3dWorld *w) {
   for (uint32_t i = 0; i < BODY_BUCKETS; ++i) {
     for (Phys3dEntry *e = w->bodies[i]; e; e = e->next) {
-      Phys3dBody *b = (Phys3dBody *)e;
-      if (b3Body_GetType(b->id) == b3_staticBody || b3Body_IsAwake(b->id))
-        continue;
+      const Phys3dBody *b = (Phys3dBody *)e;
       for (uint32_t k = 0; k < SHAPE_BUCKETS; ++k) {
         for (Phys3dEntry *at = b->shapes[k]; at; at = at->next) {
           const Phys3dShape *s = (Phys3dShape *)at;
@@ -2179,10 +2173,23 @@ static void forget_sleeping_contacts(Phys3dWorld *w) {
   }
 }
 
-static void fixed_step(Phys3dWorld *w, const StepFunctions *functions,
-                       bool first) {
+// Box3D keeps the contact of bodies that hardly move as it worked it out, with
+// the material that it mixed for it then, until it forgets it. A function of
+// the game can answer differently in every fixed step, so with one it keeps
+// none. After the last Step with one, the contacts still have its answers.
+// This is for the whole Step: if its fixed steps were not all treated the same,
+// a world would depend on how many of them a Step has, which is up to how fast
+// the machine draws.
+static void set_recycling(Phys3dWorld *w, const StepFunctions *f) {
+  bool asks = f->pre_solve || f->friction || f->restitution;
   b3World_SetContactRecycleDistance(w->id,
-                                    first ? 0.0f : B3_CONTACT_RECYCLE_DISTANCE);
+                                    asks ? 0.0f : B3_CONTACT_RECYCLE_DISTANCE);
+  if (w->asked && !asks)
+    forget_contacts(w);
+  w->asked = asks;
+}
+
+static void fixed_step(Phys3dWorld *w, const StepFunctions *functions) {
   // A function of the game can step another app.
   const StepFunctions *outer = g_mixing;
   g_mixing = functions;
@@ -2213,16 +2220,15 @@ static void step_world(Phys3dWorld *w, float dt, StepFunctions *functions) {
   w->steps++;
 
   set_functions(w->id, functions);
+  set_recycling(w, functions);
   // The sum of many fixed_dt is a little less than the time that they stand
   // for.
   const double enough = (double)w->fixed_dt - 1e-9;
   if (dt > 0.0f)
     w->accumulator += (double)dt;
-  if (w->accumulator >= 2.0 * enough)
-    forget_sleeping_contacts(w);
   int32_t steps = 0;
   while (w->accumulator >= enough && steps < w->max_steps) {
-    fixed_step(w, functions, steps == 0);
+    fixed_step(w, functions);
     // The step can come up to that much too early.
     w->accumulator = SDL_max(w->accumulator - (double)w->fixed_dt, 0.0);
     steps++;
