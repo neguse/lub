@@ -305,6 +305,7 @@ typedef struct LubAppStatus {
   int32_t restarts;
   const LubBuildError *build_errors; int32_t build_errors_count;
   const LubReloadNote *reload_notes; int32_t reload_notes_count;
+  bool has_exit_code; int32_t exit_code;
 } LubAppStatus;
 
 typedef enum LubXrEye {
