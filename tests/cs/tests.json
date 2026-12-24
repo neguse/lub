@@ -72,6 +72,8 @@
     "TestMeshParts",
     "TestSdfSkin",
     "TestBufferRecordingOrder",
+    "TestUpdateOrder",
+    "TestManyUploads",
     "TestBufferInts",
     "TestBufferValues",
     "TestShaderExpressions",
@@ -150,6 +152,7 @@
     "TestAppTimeline": "App.Use is not available on .NET",
     "TestAppPick": "App.Use is not available on .NET",
     "TestClearDepth": "App.Use is not available on .NET",
+    "TestUpdateOrder": "App.Use is not available on .NET",
     "TestPick": "checks the Site of Gfx.Pick. Only the tcs VM player creates Site"
   },
   "_dotnetSkip": "Runtime tests not run on .NET execution, with the reason",
