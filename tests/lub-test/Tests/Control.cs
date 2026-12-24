@@ -16,6 +16,7 @@ public static class Control
         yield return new Test("control.contract", ["tools", "control", "process"], Contract);
         yield return new Test("control.clock", ["tools", "control", "process"], Clock);
         yield return new Test("control.pad-tick", ["tools", "control", "process"], PadTick);
+        yield return new Test("control.unread", ["tools", "control", "process"], Unread);
         yield return new Test("control.lider", ["lider", "control"], Lider);
         yield return new Test("control.tcs-c", ["tools", "control", "process"], TcsC) { Timeout = TimeSpan.FromMinutes(30) };
         yield return new Test("control.dotnet", ["tools", "control", "process"], Dotnet) { Timeout = TimeSpan.FromMinutes(30) };
@@ -126,6 +127,36 @@ public static class Control
         finally
         {
             lub.Kill();
+        }
+    }
+
+    /// <summary>lub ends with exit code 1 when it cannot write a line, as nobody reads them any more. After quit it ends as it was asked to, and nobody missed an answer but that of quit.
+    /// So it does whichever way it was started: a program that .NET starts ignores SIGPIPE, and one that a shell starts does not.</summary>
+    private static async Task Unread(Run run)
+    {
+        await Prepare.Lub(run);
+        // It writes a line in every frame, also in the last
+        var dir = Talking(run);
+        string[][] starts = OperatingSystem.IsWindows() ? [[run.Site.Lub]] : [[run.Site.Lub], ["perl", "-e", "$SIG{PIPE} = 'DEFAULT'; exec @ARGV", run.Site.Lub]];
+        foreach (var start in starts)
+        {
+            foreach (var (command, want) in new[] { ("""{"cmd":"run","frames":1}""", 1), ("""{"cmd":"quit"}""", 0) })
+            {
+                var lub = run.Drive(start[0], [.. start[1..], .. run.GameArgs(["Game.csproj", "--virtual"], null)], cwd: dir);
+                try
+                {
+                    await lub.Must("""{"cmd":"run","frames":1}""", TimeSpan.FromMinutes(5));
+                    lub.CloseOutput();
+                    await lub.Write(command);
+                    var code = await lub.Ended(TimeSpan.FromMinutes(1));
+                    run.Check(code == want, $"started by {start[0]}, lub ended with {code}, not {want}, when it could not answer {command}");
+                    run.Check(lub.Stderr.Contains("lub: --control cannot write to stdout", StringComparison.Ordinal), "lub does not say why it ends");
+                }
+                finally
+                {
+                    lub.Kill();
+                }
+            }
         }
     }
 
