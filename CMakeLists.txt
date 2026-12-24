@@ -326,12 +326,12 @@ list(APPEND LUB_SOURCES src/backend_webgpu.c)
 list(APPEND LUB_SOURCES src/shader_cache.c)
 list(APPEND LUB_SOURCES src/path_util.c src/csproj.c)
 # Every path a game gives goes through the file layer (src/files.h). It serves cs-lib/ from a pack embedded in lub (cmake/Pack.cmake)
-file(GLOB_RECURSE CS_LIB_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cs-lib/*.cs")
+file(GLOB_RECURSE CS_LIB_SOURCES CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "cs-lib/*.cs")
 set(CS_LIB_PACK_C "${CMAKE_CURRENT_BINARY_DIR}/cs_lib_pack.c")
 add_custom_command(OUTPUT "${CS_LIB_PACK_C}"
-  COMMAND "${CMAKE_COMMAND}" -DGLOB=*.cs -DNAME=lub_cs_lib_pack -DWORK=${CMAKE_CURRENT_BINARY_DIR}/cs-lib-pack -DOUT=${CS_LIB_PACK_C}
-    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
-  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/cs-lib"
+  COMMAND "${CMAKE_COMMAND}" "-DFILES=${CS_LIB_SOURCES}" -DFROM=cs-lib -DNAME=lub_cs_lib_pack -DWORK=${CMAKE_CURRENT_BINARY_DIR}/cs-lib-pack
+    -DOUT=${CS_LIB_PACK_C} -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
   DEPENDS ${CS_LIB_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
   COMMENT "Packing cs-lib"
   VERBATIM)
@@ -430,9 +430,9 @@ if(LUB_HAS_COMPILER)
   # The sources that tcs compiles with every game (src/project.c)
   set(TCS_SYSTEM_PACK_C "${CMAKE_CURRENT_BINARY_DIR}/tcs_system_pack.c")
   add_custom_command(OUTPUT "${TCS_SYSTEM_PACK_C}"
-    COMMAND "${CMAKE_COMMAND}" -DGLOB=*.cs -DEXCLUDE=^dotnet/ -DNAME=lub_tcs_system_pack -DWORK=${CMAKE_CURRENT_BINARY_DIR}/tcs-system-pack
-      -DOUT=${TCS_SYSTEM_PACK_C} -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
-    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/src/tcs-system"
+    COMMAND "${CMAKE_COMMAND}" "-DFILES=${TCS_SYSTEM_SOURCES}" -DFROM=src/tcs-system -DNAME=lub_tcs_system_pack
+      -DWORK=${CMAKE_CURRENT_BINARY_DIR}/tcs-system-pack -DOUT=${TCS_SYSTEM_PACK_C} -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     DEPENDS ${TCS_SYSTEM_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
     COMMENT "Packing the standard library of TinyC#"
     VERBATIM)
@@ -507,8 +507,7 @@ if(LUB_HAS_COMPILER AND NOT LUB_GAME_C)
   # The paths are those of the repository, so that the command line stays short
   file(GLOB_RECURSE LIDER_SOURCES CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "lider/src/*.cs")
   list(FILTER LIDER_SOURCES EXCLUDE REGEX "/(bin|obj)/")
-  file(GLOB_RECURSE LIDER_LIBRARY CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "cs-lib/*.cs")
-  list(TRANSFORM LIDER_LIBRARY PREPEND "--lib;")
+  list(TRANSFORM CS_LIB_SOURCES PREPEND "--lib;" OUTPUT_VARIABLE LIDER_LIBRARY)
   set(LIDER_PACK_DIR "${CMAKE_CURRENT_BINARY_DIR}/lider-pack")
   set(LIDER_PACKED "${LIDER_PACK_DIR}/Lider.tcsb" "${LIDER_PACK_DIR}/Lider.csproj" "${LIDER_PACK_DIR}/data/UDEVGothic-Regular.ttf")
   add_custom_command(OUTPUT "${LIDER_PACK_DIR}/Lider.tcsb"
@@ -526,9 +525,8 @@ if(LUB_HAS_COMPILER AND NOT LUB_GAME_C)
     VERBATIM)
   set(LIDER_PACK_C "${CMAKE_CURRENT_BINARY_DIR}/lider_pack.c")
   add_custom_command(OUTPUT "${LIDER_PACK_C}"
-    COMMAND "${CMAKE_COMMAND}" -DGLOB=* -DNAME=lub_lider_pack -DWORK=${CMAKE_CURRENT_BINARY_DIR}/lider-pack-gz -DOUT=${LIDER_PACK_C}
-      -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
-    WORKING_DIRECTORY "${LIDER_PACK_DIR}"
+    COMMAND "${CMAKE_COMMAND}" "-DFILES=${LIDER_PACKED}" -DFROM=${LIDER_PACK_DIR} -DNAME=lub_lider_pack
+      -DWORK=${CMAKE_CURRENT_BINARY_DIR}/lider-pack-gz -DOUT=${LIDER_PACK_C} -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
     DEPENDS ${LIDER_PACKED} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
     COMMENT "Packing lider"
     VERBATIM)

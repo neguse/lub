@@ -12,7 +12,7 @@ runtime=src/tcs-runtime
 library=()
 for file in src/tcs-system/*.cs src/tcs-system/tcs/*.cs; do library+=(--lib "$file"); done
 sources=()
-for file in $(find src/tcs -name '*.cs' -not -path '*/dotnet/*' -not -path '*/bin/*' -not -path '*/obj/*' | LC_ALL=C sort); do sources+=("$file"); done
+for file in $(find src/tcs -mindepth 2 -maxdepth 2 -name '*.cs' -not -path '*/dotnet/*' | LC_ALL=C sort); do sources+=("$file"); done
 measure=()
 for file in "${sources[@]}"; do case $file in src/tcs/Cli/Host.ref.cs | src/tcs/Cli/Sources.cs) measure+=("$file") ;; src/tcs/Cli/*) ;; *) measure+=("$file") ;; esac; done
 

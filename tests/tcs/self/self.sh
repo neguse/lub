@@ -11,7 +11,7 @@ tcs=${LUB_TCS:-$(scripts/build-tcs-dotnet.sh)}
 runtime=src/tcs-runtime
 sources=()
 for file in src/tcs-system/*.cs src/tcs-system/tcs/*.cs; do sources+=(--lib "$file"); done
-for file in $(find src/tcs -name '*.cs' -not -path '*/dotnet/*' -not -path '*/bin/*' -not -path '*/obj/*' | LC_ALL=C sort); do sources+=("$file"); done
+for file in $(find src/tcs -mindepth 2 -maxdepth 2 -name '*.cs' -not -path '*/dotnet/*' | LC_ALL=C sort); do sources+=("$file"); done
 
 $tcs c "$out/tcs.c" "${sources[@]}"
 $tcs vm "$out/tcs.tcsb" "${sources[@]}"
