@@ -2533,6 +2533,15 @@ static void note_value(Writer *w, const char *name, int32_t number) {
   w->values_size += aligned(type->size, 8);
 }
 
+// `map[key] = v` and `grid[x, y] = v` are calls of a Set of the library. A game
+// makes no other ones: [(key, v), ...] is made with Put.
+static bool is_store(const Routine *called) {
+  const char *name = called->name;
+  size_t length = strlen(name);
+  return strncmp(name, "TinySystem.", 11) == 0 &&
+         strcmp(name + length - 4, ".Set") == 0;
+}
+
 // Behind an instruction: what it has put where the writer can see it, and that
 // the statement goes on after a call.
 static void watch_instruction(Writer *w, const Instruction *it, int32_t into) {
@@ -2544,6 +2553,9 @@ static void watch_instruction(Writer *w, const Instruction *it, int32_t into) {
   case CALL_INTERFACE_OP:
   case CALL_FUNC_OP:
     simple(w, MARK_AGAIN_OPERATION, (uint32_t)w->mark, w->self, 0);
+    if (it->kind == CALL_OP && it->count &&
+        is_store(w->program->routines[v[1]]))
+      note_value(w, "[]", list_of(w, it)[it->count - 1]);
     break;
   case STORE_STATIC_OP:
     note_value(w, w->program->base.statics[v[0]].name, v[1]);
