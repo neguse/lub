@@ -11,17 +11,17 @@ record struct SdfHit(Vec3 At, Vec3 Normal, SdfSurface Surface);
 static class SdfMarch
 {
     /// from から way (長さ 1) へ光線を進め、形の面に着くまでの長さを返す。near から far までに面が無ければ null。
-    /// 1 歩の長さは、その場所から面までの距離である。だから面を通り抜けず、何も無い所は大きく進む。
+    /// 1 歩の長さは `SdfSurface.Free()` である。だから面を通り抜けず、何も無い所は大きく進む。
     public static float? March(Func<SdfPoint, SdfSurface> shape, Vec3 from, Vec3 way, float near, float far)
     {
         var t = near;
-        for (var i = 0; i < 96; i++)
+        for (var i = 0; i < 256; i++)
         {
             if (t > far) return null;
-            var gap = shape(new SdfPoint(from + way * t)).Distance;
+            var here = shape(new SdfPoint(from + way * t));
             // Less than what one pixel sees of the surface
-            if (gap < t * 0.0004f) return t;
-            t += gap;
+            if (here.Distance < t * 0.0004f) return t;
+            t += here.Free();
         }
         return null;
     }
@@ -47,10 +47,10 @@ static class SdfMarch
         for (var i = 0; i < 24; i++)
         {
             if (t > far) return light;
-            var gap = shape(new SdfPoint(at + toLight * t)).Distance;
-            if (gap < 0.001f) return 0;
-            light = Math.Min(light, gap / (t * softness));
-            t += Math.Max(gap, 0.02f);
+            var here = shape(new SdfPoint(at + toLight * t));
+            if (here.Distance < 0.001f) return 0;
+            light = Math.Min(light, here.Distance / here.Steep / (t * softness));
+            t += Math.Max(here.Free(), 0.02f);
         }
         return light;
     }

@@ -17,46 +17,61 @@ using TinySystem;
 ///
 /// 同じ関数を、CPU は `Snowman(new SdfPoint(at)).Distance` と呼んで当たりを調べ、GPU は `SdfMarch` で画素ごとに光線を進めて描く。
 /// 語の意味と引数は `Sdf` と同じである。
-record struct SdfPoint(Vec3 At)
+///
+/// 光線は、面までの距離だけ一度に進む。ところが `Twist` や `Pipe` のように、本当の距離より大きく答える語がある。
+/// Steep は、答えが本当の距離の何倍まで大きくなりうるか。Wall は、`Repeat` の隣の区画までの距離で、その向こうの形はまだ見えていない。
+/// どちらも語が自分で決めるので、形を書く側は気にしなくてよい。
+record struct SdfPoint(Vec3 At, float Steep = 1, float Wall = 1000000)
 {
-    static SdfSurface Bare(float distance) => new SdfSurface(distance, 0, Vec3.Zero, 0, 0);
+    SdfSurface Bare(float distance) => new SdfSurface(distance, 0, Vec3.Zero, 0, 0, Steep, Wall);
+
+    // Where a turn by k for every unit pulls the place apart: the longest that a step of 1 can become at `far` from the axis
+    static float Pulled(float k, float far)
+    {
+        var by = Math.Abs(k) * far;
+        return 0.5f * (by + Math.Sqrt(by * by + 4));
+    }
 
     // ---- 場所を動かす語
 
     /// ここから置く形を、by だけ動かす。
-    public SdfPoint Move(Vec3 by) => new SdfPoint(At - by);
+    public SdfPoint Move(Vec3 by) => this with { At = At - by };
 
     /// ここから置く形を、axis のまわりに rad ラジアン回す。
     public SdfPoint Rotate(Vec3 axis, float rad)
     {
         var turn = Quat.FromAxisAngle(axis, rad);
-        return new SdfPoint(new Vec3(At.Dot(turn * Vec3.Right), At.Dot(turn * Vec3.Up), At.Dot(turn * Vec3.Forward)));
+        return this with { At = new Vec3(At.Dot(turn * Vec3.Right), At.Dot(turn * Vec3.Up), At.Dot(turn * Vec3.Forward)) };
     }
 
-    public SdfPoint MirrorX() => new SdfPoint(new Vec3(Math.Abs(At.X), At.Y, At.Z));
-    public SdfPoint MirrorY() => new SdfPoint(new Vec3(At.X, Math.Abs(At.Y), At.Z));
-    public SdfPoint MirrorZ() => new SdfPoint(new Vec3(At.X, At.Y, Math.Abs(At.Z)));
+    public SdfPoint MirrorX() => this with { At = new Vec3(Math.Abs(At.X), At.Y, At.Z) };
+    public SdfPoint MirrorY() => this with { At = new Vec3(At.X, Math.Abs(At.Y), At.Z) };
+    public SdfPoint MirrorZ() => this with { At = new Vec3(At.X, At.Y, Math.Abs(At.Z)) };
 
     /// 原点で切り開いて、軸ごとに両側へ by ずつ離す。
-    public SdfPoint Elongate(Vec3 by) => new SdfPoint(At - At.Clamp(-by, by));
+    public SdfPoint Elongate(Vec3 by) => this with { At = At - At.Clamp(-by, by) };
 
     /// Y 軸のまわりに、高さ 1 ごとに k ラジアンねじる。
     public SdfPoint Twist(float k)
     {
         var (c, s) = (Math.Cos(k * At.Y), Math.Sin(k * At.Y));
-        return new SdfPoint(new Vec3(c * At.X - s * At.Z, At.Y, s * At.X + c * At.Z));
+        return this with { At = new Vec3(c * At.X - s * At.Z, At.Y, s * At.X + c * At.Z), Steep = Steep * Pulled(k, SdfMath.Length2(At.X, At.Z)) };
     }
 
     /// X 軸に沿って、長さ 1 ごとに k ラジアン、+Y のほうへ曲げる。
     public SdfPoint Bend(float k)
     {
         var (c, s) = (Math.Cos(k * At.X), Math.Sin(k * At.X));
-        return new SdfPoint(new Vec3(c * At.X + s * At.Y, c * At.Y - s * At.X, At.Z));
+        return this with { At = new Vec3(c * At.X + s * At.Y, c * At.Y - s * At.X, At.Z), Steep = Steep * Pulled(k, SdfMath.Length2(At.X, At.Y)) };
     }
 
     /// 間隔 spacing で、軸ごとに両側へ nx、ny、nz 個ずつ並べる。
-    public SdfPoint Repeat(Vec3 spacing, int nx, int ny, int nz) =>
-        new SdfPoint(new Vec3(SdfMath.Repeated(At.X, spacing.X, nx), SdfMath.Repeated(At.Y, spacing.Y, ny), SdfMath.Repeated(At.Z, spacing.Z, nz)));
+    public SdfPoint Repeat(Vec3 spacing, int nx, int ny, int nz)
+    {
+        var at = new Vec3(SdfMath.Repeated(At.X, spacing.X, nx), SdfMath.Repeated(At.Y, spacing.Y, ny), SdfMath.Repeated(At.Z, spacing.Z, nz));
+        var wall = Math.Min(SdfMath.ToNext(At.X, at.X, spacing.X, nx), Math.Min(SdfMath.ToNext(At.Y, at.Y, spacing.Y, ny), SdfMath.ToNext(At.Z, at.Z, spacing.Z, nz)));
+        return this with { At = at, Wall = Math.Min(Wall, wall / Steep) };
+    }
 
     /// Y 軸のまわりに n 個並べる。
     public SdfPoint PolarRepeat(int n)
@@ -65,25 +80,27 @@ record struct SdfPoint(Vec3 At)
         var r = SdfMath.Length2(At.X, At.Z);
         var angle = Math.Atan2(At.Z, At.X) + step * 0.5f;
         angle = angle - step * Math.Floor(angle / step) - step * 0.5f;
-        return new SdfPoint(new Vec3(Math.Cos(angle) * r, At.Y, Math.Sin(angle) * r));
+        // A little more than to the border, so that the ray comes over it
+        var wall = n > 1 ? r * Math.Sin(Math.Min(step * 0.5f - Math.Abs(angle), Math.PI * 0.5f)) + r * 0.01f + 0.001f : Wall;
+        return this with { At = new Vec3(Math.Cos(angle) * r, At.Y, Math.Sin(angle) * r), Wall = Math.Min(Wall, wall / Steep) };
     }
 
     /// z = 0 の切り口を X に o ずらし、Y 軸のまわりに 1 周させる。
-    public SdfPoint Revolve(float o) => new SdfPoint(new Vec3(SdfMath.Length2(At.X, At.Z) - o, At.Y, 0));
+    public SdfPoint Revolve(float o) => this with { At = new Vec3(SdfMath.Length2(At.X, At.Z) - o, At.Y, 0) };
 
     // ---- 形の前と後の両方に効く語。中に置く形を受け取る
 
     /// 中の形を s 倍の大きさにする。
     public SdfSurface Scale(float s, Func<SdfPoint, SdfSurface> shape)
     {
-        var inside = shape(new SdfPoint(At / s));
-        return inside with { Distance = inside.Distance * s };
+        var inside = shape(new SdfPoint(At / s, Steep, Wall / s));
+        return inside with { Distance = inside.Distance * s, Wall = inside.Wall * s };
     }
 
     /// 中の形の z = 0 の切り口を、Z の両側へ h ずつ伸ばす。
     public SdfSurface Extrude(float h, Func<SdfPoint, SdfSurface> shape)
     {
-        var inside = shape(new SdfPoint(new Vec3(At.X, At.Y, 0)));
+        var inside = shape(this with { At = new Vec3(At.X, At.Y, 0) });
         return inside with { Distance = SdfMath.Box2(inside.Distance, Math.Abs(At.Z) - h) };
     }
 
@@ -91,7 +108,7 @@ record struct SdfPoint(Vec3 At)
     public SdfSurface Displace(float amp, float freq, int octaves, int seed, Func<SdfPoint, SdfSurface> shape)
     {
         var inside = shape(this);
-        return inside with { Distance = inside.Distance + amp * SdfMath.Noise(At * freq, octaves, seed) };
+        return inside with { Distance = inside.Distance + amp * SdfMath.Noise(At * freq, octaves, seed), Steep = inside.Steep + Steep * Math.Abs(amp * freq) * SdfMath.NoiseSteep(octaves) };
     }
 
     // ---- 形。どれも、この場所を中心に置く
@@ -270,20 +287,27 @@ record struct SdfPoint(Vec3 At)
 
 /// ある場所から見た形。いちばん近い面までの距離 (形の中では負) と、その面の色と質感。
 /// Painted は、もう色の付いている割合で、`Paint` は残りにだけ塗る。
-record struct SdfSurface(float Distance, float Painted, Vec3 Rgb, float Metallic, float Roughness)
+/// Steep と Wall は `SdfPoint` と同じ。
+record struct SdfSurface(float Distance, float Painted, Vec3 Rgb, float Metallic, float Roughness, float Steep, float Wall)
 {
     const float Slant = 0.70710678f;
+    // How much steeper a sum of two distances is
+    const float Summed = 1.4142136f;
+
+    /// ここからどちらへ向かっても、この長さまでは面に当たらない。
+    public float Free() => Math.Min(Distance / Steep, Wall);
 
     SdfSurface Mixed(SdfSurface b, float ofB, float distance) =>
-        new SdfSurface(distance, Painted + (b.Painted - Painted) * ofB, Rgb.Lerp(b.Rgb, ofB), Metallic + (b.Metallic - Metallic) * ofB, Roughness + (b.Roughness - Roughness) * ofB);
+        new SdfSurface(distance, Painted + (b.Painted - Painted) * ofB, Rgb.Lerp(b.Rgb, ofB), Metallic + (b.Metallic - Metallic) * ofB, Roughness + (b.Roughness - Roughness) * ofB, Math.Max(Steep, b.Steep), Math.Min(Wall, b.Wall));
 
-    SdfSurface Either(SdfSurface b, bool isB, float distance) => (isB ? b : this) with { Distance = distance };
+    SdfSurface Either(SdfSurface b, bool isB, float distance, float steeper = 1) =>
+        (isB ? b : this) with { Distance = distance, Steep = Math.Max(Steep, b.Steep) * steeper, Wall = Math.Min(Wall, b.Wall) };
 
     /// 色と質感を付ける。先に付けたものが残る。
     public SdfSurface Paint(Color color, float metallic = 0, float roughness = 0.8f)
     {
         var left = 1 - Painted;
-        return new SdfSurface(Distance, 1, Rgb + new Vec3(color.R, color.G, color.B) * left, Metallic + metallic * left, Roughness + roughness * left);
+        return this with { Painted = 1, Rgb = Rgb + new Vec3(color.R, color.G, color.B) * left, Metallic = Metallic + metallic * left, Roughness = Roughness + roughness * left };
     }
 
     /// 面を r だけ外へふくらませ、角を丸める。負なら内へけずる。
@@ -322,13 +346,13 @@ record struct SdfSurface(float Distance, float Painted, Vec3 Rgb, float Metallic
         Either(b, Math.Abs(b.Distance) < Math.Abs(Distance), Math.Max(Math.Min(Distance, b.Distance), -Math.Max(Distance, b.Distance)));
 
     public SdfSurface UnionChamfer(SdfSurface b, float r) =>
-        Either(b, b.Distance < Distance, Math.Min(Math.Min(Distance, b.Distance), (Distance - r + b.Distance) * Slant));
+        Either(b, b.Distance < Distance, Math.Min(Math.Min(Distance, b.Distance), (Distance - r + b.Distance) * Slant), Summed);
 
     public SdfSurface IntersectChamfer(SdfSurface b, float r) =>
-        Either(b, b.Distance > Distance, Math.Max(Math.Max(Distance, b.Distance), (Distance + r + b.Distance) * Slant));
+        Either(b, b.Distance > Distance, Math.Max(Math.Max(Distance, b.Distance), (Distance + r + b.Distance) * Slant), Summed);
 
     public SdfSurface SubtractChamfer(SdfSurface b, float r) =>
-        Either(b, -b.Distance > Distance, Math.Max(Math.Max(Distance, -b.Distance), (Distance + r - b.Distance) * Slant));
+        Either(b, -b.Distance > Distance, Math.Max(Math.Max(Distance, -b.Distance), (Distance + r - b.Distance) * Slant), Summed);
 
     public SdfSurface UnionStairs(SdfSurface b, float r, int n)
     {
@@ -351,12 +375,12 @@ record struct SdfSurface(float Distance, float Painted, Vec3 Rgb, float Metallic
         return Either(b, band < Distance, Math.Min(Distance, band));
     }
 
-    public SdfSurface Pipe(SdfSurface b, float r) => Either(b, Math.Abs(b.Distance) < Math.Abs(Distance), SdfMath.Length2(Distance, b.Distance) - r);
+    public SdfSurface Pipe(SdfSurface b, float r) => Either(b, Math.Abs(b.Distance) < Math.Abs(Distance), SdfMath.Length2(Distance, b.Distance) - r, Summed);
 
     public SdfSurface Engrave(SdfSurface b, float r)
     {
         var cut = (Distance + r - Math.Abs(b.Distance)) * Slant;
-        return Either(b, cut > Distance, Math.Max(Distance, cut));
+        return Either(b, cut > Distance, Math.Max(Distance, cut), Summed);
     }
 }
 
@@ -369,6 +393,30 @@ static class SdfMath
     public static float Box2(float x, float y) => Math.Min(Math.Max(x, y), 0) + Length2(Math.Max(x, 0), Math.Max(y, 0));
     public static float Box3(Vec3 q) => q.Max(Vec3.Zero).Length() + Math.Min(Math.Max(q.X, Math.Max(q.Y, q.Z)), 0);
     public static float Repeated(float x, float spacing, int n) => spacing > 0 ? x - spacing * Math.Max(-n, Math.Min(n, Math.Floor(x / spacing + 0.5f))) : x;
+
+    // From x, that Repeated put at `at`, to the border of the next one, and a little more so that the ray comes over it
+    public static float ToNext(float x, float at, float spacing, int n)
+    {
+        if (spacing <= 0) return 1000000;
+        var cell = Math.Floor(x / spacing + 0.5f);
+        var up = cell < n ? Math.Max(spacing * 0.5f - at, 0) : 1000000;
+        var down = cell > -n ? Math.Max(spacing * 0.5f + at, 0) : 1000000;
+        return Math.Min(up, down) + spacing * 0.01f;
+    }
+
+    /// `Noise` の値が、場所 1 あたりに変わる量の上限。
+    public static float NoiseSteep(int octaves)
+    {
+        // Every layer is half as high and twice as dense, so all are as steep as the first
+        var size = 1f;
+        var all = 0f;
+        for (var i = 0; i < octaves; i++)
+        {
+            all += size;
+            size *= 0.5f;
+        }
+        return 3 * octaves / all;
+    }
 
     /// -1 から 1 の、なめらかな noise を重ねたもの。
     public static float Noise(Vec3 p, int octaves, int seed)
