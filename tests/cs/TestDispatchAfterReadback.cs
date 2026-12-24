@@ -2,44 +2,36 @@
 // A dispatch after a readback also reaches the GPU in the same order as that frame's drawing.
 // Every frame: draw rtA → read back rtA → dispatch dst = src*2+1 → draw rtB with a fragment that reads dst → read back rtB.
 // Checks the pixels of the 4 columns of the rtB readback once it arrives (the next frame at the earliest).
-using System;
-using System.Collections.Generic;
 using Lub;
 
-public static class TestDispatchAfterReadback
+class TestDispatchAfterReadback : IGame
 {
     const int frames = 8;
-    static readonly List<float> src = new List<float> { 0.05f, 0.1f, 0.15f, 0.2f };
-    static Readback? rbA;
-    static Readback? rbB;
-    static int frame;
-    static int verified;
-    static int lastId;
+    static readonly List<float> src = [0.05f, 0.1f, 0.15f, 0.2f];
+    int frame = 0;
+    int verified = 0;
+    int lastId = 0;
 
-    static void ExpectPx(Bytes bytes, int x)
+    void ExpectPx(Bytes bytes, int x)
     {
         var v = src[x] * 2.0f + 1.0f - 1.0f;
         var want = (int)Math.Floor(v * 255.0f + 0.5f);
-        var r = bytes.Get(x * 4);
-        var g = bytes.Get(x * 4 + 1);
-        var b = bytes.Get(x * 4 + 2);
-        var a = bytes.Get(x * 4 + 3);
+        var r = bytes.At(x * 4);
+        var g = bytes.At(x * 4 + 1);
+        var b = bytes.At(x * 4 + 2);
+        var a = bytes.At(x * 4 + 3);
         Check.That(
             Math.Abs(r - want) <= 2 && Math.Abs(g - want) <= 2 && Math.Abs(b - want) <= 2 && a == 255,
             $"frame {frame} px {x}: got ({r},{g},{b},{a}), want ({want},{want},{want},255)");
     }
 
-    public static void OnInit()
+    public void Init()
     {
-        rbA = Gfx.Readback("a");
-        rbB = Gfx.Readback("b");
     }
 
-    // lub export draws 1 frame and records the shaders and files used
-    public static void OnExport() { OnFrame(0); }
-
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
+        if (Check.Over()) return;
         if (verified >= frames)
         {
             Check.Pass();
@@ -48,62 +40,48 @@ public static class TestDispatchAfterReadback
         frame++;
         Check.That(frame < 300, $"verified {verified} of {frames} frames");
 
-        Io.LoadText("data/test_dispatch_after_readback.cs.slang", out var cs, out var verCs, out _, out _);
-        Io.LoadText("data/test_dispatch_after_readback.vs.slang", out var vs, out var verVs, out _, out _);
-        Io.LoadText("data/test_dispatch_after_readback.fs.slang", out var fs, out var verFs, out _, out _);
-        Check.That(cs != null && vs != null && fs != null, "shader source missing");
-        if (cs == null || vs == null || fs == null) return;
-        var shC = Gfx.UseShaderCompute("cs", cs, verCs);
-        var shR = Gfx.UseShader("sh", vs, fs, verVs ^ verFs);
-        var opts = new TextureOpts { Target = true, Filter = Gfx.Filter.Nearest, Wrap = Gfx.Wrap.Clamp };
-        var rtA = Gfx.UseTexture("rt_a", 4, 1, Gfx.PixelFormat.Rgba8, null, 1, opts);
-        var rtB = Gfx.UseTexture("rt_b", 4, 1, Gfx.PixelFormat.Rgba8, null, 1, opts);
-        var srcBuf = Gfx.UseBuffer("src", Gfx.BufferType.Storage, src, 1);
+        var csOrNull = Io.LoadText("data/test_dispatch_after_readback.cs.slang").Text;
+        var vsOrNull = Io.LoadText("data/test_dispatch_after_readback.vs.slang").Text;
+        var fsOrNull = Io.LoadText("data/test_dispatch_after_readback.fs.slang").Text;
+        Check.That(csOrNull != null && vsOrNull != null && fsOrNull != null, "shader source missing");
+        if (csOrNull is not { } cs || vsOrNull is not { } vs || fsOrNull is not { } fs) return;
+        var shC = Gfx.UseComputeShader("cs", cs);
+        var shR = Gfx.UseShader("sh", vs, fs);
+        var opts = new TextureOptions { Target = true, Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp };
+        var rtA = Gfx.UseTextureEmpty("rt_a", 4, 1, GfxPixelFormat.Rgba8, opts);
+        var rtB = Gfx.UseTextureEmpty("rt_b", 4, 1, GfxPixelFormat.Rgba8, opts);
+        var srcBuf = Gfx.UseBuffer("src", src, 1);
         // dst is recreated every frame (version = frame) so that the previous frame's result does not remain
-        var dst = Gfx.UseBufferEmpty("dst", Gfx.BufferType.Storage, 4, frame);
-        var quad = Gfx.UseBuffer("quad", Gfx.BufferType.Storage, new List<float> { -1, -1, 1, -1, 1, 1, -1, 1 }, 1);
-        if (shC == null || shR == null || rtA == null || rtB == null || srcBuf == null || dst == null || quad == null) return;
+        var dst = Gfx.UseBufferEmpty("dst", 4 * 4);
+        var quad = Gfx.UseBuffer("quad", [-1f, -1, 1, -1, 1, 1, -1, 1], 1);
 
         // 1. Draw rtA
-        Gfx.BeginPass(new PassOpts { Target = rtA, ClearColor = new float[] { 1.0f, 0.0f, 0.0f, 1.0f } });
+        Gfx.BeginPass(new PassOptions { Target = rtA, ClearColor = new Color(1.0f, 0.0f, 0.0f) });
         Gfx.EndPass();
         // 2. Queue the readback (sdlgpu submits the frame's command buffer here)
-        Gfx.ReadTexture(rbA!, rtA, frame, out _, out _, out _, out _, out _, out _, out _, out _, out _);
+        Gfx.RequestRead("a", rtA, frame);
+        var read = Gfx.TakeRead("a");
         // 3. Dispatch after the readback
-        var bindings = new Bindings();
-        bindings.Set("src", srcBuf);
-        bindings.Set("dst", dst);
-        Gfx.Dispatch(1, 1, 1, bindings,
-            new DispatchOpts { Shader = shC });
+        Gfx.Dispatch(shC, 1, 1, 1, [new Binding("src", srcBuf), new Binding("dst", dst)]);
         // 4. Draw rtB reading dst
-        Gfx.BeginPass(new PassOpts { Target = rtB, ClearColor = new float[] { 0.0f, 0.0f, 0.0f, 1.0f } });
-        bindings.Clear();
-        bindings.Set("verts", quad);
-        bindings.Set("dst", dst);
-        Gfx.Draw(6, bindings,
-            new DrawOpts { Shader = shR, Depth = false, Cull = Gfx.Cull.None });
+        Gfx.BeginPass(new PassOptions { Target = rtB, ClearColor = new Color(0.0f, 0.0f, 0.0f) });
+        Gfx.Draw(shR, 6, [new Binding("verts", quad), new Binding("dst", dst)],
+            new DrawOptions { Depth = false, Cull = GfxCull.None });
         Gfx.EndPass();
 
         // Queue an rtB readback every frame and check the arrived ones in request order
-        Gfx.ReadTexture(rbB!, rtB, frame, out var st, out var bytes, out var w, out var h, out var fmt,
-            out var stride, out var id, out _, out var err);
-        Check.That(st != Gfx.ReadbackStatus.Error, "read_texture(rt_b) failed: " + err);
-        if (st == Gfx.ReadbackStatus.Ready)
+        Gfx.RequestRead("b", rtB, frame);
+        if (Gfx.TakeRead("b") is { } taken)
         {
-            Check.That(id > lastId, $"read_texture(rt_b) id {id} after {lastId}");
-            lastId = id;
-            Check.That(w == 4 && h == 1 && fmt == Gfx.PixelFormat.Rgba8 && stride == 16, "unexpected readback shape");
+            Check.That(taken.Id > lastId, $"read_texture(rt_b) id {taken.Id} after {lastId}");
+            lastId = taken.Id;
+            Check.That(taken.Width == 4 && taken.Height == 1 && taken.Format == GfxPixelFormat.Rgba8 && taken.Stride == 16, "unexpected readback shape");
             for (var x = 0; x < 4; x++)
-                ExpectPx(bytes!, x);
+                ExpectPx(taken.Pixels, x);
             verified++;
         }
 
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { 0.0f, 0.0f, 0.0f, 1.0f } });
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.0f, 0.0f, 0.0f) });
         Gfx.EndPass();
-    }
-
-    public static ErrorAction OnError(string message)
-    {
-        return Check.OnError(message);
     }
 }

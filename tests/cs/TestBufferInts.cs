@@ -1,65 +1,51 @@
 // Integer STORAGE (UseBufferInts and FrameBufferInts) is packed as int unchanged, and the shader reads the passed values through StructuredBuffer<int>.
 // Values above 2^24 and negative values also stay unchanged.
 // The shader draws with R = 1 if the UseBufferInts values match and G = 1 if the FrameBufferInts values match, and the test reads it back and checks both.
-using System;
-using System.Collections.Generic;
 using Lub;
 
-public static class TestBufferInts
+class TestBufferInts : IGame
 {
-    static readonly List<int> values = new List<int> { 7, 123456, 16777217, -5 };
-    static Readback? rb;
-    static int frames;
-    static bool requested;
+    static readonly List<int> values = [7, 123456, 16777217, -5];
+    int frames = 0;
+    bool requested = false;
 
-    public static void OnInit()
+    public void Init()
     {
-        rb = Gfx.Readback("buffer_ints");
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
+        if (Check.Over()) return;
         frames++;
         Check.That(frames < 300, "test_buffer_ints: readback never became ready");
-        Io.LoadText("data/test_buffer_ints.vs.slang", out var vs, out var verVs, out _, out _);
-        Io.LoadText("data/test_buffer_ints.fs.slang", out var fs, out var verFs, out _, out _);
-        if (vs == null || fs == null)
+        var vsOrNull = Io.LoadText("data/test_buffer_ints.vs.slang").Text;
+        var fsOrNull = Io.LoadText("data/test_buffer_ints.fs.slang").Text;
+        if (vsOrNull is not { } vs || fsOrNull is not { } fs)
             return;
-        var sh = Gfx.UseShader("sh", vs, fs, verVs ^ verFs);
-        var buf = Gfx.UseBufferInts("vals", Gfx.BufferType.Storage, values, 1);
-        var rt = Gfx.UseTexture("rt", 2, 2, Gfx.PixelFormat.Rgba8, null, 1,
-            new TextureOpts { Target = true, Filter = Gfx.Filter.Nearest, Wrap = Gfx.Wrap.Clamp });
-        if (sh == null || buf == null || rt == null)
-            return;
+        var sh = Gfx.UseShader("sh", vs, fs);
+        var buf = Gfx.UseBuffer("vals", values, 1);
+        var rt = Gfx.UseTextureEmpty("rt", 2, 2, GfxPixelFormat.Rgba8,
+            new TextureOptions { Target = true, Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp });
 
-        var b = new Bindings();
-        b.Set("use_vals", buf);
-        b.Set("frame_vals", Gfx.FrameBufferInts(Gfx.BufferType.Storage, values));
-        Gfx.BeginPass(new PassOpts { Target = rt, ClearColor = new float[] { 0, 0, 0, 1 } });
-        Gfx.Draw(3, b, new DrawOpts { Shader = sh, Depth = false, Cull = Gfx.Cull.None });
+        var frameVals = Gfx.FrameData(values);
+        Gfx.BeginPass(new PassOptions { Target = rt, ClearColor = new Color(0, 0, 0) });
+        Gfx.Draw(sh, 3, [new Binding("use_vals", buf), new Binding("frame_vals", frameVals)],
+            new DrawOptions { Depth = false, Cull = GfxCull.None });
         Gfx.EndPass();
 
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { 0, 0, 0, 1 } });
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();
 
-        int? req = requested ? null : 1;
+        if (!requested) Gfx.RequestRead("buffer_ints", rt, 1);
         requested = true;
-        Gfx.ReadTexture(rb!, rt, req, out var st, out var bytes, out var w, out var h, out _,
-            out var stride, out var id, out _, out var err);
-        Check.That(st != Gfx.ReadbackStatus.Error, "read_texture failed: " + err);
-        if (st != Gfx.ReadbackStatus.Ready)
+        if (Gfx.TakeRead("buffer_ints") is not { } read)
             return;
-        Check.That(id == 1 && w == 2 && h == 2, "unexpected readback result");
-        var off = 1 * stride + 1 * 4;
-        var r = bytes!.Get(off);
-        var g = bytes.Get(off + 1);
-        Check.That(r > 247, "UseBufferInts: the shader read other ints (R " + r + ")");
-        Check.That(g > 247, "FrameBufferInts: the shader read other ints (G " + g + ")");
+        Check.That(read.Id == 1 && read.Width == 2 && read.Height == 2, "unexpected readback result");
+        var off = 1 * read.Stride + 1 * 4;
+        var r = read.Pixels.At(off);
+        var g = read.Pixels.At(off + 1);
+        Check.That(r > 247, $"UseBufferInts: the shader read other ints (R {r})");
+        Check.That(g > 247, $"FrameBufferInts: the shader read other ints (G {g})");
         Check.Pass();
-    }
-
-    public static ErrorAction OnError(string message)
-    {
-        return Check.OnError(message);
     }
 }

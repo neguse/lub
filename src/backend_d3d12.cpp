@@ -418,24 +418,25 @@ void dx_texture_barrier(ID3D12GraphicsCommandList7 *cl, ID3D12Resource *res,
 
 // Attachment entry / exit. The resting side is "everything before / after"
 // so the layout change also orders the pass against surrounding work.
-void dx_to_render_target(ID3D12Resource *res) {
+void dx_to_render_target(ID3D12GraphicsCommandList7 *cl, ID3D12Resource *res) {
   dx_texture_barrier(
-      g.cl.Get(), res, D3D12_BARRIER_SYNC_ALL, D3D12_BARRIER_ACCESS_COMMON,
+      cl, res, D3D12_BARRIER_SYNC_ALL, D3D12_BARRIER_ACCESS_COMMON,
       D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COMMON,
       D3D12_BARRIER_SYNC_RENDER_TARGET, D3D12_BARRIER_ACCESS_RENDER_TARGET,
       D3D12_BARRIER_LAYOUT_RENDER_TARGET);
 }
 
-void dx_from_render_target(ID3D12Resource *res) {
-  dx_texture_barrier(g.cl.Get(), res, D3D12_BARRIER_SYNC_RENDER_TARGET,
+void dx_from_render_target(ID3D12GraphicsCommandList7 *cl,
+                           ID3D12Resource *res) {
+  dx_texture_barrier(cl, res, D3D12_BARRIER_SYNC_RENDER_TARGET,
                      D3D12_BARRIER_ACCESS_RENDER_TARGET,
                      D3D12_BARRIER_LAYOUT_RENDER_TARGET, D3D12_BARRIER_SYNC_ALL,
                      D3D12_BARRIER_ACCESS_COMMON,
                      D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COMMON);
 }
 
-void dx_to_depth_write(ID3D12Resource *res) {
-  dx_texture_barrier(g.cl.Get(), res, D3D12_BARRIER_SYNC_ALL,
+void dx_to_depth_write(ID3D12GraphicsCommandList7 *cl, ID3D12Resource *res) {
+  dx_texture_barrier(cl, res, D3D12_BARRIER_SYNC_ALL,
                      D3D12_BARRIER_ACCESS_COMMON,
                      D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COMMON,
                      D3D12_BARRIER_SYNC_DEPTH_STENCIL,
@@ -443,8 +444,8 @@ void dx_to_depth_write(ID3D12Resource *res) {
                      D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_WRITE);
 }
 
-void dx_from_depth_write(ID3D12Resource *res) {
-  dx_texture_barrier(g.cl.Get(), res, D3D12_BARRIER_SYNC_DEPTH_STENCIL,
+void dx_from_depth_write(ID3D12GraphicsCommandList7 *cl, ID3D12Resource *res) {
+  dx_texture_barrier(cl, res, D3D12_BARRIER_SYNC_DEPTH_STENCIL,
                      D3D12_BARRIER_ACCESS_DEPTH_STENCIL_WRITE,
                      D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_WRITE,
                      D3D12_BARRIER_SYNC_ALL, D3D12_BARRIER_ACCESS_COMMON,
@@ -1024,7 +1025,7 @@ void dx_begin_pass(Process *proc, const PassBeginDesc *d) {
     DxImage *im = (DxImage *)d->targets[i];
     if (!im || !im->res || im->rtv == UINT_MAX)
       return;
-    dx_to_render_target(im->res.Get());
+    dx_to_render_target(g.cl.Get(), im->res.Get());
     g.pass_colors[g.pass_n_colors++] = im;
     rtvs[i] = g.rtv_heap.cpu(im->rtv);
     w = im->w;
@@ -1034,7 +1035,7 @@ void dx_begin_pass(Process *proc, const PassBeginDesc *d) {
     DxImage *di = (DxImage *)d->depth_target;
     if (!di || !di->res || di->dsv == UINT_MAX)
       return;
-    dx_to_depth_write(di->res.Get());
+    dx_to_depth_write(g.cl.Get(), di->res.Get());
     g.pass_depth = di;
     dsv = g.dsv_heap.cpu(di->dsv);
     has_dsv = true;
@@ -1144,7 +1145,8 @@ BackendBuffer dx_make_buffer(SglBufferType type, const void *data,
     delete buf;
     return 0;
   }
-  if (data && !dx_upload_buffer_bytes(buf, data, bytes)) {
+  std::vector<uint8_t> zeros(data ? 0 : bytes);
+  if (!dx_upload_buffer_bytes(buf, data ? data : zeros.data(), bytes)) {
     delete buf;
     return 0;
   }
@@ -1330,6 +1332,39 @@ bool dx_upload_image_bytes(DxImage *im, const void *data, size_t bytes) {
   return true;
 }
 
+// D3D12 promises neither that a new resource is 0 nor that a target can be used
+// before it is cleared.
+bool dx_clear_image(DxImage *im) {
+  if (!im->render_target) {
+    std::vector<uint8_t> zeros(gpu_stats_image_bytes(im->fmt, im->w, im->h));
+    return dx_upload_image_bytes(im, zeros.data(), zeros.size());
+  }
+  auto clear = [im](ID3D12GraphicsCommandList7 *cl) {
+    if (im->is_depth) {
+      dx_to_depth_write(cl, im->res.Get());
+      cl->ClearDepthStencilView(
+          g.dsv_heap.cpu(im->dsv),
+          D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAG_STENCIL, 0, 0, 0, nullptr);
+      dx_from_depth_write(cl, im->res.Get());
+    } else {
+      const float zero[4] = {};
+      dx_to_render_target(cl, im->res.Get());
+      cl->ClearRenderTargetView(g.rtv_heap.cpu(im->rtv), zero, 0, nullptr);
+      dx_from_render_target(cl, im->res.Get());
+    }
+  };
+  if (g.recording) {
+    clear(g.cl.Get());
+    return true;
+  }
+  OneShotList one;
+  if (!one.ok)
+    return false;
+  clear(one.cl.Get());
+  one.submit_and_wait();
+  return true;
+}
+
 BackendImage dx_make_image(const ImageDesc *d) {
   if (!d || d->w <= 0 || d->h <= 0)
     return 0;
@@ -1397,15 +1432,14 @@ BackendImage dx_make_image(const ImageDesc *d) {
     }
   }
 
-  if (!d->render_target && d->data && d->data_bytes > 0) {
-    if (!dx_upload_image_bytes(im, d->data, d->data_bytes)) {
-      if (im->rtv != UINT_MAX)
-        g.rtv_heap.free(im->rtv);
-      if (im->dsv != UINT_MAX)
-        g.dsv_heap.free(im->dsv);
-      delete im;
-      return 0;
-    }
+  if (!(d->data ? dx_upload_image_bytes(im, d->data, d->data_bytes)
+                : dx_clear_image(im))) {
+    if (im->rtv != UINT_MAX)
+      g.rtv_heap.free(im->rtv);
+    if (im->dsv != UINT_MAX)
+      g.dsv_heap.free(im->dsv);
+    delete im;
+    return 0;
   }
   gpu_stats_create(GPU_STAT_TEXTURE, gpu_stats_image_bytes(d->fmt, d->w, d->h));
   gpu_stats_create(GPU_STAT_SAMPLER, 0); // sampler state lives in DxImage
@@ -1849,9 +1883,9 @@ void dx_end_pass(Process *proc) {
   (void)proc;
   if (g.recording && g.in_pass) {
     for (int i = 0; i < g.pass_n_colors; ++i)
-      dx_from_render_target(g.pass_colors[i]->res.Get());
+      dx_from_render_target(g.cl.Get(), g.pass_colors[i]->res.Get());
     if (g.pass_depth)
-      dx_from_depth_write(g.pass_depth->res.Get());
+      dx_from_depth_write(g.cl.Get(), g.pass_depth->res.Get());
     dx_global_barrier(g.cl.Get());
   }
   g.pass_n_colors = 0;
@@ -2455,9 +2489,7 @@ void dx_dispatch(Process *proc, const ComputeDispatchDesc *d) {
   if (t->uav_root >= 0)
     g.cl->SetComputeRootDescriptorTable((UINT)t->uav_root, uav_gpu);
 
-  g.cl->Dispatch((UINT)(d->groups_x > 0 ? d->groups_x : 1),
-                 (UINT)(d->groups_y > 0 ? d->groups_y : 1),
-                 (UINT)(d->groups_z > 0 ? d->groups_z : 1));
+  g.cl->Dispatch((UINT)d->groups_x, (UINT)d->groups_y, (UINT)d->groups_z);
 
   // Order the storage writes against whatever reads them next.
   dx_global_barrier(g.cl.Get());

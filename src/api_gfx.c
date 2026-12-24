@@ -1,11 +1,8 @@
-// C API for gfx (include/lub/lub_api.h).
-// Validation and resource resolution live here, and each language binding only
-// repacks into desc.
+// C API of Gfx.
 #include "api_internal.h"
 #include "backend.h"
 #include "enums.h"
 #include "gpu_time.h"
-#include "host_api.h"
 #include "pass.h"
 #include "pick.h"
 #include "pipeline.h"
@@ -16,11 +13,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-// Special handle that refers to the main image (returned by
-// lub_gfx_main_tex()).
-#define LUB_GFX_MAIN_TEX ((LubHandle) - 1)
-#define LUB_GFX_MAX_COLOR_TARGETS SGL_MAX_COLOR_TARGETS
 
 static bool is_depth_format(SglPixelFormat fmt) {
   return fmt == SGL_PF_DEPTH16 || fmt == SGL_PF_DEPTH24_STENCIL8 ||
@@ -162,25 +154,17 @@ bool shader_compile_compute_for_backend(const char *cs, ShaderBlob *out_cs,
   return ok;
 }
 
-// The version argument of use_*.
-// NULL declares "the content changed", and the runtime issues a new effective
-// version. Non-NULL is an identity claim.
-static int64_t effective_version(App *app, const int32_t *version,
-                                 bool *declared) {
-  if (!version) {
-    *declared = true;
-    return res_table_next_revision(&app->res);
-  }
-  *declared = false;
-  return (int64_t)*version;
-}
-
 // The same key refers to the same thing, so declaring different versions within
 // one callback is a contradiction. A declaration in a different callback is
 // treated as an edit, even within the same host frame or after a call that
 // ended in an error.
 static bool declare_conflicts(const App *app, const ResEntry *e, int64_t ver) {
   return e->declared_epoch == app->declare_epoch && e->declared_version != ver;
+}
+
+// The Version of a ref: 0 where the game gave no number
+static int32_t version_shown(int64_t version) {
+  return version == VERSION_EMPTY ? 0 : (int32_t)version;
 }
 
 static void declare_mark(const App *app, ResEntry *e, int64_t ver) {
@@ -198,7 +182,7 @@ static const char *res_kind_name(ResKind kind) {
 // If a record of the sweep remains, show the key and the number of unused
 // frames.
 static void format_stale_handle(const App *app, char *buf, size_t size,
-                                const char *fn, const char *what, LubHandle h) {
+                                const char *fn, const char *what, int32_t h) {
   const ResSwept *s = res_table_find_swept(&app->res, h);
   if (s)
     SDL_snprintf(buf, size,
@@ -213,7 +197,7 @@ static void format_stale_handle(const App *app, char *buf, size_t size,
                  fn, what, (int)h);
 }
 
-static ResEntry *entry_from_handle(App *app, LubHandle h, ResKind kind,
+static ResEntry *entry_from_handle(App *app, int32_t h, ResKind kind,
                                    const char *fn, const char *what) {
   ResEntry *e = res_table_get_by_handle(&app->res, h);
   if (!e) {
@@ -224,23 +208,19 @@ static ResEntry *entry_from_handle(App *app, LubHandle h, ResKind kind,
   }
   if (e->kind != kind) {
     lub_api_fail(app, "%s: %s handle %d is not a %s", fn, what, (int)h,
-                 kind == RES_TEXTURE  ? "texture"
-                 : kind == RES_BUFFER ? "buffer"
-                                      : "shader");
+                 res_kind_name(kind));
     return NULL;
   }
   return e;
 }
 
-// The backend (renderer) starts after OnInit (lub_host_start).
+// The backend (renderer) starts after Init (lub_host_start).
 // Calling an API that touches the backend before that finds g_backend NULL, so
 // return an error instead of crashing.
 static bool require_backend(App *app, const char *fn) {
   if (app->proc->phase == APP_PHASE_POST_BACKEND && g_backend)
     return true;
-  lub_api_fail(app,
-               "%s: not available in OnInit (the renderer starts after "
-               "OnInit)",
+  lub_api_fail(app, "%s: not available in Init (the renderer starts after it)",
                fn);
   return false;
 }
@@ -258,61 +238,19 @@ static bool key_arg(App *app, LubStr key, char *buf, const char *fn) {
   return true;
 }
 
-LubHandle lub_gfx_main_tex(LubContext *ctx) {
-  (void)ctx;
-  return LUB_GFX_MAIN_TEX;
-}
-
-void lub_gfx_size(LubContext *ctx, int32_t *out_w, int32_t *out_h) {
+LubStatus lub_gfx_size(LubContext *ctx, int32_t *out_w, int32_t *out_h) {
   App *app = lub_api_app(ctx);
   int x = 0, y = 0, w = 0, h = 0;
-  if (app && app->opened_by) {
+  if (app->opened_by) {
     // The main of an opened app is the App.Step target
     w = app->main_w;
     h = app->main_h;
-  } else if (app) {
-    lub_host_main_rect(app->proc, &x, &y, &w, &h);
+  } else {
+    process_main_rect(app->proc, &x, &y, &w, &h);
   }
-  if (w <= 0)
-    w = 1280;
-  if (h <= 0)
-    h = 720;
-  if (out_w)
-    *out_w = w;
-  if (out_h)
-    *out_h = h;
-}
-
-static LubHandle lookup_kind(App *app, LubStr key, ResKind kind) {
-  if (key.len <= 0)
-    return 0;
-  ResEntry *e = res_table_get_n(&app->res, key.ptr, (size_t)key.len);
-  return e && e->kind == kind ? e->handle : 0;
-}
-
-LubHandle lub_gfx_lookup_texture(LubContext *ctx, LubStr key) {
-  return lookup_kind(lub_api_app(ctx), key, RES_TEXTURE);
-}
-
-LubHandle lub_gfx_lookup_shader(LubContext *ctx, LubStr key) {
-  return lookup_kind(lub_api_app(ctx), key, RES_SHADER);
-}
-
-LubHandle lub_gfx_lookup_buffer(LubContext *ctx, LubStr key) {
-  return lookup_kind(lub_api_app(ctx), key, RES_BUFFER);
-}
-
-bool lub_gfx_resource_info(LubContext *ctx, int32_t handle, LubStr *key,
-                           int32_t *version) {
-  App *app = lub_api_app(ctx);
-  ResEntry *e = res_table_get_by_handle(&app->res, handle);
-  if (!e)
-    return false;
-  if (key)
-    *key = lub_str_c(e->key);
-  if (version)
-    *version = (int32_t)e->version;
-  return true;
+  *out_w = w > 0 ? w : 1280;
+  *out_h = h > 0 ? h : 720;
+  return LUB_OK;
 }
 
 // ------------------------------------------------------------ resources
@@ -324,220 +262,184 @@ static size_t next_pow2(size_t n) {
   return p;
 }
 
-// bytes < 0 is a call without data.
-// Succeeds if the version matches; otherwise returns LUB_NOT_FOUND without
-// changing anything.
-static LubStatus use_buffer_impl(App *app, LubStr key, int32_t type,
-                                 const void *data, int32_t bytes,
-                                 const int32_t *version, LubHandle *out) {
-  bool deferred = bytes < 0;
-  if (!require_backend(app, "use_buffer"))
-    return LUB_ERROR;
-  char kbuf[LUB_KEY_MAX];
-  if (!key_arg(app, key, kbuf, "use_buffer"))
-    return LUB_ERROR;
-  if (type != SGL_BUFFER_INDEX && type != SGL_BUFFER_STORAGE)
-    return lub_api_fail(app, "use_buffer: only INDEX/STORAGE are supported");
-  if (!deferred && bytes <= 0)
-    return lub_api_fail(app, "use_buffer: empty data");
-  if (!deferred && !data && type != SGL_BUFFER_STORAGE)
-    return lub_api_fail(app,
-                        "use_buffer: VERTEX/INDEX buffers must be given data");
-
-  bool declared = false;
-  int64_t ver = effective_version(app, version, &declared);
-  ResEntry *e = deferred ? res_table_get(&app->res, kbuf)
-                         : res_table_get_or_create(&app->res, kbuf, RES_BUFFER);
-  if (deferred && !e)
-    return LUB_NOT_FOUND;
-  if (deferred && e->kind != RES_BUFFER)
-    return lub_api_fail(
-        app, "use_buffer: key '%s' already used as different kind", kbuf);
-  if (!e)
-    return lub_api_fail(
-        app, "use_buffer: key '%s' already used as different kind", kbuf);
+// The entry of a key that is to be declared as kind. NULL after lub_api_fail.
+static ResEntry *declared_entry(App *app, const char *fn, LubStr key,
+                                ResKind kind, char *kbuf) {
+  if (!require_backend(app, fn) || !key_arg(app, key, kbuf, fn))
+    return NULL;
+  ResEntry *e = res_table_get_or_create(&app->res, kbuf, kind);
+  if (!e) {
+    lub_api_fail(app, "%s: key '%s' already used as different kind", fn, kbuf);
+    return NULL;
+  }
   res_table_touch(e, app->resource_frame);
+  return e;
+}
 
-  if (!declared && e->version == ver && e->u.buf.h != 0) {
-    declare_mark(app, e, ver);
-    *out = e->handle;
+// The entry of a key that still holds version, declared again with it.
+// NULL with LUB_NONE in *st when there is none, or after lub_api_fail.
+static ResEntry *kept_entry(App *app, const char *fn, LubStr key, ResKind kind,
+                            int32_t version, LubStatus *st) {
+  char kbuf[LUB_KEY_MAX];
+  *st = LUB_ERROR;
+  if (!require_backend(app, fn) || !key_arg(app, key, kbuf, fn))
+    return NULL;
+  ResEntry *e = res_table_get(&app->res, kbuf);
+  *st = LUB_NONE;
+  if (!e)
+    return NULL;
+  if (e->kind != kind) {
+    *st = lub_api_fail(app, "%s: key '%s' is a %s", fn, kbuf,
+                       res_kind_name(e->kind));
+    return NULL;
+  }
+  res_table_touch(e, app->resource_frame);
+  if (!version_is(&app->versions, &e->version, version) ||
+      !(kind == RES_BUFFER ? e->u.buf.h : e->u.tex.h))
+    return NULL;
+  declare_mark(app, e, version);
+  *st = LUB_OK;
+  return e;
+}
+
+// data NULL makes a buffer that compute shaders fill.
+static LubStatus use_buffer(App *app, const char *fn, LubStr key,
+                            SglBufferType type, const void *data, size_t bytes,
+                            int64_t version, LubBufferRef *out) {
+  char kbuf[LUB_KEY_MAX];
+  ResEntry *e = declared_entry(app, fn, key, RES_BUFFER, kbuf);
+  if (!e)
+    return LUB_ERROR;
+  *out = (LubBufferRef){e->handle, version_shown(version)};
+  if (version_is(&app->versions, &e->version, version) && e->u.buf.h != 0 &&
+      e->u.buf.type == type && (data || e->u.buf.size_bytes == bytes)) {
+    declare_mark(app, e, version);
     return LUB_OK;
   }
-  // A declaration without data does not count as a declaration when it merely
-  // misses (a match was counted as a declaration above).
-  if (deferred)
-    return LUB_NOT_FOUND;
-  if (!declared && declare_conflicts(app, e, ver))
-    return lub_api_fail(
-        app,
-        "use_buffer: key '%s' declared twice in a frame with different "
-        "versions; use frame_buffer for per-draw data",
-        kbuf);
-  declare_mark(app, e, ver);
+  if (declare_conflicts(app, e, version))
+    return lub_api_fail(app,
+                        "%s: key '%s' declared twice in a frame with different "
+                        "versions; use frame_data for per-draw data",
+                        fn, kbuf);
+  declare_mark(app, e, version);
 
-  size_t new_bytes = (size_t)bytes;
   size_t cap = e->u.buf.capacity_bytes;
-  bool resizable = e->u.buf.h != 0 && e->u.buf.type == (SglBufferType)type &&
-                   data && !g_backend->binds_whole_buffers;
+  bool resizable = e->u.buf.h != 0 && e->u.buf.type == type && data &&
+                   !g_backend->binds_whole_buffers;
   // If Gfx.Pick uses it to replay this frame's draws, hand it over and create a
   // new one
   bool taken = e->u.buf.h != 0 && pick_take_buffer(app, e->u.buf.h);
-  if (e->u.buf.h != 0 && e->u.buf.type == (SglBufferType)type && data &&
-      !taken &&
-      (new_bytes == cap ||
-       (resizable && new_bytes < cap && new_bytes >= cap / 4))) {
-    g_backend->update_buffer(e->u.buf.h, data, new_bytes);
+  if (e->u.buf.h != 0 && e->u.buf.type == type && data && !taken &&
+      (bytes == cap || (resizable && bytes < cap && bytes >= cap / 4))) {
+    g_backend->update_buffer(e->u.buf.h, data, bytes);
   } else {
     if (e->u.buf.h != 0 && !taken)
       g_backend->destroy_buffer(e->u.buf.h);
     // A resized buffer is rounded up so that the extra room absorbs the next
     // change.
-    cap = resizable ? next_pow2(new_bytes) : new_bytes;
-    e->u.buf.h = g_backend->make_buffer((SglBufferType)type,
-                                        cap == new_bytes ? data : NULL, cap);
-    if (e->u.buf.h != 0 && cap != new_bytes)
-      g_backend->update_buffer(e->u.buf.h, data, new_bytes);
-    e->u.buf.type = (SglBufferType)type;
+    cap = resizable ? next_pow2(bytes) : bytes;
+    e->u.buf.h = g_backend->make_buffer(type, cap == bytes ? data : NULL, cap);
+    if (e->u.buf.h == 0 && cap != bytes) {
+      cap = bytes;
+      e->u.buf.h = g_backend->make_buffer(type, data, cap);
+    }
+    if (e->u.buf.h == 0)
+      return lub_api_fail(app,
+                          "%s: a buffer of %zu bytes cannot be made (see the "
+                          "log)",
+                          fn, cap);
+    if (cap != bytes)
+      g_backend->update_buffer(e->u.buf.h, data, bytes);
+    e->u.buf.type = type;
     e->u.buf.capacity_bytes = cap;
   }
-  e->u.buf.size_bytes = new_bytes;
-  e->version = ver;
-  *out = e->handle;
+  e->u.buf.size_bytes = bytes;
+  version_give(&app->versions, &e->version, version);
   return LUB_OK;
 }
 
-// Declaration with data == NULL.
-// Succeeds only when the version matches; a mismatch returns LUB_NOT_FOUND.
-// A call that has no version either (data_count is not LUB_DATA_DEFERRED) is an
-// error.
-static LubStatus use_buffer_no_data(App *app, const char *fn, LubStr key,
-                                    int32_t type, int32_t data_count,
-                                    const int32_t *version, LubHandle *out) {
-  LubStatus st = use_buffer_impl(app, key, type, NULL, -1, version, out);
-  if (st == LUB_NOT_FOUND && !version && data_count != LUB_DATA_DEFERRED)
-    return lub_api_fail(app, "%s: data is required unless the version is given",
-                        fn);
-  return st;
-}
-
-// A declaration with a version decides identity by the version, not by the data
-// contents, so the data length is not added to the digest (matching the path
-// that does not read the data).
+// The version decides identity, not the data, so the length of the data is not
+// in the digest: a call that finds the buffer and one that makes it are the
+// same.
 static void digest_use_buffer(App *app, const char *tag, LubStr key,
-                              int32_t type, int32_t data_count,
-                              const int32_t *version) {
+                              SglBufferType type, int32_t count,
+                              int32_t version) {
+  if (!app->digest.enabled)
+    return;
   digest_tag(app, tag);
   digest_str(app, key);
   digest_i32(app, type);
-  digest_i32(app, version ? 0 : data_count);
-  digest_i32(app, version ? *version : 0);
+  digest_i32(app, count);
+  digest_i32(app, version);
 }
 
-// data is a float array.
-// INDEX is copied to uint32 before being passed.
-static LubStatus use_buffer_floats(App *app, const char *fn, LubStr key,
-                                   int32_t type, const float *data,
-                                   int32_t data_count, const int32_t *version,
-                                   LubHandle *out) {
-  if (!data) {
-    LubStatus st =
-        use_buffer_no_data(app, fn, key, type, data_count, version, out);
-    if (st == LUB_OK && app->digest.enabled)
-      digest_use_buffer(app, fn, key, type, 0, version);
-    return st;
-  }
-  if (app->digest.enabled)
-    digest_use_buffer(app, fn, key, type, data_count, version);
-  if (data_count <= 0)
-    return lub_api_fail(app, "%s: empty data", fn);
-  if (type == SGL_BUFFER_INDEX) {
-    // Check a stored version match before allocating and converting every
-    // element, so re-asserting an unchanged INDEX buffer does not read data.
-    if (version) {
-      LubStatus hit = use_buffer_impl(app, key, type, NULL, -1, version, out);
-      if (hit != LUB_NOT_FOUND)
-        return hit;
-    }
-    uint32_t *idx = (uint32_t *)malloc(sizeof(uint32_t) * (size_t)data_count);
-    if (!idx)
-      return lub_api_fail(app, "%s: out of memory", fn);
-    for (int32_t i = 0; i < data_count; ++i)
-      idx[i] = (uint32_t)data[i];
-    LubStatus st =
-        use_buffer_impl(app, key, type, idx,
-                        data_count * (int32_t)sizeof(uint32_t), version, out);
-    free(idx);
-    return st;
-  }
-  return use_buffer_impl(app, key, type, data,
-                         data_count * (int32_t)sizeof(float), version, out);
+// The size of data that a game gives as a list of values, in bytes. Every
+// backend copies whole 4-byte values. 0 after lub_api_fail.
+static size_t data_bytes(App *app, const char *fn, int32_t count,
+                         int32_t size) {
+  int64_t bytes = (int64_t)count * size;
+  if (bytes <= 0)
+    lub_api_fail(app, "%s: empty data", fn);
+  else if (bytes % 4 != 0)
+    lub_api_fail(app, "%s: %lld bytes is not a multiple of 4", fn,
+                 (long long)bytes);
+  else
+    return (size_t)bytes;
+  return 0;
 }
 
-LubStatus lub_gfx_use_buffer(LubContext *ctx, LubStr key, int32_t type,
-                             const float *data, int32_t data_count,
-                             const int32_t *version, LubHandle *out) {
-  return use_buffer_floats(lub_api_app(ctx), "use_buffer", key, type, data,
-                           data_count, version, out);
-}
-
-LubStatus lub_gfx_use_buffer_array(LubContext *ctx, LubStr key, int32_t type,
-                                   const float *data, int32_t data_count,
-                                   const int32_t *version, LubHandle *out) {
-  return use_buffer_floats(lub_api_app(ctx), "use_buffer_array", key, type,
-                           data, data_count, version, out);
-}
-
-LubStatus lub_gfx_use_buffer_ints(LubContext *ctx, LubStr key, int32_t type,
-                                  const int32_t *data, int32_t data_count,
-                                  const int32_t *version, LubHandle *out) {
+LubStatus lub_gfx_use_buffer(LubContext *ctx, LubStr key, const void *data,
+                             int32_t data_count, int32_t data_size,
+                             int32_t version, LubBufferRef *out) {
   App *app = lub_api_app(ctx);
-  if (!data) {
-    LubStatus st = use_buffer_no_data(app, "use_buffer_ints", key, type,
-                                      data_count, version, out);
-    if (st == LUB_OK && app->digest.enabled)
-      digest_use_buffer(app, "use_buffer_ints", key, type, 0, version);
-    return st;
-  }
-  if (app->digest.enabled)
-    digest_use_buffer(app, "use_buffer_ints", key, type, data_count, version);
-  if (data_count <= 0)
-    return lub_api_fail(app, "use_buffer_ints: empty data");
-  if (type == SGL_BUFFER_INDEX || type == SGL_BUFFER_STORAGE) {
-    // index is u32, and STORAGE is read by the shader's StructuredBuffer<int> /
-    // <uint>. Use the int32 bit pattern as is
-    return use_buffer_impl(app, key, type, data,
-                           data_count * (int32_t)sizeof(uint32_t), version,
-                           out);
-  }
-  float *f = (float *)malloc(sizeof(float) * (size_t)data_count);
-  if (!f)
-    return lub_api_fail(app, "use_buffer_ints: out of memory");
-  for (int32_t i = 0; i < data_count; ++i)
-    f[i] = (float)data[i];
-  LubStatus st = use_buffer_impl(
-      app, key, type, f, data_count * (int32_t)sizeof(float), version, out);
-  free(f);
-  return st;
+  digest_use_buffer(app, "use_buffer", key, SGL_BUFFER_STORAGE, 0, version);
+  size_t bytes = data_bytes(app, "use_buffer", data_count, data_size);
+  if (!bytes)
+    return LUB_ERROR;
+  return use_buffer(app, "use_buffer", key, SGL_BUFFER_STORAGE, data, bytes,
+                    version, out);
 }
 
-LubStatus lub_gfx_use_buffer_empty(LubContext *ctx, LubStr key, int32_t type,
-                                   int32_t count, const int32_t *version,
-                                   LubHandle *out) {
+LubStatus lub_gfx_use_indices(LubContext *ctx, LubStr key,
+                              const int32_t *indices, int32_t indices_count,
+                              int32_t version, LubBufferRef *out) {
   App *app = lub_api_app(ctx);
-  if (app->digest.enabled) {
-    digest_tag(app, "use_buffer_empty");
-    digest_str(app, key);
-    digest_i32(app, type);
-    digest_i32(app, count);
-    digest_i32(app, version ? *version : 0);
-  }
-  if (count <= 0)
-    return lub_api_fail(app, "use_buffer: count must be > 0");
-  return use_buffer_impl(app, key, type, NULL, count * (int32_t)sizeof(float),
-                         version, out);
+  digest_use_buffer(app, "use_buffer_ints", key, SGL_BUFFER_INDEX, 0, version);
+  size_t bytes = data_bytes(app, "use_indices", indices_count, 4);
+  if (!bytes)
+    return LUB_ERROR;
+  return use_buffer(app, "use_indices", key, SGL_BUFFER_INDEX, indices, bytes,
+                    version, out);
 }
 
-// A frame_buffer range has no key, and its handle points to a position in this
+LubStatus lub_gfx_use_buffer_empty(LubContext *ctx, LubStr key, int32_t bytes,
+                                   LubBufferRef *out) {
+  App *app = lub_api_app(ctx);
+  digest_use_buffer(app, "use_buffer_empty", key, SGL_BUFFER_STORAGE, bytes / 4,
+                    1);
+  if (bytes <= 0 || bytes % 4 != 0)
+    return lub_api_fail(
+        app, "use_buffer_empty: %d bytes; a multiple of 4 is needed", bytes);
+  return use_buffer(app, "use_buffer_empty", key, SGL_BUFFER_STORAGE, NULL,
+                    (size_t)bytes, VERSION_EMPTY, out);
+}
+
+LubStatus lub_gfx_keep_buffer(LubContext *ctx, LubStr key, int32_t version,
+                              LubBufferRef *out) {
+  App *app = lub_api_app(ctx);
+  LubStatus st;
+  const ResEntry *e =
+      kept_entry(app, "keep_buffer", key, RES_BUFFER, version, &st);
+  if (!e)
+    return st;
+  digest_use_buffer(
+      app, e->u.buf.type == SGL_BUFFER_INDEX ? "use_buffer_ints" : "use_buffer",
+      key, e->u.buf.type, 0, version);
+  *out = (LubBufferRef){e->handle, version};
+  return LUB_OK;
+}
+
+// A range of frame data has no key, and its handle points to a position in this
 // frame's table. The id is a serial number, so a handle for a range from a
 // previous frame does not hit this frame's table.
 #define FRAME_RANGE_BIT 0x40000000
@@ -555,14 +457,11 @@ struct GfxFrameRanges {
   FrameRangeEntry *items;
 };
 
-static bool is_frame_range_handle(LubHandle h) {
-  return h > 0 && (h & FRAME_RANGE_BIT) != 0;
-}
-
 // NULL if it is not a range of this frame.
-static const FrameRangeEntry *frame_range_entry(App *app, LubHandle h) {
+static const FrameRangeEntry *frame_range_entry(App *app, int32_t h) {
   struct GfxFrameRanges *r = app->frame_ranges;
-  if (!r || !app->proc->in_frame || r->frame != (int64_t)app->frame_index)
+  if (!r || !(h & FRAME_RANGE_BIT) || !app->proc->in_frame ||
+      r->frame != (int64_t)app->frame_index)
     return NULL;
   uint32_t index = ((uint32_t)h - r->first_id) & FRAME_RANGE_ID_MASK;
   return index < (uint32_t)r->count ? &r->items[index] : NULL;
@@ -572,35 +471,29 @@ static const FrameRangeEntry *frame_range_entry(App *app, LubHandle h) {
 // A size at which one range can be bound on every backend: the guaranteed
 // minimum of Vulkan's maxStorageBufferRange and WebGPU's
 // maxStorageBufferBindingSize.
-#define FRAME_BUFFER_MAX_BYTES (128 * 1024 * 1024)
+#define FRAME_DATA_MAX_BYTES (128 * 1024 * 1024)
 
-static LubStatus frame_buffer_check(App *app, const char *fn, int32_t type,
-                                    const void *data, int32_t count) {
+static LubStatus frame_data(App *app, const char *fn, SglBufferType type,
+                            const void *data, int32_t count, int32_t size,
+                            LubFrameRange *out) {
   if (app->digest.enabled) {
-    digest_tag(app, fn);
+    digest_tag(app,
+               type == SGL_BUFFER_INDEX ? "frame_buffer_ints" : "frame_buffer");
     digest_i32(app, type);
-    digest_i32(app, count);
+    digest_i32(app, (int32_t)((int64_t)count * size / 4));
   }
   if (!require_backend(app, fn))
     return LUB_ERROR;
   if (!app->proc->in_frame)
     return lub_api_fail(app, "%s: only available inside a frame", fn);
-  if (type != SGL_BUFFER_INDEX && type != SGL_BUFFER_STORAGE)
-    return lub_api_fail(app, "%s: only INDEX/STORAGE are supported", fn);
-  if (!data || count <= 0)
-    return lub_api_fail(app, "%s: empty data", fn);
-  if ((int64_t)count * 4 > FRAME_BUFFER_MAX_BYTES)
+  size_t bytes = data_bytes(app, fn, count, size);
+  if (!bytes)
+    return LUB_ERROR;
+  if (bytes > FRAME_DATA_MAX_BYTES)
     return lub_api_fail(app,
-                        "%s: %lld bytes is over the limit of %d bytes; split "
+                        "%s: %zu bytes is over the limit of %d bytes; split "
                         "the data into several ranges",
-                        fn, (long long)count * 4, FRAME_BUFFER_MAX_BYTES);
-  return LUB_OK;
-}
-
-// data is count 4-byte values.
-static LubStatus frame_buffer_store(App *app, const char *fn, int32_t type,
-                                    const void *data, int32_t count,
-                                    LubHandle *out) {
+                        fn, bytes, FRAME_DATA_MAX_BYTES);
   struct GfxFrameRanges *r = app->frame_ranges;
   if (!r) {
     r = (struct GfxFrameRanges *)calloc(1, sizeof(*r));
@@ -624,409 +517,284 @@ static LubStatus frame_buffer_store(App *app, const char *fn, int32_t type,
     r->cap = cap;
   }
   FrameRangeEntry *e = &r->items[r->count];
-  size_t bytes = (size_t)count * 4;
-  if (!g_backend->frame_buffer((SglBufferType)type, data, bytes, &e->range))
+  if (!g_backend->frame_buffer(type, data, bytes, &e->range))
     return lub_api_fail(app, "%s: out of memory (%zu bytes)", fn, bytes);
-  e->type = (SglBufferType)type;
+  e->type = type;
   r->count++;
-  *out = (LubHandle)(FRAME_RANGE_BIT | (r->next_id & FRAME_RANGE_ID_MASK));
+  out->id = (int32_t)(FRAME_RANGE_BIT | (r->next_id & FRAME_RANGE_ID_MASK));
   r->next_id = (r->next_id + 1) & FRAME_RANGE_ID_MASK;
   return LUB_OK;
 }
 
-static LubStatus frame_buffer_floats(App *app, const char *fn, int32_t type,
-                                     const float *data, int32_t count,
-                                     LubHandle *out) {
-  if (frame_buffer_check(app, fn, type, data, count) != LUB_OK)
-    return LUB_ERROR;
-  if (type != SGL_BUFFER_INDEX)
-    return frame_buffer_store(app, fn, type, data, count, out);
-  uint32_t *idx = (uint32_t *)malloc(sizeof(uint32_t) * (size_t)count);
-  if (!idx)
-    return lub_api_fail(app, "%s: out of memory", fn);
-  for (int32_t i = 0; i < count; ++i)
-    idx[i] = (uint32_t)data[i];
-  LubStatus st = frame_buffer_store(app, fn, type, idx, count, out);
-  free(idx);
-  return st;
+LubStatus lub_gfx_frame_data(LubContext *ctx, const void *data,
+                             int32_t data_count, int32_t data_size,
+                             LubFrameRange *out) {
+  return frame_data(lub_api_app(ctx), "frame_data", SGL_BUFFER_STORAGE, data,
+                    data_count, data_size, out);
 }
 
-LubStatus lub_gfx_frame_buffer(LubContext *ctx, int32_t type, const float *data,
-                               int32_t data_count, LubHandle *out) {
-  return frame_buffer_floats(lub_api_app(ctx), "frame_buffer", type, data,
-                             data_count, out);
+LubStatus lub_gfx_frame_indices(LubContext *ctx, const int32_t *indices,
+                                int32_t indices_count, LubFrameRange *out) {
+  return frame_data(lub_api_app(ctx), "frame_indices", SGL_BUFFER_INDEX,
+                    indices, indices_count, 4, out);
 }
 
-LubStatus lub_gfx_frame_buffer_array(LubContext *ctx, int32_t type,
-                                     const float *data, int32_t data_count,
-                                     LubHandle *out) {
-  return frame_buffer_floats(lub_api_app(ctx), "frame_buffer_array", type, data,
-                             data_count, out);
-}
-
-LubStatus lub_gfx_frame_buffer_ints(LubContext *ctx, int32_t type,
-                                    const int32_t *data, int32_t data_count,
-                                    LubHandle *out) {
-  App *app = lub_api_app(ctx);
-  const char *fn = "frame_buffer_ints";
-  if (frame_buffer_check(app, fn, type, data, data_count) != LUB_OK)
-    return LUB_ERROR;
-  // index is u32, and STORAGE is read by the shader's StructuredBuffer<int> /
-  // <uint>, so use the int32 bit pattern as is
-  if (type == SGL_BUFFER_INDEX || type == SGL_BUFFER_STORAGE)
-    return frame_buffer_store(app, fn, type, data, data_count, out);
-  float *f = (float *)malloc(sizeof(float) * (size_t)data_count);
-  if (!f)
-    return lub_api_fail(app, "%s: out of memory", fn);
-  for (int32_t i = 0; i < data_count; ++i)
-    f[i] = (float)data[i];
-  LubStatus st = frame_buffer_store(app, fn, type, f, data_count, out);
-  free(f);
-  return st;
-}
-
-// Body of use_texture.
-// pixels is borrowed only for the duration of the call.
-typedef struct TextureDesc {
-  int32_t w, h;
-  int32_t format;
-  const uint8_t *pixels;
-  int32_t pixels_len;
-  int32_t filter, wrap;
-  bool target, storage;
-  // Query without pixels.
-  // Succeeds if the version matches; otherwise LUB_NOT_FOUND without changing
-  // anything.
-  bool deferred;
-} TextureDesc;
-
-static LubStatus use_texture_impl(App *app, LubStr key, const TextureDesc *d,
-                                  const int32_t *version, LubHandle *out) {
-  if (!require_backend(app, "use_texture"))
-    return LUB_ERROR;
-  char kbuf[LUB_KEY_MAX];
-  if (!key_arg(app, key, kbuf, "use_texture"))
-    return LUB_ERROR;
-  if (!is_known_format(d->format))
-    return lub_api_fail(app, "use_texture: format not supported "
-                             "(RGBA8/R8/RG8/R16F/RG16F/R32F/RGBA16F/RGBA32F/"
-                             "depth target formats only)");
-  SglPixelFormat fmt = (SglPixelFormat)d->format;
-  SglFilter filter = SGL_FILTER_LINEAR;
-  SglWrap wrap = SGL_WRAP_REPEAT;
-  bool filter_explicit = false;
-  if (d->filter != 0) {
-    if (d->filter != SGL_FILTER_LINEAR && d->filter != SGL_FILTER_NEAREST)
-      return lub_api_fail(app,
-                          "use_texture: opts.filter must be LINEAR or NEAREST");
-    filter = (SglFilter)d->filter;
-    filter_explicit = true;
-  }
-  if (d->wrap != 0) {
-    if (d->wrap != SGL_WRAP_REPEAT && d->wrap != SGL_WRAP_CLAMP)
-      return lub_api_fail(app,
-                          "use_texture: opts.wrap must be REPEAT or CLAMP");
-    wrap = (SglWrap)d->wrap;
-  }
-  bool has_data = d->pixels != NULL;
-  if (d->target && has_data)
-    return lub_api_fail(
-        app, "use_texture: render target cannot be initialized with data");
-  if (d->storage && has_data)
-    return lub_api_fail(
-        app, "use_texture: storage texture cannot be initialized with data");
+// pixels NULL makes a texture that a pass or a compute shader fills.
+static LubStatus use_texture(App *app, const char *fn, LubStr key, int32_t w,
+                             int32_t h, LubGfxPixelFormat format,
+                             const uint8_t *pixels, int32_t pixels_len,
+                             int64_t version, const LubTextureOptions *o,
+                             LubTextureRef *out) {
+  if (!is_known_format((int)format))
+    return lub_api_fail(app, "%s: unknown format %d", fn, (int)format);
+  if (o->filter != LUB_GFX_FILTER_LINEAR && o->filter != LUB_GFX_FILTER_NEAREST)
+    return lub_api_fail(app, "%s: Filter must be Linear or Nearest", fn);
+  if (o->wrap != LUB_GFX_WRAP_REPEAT && o->wrap != LUB_GFX_WRAP_CLAMP)
+    return lub_api_fail(app, "%s: Wrap must be Repeat or Clamp", fn);
+  SglPixelFormat fmt = (SglPixelFormat)format;
   bool depth = is_depth_format(fmt);
-  if (depth && !d->target)
-    return lub_api_fail(
-        app,
-        "use_texture: depth formats are only supported with {target=true}");
-  if (depth && d->storage)
-    return lub_api_fail(app,
-                        "use_texture: depth formats cannot use storage=true");
-  if (depth) {
-    // WebGPU can only sample depth as unfilterable-float; a filtering sampler
-    // is a validation error there (and LINEAR on D32 is optional in Vulkan).
-    if (filter_explicit && filter == SGL_FILTER_LINEAR)
-      return lub_api_fail(
-          app, "use_texture: depth textures must use NEAREST filter");
-    filter = SGL_FILTER_NEAREST;
-  }
-  if (d->w <= 0 || d->h <= 0)
-    return lub_api_fail(app, "use_texture: invalid size %dx%d", d->w, d->h);
+  if (depth && !o->target)
+    return lub_api_fail(app, "%s: a depth format needs Target", fn);
+  if (depth && o->storage)
+    return lub_api_fail(app, "%s: a depth format cannot have Storage", fn);
+  if (w <= 0 || h <= 0)
+    return lub_api_fail(app, "%s: invalid size %dx%d", fn, w, h);
+  // WebGPU can only sample depth as unfilterable-float; a filtering sampler is
+  // a validation error there (and LINEAR on D32 is optional in Vulkan).
+  SglFilter filter = depth ? SGL_FILTER_NEAREST : (SglFilter)o->filter;
+  SglWrap wrap = (SglWrap)o->wrap;
 
-  bool declared = false;
-  int64_t ver = effective_version(app, version, &declared);
-  ResEntry *e = d->deferred
-                    ? res_table_get(&app->res, kbuf)
-                    : res_table_get_or_create(&app->res, kbuf, RES_TEXTURE);
-  if (d->deferred && !e)
-    return LUB_NOT_FOUND;
-  if (d->deferred && e->kind != RES_TEXTURE)
-    return lub_api_fail(
-        app, "use_texture: key '%s' already used as different kind", kbuf);
+  char kbuf[LUB_KEY_MAX];
+  ResEntry *e = declared_entry(app, fn, key, RES_TEXTURE, kbuf);
   if (!e)
-    return lub_api_fail(
-        app, "use_texture: key '%s' already used as different kind", kbuf);
-  res_table_touch(e, app->resource_frame);
+    return LUB_ERROR;
+  *out = (LubTextureRef){e->handle, version_shown(version)};
 
-  bool sampler_changed =
-      (e->u.tex.h != 0) && (e->u.tex.filter != filter || e->u.tex.wrap != wrap);
-  bool target_changed = (e->u.tex.h != 0) && (e->u.tex.is_target != d->target);
-  bool storage_changed = (e->u.tex.h != 0) && (e->u.tex.storage != d->storage);
-  if (!declared && e->version == ver && e->u.tex.h != 0 && !sampler_changed &&
-      !target_changed && !storage_changed) {
-    *out = e->handle;
+  bool same_shape = e->u.tex.h != 0 && e->u.tex.w == w && e->u.tex.h_ == h &&
+                    e->u.tex.fmt == fmt && e->u.tex.filter == filter &&
+                    e->u.tex.wrap == wrap && e->u.tex.is_target == o->target &&
+                    e->u.tex.storage == o->storage;
+  if (same_shape && version_is(&app->versions, &e->version, version))
     return LUB_OK;
-  }
-  if (d->deferred)
-    return LUB_NOT_FOUND;
 
-  size_t new_bytes = 0;
-  if (has_data) {
+  size_t bytes = 0;
+  if (pixels) {
     int bpp = bytes_per_pixel(fmt);
     if (bpp == 0)
-      return lub_api_fail(app, "use_texture: this texture format cannot be "
-                               "initialized with byte data");
-    size_t expected = (size_t)d->w * (size_t)d->h * (size_t)bpp;
-    if ((size_t)d->pixels_len != expected)
-      return lub_api_fail(
-          app, "use_texture: byte size mismatch: got %d, expected %zu",
-          d->pixels_len, expected);
-    new_bytes = expected;
+      return lub_api_fail(app, "%s: %s cannot be given as bytes", fn,
+                          pixel_format_name(fmt));
+    int64_t area = (int64_t)w * h;
+    if (area > INT32_MAX || pixels_len != area * bpp)
+      return lub_api_fail(app,
+                          "%s: byte size mismatch: got %d, expected %d x %d x "
+                          "%d",
+                          fn, pixels_len, w, h, bpp);
+    bytes = (size_t)pixels_len;
   }
 
-  bool same_shape = (e->u.tex.h != 0) && (e->u.tex.w == d->w) &&
-                    (e->u.tex.h_ == d->h) && (e->u.tex.fmt == fmt);
   // If Gfx.Pick uses it to replay this frame's draws, hand it over and create a
   // new one
   bool taken = e->u.tex.h != 0 && pick_take_image(app, e->u.tex.h);
-  if (same_shape && !sampler_changed && !target_changed && !storage_changed &&
-      has_data && new_bytes > 0 && !taken) {
-    g_backend->update_image(e->u.tex.h, d->pixels, new_bytes);
+  if (same_shape && pixels && !taken) {
+    g_backend->update_image(e->u.tex.h, pixels, bytes);
   } else {
     if (e->u.tex.h != 0 && !taken)
       g_backend->destroy_image(e->u.tex.h);
     ImageDesc id = {
         .fmt = fmt,
-        .w = d->w,
-        .h = d->h,
-        .data = has_data ? d->pixels : NULL,
-        .data_bytes = new_bytes,
+        .w = w,
+        .h = h,
+        .data = pixels,
+        .data_bytes = bytes,
         .filter = filter,
         .wrap = wrap,
-        .render_target = d->target,
-        .storage = d->storage,
+        .render_target = o->target,
+        .storage = o->storage,
     };
     e->u.tex.h = g_backend->make_image(&id);
-    e->u.tex.w = d->w;
-    e->u.tex.h_ = d->h;
+    if (e->u.tex.h == 0)
+      return lub_api_fail(app,
+                          "%s: a %dx%d %s texture cannot be made (see the log)",
+                          fn, w, h, pixel_format_name(fmt));
+    e->u.tex.w = w;
+    e->u.tex.h_ = h;
     e->u.tex.fmt = fmt;
   }
   e->u.tex.filter = filter;
   e->u.tex.wrap = wrap;
-  e->u.tex.is_target = d->target;
-  e->u.tex.storage = d->storage;
-  e->version = ver;
-  *out = e->handle;
+  e->u.tex.is_target = o->target;
+  e->u.tex.storage = o->storage;
+  version_give(&app->versions, &e->version, version);
   return LUB_OK;
 }
 
-static void texture_desc_init(TextureDesc *d, int32_t w, int32_t h, int32_t fmt,
-                              const LubTextureOpts *opts) {
-  memset(d, 0, sizeof(*d));
-  d->w = w;
-  d->h = h;
-  d->format = fmt;
-  if (opts) {
-    d->filter = opts->has_filter ? opts->filter : 0;
-    d->wrap = opts->has_wrap ? opts->wrap : 0;
-    d->target = opts->has_target && opts->target;
-    d->storage = opts->has_storage && opts->storage;
-  }
-}
-
-// A declaration with a version decides identity by the version, not by the
-// pixel contents, so the pixels length is not added to the digest (matching the
-// path that does not read the pixels).
+// As with buffers, the length of the pixels is not in the digest.
 static void digest_use_texture(App *app, LubStr key, int32_t w, int32_t h,
-                               int32_t fmt, int32_t px_len,
-                               const int32_t *version) {
+                               int32_t format, int32_t version) {
+  if (!app->digest.enabled)
+    return;
   digest_tag(app, "use_texture");
   digest_str(app, key);
   digest_i32(app, w);
   digest_i32(app, h);
-  digest_i32(app, fmt);
-  digest_i32(app, version ? 0 : px_len);
-  digest_i32(app, version ? *version : 0);
+  digest_i32(app, format);
+  digest_i32(app, 0);
+  digest_i32(app, version);
 }
 
-// If px_len is LUB_DATA_DEFERRED and px is NULL, this is a query that succeeds
-// only when the version matches (distinguished from a declaration without px).
-static LubStatus use_texture_bytes_digested(App *app, LubStr key, int32_t w,
-                                            int32_t h, int32_t fmt,
-                                            const uint8_t *px, int32_t px_len,
-                                            const int32_t *version,
-                                            const LubTextureOpts *opts,
-                                            LubHandle *out) {
-  bool deferred = !px && px_len == LUB_DATA_DEFERRED;
-  if (app->digest.enabled && !deferred)
-    digest_use_texture(app, key, w, h, fmt, px_len, version);
-  TextureDesc d;
-  texture_desc_init(&d, w, h, fmt, opts);
-  d.pixels = px;
-  d.pixels_len = px ? px_len : 0;
-  d.deferred = deferred;
-  LubStatus st = use_texture_impl(app, key, &d, version, out);
-  if (deferred && st == LUB_OK && app->digest.enabled)
-    digest_use_texture(app, key, w, h, fmt, 0, version);
-  return st;
-}
-
-LubStatus lub_gfx_use_texture_bytes(LubContext *ctx, LubStr key, int32_t w,
-                                    int32_t h, int32_t fmt, const uint8_t *px,
-                                    int32_t px_len, const int32_t *version,
-                                    const LubTextureOpts *opts,
-                                    LubHandle *out) {
-  return use_texture_bytes_digested(lub_api_app(ctx), key, w, h, fmt, px,
-                                    px_len, version, opts, out);
-}
-
-// px is an array of byte values (0..255).
-LubStatus lub_gfx_use_texture(LubContext *ctx, LubStr key, int32_t w, int32_t h,
-                              int32_t fmt, const int32_t *px, int32_t px_count,
-                              const int32_t *version,
-                              const LubTextureOpts *opts, LubHandle *out) {
+LubStatus lub_gfx_use_texture(LubContext *ctx, LubStr key, int32_t width,
+                              int32_t height, LubGfxPixelFormat format,
+                              const LubByteSource *pixels, int32_t version,
+                              const LubTextureOptions *options,
+                              LubTextureRef *out) {
   App *app = lub_api_app(ctx);
-  uint8_t *bytes = NULL;
-  if (px) {
-    bytes = (uint8_t *)malloc((size_t)(px_count > 0 ? px_count : 1));
-    if (!bytes)
-      return lub_api_fail(app, "use_texture: out of memory");
-    for (int32_t i = 0; i < px_count; ++i) {
-      int32_t v = px[i];
-      bytes[i] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
-    }
-  }
-  LubStatus st = use_texture_bytes_digested(app, key, w, h, fmt, bytes,
-                                            px_count, version, opts, out);
-  free(bytes);
-  return st;
+  digest_use_texture(app, key, width, height, format, version);
+  if (options->target || options->storage)
+    return lub_api_fail(app, "use_texture: a texture with Target or Storage "
+                             "takes no pixels; use use_texture_empty");
+  const uint8_t *bytes;
+  int32_t count;
+  if (!lub_api_source(app, pixels, &bytes, &count))
+    return LUB_ERROR;
+  if (count <= 0)
+    return lub_api_fail(app, "use_texture: no pixels");
+  return use_texture(app, "use_texture", key, width, height, format, bytes,
+                     count, version, options, out);
 }
 
-// Compile and swap in vs/fs (graphics) or cs (compute).
-// On failure, keep the existing shader and only log if there is one; otherwise
-// LUB_ERROR.
-static LubStatus use_shader_impl(App *app, const char *fn, LubStr key,
-                                 LubStr vs, LubStr fs, LubStr cs,
-                                 const int32_t *version, LubHandle *out) {
-  if (!require_backend(app, fn))
-    return LUB_ERROR;
-  char kbuf[LUB_KEY_MAX];
-  if (!key_arg(app, key, kbuf, fn))
-    return LUB_ERROR;
-  bool declared = false;
-  int64_t ver = effective_version(app, version, &declared);
-  ResEntry *e = res_table_get_or_create(&app->res, kbuf, RES_SHADER);
+LubStatus lub_gfx_use_texture_empty(LubContext *ctx, LubStr key, int32_t width,
+                                    int32_t height, LubGfxPixelFormat format,
+                                    const LubTextureOptions *options,
+                                    LubTextureRef *out) {
+  App *app = lub_api_app(ctx);
+  digest_use_texture(app, key, width, height, format, 1);
+  if (!options->target && !options->storage)
+    return lub_api_fail(app, "use_texture_empty: Target or Storage is needed");
+  return use_texture(app, "use_texture_empty", key, width, height, format, NULL,
+                     0, VERSION_EMPTY, options, out);
+}
+
+LubStatus lub_gfx_keep_texture(LubContext *ctx, LubStr key, int32_t version,
+                               LubTextureRef *out) {
+  App *app = lub_api_app(ctx);
+  LubStatus st;
+  const ResEntry *e =
+      kept_entry(app, "keep_texture", key, RES_TEXTURE, version, &st);
   if (!e)
-    return lub_api_fail(app, "%s: key '%s' already used as different kind", fn,
-                        kbuf);
-  if (!declared && declare_conflicts(app, e, ver))
-    return lub_api_fail(
-        app, "%s: key '%s' declared twice in a frame with different versions",
-        fn, kbuf);
-  res_table_touch(e, app->resource_frame);
-  declare_mark(app, e, ver);
-  if (!declared && e->version == ver && e->u.sh.h != 0) {
-    *out = e->handle;
-    return LUB_OK;
-  }
-  // A failed version is not recompiled until it is fixed, and the old shader
-  // stays in use.
-  if (!declared && e->u.sh.failed && e->u.sh.failed_version == ver &&
-      e->u.sh.h != 0) {
-    *out = e->handle;
-    return LUB_OK;
-  }
+    return st;
+  digest_use_texture(app, key, e->u.tex.w, e->u.tex.h_, (int32_t)e->u.tex.fmt,
+                     version);
+  *out = (LubTextureRef){e->handle, version};
+  return LUB_OK;
+}
 
-  // Copy the source, which is borrowed only for the call, into a NUL-terminated
-  // buffer.
-  char *vs_s = NULL, *fs_s = NULL, *cs_s = NULL;
-  bool compute = cs.ptr != NULL;
-  if (compute) {
-    cs_s = (char *)malloc((size_t)cs.len + 1);
-    if (!cs_s)
-      return lub_api_fail(app, "%s: out of memory", fn);
-    memcpy(cs_s, cs.ptr, (size_t)cs.len);
-    cs_s[cs.len] = '\0';
-  } else {
-    vs_s = (char *)malloc((size_t)vs.len + 1);
-    fs_s = (char *)malloc((size_t)fs.len + 1);
-    if (!vs_s || !fs_s) {
-      free(vs_s);
-      free(fs_s);
-      return lub_api_fail(app, "%s: out of memory", fn);
-    }
-    memcpy(vs_s, vs.ptr, (size_t)vs.len);
-    vs_s[vs.len] = '\0';
-    memcpy(fs_s, fs.ptr, (size_t)fs.len);
-    fs_s[fs.len] = '\0';
-  }
-  // Keep the vertex shader source for Gfx.Pick (moved to the entry once swapped
-  // in)
-  char *vs_keep = vs_s ? strdup(vs_s) : NULL;
+// Whether the last declaration of the entry was given this text.
+static bool same_text(const ResEntry *e, LubStr first, LubStr fs,
+                      bool compute) {
+  const char *text = e->u.sh.text;
+  return text && e->u.sh.first_len == first.len &&
+         e->u.sh.fs_len == (compute ? -1 : fs.len) &&
+         memcmp(text, first.ptr, (size_t)first.len) == 0 &&
+         (compute || memcmp(text + first.len + 1, fs.ptr, (size_t)fs.len) == 0);
+}
 
-  char err[1024];
+static bool keep_text(ResEntry *e, LubStr first, LubStr fs, bool compute) {
+  int32_t fs_len = compute ? 0 : fs.len;
+  char *text = (char *)malloc((size_t)first.len + (size_t)fs_len + 2);
+  if (!text)
+    return false;
+  memcpy(text, first.ptr, (size_t)first.len);
+  text[first.len] = '\0';
+  char *text_fs = text + first.len + 1;
+  if (fs_len > 0)
+    memcpy(text_fs, fs.ptr, (size_t)fs_len);
+  text_fs[fs_len] = '\0';
+  free(e->u.sh.text);
+  e->u.sh.text = text;
+  e->u.sh.first_len = first.len;
+  e->u.sh.fs_len = compute ? -1 : fs.len;
+  return true;
+}
+
+// The shader of the text that the entry keeps. 0 with the reason in err.
+static BackendShader make_shader(const ResEntry *e, ShaderReflection *refl,
+                                 char *err, size_t err_size) {
+  bool compute = e->u.sh.fs_len < 0;
+  const char *text = e->u.sh.text;
   ShaderBlob vsb = {0}, fsb = {0}, csb = {0};
-  ShaderReflection new_refl;
-  bool ok = compute ? shader_compile_compute_for_backend(cs_s, &csb, &new_refl,
-                                                         err, sizeof(err))
-                    : shader_compile_for_backend(vs_s, fs_s, &vsb, &fsb,
-                                                 &new_refl, err, sizeof(err));
-  free(vs_s);
-  free(fs_s);
-  free(cs_s);
-  if (!ok) {
-    free(vs_keep);
-    shader_blob_free(&vsb);
-    shader_blob_free(&fsb);
-    shader_blob_free(&csb);
-    if (e->u.sh.h == 0)
-      return lub_api_fail(app, "%s compile error: %s",
-                          compute ? "compute shader" : "shader", err);
-    SDL_Log("%s: recompile failed for key '%s': %s (keeping old)", fn, kbuf,
-            err);
-    e->u.sh.failed = true;
-    e->u.sh.failed_version = ver;
-    *out = e->handle;
-    return LUB_OK;
+  bool ok =
+      compute
+          ? shader_compile_compute_for_backend(text, &csb, refl, err, err_size)
+          : shader_compile_for_backend(text, text + e->u.sh.first_len + 1, &vsb,
+                                       &fsb, refl, err, err_size);
+  BackendShader made = 0;
+  if (ok) {
+    ShaderDesc sd = {
+        .vs_spirv = vsb.spirv,
+        .vs_bytes = vsb.bytes,
+        .fs_spirv = fsb.spirv,
+        .fs_bytes = fsb.bytes,
+        .cs_spirv = csb.spirv,
+        .cs_bytes = csb.bytes,
+        .refl = refl,
+    };
+    made = backend_make_shader(&sd);
+    if (!made)
+      SDL_snprintf(err, err_size, "the backend refused it (see the log)");
   }
-  ShaderDesc sd = {
-      .vs_spirv = vsb.spirv,
-      .vs_bytes = vsb.bytes,
-      .fs_spirv = fsb.spirv,
-      .fs_bytes = fsb.bytes,
-      .cs_spirv = csb.spirv,
-      .cs_bytes = csb.bytes,
-      .refl = &new_refl,
-  };
-  BackendShader new_h = backend_make_shader(&sd);
   shader_blob_free(&vsb);
   shader_blob_free(&fsb);
   shader_blob_free(&csb);
-  if (!new_h) {
-    free(vs_keep);
-    if (e->u.sh.h == 0)
-      return lub_api_fail(app, "%s: make_shader failed for key '%s'", fn, kbuf);
-    SDL_Log("%s: make_shader failed for key '%s' (keeping old)", fn, kbuf);
-    e->u.sh.failed = true;
-    e->u.sh.failed_version = ver;
-    *out = e->handle;
+  return made;
+}
+
+// Declares a shader by its text: first and fs are the vertex and the fragment
+// source, or first is a compute source.
+// The text of the last declaration has the same answer as then, also when it
+// did not compile. Another text is compiled. If that fails, an older shader
+// stays in use and the log says why; without one it is an error.
+static LubStatus use_shader(App *app, const char *fn, LubStr key, LubStr first,
+                            LubStr fs, bool compute, LubShaderRef *out) {
+  if (app->digest.enabled) {
+    digest_tag(app, compute ? "use_shader_compute" : "use_shader");
+    digest_str(app, key);
+  }
+  char kbuf[LUB_KEY_MAX];
+  ResEntry *e = declared_entry(app, fn, key, RES_SHADER, kbuf);
+  if (!e)
+    return LUB_ERROR;
+  bool same = same_text(e, first, fs, compute);
+  if (!same && e->declared_epoch == app->declare_epoch)
+    return lub_api_fail(
+        app, "%s: key '%s' declared twice in a frame with different sources",
+        fn, kbuf);
+  e->declared_epoch = app->declare_epoch;
+  *out = (LubShaderRef){e->handle};
+  if (same)
+    return e->u.sh.h ? LUB_OK : lub_api_fail(app, "%s", e->u.sh.error);
+
+  if (!keep_text(e, first, fs, compute))
+    return lub_api_fail(app, "%s: out of memory", fn);
+  free(e->u.sh.error);
+  e->u.sh.error = NULL;
+  char err[1024];
+  ShaderReflection refl;
+  BackendShader made = make_shader(e, &refl, err, sizeof(err));
+  if (!made && e->u.sh.h) {
+    SDL_Log("%s: recompile failed for key '%s': %s (keeping old)", fn, kbuf,
+            err);
     return LUB_OK;
   }
-  BackendShader old_h = e->u.sh.h;
-  if (old_h) {
-    pipeline_cache_invalidate_shader(&app->pip_cache, (uintptr_t)old_h);
-    g_backend->destroy_shader(old_h);
+  if (!made) {
+    char why[1100];
+    SDL_snprintf(why, sizeof(why), "%s compile error: %s",
+                 compute ? "compute shader" : "shader", err);
+    e->u.sh.error = strdup(why);
+    return lub_api_fail(app, "%s", why);
+  }
+  if (e->u.sh.h) {
+    pipeline_cache_invalidate_shader(&app->pip_cache, e->u.sh.h);
+    g_backend->destroy_shader(e->u.sh.h);
   }
   if (e->u.sh.pick_h) {
     pipeline_cache_invalidate_shader(&app->pip_cache, e->u.sh.pick_h);
@@ -1034,156 +802,93 @@ static LubStatus use_shader_impl(App *app, const char *fn, LubStr key,
     e->u.sh.pick_h = 0;
   }
   free(e->u.sh.vs_src);
-  e->u.sh.vs_src = vs_keep;
-  e->u.sh.h = new_h;
-  e->u.sh.refl = new_refl;
-  e->u.sh.failed = false;
-  e->version = ver;
-  *out = e->handle;
+  e->u.sh.vs_src = compute ? NULL : strdup(e->u.sh.text);
+  e->u.sh.h = made;
+  e->u.sh.refl = refl;
   return LUB_OK;
 }
 
-LubStatus lub_gfx_use_shader(LubContext *ctx, LubStr key, LubStr vs, LubStr fs,
-                             const int32_t *version, LubHandle *out) {
-  LubStr none = {NULL, 0};
-  if (lub_api_app(ctx)->digest.enabled) {
-    digest_tag(lub_api_app(ctx), "use_shader");
-    digest_str(lub_api_app(ctx), key);
-    digest_i32(lub_api_app(ctx), version ? *version : 0);
-  }
-  return use_shader_impl(lub_api_app(ctx), "use_shader", key, vs, fs, none,
-                         version, out);
+LubStatus lub_gfx_use_shader(LubContext *ctx, LubStr key, LubStr vertex,
+                             LubStr fragment, LubShaderRef *out) {
+  return use_shader(lub_api_app(ctx), "use_shader", key, vertex, fragment,
+                    false, out);
 }
 
-LubStatus lub_gfx_use_shader_compute(LubContext *ctx, LubStr key, LubStr cs,
-                                     const int32_t *version, LubHandle *out) {
-  LubStr none = {NULL, 0};
-  if (lub_api_app(ctx)->digest.enabled) {
-    digest_tag(lub_api_app(ctx), "use_shader_compute");
-    digest_str(lub_api_app(ctx), key);
-    digest_i32(lub_api_app(ctx), version ? *version : 0);
-  }
-  if (!cs.ptr)
-    return lub_api_fail(lub_api_app(ctx),
-                        "use_shader_compute: source required");
-  return use_shader_impl(lub_api_app(ctx), "use_shader_compute", key, none,
-                         none, cs, version, out);
+LubStatus lub_gfx_use_compute_shader(LubContext *ctx, LubStr key, LubStr source,
+                                     LubShaderRef *out) {
+  return use_shader(lub_api_app(ctx), "use_compute_shader", key, source,
+                    (LubStr){NULL, 0}, true, out);
 }
 
 // ----------------------------------------------------------------- pass
 
-static ResEntry *color_target_entry(App *app, LubHandle h, int i) {
+static ResEntry *color_target_entry(App *app, int32_t h, int i) {
   ResEntry *te = entry_from_handle(app, h, RES_TEXTURE, "begin_pass", "target");
   if (!te)
     return NULL;
   if (!te->u.tex.is_target) {
     lub_api_fail(app,
                  "begin_pass: target texture '%s' was not declared with "
-                 "{target=true}",
+                 "Target",
                  te->key);
     return NULL;
   }
   if (is_depth_format(te->u.tex.fmt)) {
     lub_api_fail(app,
-                 "begin_pass: targets[%d] must be a color texture; use "
-                 "depth_target for depth textures",
-                 i + 1);
+                 "begin_pass: target %d must be a color texture; use "
+                 "DepthTarget for depth textures",
+                 i);
     return NULL;
   }
   return te;
 }
 
-// Flattened form of a pass declaration.
-// The combinations of target / targets / clear_color / clear_colors are
-// absorbed by reinterpreting opts.
-typedef struct PassDesc {
-  int32_t n_targets;
-  LubHandle targets[LUB_GFX_MAX_COLOR_TARGETS];
-  float clear_color[LUB_GFX_MAX_COLOR_TARGETS][4];
-  LubHandle depth_target;
-  float clear_depth;
-  int32_t load;
-} PassDesc;
-
-static LubStatus pass_desc_from_opts(App *app, const LubPassOpts *o,
-                                     PassDesc *d) {
-  memset(d, 0, sizeof(*d));
-  d->clear_depth = 1.0f;
-  if (o->targets) {
-    if (o->target != 0)
-      return lub_api_fail(app, "begin_pass: target and targets are exclusive");
-    if (o->targets_count > LUB_GFX_MAX_COLOR_TARGETS)
-      return lub_api_fail(app, "begin_pass: too many targets (%d > %d)",
-                          o->targets_count, LUB_GFX_MAX_COLOR_TARGETS);
-    d->n_targets = o->targets_count;
-    for (int32_t i = 0; i < o->targets_count; ++i)
-      d->targets[i] = o->targets[i];
-  } else if (o->target != 0) {
-    d->n_targets = 1;
-    d->targets[0] = o->target;
-  }
-  d->depth_target = o->depth_target;
-  if (o->has_clear_depth)
-    d->clear_depth = o->clear_depth;
-  if (o->has_load)
-    d->load = o->load;
-  // Default clear is opaque black
-  for (int i = 0; i < LUB_GFX_MAX_COLOR_TARGETS; ++i) {
-    d->clear_color[i][0] = 0;
-    d->clear_color[i][1] = 0;
-    d->clear_color[i][2] = 0;
-    d->clear_color[i][3] = 1;
-  }
-  if (o->has_clear_color)
-    for (int i = 0; i < LUB_GFX_MAX_COLOR_TARGETS; ++i)
-      memcpy(d->clear_color[i], o->clear_color, sizeof(o->clear_color));
-  if (o->clear_colors)
-    for (int32_t i = 0;
-         i < o->clear_colors_count && i < LUB_GFX_MAX_COLOR_TARGETS; ++i)
-      memcpy(d->clear_color[i], o->clear_colors[i], sizeof(d->clear_color[i]));
-  return LUB_OK;
-}
-
-LubStatus lub_gfx_begin_pass(LubContext *ctx, const LubPassOpts *opts) {
+LubStatus lub_gfx_begin_pass(LubContext *ctx, const LubPassOptions *o) {
   App *app = lub_api_app(ctx);
+  int n = o->has_target ? 1 + o->extra_targets_count : 0;
   if (app->digest.enabled) {
     digest_tag(app, "begin_pass");
-    digest_i32(app, opts ? opts->target : 0);
-    digest_i32(app, opts ? opts->targets_count : 0);
-    digest_i32(app, opts ? opts->depth_target : 0);
+    digest_i32(app, n == 1 ? o->target.id : 0);
+    digest_i32(app, n > 1 ? n : 0);
+    digest_i32(app, o->has_depth_target ? o->depth_target.id : 0);
   }
   if (!require_backend(app, "begin_pass"))
     return LUB_ERROR;
-  if (!opts)
-    return lub_api_fail(app, "begin_pass: opts required");
   if (pass_state_in_pass(&app->pass))
     return lub_api_fail(app, "begin_pass: already inside a pass");
-  PassDesc desc;
-  if (pass_desc_from_opts(app, opts, &desc) != LUB_OK)
-    return LUB_ERROR;
-  pick_begin_pass(app, -2);
-  const PassDesc *d = &desc;
-  SglLoadAction load = SGL_LOAD_CLEAR;
-  if (d->load != 0) {
-    if (d->load != SGL_LOAD_CLEAR && d->load != SGL_LOAD_LOAD)
-      return lub_api_fail(app, "begin_pass: load must be CLEAR or LOAD");
-    load = (SglLoadAction)d->load;
+  if (!o->has_target && o->extra_targets_count > 0)
+    return lub_api_fail(app, "begin_pass: ExtraTargets needs Target");
+  if (n > SGL_MAX_COLOR_TARGETS)
+    return lub_api_fail(app, "begin_pass: too many targets (%d > %d)", n,
+                        SGL_MAX_COLOR_TARGETS);
+  if (o->load != LUB_GFX_LOAD_ACTION_CLEAR &&
+      o->load != LUB_GFX_LOAD_ACTION_LOAD)
+    return lub_api_fail(app, "begin_pass: Load must be Clear or Load");
+  SglLoadAction load = (SglLoadAction)o->load;
+  if (!(o->clear_depth >= 0.0f && o->clear_depth <= 1.0f))
+    return lub_api_fail(app, "begin_pass: ClearDepth must be from 0 to 1");
+  int32_t ids[SGL_MAX_COLOR_TARGETS] = {0};
+  LubColor clears[SGL_MAX_COLOR_TARGETS] = {o->clear_color};
+  for (int i = 0; i < n; ++i) {
+    ids[i] = i ? o->extra_targets[i - 1].texture.id : o->target.id;
+    clears[i] = i ? o->extra_targets[i - 1].clear_color : o->clear_color;
   }
-  float clear_depth = d->clear_depth;
+  const float (*clear)[4] = (const float (*)[4])clears;
+  pick_begin_pass(app, -2, load, o->clear_depth);
 
   uintptr_t depth_image = 0;
   SglPixelFormat depth_fmt = SGL_PF_DEPTH24_STENCIL8;
   int depth_w = 0, depth_h = 0;
   const char *depth_key = NULL;
-  if (d->depth_target != 0) {
-    ResEntry *de = entry_from_handle(app, d->depth_target, RES_TEXTURE,
-                                     "begin_pass", "depth_target");
+  if (o->has_depth_target) {
+    ResEntry *de = entry_from_handle(app, o->depth_target.id, RES_TEXTURE,
+                                     "begin_pass", "depth target");
     if (!de)
       return LUB_ERROR;
     if (!de->u.tex.is_target || !is_depth_format(de->u.tex.fmt))
       return lub_api_fail(app,
-                          "begin_pass: depth_target '%s' must be a depth "
-                          "texture declared with {target=true}",
+                          "begin_pass: DepthTarget '%s' must be a depth "
+                          "texture declared with Target",
                           de->key);
     depth_image = de->u.tex.h;
     depth_fmt = de->u.tex.fmt;
@@ -1192,39 +897,36 @@ LubStatus lub_gfx_begin_pass(LubContext *ctx, const LubPassOpts *opts) {
     depth_h = de->u.tex.h_;
   }
 
-  if (d->n_targets < 0 || d->n_targets > SGL_MAX_COLOR_TARGETS)
-    return lub_api_fail(app, "begin_pass: too many targets (%d > %d)",
-                        d->n_targets, SGL_MAX_COLOR_TARGETS);
-
-  // main_tex, or one XR eye
-  int xr_eye = d->n_targets == 1 ? lub_gfx_xr_eye_of(d->targets[0]) : -1;
-  if (d->n_targets == 1 && (d->targets[0] == LUB_GFX_MAIN_TEX || xr_eye >= 0)) {
-    const char *what = xr_eye >= 0 ? "an XR eye target" : "main_tex";
+  // MainTex, or one XR eye
+  int xr_eye = n == 1 ? lub_xr_eye_of(ids[0]) : -1;
+  if (n == 1 && (ids[0] == LUB_MAIN_TEX || xr_eye >= 0)) {
+    const char *what = xr_eye >= 0 ? "an XR eye target" : "MainTex";
     if (depth_image)
       return lub_api_fail(app,
                           "begin_pass: %s uses its own depth buffer; "
-                          "depth_target is only for passes to textures",
+                          "DepthTarget is only for passes to textures",
                           what);
     // An opened app draws to the XR eyes the same way as the app that draws
-    // to the window, and to main_tex whether or not XR is active
-    bool xr_active = lub_xr_active(ctx);
+    // to the window, and to MainTex whether or not XR is active
+    bool xr_active = false;
+    lub_xr_active(ctx, &xr_active);
     if (xr_eye >= 0 && !xr_active)
       return lub_api_fail(app, "begin_pass: XR eye target is unavailable; "
                                "XR is not active");
     if (xr_eye < 0 && xr_active && !app->opened_by)
-      return lub_api_fail(app, "begin_pass: main_tex is unavailable while XR "
+      return lub_api_fail(app, "begin_pass: MainTex is unavailable while XR "
                                "is active; draw into Xr.View().Target");
     if (xr_eye < 0) {
       if (!app->main_color)
-        return lub_api_fail(app, "begin_pass: main_tex is only available "
-                                 "inside OnFrame");
+        return lub_api_fail(app, "begin_pass: MainTex is only available "
+                                 "inside Frame");
       uintptr_t color[1] = {app->main_color};
       SglPixelFormat fmt[1] = {app->main_fmt};
-      pick_begin_pass(app, -1);
+      pick_begin_pass(app, -1, load, o->clear_depth);
       pass_state_label(&app->pass, "main");
       pass_state_begin_ex(&app->pass, 1, color, fmt, app->main_w, app->main_h,
-                          (const float (*)[4])d->clear_color, app->main_depth,
-                          SGL_PF_DEPTH24_STENCIL8, 1.0f, load);
+                          clear, app->main_depth, SGL_PF_DEPTH24_STENCIL8,
+                          o->clear_depth, load);
       return LUB_OK;
     }
     if (app->xr_given) {
@@ -1232,37 +934,32 @@ LubStatus lub_gfx_begin_pass(LubContext *ctx, const LubPassOpts *opts) {
       // If it is the same render target as main, Gfx.Pick treats it as the main
       // pass
       if (app->xr_color[xr_eye] == app->main_color)
-        pick_begin_pass(app, -1);
+        pick_begin_pass(app, -1, load, o->clear_depth);
       pass_state_label(&app->pass, xr_eye == 0 ? "xr0" : "xr1");
       pass_state_begin_ex(&app->pass, 1, &app->xr_color[xr_eye],
                           &app->xr_fmt[xr_eye], app->xr_w[xr_eye],
-                          app->xr_h[xr_eye], (const float (*)[4])d->clear_color,
-                          app->xr_depth[xr_eye], SGL_PF_DEPTH24_STENCIL8, 1.0f,
-                          load);
+                          app->xr_h[xr_eye], clear, app->xr_depth[xr_eye],
+                          SGL_PF_DEPTH24_STENCIL8, o->clear_depth, load);
       return LUB_OK;
     }
-    pick_begin_pass(app, xr_eye);
+    pick_begin_pass(app, xr_eye, load, o->clear_depth);
     pass_state_label(&app->pass, xr_eye == 0 ? "xr0" : "xr1");
-    pass_state_begin_xr(&app->pass, xr_eye, d->clear_color[0], load);
+    pass_state_begin_xr(&app->pass, xr_eye, clear[0], o->clear_depth, load);
     return LUB_OK;
   }
 
-  if (d->n_targets == 0 && !depth_image)
-    return lub_api_fail(app, "begin_pass: target must be main_tex, an XR eye "
-                             "target, a color TextureRef, or omitted for a "
-                             "depth-only pass");
+  if (n == 0 && !depth_image)
+    return lub_api_fail(app, "begin_pass: Target or DepthTarget is needed");
 
   uintptr_t targets[SGL_MAX_COLOR_TARGETS] = {0};
   SglPixelFormat fmts[SGL_MAX_COLOR_TARGETS] = {0};
-  float clears[SGL_MAX_COLOR_TARGETS][4];
   int tw = depth_w, th = depth_h;
   const char *label = depth_key;
-  for (int i = 0; i < d->n_targets; ++i) {
-    if (d->targets[i] == LUB_GFX_MAIN_TEX ||
-        lub_gfx_xr_eye_of(d->targets[i]) >= 0)
-      return lub_api_fail(app, "begin_pass: main_tex and XR eye targets cannot "
+  for (int i = 0; i < n; ++i) {
+    if (ids[i] == LUB_MAIN_TEX || lub_xr_eye_of(ids[i]) >= 0)
+      return lub_api_fail(app, "begin_pass: MainTex and XR eye targets cannot "
                                "be combined with other targets");
-    ResEntry *te = color_target_entry(app, d->targets[i], i);
+    ResEntry *te = color_target_entry(app, ids[i], i);
     if (!te)
       return LUB_ERROR;
     if (i == 0) {
@@ -1272,36 +969,28 @@ LubStatus lub_gfx_begin_pass(LubContext *ctx, const LubPassOpts *opts) {
       return lub_api_fail(app,
                           "begin_pass: targets must share the same size (got "
                           "%dx%d at [%d], expected %dx%d)",
-                          te->u.tex.w, te->u.tex.h_, i + 1, tw, th);
+                          te->u.tex.w, te->u.tex.h_, i, tw, th);
     }
     targets[i] = te->u.tex.h;
     fmts[i] = te->u.tex.fmt;
     if (i == 0)
       label = te->key;
-    memcpy(clears[i], d->clear_color[i], sizeof(clears[i]));
   }
-  if (d->n_targets > 0 && depth_image && (depth_w != tw || depth_h != th))
+  if (n > 0 && depth_image && (depth_w != tw || depth_h != th))
     return lub_api_fail(
         app,
-        "begin_pass: depth_target size %dx%d must match color targets %dx%d",
+        "begin_pass: DepthTarget size %dx%d must match color targets %dx%d",
         depth_w, depth_h, tw, th);
-  if (d->n_targets == 0) {
-    clears[0][0] = 0;
-    clears[0][1] = 0;
-    clears[0][2] = 0;
-    clears[0][3] = 1;
-  }
   pass_state_label(&app->pass, label);
-  pass_state_begin_ex(&app->pass, d->n_targets, targets, fmts, tw, th,
-                      (const float (*)[4])clears, depth_image, depth_fmt,
-                      clear_depth, load);
+  pass_state_begin_ex(&app->pass, n, targets, fmts, tw, th, clear, depth_image,
+                      depth_fmt, o->clear_depth, load);
   return LUB_OK;
 }
 
 LubStatus lub_gfx_end_pass(LubContext *ctx) {
-  if (lub_api_app(ctx)->digest.enabled)
-    digest_tag(lub_api_app(ctx), "end_pass");
   App *app = lub_api_app(ctx);
+  if (app->digest.enabled)
+    digest_tag(app, "end_pass");
   if (!pass_state_in_pass(&app->pass))
     return lub_api_fail(app, "end_pass: no pass is active");
   pass_state_end(&app->pass);
@@ -1312,25 +1001,88 @@ LubStatus lub_gfx_end_pass(LubContext *ctx) {
 
 enum { UB_MAX_FLOATS = 512 };
 
-// Split bindings by kind (the handle kind is determined from the resource
-// table).
 typedef struct BoundBuffer {
+  LubStr name;
   BackendBuffer buf;
   size_t offset, bytes;
   SglBufferType type;
   bool frame_range;
 } BoundBuffer;
 
+typedef struct BoundTexture {
+  LubStr name;
+  ResEntry *entry;
+} BoundTexture;
+
+typedef struct Uniform {
+  LubStr name;
+  const float *values;
+  int32_t count;
+} Uniform;
+
+// The bindings of a call by kind, with their handles looked up.
 typedef struct Bindings {
-  const LubBinding *buffers[16];
-  BoundBuffer bound_buffers[16];
+  BoundBuffer buffers[16];
   int32_t n_buffers;
-  const LubBinding *textures[16];
-  ResEntry *texture_entries[16];
+  BoundTexture textures[16];
   int32_t n_textures;
-  const LubBinding *uniforms[64];
+  Uniform uniforms[64];
   int32_t n_uniforms;
 } Bindings;
+
+// The numbers of a value. false for a texture or a buffer.
+static bool uniform_values(const LubBindingValue *v, const float **values,
+                           int32_t *count) {
+  switch (v->which) {
+  case LUB_BINDING_VALUE_FLOAT:
+    *values = &v->of.float_;
+    *count = 1;
+    return true;
+  case LUB_BINDING_VALUE_VEC2:
+    *values = &v->of.vec2.x;
+    *count = 2;
+    return true;
+  case LUB_BINDING_VALUE_VEC3:
+    *values = &v->of.vec3.x;
+    *count = 3;
+    return true;
+  case LUB_BINDING_VALUE_VEC4:
+    *values = &v->of.vec4.x;
+    *count = 4;
+    return true;
+  case LUB_BINDING_VALUE_COLOR:
+    *values = &v->of.color.r;
+    *count = 4;
+    return true;
+  case LUB_BINDING_VALUE_MAT4:
+    *values = &v->of.mat4.m00;
+    *count = 16;
+    return true;
+  case LUB_BINDING_VALUE_FLOAT_LIST:
+    *values = v->of.float_list.items;
+    *count = v->of.float_list.count;
+    return true;
+  default:
+    return false;
+  }
+}
+
+static int32_t binding_id(const LubBindingValue *v) {
+  switch (v->which) {
+  case LUB_BINDING_VALUE_TEXTURE_REF:
+    return v->of.texture_ref.id;
+  case LUB_BINDING_VALUE_BUFFER_REF:
+    return v->of.buffer_ref.id;
+  case LUB_BINDING_VALUE_FRAME_RANGE:
+    return v->of.frame_range.id;
+  default:
+    return 0;
+  }
+}
+
+static bool name_eq(LubStr a, LubStr b) {
+  return a.len == b.len && memcmp(a.ptr, b.ptr, (size_t)a.len) == 0;
+}
 
 static LubStatus split_bindings(App *app, const char *fn,
                                 const LubBinding *bindings, int32_t n,
@@ -1338,48 +1090,49 @@ static LubStatus split_bindings(App *app, const char *fn,
   out->n_buffers = out->n_textures = out->n_uniforms = 0;
   for (int32_t i = 0; i < n; ++i) {
     const LubBinding *b = &bindings[i];
-    if (b->handle == 0) {
+    LubStr name = b->name;
+    for (int32_t k = 0; k < i; ++k)
+      if (name_eq(name, bindings[k].name))
+        return lub_api_fail(app, "%s: binding '%.*s' is given twice", fn,
+                            name.len, name.ptr);
+    Uniform u = {name, NULL, 0};
+    if (uniform_values(&b->value, &u.values, &u.count)) {
       if (out->n_uniforms >= 64)
         return lub_api_fail(app, "%s: too many uniforms (max 64)", fn);
-      out->uniforms[out->n_uniforms++] = b;
+      out->uniforms[out->n_uniforms++] = u;
       continue;
     }
-    if (is_frame_range_handle(b->handle)) {
-      const FrameRangeEntry *fr = frame_range_entry(app, b->handle);
+    int32_t id = binding_id(&b->value);
+    if (b->value.which == LUB_BINDING_VALUE_FRAME_RANGE) {
+      const FrameRangeEntry *fr = frame_range_entry(app, id);
       if (!fr)
         return lub_api_fail(app,
-                            "%s: binding '%.*s' is a frame_buffer range of an "
-                            "earlier frame; call frame_buffer again",
-                            fn, b->name.len, b->name.ptr ? b->name.ptr : "");
+                            "%s: binding '%.*s' is frame data of an earlier "
+                            "frame; call frame_data again",
+                            fn, name.len, name.ptr);
       if (out->n_buffers >= 16)
         return lub_api_fail(app, "%s: too many buffers (max 16)", fn);
-      out->bound_buffers[out->n_buffers] = (BoundBuffer){
-          fr->range.buf, fr->range.offset, fr->range.bytes, fr->type, true};
-      out->buffers[out->n_buffers++] = b;
+      out->buffers[out->n_buffers++] = (BoundBuffer){
+          name,     fr->range.buf, fr->range.offset, fr->range.bytes,
+          fr->type, true};
       continue;
     }
-    ResEntry *e = res_table_get_by_handle(&app->res, b->handle);
-    if (!e) {
-      char what[128], msg[512];
-      SDL_snprintf(what, sizeof(what), "binding '%.*s'", (int)b->name.len,
-                   b->name.ptr ? b->name.ptr : "");
-      format_stale_handle(app, msg, sizeof(msg), fn, what, b->handle);
-      return lub_api_fail(app, "%s", msg);
-    }
-    if (e->kind == RES_BUFFER) {
-      if (out->n_buffers >= 16)
-        return lub_api_fail(app, "%s: too many buffers (max 16)", fn);
-      out->bound_buffers[out->n_buffers] = (BoundBuffer){
-          e->u.buf.h, 0, e->u.buf.size_bytes, e->u.buf.type, false};
-      out->buffers[out->n_buffers++] = b;
-    } else if (e->kind == RES_TEXTURE) {
+    bool texture = b->value.which == LUB_BINDING_VALUE_TEXTURE_REF;
+    char what[128];
+    SDL_snprintf(what, sizeof(what), "binding '%.*s'", (int)name.len, name.ptr);
+    ResEntry *e = entry_from_handle(app, id, texture ? RES_TEXTURE : RES_BUFFER,
+                                    fn, what);
+    if (!e)
+      return LUB_ERROR;
+    if (texture) {
       if (out->n_textures >= 16)
         return lub_api_fail(app, "%s: too many textures (max 16)", fn);
-      out->texture_entries[out->n_textures] = e;
-      out->textures[out->n_textures++] = b;
+      out->textures[out->n_textures++] = (BoundTexture){name, e};
     } else {
-      return lub_api_fail(app, "%s: binding '%.*s' must be a buffer or texture",
-                          fn, b->name.len, b->name.ptr ? b->name.ptr : "");
+      if (out->n_buffers >= 16)
+        return lub_api_fail(app, "%s: too many buffers (max 16)", fn);
+      out->buffers[out->n_buffers++] = (BoundBuffer){
+          name, e->u.buf.h, 0, e->u.buf.size_bytes, e->u.buf.type, false};
     }
   }
   return LUB_OK;
@@ -1390,16 +1143,16 @@ static LubStatus split_bindings(App *app, const char *fn,
 // the padding between fields stays 0. Only the size passed to the backend is
 // zero-filled, and the caller has checked that size is at most UB_MAX_FLOATS.
 static void pack_uniform_block(const ShaderUniformBlock *ub,
-                               const LubBinding *const *uniforms, int32_t n,
-                               float *dst, int size) {
+                               const Uniform *uniforms, int32_t n, float *dst,
+                               int size) {
   memset(dst, 0, (size_t)size * sizeof(float));
   for (int m = 0; m < ub->member_count; ++m) {
     const ShaderUniformMember *mem = &ub->members[m];
     for (int32_t i = 0; i < n; ++i) {
-      if (!lub_str_eq(uniforms[i]->name, mem->name))
+      if (!lub_str_eq(uniforms[i].name, mem->name))
         continue;
-      const float *values = uniforms[i]->values;
-      int left = SDL_min(uniforms[i]->count, mem->comp_count);
+      const float *values = uniforms[i].values;
+      int left = SDL_min(uniforms[i].count, mem->comp_count);
       for (int at = mem->offset_floats; left > 0 && at < size;
            at += mem->stride_floats) {
         int run = SDL_min(SDL_min(mem->run_floats, left), size - at);
@@ -1475,18 +1228,17 @@ static LubStatus check_uniforms(App *app, const char *fn, const ResEntry *sh,
         continue;
       bool found = false;
       for (int32_t u = 0; u < bs->n_uniforms && !found; ++u)
-        found = lub_str_eq(bs->uniforms[u]->name, mem->name);
+        found = lub_str_eq(bs->uniforms[u].name, mem->name);
       if (!found)
         name_list_add(&missing, "'%s'", mem->name);
     }
   }
   for (int32_t u = 0; u < bs->n_uniforms; ++u) {
-    const LubBinding *b = bs->uniforms[u];
+    const Uniform *b = &bs->uniforms[u];
     const ShaderUniformMember *mem =
         refl_uniform_field(refl, graphics, b->name);
     if (!mem)
-      name_list_add(&unknown, "'%.*s'", (int)b->name.len,
-                    b->name.ptr ? b->name.ptr : "");
+      name_list_add(&unknown, "'%.*s'", (int)b->name.len, b->name.ptr);
     else if (b->count != mem->comp_count)
       name_list_add(&counts, "'%s' has %d (want %d)", mem->name, (int)b->count,
                     mem->comp_count);
@@ -1535,25 +1287,23 @@ static bool refl_has_storage_texture(const ShaderReflection *refl,
   return false;
 }
 
-// frame_buffer ranges share one buffer, so they cannot be bound for writing.
+// Ranges of frame data share one buffer, so they cannot be bound for writing.
 // A D3D12 view can only address positions in element units, so the size must be
 // a multiple of the element size (fail the same way on every backend).
 static LubStatus check_frame_range(App *app, const char *fn,
                                    const ShaderReflection *refl,
-                                   const LubBinding *b, const BoundBuffer *bb) {
+                                   const BoundBuffer *bb) {
   for (int i = 0; i < refl->storage_buf_count; ++i) {
     const ShaderStorageBuf *sb = &refl->storage_bufs[i];
-    if (!lub_str_eq(b->name, sb->name))
+    if (!lub_str_eq(bb->name, sb->name))
       continue;
     if (!sb->readonly)
       return lub_api_fail(
-          app,
-          "%s: '%s' is written by the shader; a frame_buffer range is "
-          "read-only",
-          fn, sb->name);
+          app, "%s: '%s' is written by the shader; frame data is read-only", fn,
+          sb->name);
     if (sb->elem_stride > 0 && bb->bytes % (size_t)sb->elem_stride != 0)
       return lub_api_fail(app,
-                          "%s: frame_buffer range for '%s' is %d bytes, not a "
+                          "%s: frame data for '%s' is %d bytes, not a "
                           "multiple of the element size %d",
                           fn, sb->name, (int)bb->bytes, sb->elem_stride);
   }
@@ -1572,9 +1322,12 @@ static void digest_bindings(App *app, const LubBinding *bindings,
       h ^= (uint8_t)bindings[i].name.ptr[j];
       h *= 1099511628211ULL;
     }
-    h ^= (uint64_t)(uint32_t)bindings[i].handle;
+    const float *values;
+    int32_t count = 0;
+    uniform_values(&bindings[i].value, &values, &count);
+    h ^= (uint64_t)(uint32_t)binding_id(&bindings[i].value);
     h *= 1099511628211ULL;
-    h ^= (uint64_t)(uint32_t)bindings[i].count;
+    h ^= (uint64_t)(uint32_t)count;
     h *= 1099511628211ULL;
     acc += h;
   }
@@ -1582,7 +1335,7 @@ static void digest_bindings(App *app, const LubBinding *bindings,
   digest_i32(app, (int32_t)(acc >> 32));
 }
 
-// Validate the stub's Blend and convert it to SglBlend.
+// Check a Blend and convert it to SglBlend.
 // Accept only combinations that give the same result on every backend.
 // Color factors (Src / Dst and their inverses) cannot be used as alpha factors
 // (D3D12 rejects them). Min / Max factors must be One (a WebGPU rule. Other
@@ -1628,10 +1381,9 @@ static LubStatus to_blend(App *app, const LubBlend *b, SglBlend *out) {
 }
 
 // Blending for draw (whether it is on, and the equation).
-static void digest_blend(App *app, const LubDrawOpts *d) {
-  bool has = d && d->has_blend;
-  digest_i32(app, has);
-  if (!has)
+static void digest_blend(App *app, const LubDrawOptions *d) {
+  digest_i32(app, d->has_blend);
+  if (!d->has_blend)
     return;
   const LubBlend *b = &d->blend;
   digest_i32(app, b->src);
@@ -1642,25 +1394,24 @@ static void digest_blend(App *app, const LubDrawOpts *d) {
   digest_i32(app, b->op_alpha);
 }
 
-LubStatus lub_gfx_draw_items(LubContext *ctx, int32_t count,
-                             const LubBinding *bindings, int32_t bindings_count,
-                             const LubDrawOpts *d, int32_t instances) {
+LubStatus lub_gfx_draw(LubContext *ctx, LubShaderRef shader, int32_t count,
+                       const LubBinding *bindings, int32_t bindings_count,
+                       const LubDrawOptions *d, int32_t instances) {
   App *app = lub_api_app(ctx);
   if (app->digest.enabled) {
     digest_tag(app, "draw");
     digest_i32(app, count);
-    digest_i32(app, d ? d->shader : 0);
+    digest_i32(app, shader.id);
     digest_blend(app, d);
     digest_bindings(app, bindings, bindings_count);
   }
   if (!require_backend(app, "draw"))
     return LUB_ERROR;
-  if (!d)
-    return lub_api_fail(app, "draw: opts required");
   if (!pass_state_in_pass(&app->pass))
-    return lub_api_fail(app, "draw: must be called inside begin_pass/end_pass");
+    return lub_api_fail(app,
+                        "draw: must be called between BeginPass and EndPass");
   ResEntry *sh =
-      entry_from_handle(app, d->shader, RES_SHADER, "draw", "shader");
+      entry_from_handle(app, shader.id, RES_SHADER, "draw", "shader");
   if (!sh)
     return LUB_ERROR;
   if (sh->u.sh.refl.is_compute)
@@ -1670,20 +1421,22 @@ LubStatus lub_gfx_draw_items(LubContext *ctx, int32_t count,
     return LUB_ERROR;
   if (check_uniforms(app, "draw", sh, &bs, true) != LUB_OK)
     return LUB_ERROR;
-  // For 0 or less, validation and digest run as usual and only the backend draw
-  // is skipped (as the stub describes).
-  bool skip_draw = instances <= 0;
+  if (count < 0)
+    return lub_api_fail(app, "draw: count is %d", (int)count);
+  // Then validation and digest run as usual and only the backend draw is
+  // skipped.
+  bool skip_draw = instances <= 0 || count == 0;
   SglBlend blend = {0};
   if (d->has_blend && to_blend(app, &d->blend, &blend) != LUB_OK)
     return LUB_ERROR;
-  int cull = d->has_cull ? d->cull : SGL_CULL_BACK;
-  int prim = d->has_primitive ? d->primitive : SGL_PRIM_TRIANGLES;
-  bool depth_test = d->has_depth ? d->depth : true;
-  bool depth_write = d->has_depth_write ? d->depth_write : depth_test;
+  int cull = d->cull;
+  int prim = d->primitive;
+  bool depth_test = d->depth;
+  bool depth_write = d->depth && d->depth_write;
   if (cull < SGL_CULL_NONE || cull > SGL_CULL_FRONT)
-    return lub_api_fail(app, "draw: invalid cull %d", cull);
+    return lub_api_fail(app, "draw: invalid Cull %d", cull);
   if (prim < SGL_PRIM_TRIANGLES || prim > SGL_PRIM_POINTS)
-    return lub_api_fail(app, "draw: invalid primitive %d", prim);
+    return lub_api_fail(app, "draw: invalid Primitive %d", prim);
 
   BindingsDesc bind = {0};
   bind.refl = &sh->u.sh.refl;
@@ -1693,20 +1446,21 @@ LubStatus lub_gfx_draw_items(LubContext *ctx, int32_t count,
   // Names with no declaration are ignored.
   int sbi = 0;
   for (int32_t i = 0; i < bs.n_buffers; ++i) {
-    const LubBinding *b = bs.buffers[i];
-    const BoundBuffer *bb = &bs.bound_buffers[i];
-    if (lub_str_eq(b->name, "indices")) {
+    const BoundBuffer *bb = &bs.buffers[i];
+    if (lub_str_eq(bb->name, "indices")) {
       if (bb->type != SGL_BUFFER_INDEX)
-        return lub_api_fail(
-            app, "draw: 'indices' must be an INDEX buffer (got type %d)",
-            (int)bb->type);
+        return lub_api_fail(app, "draw: 'indices' must be made by UseIndices "
+                                 "or FrameIndices");
+      if ((size_t)count > bb->bytes / 4)
+        return lub_api_fail(app, "draw: count is %d, but 'indices' has %zu",
+                            (int)count, bb->bytes / 4);
       bind.ibuf = bb->buf;
       bind.ibuf_offset = bb->offset;
       bind.ibuf_bytes = bb->bytes;
     } else if (bb->type == SGL_BUFFER_STORAGE &&
-               refl_storage_buf_index(&sh->u.sh.refl, b->name, &sbi)) {
+               refl_storage_buf_index(&sh->u.sh.refl, bb->name, &sbi)) {
       if (bb->frame_range &&
-          check_frame_range(app, "draw", &sh->u.sh.refl, b, bb) != LUB_OK)
+          check_frame_range(app, "draw", &sh->u.sh.refl, bb) != LUB_OK)
         return LUB_ERROR;
       if (bind.storage_buf_count < SGL_MAX_STORAGE_BUFS) {
         bind.storage_bufs[bind.storage_buf_count].name =
@@ -1720,13 +1474,13 @@ LubStatus lub_gfx_draw_items(LubContext *ctx, int32_t count,
   }
   const int max_tex = (int)(sizeof(bind.textures) / sizeof(bind.textures[0]));
   for (int32_t i = 0; i < bs.n_textures; ++i) {
-    const LubBinding *t = bs.textures[i];
-    ResEntry *te = bs.texture_entries[i];
+    LubStr name = bs.textures[i].name;
+    ResEntry *te = bs.textures[i].entry;
     if (bind.texture_count >= max_tex)
       return lub_api_fail(app, "draw: too many textures (max %d)", max_tex);
     // name is the shader's reflection name (must be guaranteed NUL-terminated)
     int ti = 0;
-    if (!refl_texture_index(&sh->u.sh.refl, t->name, &ti))
+    if (!refl_texture_index(&sh->u.sh.refl, name, &ti))
       continue; // Ignore textures the shader does not use (as before)
     bind.textures[bind.texture_count].name = sh->u.sh.refl.texs[ti].name;
     bind.textures[bind.texture_count].image = te->u.tex.h;
@@ -1775,55 +1529,70 @@ LubStatus lub_gfx_draw_items(LubContext *ctx, int32_t count,
   return LUB_OK;
 }
 
-void lub_gfx_pick(LubContext *ctx, LubHandle target, int32_t x, int32_t y,
-                  LubHandle of) {
-  App *app = api_app_observed(lub_api_app(ctx), of);
-  if (!app)
-    return;
-  int eye = of ? -1 : lub_gfx_xr_eye_of(target);
-  if (target != LUB_GFX_MAIN_TEX && eye < 0) {
-    SDL_Log("gfx.pick: target must be main_tex or an XR eye target");
-    return;
-  }
-  pick_request(app, eye >= 0 ? eye : -1, x, y);
-}
-
-LubStatus lub_gfx_pick_result(LubContext *ctx, LubHandle of, LubPickHit *out) {
-  int draw = -1;
-  const char *site = NULL, *self = NULL;
-  App *app = api_app_observed(lub_api_app(ctx), of);
-  if (!app || !pick_result(app, &draw, &site, &self))
-    return LUB_NOT_FOUND;
-  out->draw = draw;
-  out->site.ptr = site;
-  out->site.len = (int32_t)strlen(site);
-  out->self.ptr = self;
-  out->self.len = (int32_t)strlen(self);
+LubStatus lub_gfx_pick(LubContext *ctx, LubAppRef of, LubTextureRef target,
+                       int32_t x, int32_t y) {
+  App *app = lub_api_app(ctx);
+  App *seen = api_app_observed(app, of);
+  if (!seen)
+    return LUB_OK;
+  int eye = of.id ? -1 : lub_xr_eye_of(target.id);
+  if (target.id != LUB_MAIN_TEX && eye < 0)
+    return lub_api_fail(app, "pick: the target must be MainTex%s",
+                        of.id ? "" : " or an XR eye target");
+  pick_request(seen, eye, x, y);
   return LUB_OK;
 }
 
-LubStatus lub_gfx_dispatch_items(LubContext *ctx, int32_t x, int32_t y,
-                                 int32_t z, const LubBinding *bindings,
-                                 int32_t bindings_count,
-                                 const LubDispatchOpts *d) {
+LubStatus lub_gfx_pick_result(LubContext *ctx, LubAppRef of, LubPickHit *out) {
+  App *app = lub_api_app(ctx);
+  App *seen = api_app_observed(app, of);
+  const char *callers;
+  if (!seen || !pick_result(seen, &out->draw, &callers))
+    return LUB_NONE;
+  // One line for each caller: "file:line", and "\t" and the Id of its this
+  int32_t n = 0;
+  for (const char *c = callers; *c; ++c)
+    n += *c == '\n' || !c[1];
+  LubPickCaller *list =
+      (LubPickCaller *)lub_api_frame_memory(app, (size_t)n * sizeof(*list));
+  char *line = (char *)lub_api_frame_copy(app, callers, strlen(callers) + 1);
+  for (int32_t i = 0; i < n; ++i) {
+    char *end = line + strcspn(line, "\n");
+    char *next = *end ? end + 1 : end;
+    *end = '\0';
+    char *tab = strchr(line, '\t');
+    if (tab)
+      *tab++ = '\0';
+    list[i] = (LubPickCaller){lub_str_c(line), lub_str_c(tab ? tab : end)};
+    line = next;
+  }
+  out->callers = list;
+  out->callers_count = n;
+  return LUB_OK;
+}
+
+// What every backend can do: the limit of D3D12 and WebGPU, and the least that
+// Vulkan guarantees.
+#define DISPATCH_MAX_GROUPS 65535
+
+LubStatus lub_gfx_dispatch(LubContext *ctx, LubShaderRef shader, int32_t x,
+                           int32_t y, int32_t z, const LubBinding *bindings,
+                           int32_t bindings_count) {
   App *app = lub_api_app(ctx);
   if (app->digest.enabled) {
     digest_tag(app, "dispatch");
     digest_i32(app, x);
     digest_i32(app, y);
     digest_i32(app, z);
-    digest_i32(app, d ? d->shader : 0);
+    digest_i32(app, shader.id);
     digest_bindings(app, bindings, bindings_count);
   }
   if (!require_backend(app, "dispatch"))
     return LUB_ERROR;
-  if (!d)
-    return lub_api_fail(app, "dispatch: opts required");
   if (pass_state_in_pass(&app->pass))
-    return lub_api_fail(app,
-                        "dispatch: must be called outside begin_pass/end_pass");
+    return lub_api_fail(app, "dispatch: must be called outside a pass");
   ResEntry *sh =
-      entry_from_handle(app, d->shader, RES_SHADER, "dispatch", "shader");
+      entry_from_handle(app, shader.id, RES_SHADER, "dispatch", "shader");
   if (!sh)
     return LUB_ERROR;
   if (!sh->u.sh.refl.is_compute)
@@ -1834,6 +1603,13 @@ LubStatus lub_gfx_dispatch_items(LubContext *ctx, int32_t x, int32_t y,
     return LUB_ERROR;
   if (check_uniforms(app, "dispatch", sh, &bs, false) != LUB_OK)
     return LUB_ERROR;
+  const int32_t groups[] = {x, y, z};
+  for (int i = 0; i < 3; ++i)
+    if (groups[i] < 0 || groups[i] > DISPATCH_MAX_GROUPS)
+      return lub_api_fail(app,
+                          "dispatch: %d x %d x %d groups; each is from 0 "
+                          "to %d",
+                          (int)x, (int)y, (int)z, DISPATCH_MAX_GROUPS);
   const ShaderReflection *refl = &sh->u.sh.refl;
   BackendPipeline pip = pipeline_cache_get_compute(&app->pip_cache, sh->u.sh.h,
                                                    refl, app->resource_frame);
@@ -1845,15 +1621,14 @@ LubStatus lub_gfx_dispatch_items(LubContext *ctx, int32_t x, int32_t y,
   dd.groups_z = z;
 
   for (int32_t i = 0; i < bs.n_buffers; ++i) {
-    const LubBinding *b = bs.buffers[i];
-    const BoundBuffer *bb = &bs.bound_buffers[i];
+    const BoundBuffer *bb = &bs.buffers[i];
     if (bb->type != SGL_BUFFER_STORAGE)
       continue;
     if (bb->frame_range &&
-        check_frame_range(app, "dispatch", refl, b, bb) != LUB_OK)
+        check_frame_range(app, "dispatch", refl, bb) != LUB_OK)
       return LUB_ERROR;
     for (int k = 0; k < refl->storage_buf_count; ++k) {
-      if (!lub_str_eq(b->name, refl->storage_bufs[k].name))
+      if (!lub_str_eq(bb->name, refl->storage_bufs[k].name))
         continue;
       if (dd.n_storage_bufs < SGL_MAX_STORAGE_BUFS) {
         dd.storage_bufs[dd.n_storage_bufs].name = refl->storage_bufs[k].name;
@@ -1866,15 +1641,15 @@ LubStatus lub_gfx_dispatch_items(LubContext *ctx, int32_t x, int32_t y,
     }
   }
   for (int32_t i = 0; i < bs.n_textures; ++i) {
-    const LubBinding *t = bs.textures[i];
-    ResEntry *te = bs.texture_entries[i];
-    if (refl_has_storage_texture(refl, t->name)) {
+    LubStr name = bs.textures[i].name;
+    ResEntry *te = bs.textures[i].entry;
+    if (refl_has_storage_texture(refl, name)) {
       if (!te->u.tex.storage)
         return lub_api_fail(
-            app, "dispatch: texture '%s' must be created with storage=true",
+            app, "dispatch: texture '%s' was not declared with Storage",
             te->key);
       for (int k = 0; k < refl->storage_tex_count; ++k) {
-        if (!lub_str_eq(t->name, refl->storage_texs[k].name))
+        if (!lub_str_eq(name, refl->storage_texs[k].name))
           continue;
         // WebGPU rejects a mismatch and Vulkan leaves it undefined, so fail the
         // same way on every backend.
@@ -1897,7 +1672,7 @@ LubStatus lub_gfx_dispatch_items(LubContext *ctx, int32_t x, int32_t y,
       }
     } else {
       int ti = 0;
-      if (refl_texture_index(refl, t->name, &ti) &&
+      if (refl_texture_index(refl, name, &ti) &&
           dd.texture_count < SGL_MAX_TEXTURES) {
         dd.textures[dd.texture_count].name = refl->texs[ti].name;
         dd.textures[dd.texture_count].image = te->u.tex.h;
@@ -1931,7 +1706,8 @@ LubStatus lub_gfx_dispatch_items(LubContext *ctx, int32_t x, int32_t y,
       dd.uniform_count++;
     }
   }
-  g_backend->dispatch(app->proc, &dd);
+  if (x && y && z)
+    g_backend->dispatch(app->proc, &dd);
   return LUB_OK;
 }
 
@@ -1943,16 +1719,15 @@ LubStatus lub_gfx_dispatch_items(LubContext *ctx, int32_t x, int32_t y,
 typedef struct RbItem {
   BackendReadback req;
   ReadbackResult rb;
-  char *error;
-  int32_t token;
+  int32_t id;
   // In the guaranteed mode, the first frame at which it can be delivered (the
   // requested frame + 2). 0 for requests made outside a frame.
   int64_t due_frame;
-  enum { RB_EMPTY = 0, RB_PENDING, RB_READY, RB_ERROR } state;
+  enum { RB_EMPTY = 0, RB_PENDING, RB_READY, RB_FAILED } state;
 } RbItem;
 
 typedef struct RbQueue {
-  char key[64];
+  char key[LUB_KEY_MAX];
   int depth, head, count;
   int64_t last_seen_frame; // Last frame it was polled. Swept when polling stops
   RbItem items[RB_MAX_DEPTH];
@@ -1969,8 +1744,6 @@ static void rb_item_clear(RbItem *it) {
   it->req = 0;
   free(it->rb.data);
   memset(&it->rb, 0, sizeof(it->rb));
-  free(it->error);
-  it->error = NULL;
   it->state = RB_EMPTY;
 }
 
@@ -1987,6 +1760,10 @@ void api_gfx_shutdown(App *app) {
     free(app->frame_ranges);
     app->frame_ranges = NULL;
   }
+  api_gfx_drop_reads(app);
+}
+
+void api_gfx_drop_reads(App *app) {
   struct GfxReadbackQueues *qs = app->readbacks;
   if (!qs)
     return;
@@ -2015,12 +1792,15 @@ void api_gfx_frame_end(App *app) {
   }
 }
 
-static RbQueue *rb_queue_get(App *app, LubStr key) {
+static RbQueue *rb_queue_get(App *app, const char *fn, LubStr key) {
+  char kbuf[LUB_KEY_MAX];
+  if (!key_arg(app, key, kbuf, fn))
+    return NULL;
   if (!app->readbacks) {
     app->readbacks =
         (struct GfxReadbackQueues *)calloc(1, sizeof(*app->readbacks));
     if (!app->readbacks) {
-      lub_api_fail(app, "readback: out of memory");
+      lub_api_fail(app, "%s: out of memory", fn);
       return NULL;
     }
   }
@@ -2031,15 +1811,11 @@ static RbQueue *rb_queue_get(App *app, LubStr key) {
       return &qs->q[i];
     }
   if (qs->n >= RB_MAX_QUEUES) {
-    lub_api_fail(app, "readback: too many readback queues (max %d)",
-                 RB_MAX_QUEUES);
+    lub_api_fail(app, "%s: too many keys (max %d)", fn, RB_MAX_QUEUES);
     return NULL;
   }
   RbQueue *q = &qs->q[qs->n];
-  if (!lub_str_copy(key, q->key, sizeof(q->key))) {
-    lub_api_fail(app, "readback: key too long");
-    return NULL;
-  }
+  memcpy(q->key, kbuf, sizeof(kbuf));
   int depth = app->readback_depth;
   if (depth < 1)
     depth = 1;
@@ -2054,33 +1830,18 @@ static RbQueue *rb_queue_get(App *app, LubStr key) {
 }
 
 // Advance the request.
-// true if complete (READY / ERROR).
+// true if complete (READY / FAILED).
 static bool rb_poll_item(RbItem *it, bool wait) {
-  if (it->state == RB_READY || it->state == RB_ERROR)
+  if (it->state != RB_PENDING)
     return true;
-  if (it->state != RB_PENDING || !it->req) {
-    it->error = SDL_strdup("read_texture: invalid readback request");
-    it->state = RB_ERROR;
-    return true;
-  }
-  if (!g_backend || !g_backend->poll_readback || !g_backend->destroy_readback) {
-    it->error = SDL_strdup("read_texture: backend does not support readback");
-    it->state = RB_ERROR;
-    return true;
-  }
   ReadbackResult out = {0};
   ReadbackPollStatus st = g_backend->poll_readback(it->req, wait, &out);
   if (st == READBACK_POLL_PENDING)
     return false;
   g_backend->destroy_readback(it->req);
   it->req = 0;
-  if (st == READBACK_POLL_READY) {
-    it->rb = out;
-    it->state = RB_READY;
-  } else {
-    it->error = SDL_strdup("read_texture: backend readback failed");
-    it->state = RB_ERROR;
-  }
+  it->rb = out;
+  it->state = st == READBACK_POLL_READY ? RB_READY : RB_FAILED;
   return true;
 }
 
@@ -2112,127 +1873,74 @@ bool api_gfx_readbacks_due_ready(App *app) {
   return true;
 }
 
-static void rb_enqueue(App *app, RbQueue *q, LubHandle tex, int32_t token) {
-  int tail = (q->head + q->count) % RB_MAX_DEPTH;
-  RbItem *it = &q->items[tail];
-  rb_item_clear(it);
-  it->token = token;
-  it->due_frame = app->proc->in_frame ? (int64_t)app->frame_index + 2 : 0;
-  q->count++;
-  ResEntry *e = res_table_get_by_handle(&app->res, tex);
-  if (!e || e->kind != RES_TEXTURE || e->u.tex.h == 0) {
-    char msg[512];
-    format_stale_handle(app, msg, sizeof(msg), "read_texture", "source", tex);
-    it->error = SDL_strdup(msg);
-    it->state = RB_ERROR;
-    return;
-  }
-  if (is_depth_format(e->u.tex.fmt)) {
-    it->error = SDL_strdup("read_texture: depth textures are not supported");
-    it->state = RB_ERROR;
-    return;
-  }
-  if (!g_backend || !g_backend->request_readback_image) {
-    it->error = SDL_strdup("read_texture: backend does not support readback");
-    it->state = RB_ERROR;
-    return;
-  }
+LubStatus lub_gfx_request_read(LubContext *ctx, LubStr key,
+                               LubTextureRef texture, int32_t id) {
+  App *app = lub_api_app(ctx);
+  const char *fn = "request_read";
+  if (!require_backend(app, fn))
+    return LUB_ERROR;
+  if (pass_state_in_pass(&app->pass))
+    return lub_api_fail(app, "%s: not between BeginPass and EndPass", fn);
+  if (texture.id == LUB_MAIN_TEX || lub_xr_eye_of(texture.id) >= 0)
+    return lub_api_fail(app,
+                        "%s: only a texture declared with "
+                        "UseTexture or UseTextureEmpty can be read",
+                        fn);
+  RbQueue *q = rb_queue_get(app, fn, key);
+  if (!q)
+    return LUB_ERROR;
+  const ResEntry *e =
+      entry_from_handle(app, texture.id, RES_TEXTURE, fn, "texture");
+  if (!e)
+    return LUB_ERROR;
+  if (is_depth_format(e->u.tex.fmt))
+    return lub_api_fail(app, "%s: a depth texture cannot be read", fn);
+  if (!g_backend->request_readback_image || !g_backend->poll_readback ||
+      !g_backend->destroy_readback)
+    return lub_api_fail(app, "%s: the backend cannot read textures", fn);
+  if (q->count >= q->depth)
+    return LUB_OK;
   BackendReadback req = 0;
   if (!g_backend->request_readback_image(app->proc, e->u.tex.h, e->u.tex.w,
                                          e->u.tex.h_, e->u.tex.fmt, &req) ||
-      !req) {
-    it->error = SDL_strdup("read_texture: backend readback request failed");
-    it->state = RB_ERROR;
-    return;
-  }
+      !req)
+    return lub_api_fail(app, "%s: the backend refused to read '%s'", fn,
+                        e->key);
+  RbItem *it = &q->items[(q->head + q->count) % RB_MAX_DEPTH];
+  rb_item_clear(it);
   it->req = req;
   it->state = RB_PENDING;
+  it->id = id;
+  it->due_frame = app->proc->in_frame ? (int64_t)app->frame_index + 2 : 0;
+  q->count++;
+  return LUB_OK;
 }
 
-// Copy a completed item to out, hand the view's backing data over until the end
-// of the frame, and empty the item.
-typedef struct ReadbackTaken {
-  int32_t status;
-  LubView pixels;
-  int32_t w, h, format, stride;
-  int32_t token;
-  LubStr error;
-} ReadbackTaken;
-
-static void rb_take(App *app, RbItem *it, ReadbackTaken *out) {
-  memset(out, 0, sizeof(*out));
-  out->token = it->token;
-  if (it->state == RB_ERROR || it->error) {
-    out->status = LUB_GFX_READBACK_STATUS_ERROR;
-    char *err = it->error ? it->error : SDL_strdup("read_texture: error");
-    it->error = NULL;
-    app_frame_garbage_push(app, err);
-    out->error = lub_str_c(err);
-  } else {
-    out->status = LUB_GFX_READBACK_STATUS_READY;
-    uint8_t *data = it->rb.data;
-    it->rb.data = NULL;
-    app_frame_garbage_push(app, data);
-    out->pixels.ptr = data;
-    out->pixels.len = (int32_t)it->rb.data_bytes;
-    out->pixels.frame = (int32_t)app->frame_index;
-    out->w = it->rb.w;
-    out->h = it->rb.h;
-    out->format = (int32_t)it->rb.fmt;
-    out->stride = it->rb.stride;
-  }
-  rb_item_clear(it);
-}
-
-LubStatus lub_gfx_read_texture(LubContext *ctx, LubStr rb, LubHandle tex,
-                               const int32_t *id, int32_t *status,
-                               LubView *bytes, int32_t *width, int32_t *height,
-                               int32_t *format, int32_t *stride,
-                               int32_t *result_id, int32_t *dropped,
-                               LubStr *error) {
+LubStatus lub_gfx_take_read(LubContext *ctx, LubStr key, LubTextureRead *out) {
   App *app = lub_api_app(ctx);
-  if (pass_state_in_pass(&app->pass))
-    return lub_api_fail(app,
-                        "read_texture: cannot read while a pass is active");
-  RbQueue *q = rb_queue_get(app, rb);
+  if (!require_backend(app, "take_read"))
+    return LUB_ERROR;
+  RbQueue *q = rb_queue_get(app, "take_read", key);
   if (!q)
     return LUB_ERROR;
-  bool has_request = id != NULL;
-  int32_t token = id ? *id : 0;
-  *status = LUB_GFX_READBACK_STATUS_PROCESSING;
-  memset(bytes, 0, sizeof(*bytes));
-  *width = *height = *format = *stride = 0;
-  *result_id = *dropped = 0;
-  error->ptr = NULL;
-  error->len = 0;
-  if (q->count > 0 && rb_poll_head(app, &q->items[q->head])) {
-    int idx = q->head;
-    q->head = (q->head + 1) % RB_MAX_DEPTH;
-    q->count--;
-    if (has_request && q->count < q->depth)
-      rb_enqueue(app, q, tex, token);
-    ReadbackTaken r;
-    rb_take(app, &q->items[idx], &r);
-    *status = r.status;
-    *result_id = r.token;
-    if (r.status == LUB_GFX_READBACK_STATUS_READY) {
-      *bytes = r.pixels;
-      *width = r.w;
-      *height = r.h;
-      *format = r.format;
-      *stride = r.stride;
-    } else {
-      *error = r.error;
-    }
-    return LUB_OK;
+  if (q->count == 0 || !rb_poll_head(app, &q->items[q->head]))
+    return LUB_NONE;
+  RbItem *it = &q->items[q->head];
+  q->head = (q->head + 1) % RB_MAX_DEPTH;
+  q->count--;
+  if (it->state == RB_FAILED) {
+    rb_item_clear(it);
+    return lub_api_fail(app, "take_read: reading the texture failed");
   }
-  if (has_request) {
-    if (q->count >= q->depth) {
-      *status = LUB_GFX_READBACK_STATUS_DROPPED;
-      *dropped = token;
-      return LUB_OK;
-    }
-    rb_enqueue(app, q, tex, token);
-  }
+  *out = (LubTextureRead){
+      it->id,
+      it->rb.w,
+      it->rb.h,
+      (LubGfxPixelFormat)it->rb.fmt,
+      it->rb.stride,
+      lub_api_bytes(app, it->rb.data, (int32_t)it->rb.data_bytes)};
+  app_frame_garbage_push(app, it->rb.data);
+  it->rb.data = NULL;
+  rb_item_clear(it);
   return LUB_OK;
 }

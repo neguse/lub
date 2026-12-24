@@ -1,198 +1,209 @@
 // When typing changes only one line, the window's board redraws only the band of the changed line, and the pixels match a full redraw.
 // The same editor view is drawn on a board that redrew only the band and on a board drawn fully from scratch, and the textures of the 3 layers are read back and compared.
-// Even after waiting without typing for longer than the number of frames after which lub discards unused resources (default 120), the shaders and glyph atlas used for redrawing remain (the next keystroke does not compile or upload them again).
+// Even after waiting without typing for longer than the number of frames after which lub discards unused resources (default 120), a scroll still redraws only a part.
 // Scrolling shifts the texture and redraws only the lines that came into view, and the pixels match a board drawn fully from scratch.
+// A notice and an error are drawn as soon as they come and are gone as soon as they go, and the one does not hide the other.
+// The value of a line that they cover is not drawn, and pressing there does not find it.
 // The board of a closed window (drawn during the closing animation) keeps its texture even if only Declare is called without redrawing.
-using System;
-using System.Collections.Generic;
 using Lub;
 using LiderCore;
 using LiderEditor;
 
-public static class TestRedraw
+// What the test draws with, and the boards that all show the same file
+class Drawing
 {
-    static int frames;
-    static bool failed;
-    static MonoText? text;
-    static Document? doc;
-    static PanelView? partial;
-    static PanelView? warm;
-    static PanelView? closing;
-    static PanelView? full;
-    static readonly TraceLog log = new TraceLog();
-    static int stableAt;
-    static int lastVersion = -1;
-    static List<Readback> queues = new List<Readback>();
-    static List<TextureRef> targets = new List<TextureRef>();
-    static List<int> hashes = new List<int>();
-    static int pending;
-    static int comparedAt;
-    static int scrolledAt;
-    static PanelView? scrolled;
+    public required MonoText Text;
+    public required Document Doc;
+    // Draws until the glyph atlas has every character
+    public required PanelView Warm;
+    // Redraws only the lines that changed
+    public required PanelView Part;
+    // Is drawn once and then only declared, as the board of a window that closes
+    public required PanelView Closing;
+    // A texture that is dropped and declared again is another one
+    public TextureRef? ClosingFace = null;
+    // The board of this round that is drawn from scratch
+    public PanelView? Whole = null;
+}
 
-    public static void OnInit()
+class TestRedraw : IGame
+{
+    // More frames than lub keeps what is not declared
+    const int LongTime = 150;
+
+    LiderTest lider = new LiderTest { };
+    TextureReads reads = new TextureReads { Key = "test_redraw" };
+    TraceLog log = new TraceLog { };
+    Drawing? made = null;
+    int frames = 0;
+    int lastVersion = -1;
+    int typedAt = 0;
+    int comparedAt = 0;
+    int scrolledAt = 0;
+    // How often the notices or the errors of the board have changed, and the front layer when it had both
+    int told = 0;
+    Picture withBoth = new Picture(0, 0, 0, 0);
+
+    public void Init()
     {
-        TestInit();
-        Lider.OnInit();
+        lider.Init(320, 180);
     }
 
-    public static void OnEvent(EventData e)
+    public void Frame(float dt)
     {
-        Lider.OnEvent(e);
-    }
-
-    public static void OnQuit()
-    {
-        Lider.OnQuit();
-    }
-
-    public static void OnFrame(float dt)
-    {
+        Test.CheckError();
         TestFrame(dt);
-        Lider.OnFrame(dt);
+        lider.Frame(dt);
     }
 
-    static void TestInit()
-    {
-        App.Config(new ConfigOpts { Width = 320, Height = 180 });
-    }
-
-    static void TestFrame(float dt)
+    void TestFrame(float dt)
     {
         frames++;
-        if (failed || frames < 3)
+        if (Test.Failed || frames < 3)
             return;
-        Check(frames < 900, "the readback did not arrive");
-        if (frames == 3)
+        Test.Check(frames < 900, "the readback did not arrive");
+        if (made is not { } drawing)
         {
-            Lider.FocusGame();
-            text = new MonoText("test_redraw_mono", "data/UDEVGothic-Regular.ttf", 15);
-            Document.Boot(text.CellW, text.LineH);
-            doc = Document.Open(Options.TestFile)!;
-            doc.MoveTo(10, Utf8.Bytes(doc.Text(10)));
-            warm = new PanelView("test_redraw_warm", doc.Id);
+            made = Make();
             return;
         }
-        if (stableAt == 0)
+        var text = drawing.Text;
+        var doc = drawing.Doc;
+        var part = drawing.Part;
+        if (typedAt == 0)
         {
-            // Draw on another board until the glyph atlas is complete (no new glyphs appear)
-            EditorHost.Step();
-            warm!.Prepare(doc!, text!, log);
-            if (text!.Version == lastVersion)
+            Ed.Step();
+            Ed.Prepare(drawing.Warm, text, log);
+            // One more frame without a new glyph, and the atlas is complete
+            if (text.Version == lastVersion)
             {
-                stableAt = frames;
-                partial = new PanelView("test_redraw_partial", doc!.Id);
-                partial.Prepare(doc, text, log);
-                closing = new PanelView("test_redraw_closing", doc.Id);
-                closing.Prepare(doc, text, log);
+                Ed.Prepare(part, text, log);
+                Ed.Prepare(drawing.Closing, text, log);
+                drawing.ClosingFace = drawing.Closing.FaceTexture;
+                typedAt = frames + 1;
             }
             lastVersion = text.Version;
             return;
         }
-        if (frames == stableAt + 1)
+        if (frames == typedAt)
         {
-            doc!.Type("1");
-            EditorHost.Step();
-            partial!.Prepare(doc, text!, log);
-            Check(text!.Version == lastVersion, "typing drew a new glyph");
-            Check(partial.RedrawnLines == 1, "typing one character redrew " + partial.RedrawnLines + " lines (-1 is all)");
-            full = new PanelView("test_redraw_full", doc.Id);
-            full.Prepare(doc, text, log);
-            Check(full.RedrawnLines == -1, "a new panel did not draw everything");
-            Want(partial.FaceTexture!, full.FaceTexture!, partial.FrontTexture!, full.FrontTexture!, partial.BackTexture!, full.BackTexture!);
+            Ed.Put(doc, "1");
+            Ed.Step();
+            Ed.Prepare(part, text, log);
+            Test.Check(text.Version == lastVersion, "typing drew a new glyph");
+            Test.Check(part.RedrawnLines == 1, $"typing one character redrew {part.RedrawnLines} lines (-1 is all)");
+            CompareWithWhole(drawing, "test_redraw_full");
             return;
         }
-        if (frames <= stableAt + 1)
-            return;
-        partial!.Prepare(doc!, text!, log);
-        full!.Prepare(doc!, text!, log);
-        Poll();
-        if (pending > 0 || failed)
+        if (comparedAt > 0)
+            drawing.Closing.Declare(text);
+        Ed.Prepare(part, text, log);
+        if (drawing.Whole is { } whole)
+            Ed.Prepare(whole, text, log);
+        if (!reads.Done())
             return;
         if (comparedAt == 0)
         {
-            Check(hashes[0] == hashes[1], "the face layer differs after redrawing one line");
-            Check(hashes[2] == hashes[3], "the front layer differs after redrawing one line");
-            Check(hashes[4] == hashes[5], "the back layer differs after redrawing one line");
+            reads.CheckLayers("redrawing one line");
             comparedAt = frames;
-            return;
         }
-        closing!.Declare(text!);
-        if (frames < comparedAt + 150)
-            return;
-        if (scrolledAt == 0)
+        else if (scrolledAt == 0 && frames >= comparedAt + LongTime)
         {
-            Check(Gfx.LookupShader("lider_panel_clear") != null && Gfx.LookupShader("lubx/sprite/instanced") != null,
-                "the shaders for redrawing were dropped while nothing was typed");
-            Check(Gfx.LookupTexture("test_redraw_mono") != null, "the glyph atlas was dropped while nothing was typed");
-            Check(Gfx.LookupTexture("test_redraw_closing_face") != null, "the textures of a panel kept by Declare were dropped");
-            var top = EditorHost.FirstLine(doc!.Id);
-            EditorHost.Scroll(doc.Id, -1.3f);
-            EditorHost.Step();
-            partial!.Prepare(doc, text!, log);
-            Check(EditorHost.FirstLine(doc.Id) > top, "scrolling did not move the view");
-            Check(partial.RedrawnLines >= 0, "scrolling redrew everything");
-            var after = new PanelView("test_redraw_scrolled", doc.Id);
-            after.Prepare(doc, text!, log);
+            Test.Check(drawing.Closing.FaceTexture == drawing.ClosingFace, "the textures of a panel kept by Declare were dropped");
+            var top = Ed.FirstLine(doc.View);
+            Ed.Scroll(doc.View, -1.3f);
+            Ed.Step();
+            Ed.Prepare(part, text, log);
+            Test.Check(Ed.FirstLine(doc.View) > top, "scrolling did not move the view");
+            Test.Check(part.RedrawnLines >= 0, "scrolling redrew everything");
+            CompareWithWhole(drawing, "test_redraw_scrolled");
             scrolledAt = frames;
-            queues = new List<Readback>();
-            hashes = new List<int>();
-            Want(partial.FaceTexture!, after.FaceTexture!, partial.FrontTexture!, after.FrontTexture!, partial.BackTexture!, after.BackTexture!);
-            scrolled = after;
-            return;
         }
-        scrolled!.Prepare(doc!, text!, log);
-        Poll();
-        if (pending > 0 || failed)
-            return;
-        Check(hashes[0] == hashes[1], "the face layer differs after scrolling");
-        Check(hashes[2] == hashes[3], "the front layer differs after scrolling");
-        Check(hashes[4] == hashes[5], "the back layer differs after scrolling");
-        if (failed)
-            return;
-        Console.WriteLine("PASS");
-        App.Quit(0);
+        else if (scrolledAt > 0)
+            TellNext(drawing);
     }
 
-    static void Want(TextureRef a, TextureRef b, TextureRef c, TextureRef d, TextureRef e, TextureRef f)
+    void TellNext(Drawing drawing)
     {
-        targets = new List<TextureRef> { a, b, c, d, e, f };
-        for (var i = 0; i < targets.Count; i++)
+        var part = drawing.Part;
+        switch (told)
         {
-            queues.Add(Gfx.Readback("test_redraw_rb_" + (scrolledAt > 0 ? "s" : "") + i)!);
-            hashes.Add(0);
+            case 0:
+                reads.CheckLayers("scrolling");
+                part.Fields = [new FieldValue { Line = Ed.LastLine(drawing.Doc.View) - 1, Text = "7", Path = "Target.Low" }];
+                break;
+            case 1:
+                reads.CheckLayers("a value came");
+                CheckValue(drawing, true);
+                part.Notices = ["a notice"];
+                break;
+            case 2:
+                reads.CheckLayers("a notice came");
+                CheckValue(drawing, false);
+                part.Errors = [new BuildError("Target.cs", 3, 1, "an error")];
+                part.ErrorsVersion++;
+                break;
+            case 3:
+                reads.CheckLayers("an error came");
+                withBoth = reads.At(2);
+                part.Notices = [];
+                break;
+            case 4:
+                reads.CheckLayers("the notice went");
+                Test.Check(reads.At(2) != withBoth, "the error hides the notice");
+                part.Errors = [];
+                part.ErrorsVersion++;
+                break;
+            default:
+                reads.CheckLayers("the error went");
+                CheckValue(drawing, true);
+                Test.Pass();
+                return;
         }
-        pending = targets.Count;
-        for (var i = 0; i < targets.Count; i++)
-            Read(i, i + 1);
+        told++;
+        Ed.Prepare(part, drawing.Text, log);
+        CompareWithWhole(drawing, $"test_redraw_told{told}");
     }
 
-    static void Poll()
+    Drawing Make()
     {
-        for (var i = 0; i < targets.Count; i++)
-            if (hashes[i] == 0)
-                Read(i, null);
+        lider.FocusGame();
+        var text = MonoText.Make("test_redraw_mono", "data/UDEVGothic-Regular.ttf", 15);
+        var doc = Ed.OpenFile(Options.TestFile, text);
+        doc.MoveTo(10, doc.Text(10).ByteCount());
+        return new Drawing
+        {
+            Text = text,
+            Doc = doc,
+            Warm = PanelView.Make("test_redraw_warm", doc),
+            Part = PanelView.Make("test_redraw_partial", doc),
+            Closing = PanelView.Make("test_redraw_closing", doc),
+        };
     }
 
-    static void Read(int i, int? id)
+    // Whether the value beside its line is to be seen and to be pressed
+    void CheckValue(Drawing drawing, bool isThere)
     {
-        Gfx.ReadTexture(queues[i], targets[i], id, out var st, out var bytes, out var w, out var h, out _, out var stride, out _, out _, out var err);
-        Check(st != Gfx.ReadbackStatus.Error, "readback failed: " + err);
-        if (st != Gfx.ReadbackStatus.Ready || bytes == null)
-            return;
-        var hash = 17;
-        for (var k = 0; k < bytes.Length; k++)
-            hash = hash * 31 + bytes.Get(k);
-        hashes[i] = hash == 0 ? 1 : hash;
-        pending--;
+        var view = drawing.Doc.View;
+        var line = drawing.Part.Fields[0].Line;
+        var body = Ed.Line(view, line);
+        var x = Ed.TextX(view) + (Cells.Before(body, body.ByteCount()) + 3) * drawing.Text.CellW;
+        var y = Ed.LineY(view, line) + Ed.LineHeight(view) / 2;
+        Test.Check(reads.At(6).InkEnd > 0 == isThere, $"the value of line {line}, at {y} of {drawing.Part.PxH} px, is drawn up to column {reads.At(6).InkEnd}");
+        Test.Check(drawing.Part.ValueAt(x, y) != null == isThere, $"the value of line {line} is {(isThere ? "not " : "")}found at {x},{y}");
     }
 
-    static void Check(bool ok, string message)
+    // Draws another board from scratch and asks for the pixels of it and of the one that redraws a part
+    void CompareWithWhole(Drawing drawing, string key)
     {
-        if (ok || failed)
-            return;
-        failed = true;
-        Console.WriteLine("FAIL " + message);
-        App.Quit(1);
+        var whole = PanelView.Make(key, drawing.Doc);
+        whole.Notices = drawing.Part.Notices;
+        whole.Errors = drawing.Part.Errors;
+        whole.ErrorsVersion = drawing.Part.ErrorsVersion;
+        whole.Fields = drawing.Part.Fields;
+        Ed.Prepare(whole, drawing.Text, log);
+        Test.Check(whole.RedrawnLines == -1, "a new panel did not draw everything");
+        drawing.Whole = whole;
+        reads.AskLayers(drawing.Part, whole);
     }
 }

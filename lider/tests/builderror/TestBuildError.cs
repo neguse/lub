@@ -1,71 +1,53 @@
-// If the saved version has a compile error, the game build's diagnostics (Lider.GameBuildFailed) attach the error to the panel's file and line, and it disappears when the reload of the fixed version is applied.
+// If the saved version has a compile error, the game build's diagnostics attach the error to the panel's file and line, and it disappears when the reload of the fixed version is applied.
 // The panel rewrites and saves game/Target.cs (part of the build of the game lider opens), so it goes through lub's watch and tcs.
 // The rewrite happens after the game starts running.
-using System;
-using System.Collections.Generic;
 using Lub;
 using LiderCore;
 using LiderEditor;
 
-public static class TestBuildError
+class TestBuildError : IGame
 {
-    const int Delete = 76;
-    static int frames;
-    static int stage;
-    static float waited;
-    static bool failed;
-    static Document? doc;
-    static int line;
-    static int reloads;
+    LiderTest lider = new LiderTest { };
+    int frames = 0;
+    int stage = 0;
+    float waited = 0;
+    Document? doc = null;
+    int line = 0;
+    int reloads = 0;
 
-    public static void OnInit()
+    public void Init()
     {
-        TestInit();
-        Lider.OnInit();
+        lider.Init(320, 180);
     }
 
-    public static void OnEvent(EventData e)
+    public void Frame(float dt)
     {
-        Lider.OnEvent(e);
-    }
-
-    public static void OnQuit()
-    {
-        Lider.OnQuit();
-    }
-
-    public static void OnFrame(float dt)
-    {
+        Test.CheckError();
         TestFrame(dt);
-        Lider.OnFrame(dt);
+        lider.Frame(dt);
     }
 
-    static void TestInit()
-    {
-        App.Config(new ConfigOpts { Width = 320, Height = 180 });
-    }
-
-    static void TestFrame(float dt)
+    void TestFrame(float dt)
     {
         frames++;
-        if (failed || frames < 3)
+        if (Test.Failed || frames < 3)
             return;
-        var w = Lider.Work!;
+        var w = lider.Work();
         waited += dt;
         // Wait for the game build
-        if (GameApp.Frames == 0)
+        if (lider.GameFrames() == 0)
         {
-            Check(waited < 60, "the game did not start in 60 seconds");
+            Test.Check(waited < 60, "the game did not start in 60 seconds");
             return;
         }
-        Check(waited < 60, "stage " + stage + " did not finish in 60 seconds (" + w.Errors.Count + " errors, " + Lider.Reloads + " reloads)");
+        Test.Check(waited < 60, $"stage {stage} did not finish in 60 seconds ({w.Errors.Count} errors, {lider.Reloads()} reloads)");
         if (stage == 0)
         {
             w.FocusOn(Options.TestFile);
-            doc = w.Focus!;
-            line = IndexOf(doc.Lines(), "return 1;");
-            reloads = Lider.Reloads;
-            Replace(line, "1", "missing");
+            doc = lider.FocusFile();
+            line = Test.LineWith(lider.FocusFile().Lines(), "return 1;");
+            reloads = lider.Reloads();
+            Replace("1", "missing");
             stage = 1;
             waited = 0;
             return;
@@ -74,65 +56,30 @@ public static class TestBuildError
         {
             if (w.Errors.Count == 0)
                 return;
-            var mine = w.ErrorsIn(doc!.Path);
-            Check(w.Failures == 1 && mine.Count == 1, "got " + w.Errors.Count + " errors, " + mine.Count + " in " + doc.Path + " (" + (w.Errors.Count > 0 ? w.Errors[0].Path : "") + ")");
-            if (failed)
+            var mine = w.ErrorsIn(lider.FocusFile().Path());
+            Test.Check(w.Failures == 1 && mine.Count == 1, $"got {w.Errors.Count} errors, {mine.Count} in {lider.FocusFile().Path()} ({(w.Errors.Count > 0 ? w.Errors[0].Path : "")})");
+            if (Test.Failed)
                 return;
-            Check(Lider.Reloads == reloads, "the version with the error was reloaded");
-            Check(mine[0].Line == line && mine[0].Message.Contains("'missing'"), "the error is on line " + mine[0].Line + ": " + mine[0].Message);
-            Replace(line, "missing", "2");
+            Test.Check(lider.Reloads() == reloads, "the version with the error was reloaded");
+            Test.Check(mine[0].Line == line + 1 && mine[0].Text.Contains("missing"), $"the error is on line {mine[0].Line}: {mine[0].Text}");
+            Replace("missing", "2");
             stage = 2;
             waited = 0;
             return;
         }
-        if (w.Errors.Count > 0 || Lider.Reloads == reloads)
+        if (w.Errors.Count > 0 || lider.Reloads() == reloads)
             return;
-        Check(w.Failures == 1, "the fixed save failed again");
-        Check(Value() == 2, "the game reads " + Value() + " from the fixed version, want 2");
-        if (failed)
-            return;
-        Console.WriteLine("PASS");
-        App.Quit(0);
+        Test.Check(w.Failures == 1, "the fixed save failed again");
+        var value = lider.NumberOf(LiderTest.Game, "Value");
+        Test.Check(value == 2, $"the game reads {value} from the fixed version, want 2");
+        Test.Pass();
     }
 
-    // Current value of the game's Value (-1 if it cannot be read)
-    static int Value()
+    // Types to in the place of from in Value and saves
+    void Replace(string from, string to)
     {
-        foreach (var n in GameApp.Inspect("Game", 0, 100))
-            if (n.Name == "Value" && int.TryParse(n.Text, out var value))
-                return value;
-        return -1;
-    }
-
-    // Retypes from as to on line line and saves
-    static void Replace(int line, string from, string to)
-    {
-        var col = Utf8.IndexOf(doc!.Text(line), from);
-        EditorHost.Focus(doc.Id);
-        doc.MoveTo(line, col);
-        for (var i = 0; i < Utf8.Bytes(from); i++)
-        {
-            EditorHost.Key(Delete, true);
-            EditorHost.Key(Delete, false);
-        }
-        doc.Type(to);
-        doc.Save();
-    }
-
-    static int IndexOf(List<string> lines, string part)
-    {
-        for (var i = 0; i < lines.Count; i++)
-            if (lines[i].Contains(part))
-                return i;
-        return -1;
-    }
-
-    static void Check(bool ok, string message)
-    {
-        if (ok || failed)
-            return;
-        failed = true;
-        Console.WriteLine("FAIL " + message);
-        App.Quit(1);
+        var d = doc ?? throw new Exception("no doc");
+        Ed.Retype(d, "return", from, to);
+        Ed.SaveFile(d);
     }
 }

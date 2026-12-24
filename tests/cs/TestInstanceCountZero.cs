@@ -2,78 +2,67 @@
 // With 1 it draws.
 // Draws into a render target and reads it back to check.
 // Draws one case per frame, queues a readback, and polls until the result arrives.
-using System;
-using System.Collections.Generic;
 using Lub;
 
-public static class TestInstanceCountZero
+class TestInstanceCountZero : IGame
 {
-    static readonly int[] counts = new int[] { 0, -3, 1 };
-    static readonly int[] wantR = new int[] { 255, 255, 0 };
-    static readonly int[] wantG = new int[] { 0, 0, 255 };
-    static readonly string[] whats = new string[]
-    {
+    static readonly List<int> counts = [0, -3, 1];
+    static readonly List<int> wantR = [255, 255, 0];
+    static readonly List<int> wantG = [0, 0, 255];
+    static readonly List<string> whats = [
         "instance_count = 0 must not draw",
         "instance_count < 0 must not draw",
         "instance_count = 1 must draw",
-    };
+    ];
 
-    static Readback? rb;
-    static int stage = 1;
-    static bool requested;
-    static int frames;
+    int stage = 1;
+    bool requested = false;
+    int frames = 0;
 
-    public static void OnInit()
+    public void Init()
     {
-        rb = Gfx.Readback("test");
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
-        if (stage > counts.Length)
+        if (Check.Over()) return;
+        if (stage > counts.Count)
         {
             Check.Pass();
             return;
         }
         frames++;
-        Check.That(frames < 300, "readback " + stage + " never became ready");
-        Io.LoadText("data/test_instance_count_zero.vs.slang", out var vs, out var verVs, out _, out _);
-        Io.LoadText("data/test_instance_count_zero.fs.slang", out var fs, out var verFs, out _, out _);
+        Check.That(frames < 300, $"readback {stage} never became ready");
+        var vs = Io.LoadText("data/test_instance_count_zero.vs.slang").Text;
+        var fs = Io.LoadText("data/test_instance_count_zero.fs.slang").Text;
         Check.That(vs != null && fs != null, "shader source missing");
-        var s = Gfx.UseShader("ic_sh", vs!, fs!, verVs ^ verFs);
+        var s = Gfx.UseShader("ic_sh", vs ?? throw new Exception("no vs"), fs ?? throw new Exception("no fs"));
         // A triangle that covers the whole screen
-        var verts = Gfx.UseBuffer("ic_vb", Gfx.BufferType.Storage, new List<float> { -1, -1, 3, -1, -1, 3 }, 1);
+        var verts = Gfx.UseBuffer("ic_vb", [-1f, -1, 3, -1, -1, 3], 1);
 
         int ci = stage - 1;
-        var tex = Gfx.UseTexture("ic_rt", 4, 4, Gfx.PixelFormat.Rgba8, null, 1, new TextureOpts { Target = true });
-        Gfx.BeginPass(new PassOpts { Target = tex, ClearColor = new float[] { 1.0f, 0.0f, 0.0f, 1.0f } });
-        var bindings = new Bindings();
-        bindings.Set("verts", verts!);
-        Gfx.Draw(3, bindings, new DrawOpts { Shader = s!, Cull = Gfx.Cull.None }, counts[ci]);
+        var tex = Gfx.UseTextureEmpty("ic_rt", 4, 4, GfxPixelFormat.Rgba8, new TextureOptions { Target = true });
+        Gfx.BeginPass(new PassOptions { Target = tex, ClearColor = new Color(1.0f, 0.0f, 0.0f) });
+        Gfx.Draw(s, 3, [new Binding("verts", verts)], new DrawOptions { Cull = GfxCull.None }, counts[ci]);
         Gfx.EndPass();
 
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { 0, 0, 0, 1 } });
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();
 
-        int? req = null;
-        if (!requested)
-            req = stage;
-        Gfx.ReadTexture(rb!, tex!, req, out var st, out var bytes, out var w, out var h, out var fmt, out var stride, out var rid, out _, out var err);
+        if (!requested) Gfx.RequestRead("test", tex, stage);
+        var readOrNull = Gfx.TakeRead("test");
         requested = true;
-        Check.That(st != Gfx.ReadbackStatus.Error, "read_texture failed: " + err);
-        if (st != Gfx.ReadbackStatus.Ready)
+        if (readOrNull is not { } read)
             return;
-        Check.That(rid == stage, "readback id " + rid + ", want " + stage);
-        Check.That(w == 4 && h == 4 && fmt == Gfx.PixelFormat.Rgba8, "unexpected readback shape");
-        int o = 1 * stride + 1 * 4;
-        int r = bytes!.Get(o);
-        int g = bytes.Get(o + 1);
-        int b = bytes.Get(o + 2);
-        int a = bytes.Get(o + 3);
-        Check.That(r == wantR[ci] && g == wantG[ci] && b == 0 && a == 255, whats[ci] + " (got " + r + "," + g + "," + b + "," + a + ")");
+        Check.That(read.Id == stage, $"readback id {read.Id}, want {stage}");
+        Check.That(read.Width == 4 && read.Height == 4 && read.Format == GfxPixelFormat.Rgba8, "unexpected readback shape");
+        int o = 1 * read.Stride + 1 * 4;
+        int r = read.Pixels.At(o);
+        int g = read.Pixels.At(o + 1);
+        int b = read.Pixels.At(o + 2);
+        int a = read.Pixels.At(o + 3);
+        Check.That(r == wantR[ci] && g == wantG[ci] && b == 0 && a == 255, $"{whats[ci]} (got {r},{g},{b},{a})");
         stage++;
         requested = false;
     }
-
-    public static ErrorAction OnError(string message) { return Check.OnError(message); }
 }

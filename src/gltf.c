@@ -50,13 +50,118 @@ static char *joined_uri(const char *base_dir, const char *uri) {
   return s;
 }
 
-static float *unpack_floats(cgltf_accessor *acc, size_t components) {
+// An accessor is so many elements of one type at one place in a buffer, or as
+// many zeros without a view. A sparse one then has other values at some places:
+// this is where they are.
+static cgltf_accessor sparse_places(const cgltf_accessor *acc) {
+  cgltf_component_type type = acc->sparse.indices_component_type;
+  return (cgltf_accessor){.type = cgltf_type_scalar,
+                          .component_type = type,
+                          .count = acc->sparse.count,
+                          .buffer_view = acc->sparse.indices_buffer_view,
+                          .offset = acc->sparse.indices_byte_offset,
+                          .stride = cgltf_component_size(type)};
+}
+
+static cgltf_accessor sparse_values(const cgltf_accessor *acc) {
+  return (cgltf_accessor){.type = acc->type,
+                          .component_type = acc->component_type,
+                          .normalized = acc->normalized,
+                          .count = acc->sparse.count,
+                          .buffer_view = acc->sparse.values_buffer_view,
+                          .offset = acc->sparse.values_byte_offset,
+                          .stride =
+                              cgltf_calc_size(acc->type, acc->component_type)};
+}
+
+static cgltf_accessor without_sparse(const cgltf_accessor *acc) {
+  cgltf_accessor plain = *acc;
+  plain.is_sparse = false;
+  return plain;
+}
+
+static bool is_index(cgltf_component_type type) {
+  return type == cgltf_component_type_r_8u ||
+         type == cgltf_component_type_r_16u ||
+         type == cgltf_component_type_r_32u;
+}
+
+// Whether all elements stand in bytes that have been read. The numbers are the
+// ones of the file, so nothing here may add them up.
+static bool stands_in_buffer(const cgltf_accessor *acc) {
+  const cgltf_buffer_view *view = acc->buffer_view;
+  const cgltf_buffer *buffer = view->buffer;
+  cgltf_size size = cgltf_calc_size(acc->type, acc->component_type);
+  if (!buffer->data || view->offset > buffer->size ||
+      view->size > buffer->size - view->offset)
+    return false;
+  if (acc->count == 0)
+    return true;
+  return acc->offset <= view->size && size <= view->size - acc->offset &&
+         acc->count - 1 <= (view->size - acc->offset - size) / acc->stride;
+}
+
+// Whether an accessor holds that many elements of that type. cgltf reads
+// wherever the numbers of the file lead, so nothing else is read.
+static bool holds(const cgltf_accessor *acc, cgltf_type type,
+                  cgltf_size count) {
+  if (acc->type != type || acc->count != count ||
+      cgltf_component_size(acc->component_type) == 0)
+    return false;
+  if (acc->buffer_view && !stands_in_buffer(acc))
+    return false;
+  if (!acc->is_sparse)
+    return true;
+  cgltf_accessor places = sparse_places(acc), values = sparse_values(acc);
+  if (!is_index(places.component_type) || !stands_in_buffer(&places) ||
+      !stands_in_buffer(&values))
+    return false;
+  for (cgltf_size i = 0; i < places.count; ++i)
+    if (cgltf_accessor_read_index(&places, i) >= count)
+      return false;
+  return true;
+}
+
+// The two below take what `holds`, and are false when there is no memory for
+// it.
+static bool unpack_floats(const cgltf_accessor *acc, float **out) {
+  size_t components = cgltf_num_components(acc->type);
   size_t n = acc->count * components;
-  float *buf = (float *)malloc((n ? n : 1) * sizeof(float));
-  if (!buf)
-    return NULL;
-  cgltf_accessor_unpack_floats(acc, buf, n);
-  return buf;
+  *out = acc->count <= INT32_MAX / (components * sizeof(float))
+             ? (float *)malloc((n ? n : 1) * sizeof(float))
+             : NULL;
+  if (!*out)
+    return false;
+  // cgltf would look for the sparse values as far apart as the others are
+  cgltf_accessor plain = without_sparse(acc);
+  cgltf_accessor_unpack_floats(&plain, *out, n);
+  if (!acc->is_sparse)
+    return true;
+  cgltf_accessor places = sparse_places(acc), values = sparse_values(acc);
+  for (cgltf_size i = 0; i < places.count; ++i)
+    cgltf_accessor_read_float(
+        &values, i, *out + cgltf_accessor_read_index(&places, i) * components,
+        components);
+  return true;
+}
+
+static bool unpack_indices(const cgltf_accessor *acc, uint32_t **out) {
+  cgltf_size n = acc->count;
+  *out = n <= INT32_MAX / sizeof(uint32_t)
+             ? (uint32_t *)malloc((n ? n : 1) * sizeof(uint32_t))
+             : NULL;
+  if (!*out)
+    return false;
+  cgltf_accessor plain = without_sparse(acc);
+  for (cgltf_size i = 0; i < n; ++i)
+    (*out)[i] = (uint32_t)cgltf_accessor_read_index(&plain, i);
+  if (!acc->is_sparse)
+    return true;
+  cgltf_accessor places = sparse_places(acc), values = sparse_values(acc);
+  for (cgltf_size i = 0; i < places.count; ++i)
+    (*out)[cgltf_accessor_read_index(&places, i)] =
+        (uint32_t)cgltf_accessor_read_index(&values, i);
+  return true;
 }
 
 static const char *texture_uri(const cgltf_texture_view *view) {
@@ -91,7 +196,21 @@ static void load_material(GltfMaterial *out, const cgltf_material *mat,
   out->name = (mat && mat->name) ? strdup(mat->name) : NULL;
 }
 
-static bool load_primitive(GltfPrimitive *out, cgltf_primitive *prim,
+static bool is_damaged(const char *what, const char *path, char *err,
+                       size_t err_size) {
+  snprintf(err, err_size, "load_gltf: damaged (%s): %s", what, path);
+  return false;
+}
+
+// Whether the values are not in the file as they are.
+static bool is_compressed(const cgltf_primitive *prim,
+                          const cgltf_accessor *acc) {
+  const cgltf_buffer_view *view = acc->buffer_view;
+  return view ? view->has_meshopt_compression && !view->buffer->data
+              : prim->has_draco_mesh_compression;
+}
+
+static bool load_primitive(GltfPrimitive *out, const cgltf_primitive *prim,
                            cgltf_material *materials,
                            cgltf_size materials_count, const char *path,
                            bool *warned_unknown, char *err, size_t err_size) {
@@ -100,62 +219,70 @@ static bool load_primitive(GltfPrimitive *out, cgltf_primitive *prim,
              (int)prim->type, path);
     return false;
   }
-  cgltf_accessor *acc_pos = NULL, *acc_nrm = NULL, *acc_uv = NULL,
-                 *acc_tan = NULL;
+  struct {
+    const char *name;
+    cgltf_attribute_type kind;
+    cgltf_type type;
+    float **out;
+    const cgltf_accessor *acc; // NULL when the primitive has none
+  } reads[] = {
+      {"POSITION", cgltf_attribute_type_position, cgltf_type_vec3,
+       &out->positions, NULL},
+      {"NORMAL", cgltf_attribute_type_normal, cgltf_type_vec3, &out->normals,
+       NULL},
+      {"TEXCOORD_0", cgltf_attribute_type_texcoord, cgltf_type_vec2, &out->uvs,
+       NULL},
+      {"TANGENT", cgltf_attribute_type_tangent, cgltf_type_vec4, &out->tangents,
+       NULL},
+  };
+  enum { READS = sizeof(reads) / sizeof(reads[0]) };
   for (cgltf_size i = 0; i < prim->attributes_count; ++i) {
-    cgltf_attribute *a = &prim->attributes[i];
-    switch (a->type) {
-    case cgltf_attribute_type_position:
-      acc_pos = a->data;
-      break;
-    case cgltf_attribute_type_normal:
-      acc_nrm = a->data;
-      break;
-    case cgltf_attribute_type_texcoord:
-      if (a->index == 0)
-        acc_uv = a->data;
-      break;
-    case cgltf_attribute_type_tangent:
-      acc_tan = a->data;
-      break;
-    default:
-      if (!*warned_unknown) {
-        fprintf(stderr, "load_gltf: ignoring unsupported attribute(s) in %s\n",
-                path);
-        *warned_unknown = true;
+    const cgltf_attribute *a = &prim->attributes[i];
+    bool is_read = false;
+    for (int k = 0; k < READS; ++k)
+      if (reads[k].kind == a->type && a->index == 0) {
+        reads[k].acc = a->data;
+        is_read = true;
       }
-      break;
+    if (!is_read && !*warned_unknown) {
+      fprintf(stderr, "load_gltf: ignoring unsupported attribute(s) in %s\n",
+              path);
+      *warned_unknown = true;
     }
   }
-  if (!acc_pos) {
+  const cgltf_accessor *positions = reads[0].acc, *indices = prim->indices;
+  if (!positions) {
     snprintf(err, err_size, "load_gltf: POSITION attribute missing in %s",
              path);
     return false;
   }
-  memset(out, 0, sizeof(*out));
-  out->positions = unpack_floats(acc_pos, 3);
-  if (!out->positions) {
+  bool has_packed = indices && is_compressed(prim, indices);
+  for (int k = 0; k < READS; ++k)
+    has_packed =
+        has_packed || (reads[k].acc && is_compressed(prim, reads[k].acc));
+  if (has_packed) {
+    snprintf(err, err_size, "load_gltf: compressed vertices in %s", path);
+    return false;
+  }
+  for (int k = 0; k < READS; ++k)
+    if (reads[k].acc && !holds(reads[k].acc, reads[k].type, positions->count))
+      return is_damaged(reads[k].name, path, err, err_size);
+  if (indices && !(is_index(indices->component_type) &&
+                   holds(indices, cgltf_type_scalar, indices->count)))
+    return is_damaged("indices", path, err, err_size);
+  bool has_room = !indices || unpack_indices(indices, &out->indices);
+  for (int k = 0; k < READS; ++k)
+    has_room = has_room &&
+               (!reads[k].acc || unpack_floats(reads[k].acc, reads[k].out));
+  if (!has_room) {
     snprintf(err, err_size, "load_gltf: out of memory");
     return false;
   }
-  out->vert_count = (int)acc_pos->count;
-  if (acc_nrm)
-    out->normals = unpack_floats(acc_nrm, 3);
-  if (acc_uv)
-    out->uvs = unpack_floats(acc_uv, 2);
-  if (acc_tan)
-    out->tangents = unpack_floats(acc_tan, 4);
-  if (prim->indices) {
-    cgltf_size n = prim->indices->count;
-    out->indices = (uint32_t *)malloc((n ? n : 1) * sizeof(uint32_t));
-    if (!out->indices) {
-      snprintf(err, err_size, "load_gltf: out of memory");
-      return false;
-    }
-    for (cgltf_size i = 0; i < n; ++i)
-      out->indices[i] = (uint32_t)cgltf_accessor_read_index(prim->indices, i);
-    out->index_count = (int)n;
-  }
+  out->vert_count = (int)positions->count;
+  out->index_count = indices ? (int)indices->count : 0;
+  for (int i = 0; i < out->index_count; ++i)
+    if (out->indices[i] >= positions->count)
+      return is_damaged("indices", path, err, err_size);
   out->material_index = -1;
   if (prim->material && materials && prim->material >= materials &&
       prim->material < materials + materials_count)

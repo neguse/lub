@@ -2,146 +2,102 @@
 //   - Alt+Shift+PageUp and dragging the right edge of a window change the width of only that window. The text density does not change, so more of long lines is visible
 //   - Width and height have lower limits
 //   - F11 makes the focused window fill the display, and pressing it again returns it to the user's size. Neighboring windows do not change
-using System;
 using Lub;
 using LiderCore;
 using LiderEditor;
 
-public static class TestZen
+class TestZen : IGame
 {
-    static int frames;
-    static bool failed;
+    LiderTest lider = new LiderTest { };
+    int frames = 0;
 
-    public static void OnInit()
+    public void Init()
     {
-        TestInit();
-        Lider.OnInit();
-        // Check in the overlay layout (code windows lined up in a horizontal row on the cylindrical screen in space)
-        Lider.Arrange(Lider.Overlay);
+        lider.Init(1280, 720, overlay: true);
     }
 
-    public static void OnEvent(EventData e)
+    public void Frame(float dt)
     {
-        Lider.OnEvent(e);
-    }
-
-    public static void OnQuit()
-    {
-        Lider.OnQuit();
-    }
-
-    public static void OnFrame(float dt)
-    {
+        Test.CheckError();
         TestFrame(dt);
-        Lider.OnFrame(dt);
+        lider.Frame(dt);
     }
 
-    static void TestInit()
+    void TestFrame(float dt)
     {
-        App.Config(new ConfigOpts { Width = 1280, Height = 720 });
-    }
-
-    static void TestFrame(float dt)
-    {
-        if (failed)
+        if (Test.Failed)
             return;
         frames++;
-        var w = Lider.Work!;
+        var w = lider.Work();
         var path = Options.TestFile;
         if (frames == 2)
             w.FocusOn(path);
         if (frames == 4)
         {
             // Create the neighboring window (opening puts it in the current window's tabs, so move it to the window on the right)
-            w.FocusOn(Options.Root + "/TestZen.cs");
+            w.FocusOn($"{Options.Root}/TestZen.cs");
             w.MoveTab(1);
         }
         // After lider places the 2 windows, advance 1 second until the windows finish expanding (do not rely on the progress made by the heavy frame that opened them)
         if (frames == 6)
-            for (var i = 0; i < 60; i++)
-                Lider.Animate(w, 1.0f / 60);
+            lider.Animate(60);
         if (frames < 8)
             return;
-        var other = w.Windows[1];
-        var window = w.Windows[0];
+        var other = w.Windows()[1];
+        var window = w.Windows()[0];
         if (frames == 8)
         {
             w.FocusWindow = window;
-            Check(window.PxW == PanelView.BasePxW, "the width at first: " + window.PxW);
-            Alt(Keys.PageUp);
-            Check(window.WidthPx == PanelView.BasePxW + 64, "Alt+Shift+PageUp: " + window.WidthPx);
-            Check(other.WidthPx == PanelView.BasePxW, "the neighbor changed: " + other.WidthPx);
+            Test.Check(window.PxW == PanelView.BasePxW, $"the width at first: {window.PxW}");
+            lider.Press(Key.PageUp, KeyMods.Alt | KeyMods.Shift);
+            Test.Check(window.WidthPx == PanelView.BasePxW + 64, $"Alt+Shift+PageUp: {window.WidthPx}");
+            Test.Check(other.WidthPx == PanelView.BasePxW, $"the neighbor changed: {other.WidthPx}");
         }
         if (frames == 10)
         {
-            Check(window.PxW == PanelView.BasePxW + 64 && Lider.Panel(window).PxW == window.PxW, "the panel width: " + Lider.Panel(window).PxW);
-            Check(Longest(window.Code.ViewId, window.PxW) > PanelView.BasePxW, "the long line is cut at the old width");
+            Test.Check(window.PxW == PanelView.BasePxW + 64 && lider.Panel(window).PxW == window.PxW, $"the panel width: {lider.Panel(window).PxW}");
+            Test.Check(Longest(window.Code().View(), window.PxW) > PanelView.BasePxW, "the long line is cut at the old width");
             // Drag the right edge
             var scale = window.Scale;
-            var angle = Lider.WindowAngle(w, window);
-            var right = angle + (window.UnscaledSize.X * scale * 0.5f + 0.005f) / Space.R;
-            var ray = new Ray(new Vec3(0, 0, 0), Space.At(right, Lider.WindowY(w, window), Space.R));
-            var edge = Lider.EdgeAt(w, window, ray);
-            Check((edge & 1) != 0, "the right edge is not found: " + edge);
+            var angle = lider.WindowAngle(window);
+            var right = angle + (window.UnscaledSize().X * scale * 0.5f + 0.005f) / Space.R;
+            var ray = lider.PointAt(right, lider.WindowY(window));
+            var edge = lider.EdgeAt(window, ray);
+            Test.Check((edge & 1) != 0, $"the right edge is not found: {edge}");
             var before = window.WidthPx;
-            Lider.StartEdge(window, 1);
-            Lider.DragEdge(w, new Ray(new Vec3(0, 0, 0), Space.At(right + 0.1f / Space.R, Lider.WindowY(w, window), Space.R)));
-            Lider.EndEdge();
-            Check(window.WidthPx > before, "dragging did not widen: " + before + " -> " + window.WidthPx);
+            lider.StartEdge(window, 1);
+            lider.DragEdge(lider.PointAt(right + 0.1f / Space.R, lider.WindowY(window)));
+            lider.EndEdge();
+            Test.Check(window.WidthPx > before, $"dragging did not widen: {before} -> {window.WidthPx}");
             window.Resize(1, 1);
-            Check(window.WidthPx == Window.MinPxW && window.HeightPx == Window.MinPxH, "no lower limit: " + window.WidthPx);
+            Test.Check(window.WidthPx == Window.MinPxW && window.HeightPx == Window.MinPxH, $"no lower limit: {window.WidthPx}");
             window.Resize(900, PanelView.BasePxH);
         }
         if (frames == 12)
-            Press();
+            lider.Press(Key.Enter, KeyMods.Alt);
         if (frames == 16)
         {
-            Check(window.PxW > 900, "F11 did not widen the window: " + window.PxW);
-            Check(window.WidthPx == 900, "F11 changed the chosen width: " + window.WidthPx);
-            Check(other.PxW == PanelView.BasePxW, "F11 widened the neighbor: " + other.PxW);
-            Press();
+            Test.Check(window.PxW > 900, $"F11 did not widen the window: {window.PxW}");
+            Test.Check(window.WidthPx == 900, $"F11 changed the chosen width: {window.WidthPx}");
+            Test.Check(other.PxW == PanelView.BasePxW, $"F11 widened the neighbor: {other.PxW}");
+            lider.Press(Key.Enter, KeyMods.Alt);
         }
         if (frames == 20)
         {
-            Check(window.PxW == 900, "F11 did not restore: " + window.PxW);
-            if (!failed)
-            {
-                Console.WriteLine("PASS");
-                App.Quit(0);
-            }
+            Test.Check(window.PxW == 900, $"F11 did not restore: {window.PxW}");
+            Test.Pass();
         }
     }
 
-    static void Alt(int key)
-    {
-        Lider.OnEvent(new EventData { Kind = EventKind.KeyDown, Key = key, Mods = Keys.ModAlt | Keys.ModShift, Typed = 0, Plain = 0 });
-        Lider.OnEvent(new EventData { Kind = EventKind.KeyUp, Key = key, Mods = 0, Typed = 0, Plain = 0 });
-    }
-
     // Make it visible down to the last line, and measure the right edge of the draw commands
-    static float Longest(int id, int pxW)
+    static float Longest(DocView view, int pxW)
     {
-        EditorHost.ScrollToLine(id, 90);
-        var n = EditorHost.Draw(id, pxW, PanelView.BasePxH);
+        Ed.ScrollToTop(view, 90);
+        var n = Ed.Draw(view, pxW, PanelView.BasePxH);
         var right = 0f;
         for (var i = 0; i < n; i++)
-            if (EditorHost.CmdKind(i) == 2)
-                right = Math.Max(right, EditorHost.CmdX(i) + EditorHost.CmdW(i));
+            if (Ed.CmdKind(i) == DrawKind.Text)
+                right = Math.Max(right, Ed.CmdX(i) + Ed.CmdW(i));
         return right;
-    }
-
-    static void Press()
-    {
-        Lider.OnEvent(new EventData { Kind = EventKind.KeyDown, Key = Keys.Return, Mods = Keys.ModAlt, Typed = 0, Plain = 0 });
-        Lider.OnEvent(new EventData { Kind = EventKind.KeyUp, Key = Keys.Return, Mods = 0, Typed = 0, Plain = 0 });
-    }
-
-    static void Check(bool ok, string message)
-    {
-        if (ok || failed)
-            return;
-        failed = true;
-        Console.WriteLine("FAIL " + message);
-        App.Quit(1);
     }
 }

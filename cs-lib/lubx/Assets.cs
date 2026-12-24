@@ -1,92 +1,88 @@
-// Assets of the implementation library lubx.
-// Return values are stub handle types (ShaderRef / TextureRef).
-// The multi-return of Io.load_* is received through out arguments.
-
-using Lub;
-
 namespace Lubx;
 
-/// <summary>Turns the asset loading boilerplate into one line.
-/// Declarative style that returns null until ready (call every frame and skip drawing while it is null).
-/// </summary>
-public static class Assets
+using Lub;
+using TinySystem;
+
+/// file を読んで、GPU や音の資源として宣言する。
+/// 毎 frame 呼び、null の間 (まだ読めていない) は使うのを飛ばす。
+/// file を書き換えると、次の frame から新しい中身になる。
+/// 読めない file は、path と理由をログに 1 度だけ出す。
+static class Assets
 {
-    /// <summary>Reads the vs/fs Slang and calls Gfx.UseShader.
-    /// null if either is not ready.
-    /// </summary>
+    // The complaint of each file that can not be used now
+    static Dictionary<string, string> told = [];
+
+    /// vertex と fragment の Slang の file から、shader を宣言する。
     public static ShaderRef? Shader(string key, string vsPath, string fsPath)
     {
-        Io.LoadText(vsPath, out var vs, out var vsVersion, out _, out _);
-        Io.LoadText(fsPath, out var fs, out var fsVersion, out _, out _);
-        if (vs == null || fs == null)
-        {
-            return null;
-        }
-        return Gfx.UseShader(key, vs, fs, vsVersion * 31 + fsVersion);
+        var vs = Io.LoadText(vsPath);
+        var fs = Io.LoadText(fsPath);
+        Tell(vsPath, vs.Error);
+        Tell(fsPath, fs.Error);
+        if (vs.Text is not { } vsText || fs.Text is not { } fsText) return null;
+        return Gfx.UseShader(key, vsText, fsText);
     }
 
-    /// <summary>Reads an audio file such as wav and declares a snd.
-    /// null if bytes or decode is not ready.
-    /// If there is a snd for the file's version, returns it without decoding; otherwise (first time, file updated, swept) decodes and declares it.
-    /// Call it every frame to keep declaring it.
-    /// </summary>
-    public static int? Wav(string key, string path)
+    /// compute の Slang の file から、shader を宣言する。
+    public static ShaderRef? ComputeShader(string key, string path)
     {
-        Io.LoadBytes(path, out var bytes, out var version, out _, out _);
-        if (bytes == null)
-        {
-            return null;
-        }
-        // A declaration without data does not look at channels / rate
-        var snd = Audio.SndBytes(key, null, 0, 0, version);
-        if (snd != null)
-        {
-            return snd;
-        }
-        Audio.Decode(bytes, out var pcm, out var channels, out var rate);
-        if (pcm == null)
-        {
-            return null;
-        }
-        return Audio.SndBytes(key, pcm, channels, rate, version);
+        var file = Io.LoadText(path);
+        Tell(path, file.Error);
+        return file.Text is { } text ? Gfx.UseComputeShader(key, text) : null;
     }
 
-    /// <summary>Reads an Ogg Vorbis file and declares a snd (same shape as Wav, decoding with Lubx.Vorbis).
-    /// null if bytes or decode is not ready.
-    /// Call it every frame to keep declaring it.
-    /// </summary>
-    public static int? Ogg(string key, string path)
+    /// 音の file (wav など) を宣言する。
+    /// file が変わるまで、戻した sample を使い続ける。
+    public static SoundRef? Wav(string key, string path)
     {
-        Io.LoadBytes(path, out var bytes, out var version, out _, out _);
-        if (bytes == null)
-        {
-            return null;
-        }
-        // A declaration without data does not look at channels / rate
-        var snd = Audio.SndBytes(key, null, 0, 0, version);
-        if (snd != null)
-        {
-            return snd;
-        }
-        Vorbis.Decode(bytes, out var pcm, out var channels, out var rate);
-        if (pcm == null)
-        {
-            return null;
-        }
-        return Audio.SndBytes(key, pcm, channels, rate, version);
+        var file = Io.LoadBytes(path);
+        var sound = file.Data is { } bytes
+            ? Audio.KeepSound(key, file.Version) ?? Declare(key, Audio.Decode(bytes), file.Version)
+            : null;
+        return Checked(path, file, sound);
     }
 
-    /// <summary>Declares a render target with Gfx.UseTexture.
-    /// filter defaults to Linear, wrap defaults to Clamp.
-    /// version is derived from w, h, so the target is recreated when the size changes.
-    /// </summary>
-    public static TextureRef? RenderTarget(string key, int w, int h,
-        Gfx.PixelFormat fmt, Gfx.Filter? filter = null, Gfx.Wrap? wrap = null)
+    /// Ogg Vorbis の file を宣言する。
+    /// file が変わるまで、戻した sample を使い続ける。
+    public static SoundRef? Ogg(string key, string path)
     {
-        var opts = new TextureOpts();
-        opts.Target = true;
-        opts.Filter = filter ?? Gfx.Filter.Linear;
-        opts.Wrap = wrap ?? Gfx.Wrap.Clamp;
-        return Gfx.UseTexture(key, w, h, fmt, null, w * 65536 + h, opts);
+        var file = Io.LoadBytes(path);
+        var sound = file.Data is { } bytes
+            ? Audio.KeepSound(key, file.Version) ?? Declare(key, Vorbis.Decode(bytes), file.Version)
+            : null;
+        return Checked(path, file, sound);
+    }
+
+    static SoundRef? Declare(string key, DecodedAudio? decoded, int version) => decoded is { } audio
+        ? Audio.UseSound(key, audio.Samples, audio.Channels, audio.Rate, version)
+        : null;
+
+    static SoundRef? Checked(string path, LoadedBytes file, SoundRef? sound)
+    {
+        Tell(path, file.Data != null && sound == null ? "it is no sound of this kind" : file.Error);
+        return sound;
+    }
+
+    /// pass で描き、shader で読む texture を宣言する。
+    /// 大きさや format を変えると、空に作り直す。
+    public static TextureRef RenderTarget(
+        string key, int w, int h, GfxPixelFormat format,
+        GfxFilter filter = GfxFilter.Linear, GfxWrap wrap = GfxWrap.Clamp) =>
+        Gfx.UseTextureEmpty(key, w, h, format, new TextureOptions { Target = true, Filter = filter, Wrap = wrap });
+
+    /// file を使えない理由を、path と一緒にログに出す。
+    /// error は `Io.LoadText` などの結果の Error で、null なら、file を使えることを表す。
+    /// 毎 frame 呼べて、同じことは 1 度しか出さない。
+    /// `Io` の関数は何も出さないので、無いと困る file を自分で読むゲームが使う。
+    public static void Tell(string path, string? error)
+    {
+        if (error is not { } reason)
+        {
+            if (told.Count > 0) told.Remove(path);
+            return;
+        }
+        if (told.GetOrNull(path) == reason) return;
+        told[path] = reason;
+        Console.WriteLine($"lubx: {path}: {reason}");
     }
 }

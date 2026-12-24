@@ -7,18 +7,22 @@ struct ShadowSceneUniforms {
 ConstantBuffer<ShadowSceneUniforms> u;
 #endif
 
+// MeshLayout.PositionNormalColor of Lub.
 struct V {
   float3 pos;
   float pad0;
   float3 normal;
   float pad1;
-  float4 color;
+  float3 color;
+  float pad2;
+  float2 metal_rough;
+  float2 pad3;
 };
 StructuredBuffer<V> verts;
 
 struct VSOut {
   float3 normal : TEXCOORD0;
-  float4 color : COLOR;
+  float3 color : COLOR;
   float4 light_pos : TEXCOORD1;
   float4 pos : SV_Position;
 };

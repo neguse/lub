@@ -2,6 +2,7 @@
 // reader over the cs-lib embedded in lub and over a zip it must refuse, the
 // mounts and the views of the apps.
 #include "../../src/files.h"
+#include "../../src/path_util.h"
 #include <SDL3/SDL.h>
 #include <string.h>
 
@@ -33,6 +34,8 @@ static void test_normalize(void) {
   expect_str("three slashes", out, "/a");
   files_normalize("a/./b/../../..", out, sizeof(out));
   expect_str("relative", out, "..");
+  files_normalize("C:\\game\\..", out, sizeof(out));
+  expect_str("the root of a drive", out, "C:/");
 }
 
 static void test_project_dir(void) {
@@ -41,8 +44,24 @@ static void test_project_dir(void) {
   expect_str("csproj", out, "/g");
   files_project_dir("/g/Game.tcsb", out, sizeof(out));
   expect_str("tcsb", out, "/g");
-  files_project_dir("/g/.lub/Game.tcsb", out, sizeof(out));
-  expect_str("tcsb built in .lub", out, "/g");
+  files_project_dir("/Game.csproj", out, sizeof(out));
+  expect_str("a game at the root", out, "/");
+  files_project_dir("C:/Game.csproj", out, sizeof(out));
+  expect_str("a game at the root of a drive", out, "C:/");
+}
+
+static void test_join(void) {
+  char out[16];
+  path_join("/g", "Game.cs", out, sizeof(out));
+  expect_str("a name in a directory", out, "/g/Game.cs");
+  path_join("/", "g/Game.cs", out, sizeof(out));
+  expect_str("a name in the root", out, "/g/Game.cs");
+  path_join("C:/", "Game.cs", out, sizeof(out));
+  expect_str("a name in the root of a drive", out, "C:/Game.cs");
+  path_join("", "Game.cs", out, sizeof(out));
+  expect_str("a name in no directory", out, "Game.cs");
+  expect("a path that just fits", path_join("/g", "Game.cs", out, 11));
+  expect("a path that is too long", !path_join("/g", "Game.cs", out, 10));
 }
 
 // a/x.txt, deflated (method 8)
@@ -73,11 +92,11 @@ static void test_pack(void) {
          !pack.ops->stat(&pack, "lubx/Missing.cs", &st));
   FileList top;
   expect("the top lists", pack.ops->list(&pack, "", &top, &err));
-  expect("the top is lub/, lub_stub.cs, lubx/",
-         top.count == 3 && !strcmp(top.entries[0].name, "lub") &&
-             top.entries[0].kind == FILE_DIRECTORY &&
-             !strcmp(top.entries[1].name, "lub_stub.cs") &&
-             top.entries[1].kind == FILE_REGULAR &&
+  expect("the top is Lub.ref.cs, lub/, lubx/",
+         top.count == 3 && !strcmp(top.entries[0].name, "Lub.ref.cs") &&
+             top.entries[0].stat.kind == FILE_REGULAR &&
+             !strcmp(top.entries[1].name, "lub") &&
+             top.entries[1].stat.kind == FILE_DIRECTORY &&
              !strcmp(top.entries[2].name, "lubx"));
   files_list_free(&top);
 
@@ -192,22 +211,6 @@ static void test_mount(void) {
   expect_str("data/x.txt of an opened app", real, want);
   expect("an opened app has cs-lib", files_mounted(&opened, "cs-lib/x"));
 
-  char view[512];
-  SDL_snprintf(want, sizeof(want), "%s/CMakeLists.txt", cwd);
-  expect("a file of the working directory is in the view",
-         files_view_path(&started, want, view, sizeof(view)));
-  expect_str("under work/", view, "work/CMakeLists.txt");
-  SDL_snprintf(want, sizeof(want), "%s/vm/x.cs", tests);
-  files_view_path(&started, want, view, sizeof(view));
-  expect_str("the root holds it more closely than work/", view, "vm/x.cs");
-  files_view_path(&opened, want, view, sizeof(view));
-  expect_str("an opened app has its root", view, "vm/x.cs");
-  files_view_path(&started, "cs-lib/lubx/Text.cs", view, sizeof(view));
-  expect_str("a path of the view is copied", view, "cs-lib/lubx/Text.cs");
-  expect("a file outside every directory of the view is not in it",
-         !files_view_path(&opened, want[0] == '/' ? "/" : "C:/", view,
-                          sizeof(view)));
-
   // The game lub edit opens: what it declares, and the --mount of those
   // prefixes and of cs-lib, not what the started app has
   FileView edited;
@@ -230,24 +233,18 @@ static void test_mount(void) {
          !files_mounted(&opened, "userdata/x") &&
              !files_mounted(&opened, "given/x"));
 
-  // A root that is a pack: read from it, no real path, and no path of the
-  // machine maps into it
+  // A root that is a pack: read from it, no real path
   FileSource pack;
   expect("the pack opens",
          files_pack(&pack, lub_cs_lib_pack, lub_cs_lib_pack_size, &err));
   FileView packed;
   files_view_pack(&packed, &pack);
   size_t len = 0;
-  char *stub = files_read(&packed, "lub_stub.cs", &len, &err);
-  expect("a file of the pack root reads", stub && len > 0);
-  files_free(stub);
+  char *text = files_read(&packed, "Lub.ref.cs", &len, &err);
+  expect("a file of the pack root reads", text && len > 0);
+  files_free(text);
   expect("a file of the pack root has no real path",
-         !files_real_path(&packed, "lub_stub.cs", real, sizeof(real)));
-  SDL_snprintf(want, sizeof(want), "%s/CMakeLists.txt", cwd);
-  files_view_path(&packed, want, view, sizeof(view));
-  expect_str("the pack root's app has the started app's mounts", view,
-             "work/CMakeLists.txt");
-
+         !files_real_path(&packed, "Lub.ref.cs", real, sizeof(real)));
   const char *made[] = {"appdata/files", "appdata/game", "appdata"};
   for (size_t i = 0; i < SDL_arraysize(made); i++) {
     SDL_snprintf(want, sizeof(want), "%s/%s", state, made[i]);
@@ -259,6 +256,7 @@ static void test_mount(void) {
 int main(void) {
   test_normalize();
   test_project_dir();
+  test_join();
   test_pack();
   test_mount();
   if (failures) {

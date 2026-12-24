@@ -1,4 +1,5 @@
 #include "gpu_time.h"
+#include "api_internal.h"
 #include "app.h"
 #include "backend.h"
 #include <SDL3/SDL.h>
@@ -30,7 +31,8 @@ typedef struct GpuFrame {
 
 typedef struct GpuDone {
   GpuPassRec rec;
-  float ms;
+  bool timed;
+  float seconds;
 } GpuDone;
 
 typedef struct GpuDoneList {
@@ -44,11 +46,7 @@ static int g_on;
 static GpuFrame g_frames[GPU_TIME_FRAMES];
 static GpuPassRec *g_cur; // The pass being recorded (NULL if none)
 static uint32_t g_cur_index;
-// Passes that arrived, and passes handed out (handed-out strings are valid
-// until the next take)
-static GpuDoneList g_pending, g_taken;
-static LubGpuPass *g_out;
-static int32_t g_out_cap;
+static GpuDoneList g_pending; // Passes that arrived and were not taken yet
 
 void gpu_time_enable(App *app, bool on) {
   if (on && !app->gpu_time_on)
@@ -81,8 +79,8 @@ void gpu_time_pass_begin(App *app, const char *target) {
   if (!wants(app, target))
     return;
   char site[sizeof(g_cur->site)] = "";
-  if (app->debug_hooks && app->debug_hooks->profile_site)
-    app->debug_hooks->profile_site(app, site, (int32_t)sizeof site);
+  if (app->host.debug && app->host.debug->profile_site)
+    app->host.debug->profile_site(app, site, sizeof site);
   GpuFrame *f = &g_frames[app->proc->frame_index % GPU_TIME_FRAMES];
   if (f->used && f->frame != app->proc->frame_index)
     flush(f, NULL, 0);
@@ -116,7 +114,7 @@ void gpu_time_draw(App *app) {
     g_cur->draws++;
 }
 
-static void push_done(const GpuPassRec *rec, float ms) {
+static void push_done(const GpuPassRec *rec, bool timed, float seconds) {
   GpuDoneList *l = &g_pending;
   if (l->n == l->cap) {
     if (l->cap >= GPU_TIME_KEEP)
@@ -129,21 +127,22 @@ static void push_done(const GpuPassRec *rec, float ms) {
     l->cap = cap;
   }
   l->p[l->n].rec = *rec;
-  l->p[l->n].ms = ms;
+  l->p[l->n].timed = timed;
+  l->p[l->n].seconds = seconds;
   l->n++;
 }
 
-// Output the frame's passes and free the frame. If ns is NULL, the time is -1
+// Output the frame's passes and free the frame. If ns is NULL, they have no
+// time
 static void flush(GpuFrame *f, const uint64_t *ns, uint32_t count) {
   for (uint32_t i = 0; i < f->n; i++) {
     uint64_t b = ns && 2 * i < count ? ns[2 * i] : GPU_TIME_NONE;
     uint64_t e = ns && 2 * i + 1 < count ? ns[2 * i + 1] : GPU_TIME_NONE;
-    float ms = b != GPU_TIME_NONE && e != GPU_TIME_NONE && e >= b
-                   ? (float)((double)(e - b) / 1e6)
-                   : -1.0f;
+    bool timed = b != GPU_TIME_NONE && e != GPU_TIME_NONE && e >= b;
     // Drop passes whose app no longer exists
     if (f->passes[i].owner)
-      push_done(&f->passes[i], ms);
+      push_done(&f->passes[i], timed,
+                timed ? (float)((double)(e - b) / 1e9) : 0);
   }
   f->used = false;
   f->n = 0;
@@ -162,47 +161,26 @@ void gpu_time_resolved(uint64_t frame, const uint64_t *ns, uint32_t count) {
     flush(f, ns, count);
 }
 
-// Move the app's passes from pending to taken (other apps' passes stay in
-// pending)
-void gpu_time_take(const App *app, const LubGpuPass **out, int32_t *count) {
-  *out = NULL;
-  *count = 0;
-  GpuDoneList *t = &g_taken;
-  t->n = 0;
-  if (t->cap < g_pending.n) {
-    GpuDone *p =
-        (GpuDone *)SDL_realloc(t->p, (size_t)g_pending.n * sizeof(GpuDone));
-    if (!p)
-      return;
-    t->p = p;
-    t->cap = g_pending.n;
-  }
-  int32_t kept = 0;
+void gpu_time_take(const App *app, App *asker, const LubGpuPass **out,
+                   int32_t *count) {
+  int32_t n = 0, kept = 0;
+  for (int32_t i = 0; i < g_pending.n; i++)
+    n += g_pending.p[i].rec.owner == app;
+  LubGpuPass *taken =
+      (LubGpuPass *)lub_api_frame_memory(asker, (size_t)n * sizeof(*taken));
+  n = 0;
   for (int32_t i = 0; i < g_pending.n; i++) {
-    if (g_pending.p[i].rec.owner == app)
-      t->p[t->n++] = g_pending.p[i];
+    const GpuDone *d = &g_pending.p[i];
+    if (d->rec.owner == app)
+      taken[n++] = (LubGpuPass){lub_api_frame_str(asker, d->rec.site),
+                                lub_api_frame_str(asker, d->rec.target),
+                                d->timed, d->seconds, d->rec.draws};
     else
-      g_pending.p[kept++] = g_pending.p[i];
+      g_pending.p[kept++] = *d;
   }
   g_pending.n = kept;
-  if (t->n > g_out_cap) {
-    LubGpuPass *p =
-        (LubGpuPass *)SDL_realloc(g_out, (size_t)t->n * sizeof(LubGpuPass));
-    if (!p)
-      return;
-    g_out = p;
-    g_out_cap = t->n;
-  }
-  for (int32_t i = 0; i < t->n; i++) {
-    const GpuDone *d = &t->p[i];
-    g_out[i].site = (LubStr){d->rec.site, (int32_t)SDL_strlen(d->rec.site)};
-    g_out[i].target =
-        (LubStr){d->rec.target, (int32_t)SDL_strlen(d->rec.target)};
-    g_out[i].ms = d->ms;
-    g_out[i].draws = d->rec.draws;
-  }
-  *out = g_out;
-  *count = t->n;
+  *out = taken;
+  *count = n;
 }
 
 // The app is ending: stop counting and drop the passes not taken yet

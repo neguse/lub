@@ -1,33 +1,21 @@
-// Entry of lub's samples/00_hello.
-// Run: lub samples/00_hello/Hello00.csproj (transpile + watch + hot reload)
-using System;
+// The smallest game: Init runs once, Frame runs for every picture.
+// Run: lub samples/00_hello/Hello00.csproj
 using Lub;
 
-public static class Hello00
+class Hello00 : IGame
 {
-    public static void OnInit()
+    public void Init()
     {
-        Console.WriteLine("[hello] onInit");
-        Console.WriteLine("STORAGE=" + Gfx.BufferType.Storage + " RGBA8=" + Gfx.PixelFormat.Rgba8
-            + " CLEAR=" + Gfx.LoadAction.Clear);
+        Console.WriteLine("[hello] Init");
+        // An enum prints as its name
+        Console.WriteLine($"RGBA8={GfxPixelFormat.Rgba8} CLEAR={GfxLoadAction.Clear}");
     }
 
-    public static void OnEvent(EventData e)
+    public void Frame(float dt)
     {
-    }
-
-    public static void OnFrame(float dt)
-    {
-        Gfx.BeginPass(new PassOpts
-        {
-            Target = Gfx.MainTex,
-            ClearColor = new float[] { 0.1f, 0.1f, 0.2f, 1.0f },
-        });
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.1f, 0.1f, 0.2f) });
         Gfx.EndPass();
-    }
 
-    public static void OnQuit()
-    {
-        Console.WriteLine("[hello] onQuit");
+        if (App.Quitting()) Console.WriteLine("[hello] quitting");
     }
 }

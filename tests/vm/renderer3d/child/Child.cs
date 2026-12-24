@@ -1,27 +1,21 @@
+// The app that ../game/Game.cs looks into: a ball, drawn with Renderer3d.
 using Lub;
 using Lubx;
 
-public static class Child
+class Child : IGame
 {
-    public static Renderer3d? Ren;
-    public static int Drawn;
-    static Mesh3d? ball;
+    Renderer3d renderer = new Renderer3d { Key = "renderer" };
+    Mesh3d ball = new Mesh3d { Key = "ball" };
+    int drawn = 0;
 
-    public static void OnInit()
-    {
-        App.Config(new ConfigOpts { Width = 64, Height = 64 });
-        Ren = new Renderer3d("vm_renderer3d");
-        ball = new Mesh3d("vm_renderer3d_ball");
-    }
+    public void Init() { }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
-        if (!ball!.Ready())
-            ball.Rebuild(Shapes3d.Sphere(4, 8));
-        Ren!.Begin(new Camera { Eye = new Vec3(0, 0, -3), Target = new Vec3(0, 0, 0) });
-        Ren.Draw(ball, Mat4.Identity());
-        if (ball.Ready())
-            Drawn++;
-        Ren.End();
+        if (App.JustLoaded()) ball.SetParts([Shapes.Sphere(Vec3.Zero, 1, Color.White, 4, 8)]);
+        renderer.Begin(new Camera { Eye = new Vec3(0, 0, -3), Target = new Vec3(0, 0, 0) });
+        renderer.Draw(ball, Mat4.Identity);
+        renderer.End();
+        if (ball.Ready()) drawn += 1;
     }
 }

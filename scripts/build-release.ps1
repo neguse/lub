@@ -1,6 +1,7 @@
 param(
     [string]$BuildDir = "build-release",
-    [string]$Target = "lub",
+    # lub, and the shared library that a game needs to run on .NET (dotnet/Lub/Game.props)
+    [string[]]$Target = @("lub", "lub_shared"),
     [switch]$ConfigureOnly,
     [switch]$NoConfigure,
     [string]$VcvarsPath = "C:\Program Files\Microsoft Visual Studio\18\Professional\VC\Auxiliary\Build\vcvars64.bat"
@@ -64,7 +65,7 @@ try {
     }
 
     if (-not $ConfigureOnly) {
-        Invoke-Checked "cmake" @("--build", $BuildPath, "--target", $Target, "--parallel")
+        Invoke-Checked "cmake" (@("--build", $BuildPath, "--target") + $Target + @("--parallel"))
     }
 } finally {
     Pop-Location

@@ -1,0 +1,179 @@
+==== keys are found again when their hash is another one
+enum Color { Red, Green, Blue }
+record struct Cell(int X, int Y);
+union Place(Cell, string);
+static class Game
+{
+    static Dictionary<Color, string> byColor = [];
+    static Dictionary<Cell, int> byCell = [];
+    static HashSet<Place> places = [];
+    static void Main()
+    {
+        byColor[Color.Red] = "red";
+        byColor[Color.Green] = "green";
+        byColor[Color.Blue] = "blue";
+        byColor.Remove(Color.Green);
+        for (var i = 0; i < 20; i++) byCell[new Cell(i, i * 3)] = i;
+        for (var i = 0; i < 10; i++) byCell.Remove(new Cell(i * 2, i * 6));
+        places.Add(new Cell(1, 2));
+        places.Add("here");
+    }
+}
+----
+enum Color { Blue, Green, Red }
+record struct Cell(int Y, int X, int Z = 5);
+union Place(string, Cell);
+static class Game
+{
+    static Dictionary<Color, string> byColor = [];
+    static Dictionary<Cell, int> byCell = [];
+    static HashSet<Place> places = [];
+    static void Main()
+    {
+        Console.WriteLine($"{byColor[Color.Red]} {byColor[Color.Blue]} {byColor.ContainsKey(Color.Green)} {byColor.Count}");
+        var sum = 0;
+        for (var i = 0; i < 20; i++)
+            if (byCell.ContainsKey(new Cell(i * 3, i))) sum += byCell[new Cell(i * 3, i)];
+        Console.WriteLine($"{byCell.Count} {sum}");
+        Console.WriteLine($"{places.Contains(new Cell(2, 1))} {places.Contains("here")} {places.Contains("there")}");
+    }
+}
+----
+----
+red blue False 2
+10 100
+True True False
+==== of keys that have become the same the first one stays
+enum Color { Red, Green, Blue }
+record struct Cell(int X, int Y);
+static class Game
+{
+    static Dictionary<Color, string> byColor = [];
+    static Dictionary<Cell, int> byCell = [];
+    static void Main()
+    {
+        byColor[Color.Blue] = "blue";
+        byColor[Color.Green] = "green";
+        byColor[Color.Red] = "red";
+        for (var i = 0; i < 6; i++) byCell[new Cell(i / 2, i)] = i;
+    }
+}
+----
+enum Color { Red }
+record struct Cell(int X);
+static class Game
+{
+    static Dictionary<Color, string> byColor = [];
+    static Dictionary<Cell, int> byCell = [];
+    static void Main()
+    {
+        Console.WriteLine($"{byColor.Count} {byColor[Color.Red]}");
+        Console.WriteLine($"{byCell.Count} {byCell[new Cell(0)]} {byCell[new Cell(1)]} {byCell[new Cell(2)]}");
+    }
+}
+----
+Cave.Game.byColor[Color.Blue]: Cave.Color.Blue is gone, so it is Red now
+Cave.Game.byColor[Color.Green]: Cave.Color.Green is gone, so it is Red now
+Cave.Game.byColor: 2 of the keys have become the same as others and are gone
+Cave.Game.byCell: 3 of the keys have become the same as others and are gone
+----
+1 blue
+3 0 2 4
+==== keys that are objects stay where they are
+class Actor { public string Name = ""; }
+static class Game
+{
+    static Dictionary<Actor, int> byActor = [];
+    static List<Actor> all = [];
+    static void Main()
+    {
+        for (var i = 0; i < 5; i++)
+        {
+            all.Add(new Actor { Name = $"{i}" });
+            byActor[all[i]] = i;
+        }
+    }
+}
+----
+class Actor { public int Size = 1; public string Name = ""; }
+static class Game
+{
+    static Dictionary<Actor, int> byActor = [];
+    static List<Actor> all = [];
+    static void Main()
+    {
+        foreach (var one in all) Console.WriteLine($"{one.Name} {byActor[one]}");
+    }
+}
+----
+----
+0 0
+1 1
+2 2
+3 3
+4 4
+==== a set whose items have become the same, and one in a class
+enum Color { Red, Green, Blue }
+record struct Key(Color Color, int Number);
+class Bag { public HashSet<Color> Has = []; public Dictionary<Key, string> Named = []; }
+static class Game
+{
+    static List<Bag> bags = [];
+    static void Main()
+    {
+        bags = [new Bag { }, new Bag { }];
+        bags[0].Has = [Color.Green, Color.Blue, Color.Red];
+        bags[1].Has = [Color.Blue];
+        bags[1].Named[new Key(Color.Green, 1)] = "a";
+        bags[1].Named[new Key(Color.Blue, 1)] = "b";
+        bags[1].Named[new Key(Color.Blue, 2)] = "c";
+    }
+}
+----
+enum Color { Blue, Red }
+record struct Key(Color Color, int Number);
+class Bag { public HashSet<Color> Has = []; public Dictionary<Key, string> Named = []; }
+static class Game
+{
+    static List<Bag> bags = [];
+    static void Main()
+    {
+        Console.WriteLine($"{bags[0].Has.Count} {bags[0].Has.Contains(Color.Blue)} {bags[0].Has.Contains(Color.Red)} {bags[1].Has.Count} {bags[1].Has.Contains(Color.Blue)}");
+        Console.WriteLine($"{bags[1].Named.Count} {bags[1].Named[new Key(Color.Blue, 1)]} {bags[1].Named[new Key(Color.Blue, 2)]}");
+    }
+}
+----
+Cave.Game.bags[1].Named[Key { Color = Color.Green, Number = 1 }].Color and 1 more: Cave.Color.Green is gone, so it is Blue now
+Cave.Game.bags[1].Named and 1 more: 2 of the keys have become the same as others and are gone
+----
+2 True True 1 True
+2 a c
+==== keys that have nowhere to go
+record struct Idle();
+record struct Over();
+record struct Run();
+union Scene(Idle, Over, Run);
+static class Game
+{
+    static HashSet<Scene> all = [];
+    static HashSet<Scene> fine = [];
+    static void Main()
+    {
+        all = [new Idle(), new Over()];
+        fine = [new Idle(), new Run()];
+    }
+}
+----
+record struct Idle();
+record struct Run();
+union Scene(Run, Idle);
+static class Game
+{
+    static HashSet<Scene> all = [];
+    static HashSet<Scene> fine = [];
+    static void Main() => Console.WriteLine($"{all.Count} {fine.Count} {fine.Contains(new Idle())} {fine.Contains(new Run())}");
+}
+----
+Cave.Game.all: Cave.Over is no Cave.Scene any more, so it has its initial value again
+----
+0 2 True True

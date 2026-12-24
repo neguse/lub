@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace LubTest.Tests;
@@ -17,6 +19,7 @@ public static class Files
         yield return new Test("files.kinds", ["tools", "files", "process"], Kinds);
         yield return new Test("files.edit", ["tools", "files", "process", "lider"], Edit);
         yield return new Test("files.two-writes", ["tools", "files", "process"], TwoWrites);
+        yield return new Test("files.arrive", ["tools", "files", "process"], Arrive);
         // The snapshot runs a copy of the lub executable, which finds its shared libraries only on Linux
         if (site.Linux) yield return new Test("files.bundle", ["tools", "files"], Bundle);
     }
@@ -31,12 +34,12 @@ public static class Files
         return (game, elsewhere);
     }
 
-    /// <summary>Game.velocityY after the frames run so far. The template returns from OnFrame before moving the cube until its shaders load (data/*.slang).</summary>
+    /// <summary>velocityY of the game after the frames run so far. The template returns from Frame before moving the cube until its shaders load (data/*.slang).</summary>
     private static async Task<float> Velocity(Run run, Controlled lub)
     {
-        var inspect = await lub.Must("""{"cmd":"inspect","path":"Game"}""");
+        var inspect = await lub.Must("""{"cmd":"inspect","path":"game(Game)"}""");
         var node = inspect["nodes"]!.AsArray().FirstOrDefault(n => n!["name"]!.GetValue<string>() == "velocityY");
-        if (node == null) run.Fail("inspect has no Game.velocityY: " + inspect.ToJsonString());
+        if (node == null) run.Fail("inspect has no velocityY in game(Game): " + inspect.ToJsonString());
         return float.Parse(node!["text"]!.GetValue<string>(), CultureInfo.InvariantCulture);
     }
 
@@ -45,6 +48,94 @@ public static class Files
         await lub.Must("""{"cmd":"quit"}""");
         var code = await lub.Exit(TimeSpan.FromMinutes(1));
         run.Check(code == 0, "lub exited with " + code + " after quit");
+    }
+
+    /// <summary>What a game makes at its start from files (Text, Atlas, Assets) while they are not there, when they come, when they change, and when they are none of their kind.
+    /// The game tells what is ready each time it changes, and lub says each file that can not be used once.</summary>
+    private static async Task Arrive(Run run)
+    {
+        await Prepare.Lub(run);
+        var game = Path.Combine(run.Temp, "game");
+        Directory.CreateDirectory(Path.Combine(game, "data"));
+        File.WriteAllText(Path.Combine(game, "Arrive.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />\n");
+        File.WriteAllText(Path.Combine(game, "Arrive.cs"), """
+            using Lub;
+            using Lubx;
+
+            class Arrive : IGame
+            {
+                SpriteBatch batch = new SpriteBatch { Key = "batch", LogicalW = 64, LogicalH = 64 };
+                Text font = new Text { Key = "font", Path = "data/font.ttf", Px = 16 };
+                Atlas picture = new Atlas { Key = "picture", Path = "data/picture.png" };
+                string told = "";
+
+                public void Init() => App.Config(new ConfigOptions { Width = 64, Height = 64 });
+
+                public void Frame(float dt)
+                {
+                    var shader = Assets.Shader("shader", "data/none.vs.slang", "data/none.fs.slang");
+                    var now = $"font {font.Ready()} {Math.Round(font.LineHeight())} {Math.Round(font.Width("AA"))}, picture {picture.Ready()} {picture.W}, shader {shader != null}";
+                    if (now != told) Console.WriteLine(now);
+                    told = now;
+                    batch.Begin();
+                    font.Draw(batch, "AA", 0, 20);
+                    batch.Quad(picture, new Rect(0, 0, 8, 8), 32, 32, 32, 32);
+                    Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
+                    batch.Flush();
+                    Gfx.EndPass();
+                }
+            }
+            """);
+        var font = Path.Combine(game, "data", "font.ttf");
+        var picture = Path.Combine(game, "data", "picture.png");
+        var lub = run.Control(run.Site.Lub, [Path.Combine(game, "Arrive.csproj")]);
+        try
+        {
+            // The lines that some frames write, and whether the letters (above) and the picture (below) are drawn
+            var capture = Path.Combine(run.Temp, "seen.png");
+            async Task<(string Lines, bool Letters, bool Picture)> Frames()
+            {
+                var first = lub.Events.Count;
+                await lub.Must($$"""{"cmd":"run","frames":4,"capture":{{JsonSerializer.Serialize(capture)}}}""", TimeSpan.FromMinutes(5));
+                var lines = lub.Events.Skip(first).Where(e => e["event"]?.GetValue<string>() == "log").Select(e => e["text"]!.GetValue<string>());
+                var seen = PngDiff.Load(capture);
+                bool Any(int left, int top, int right, int bottom) => Enumerable.Range(top, bottom - top)
+                    .Any(y => Enumerable.Range(left, right - left).Any(x => seen.Rgb(x, y) != (0, 0, 0)));
+                return (string.Join("\n", lines), Any(0, 0, 32, 32), Any(32, 32, 64, 64));
+            }
+            async Task Expect(string what, bool letters, bool isPicture, params string[] lines)
+            {
+                var seen = await Frames();
+                run.Check(seen == (string.Join("\n", lines), letters, isPicture), $"{what}: letters {seen.Letters}, picture {seen.Picture}, lines:\n{seen.Lines}");
+            }
+
+            await Expect("no file is there", false, false,
+                "lubx: data/none.vs.slang: missing", "lubx: data/none.fs.slang: missing", "lubx: data/font.ttf: missing", "lubx: data/picture.png: missing",
+                "font False 0 0, picture False 0, shader False");
+            await Expect("still none", false, false);
+            File.Copy(run.Site.Path_("tests", "cs", "data", "fonts", "MPLUS1p-subset.ttf"), font);
+            await Expect("the font comes", true, false, "font True 24 22, picture False 0, shader False");
+            File.Copy(run.Site.Path_("tests", "dotnet", "Small", "data", "picture.png"), picture);
+            await Expect("the picture comes", true, true, "font True 24 22, picture True 32, shader False");
+            // Files out of one archive have one time
+            var time = File.GetLastWriteTimeUtc(font);
+            File.Copy(run.Site.Path_("lider", "src", "data", "UDEVGothic-Regular.ttf"), font, true);
+            File.SetLastWriteTimeUtc(font, time);
+            await Expect("the font changes", true, true, "font True 19 16, picture True 32, shader False");
+            File.WriteAllBytes(font, File.ReadAllBytes(font)[..100_000]);
+            await Expect("half of a font", false, true, "lubx: data/font.ttf: it is no TrueType font", "font False 0 0, picture True 32, shader False");
+            File.Copy(run.Site.Path_("lider", "src", "data", "UDEVGothic-Regular.ttf"), font, true);
+            await Expect("all of it", true, true, "font True 19 16, picture True 32, shader False");
+            File.WriteAllText(picture, "no picture");
+            await Expect("the picture is broken, and the one before stays", true, true, "lubx: data/picture.png: png_load failed: unknown image type");
+            File.Copy(run.Site.Path_("lider", "tests", "asset", "pic.png"), picture, true);
+            await Expect("another picture comes", true, true, "font True 19 16, picture True 8, shader False");
+            await Quit(run, lub);
+        }
+        finally
+        {
+            lub.Kill();
+        }
     }
 
     /// <summary>The game lub edit opens in lider has the mounts its .csproj declares, at the targets lub chooses for their kinds, as under `lub Game.csproj`:
@@ -74,8 +165,9 @@ public static class Files
         }
     }
 
-    /// <summary>A save made of two writes (the file is emptied, then its text is written, as most editors and File.WriteAllText do)
-    /// reloads as the saved text every time: lub never builds the empty file it could read between the two.
+    /// <summary>A save made of two writes (the file is emptied or put aside, then its text is written, as most editors and File.WriteAllText do)
+    /// reloads as the saved text every time: lub says nothing of the empty file, or of none, that it could find between the two.
+    /// Only when nothing changes for 100 ms (SETTLED_MS in src/live.c) it says what is wrong, and a busy machine can take that long between the two writes.
     /// The saves come at random moments, so that they do not line up with the moments lub looks at the file.</summary>
     private static async Task TwoWrites(Run run)
     {
@@ -84,21 +176,38 @@ public static class Files
         var source = Path.Combine(game, "Game.cs");
         var original = File.ReadAllText(source);
         var random = new Random(1);
+        string[] ways = ["emptied", "emptied and closed", "put aside"];
         var lub = run.Control(run.Site.Lub, [Path.Combine(game, "Game.csproj")]);
         try
         {
             await lub.Must("""{"cmd":"run","frames":2}""", TimeSpan.FromMinutes(5));
-            for (var save = 0; save < 20; save++)
+            for (var save = 0; save < 30; save++)
             {
+                var text = original + "\n// save " + save + "\n";
+                var way = ways[save % ways.Length];
+                // It looks at the files only while it does a command
+                var waiting = lub.Must("""{"cmd":"wait","for":"reload","timeout":120}""", TimeSpan.FromMinutes(3));
                 await Task.Delay(random.Next(120));
-                using (var file = new FileStream(source, FileMode.Create, FileAccess.Write, FileShare.ReadWrite))
+                var began = Stopwatch.StartNew();
+                if (way == "emptied")
                 {
+                    using var file = new FileStream(source, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
                     file.Flush();
                     await Task.Delay(30);
-                    file.Write(System.Text.Encoding.UTF8.GetBytes(original + "\n// save " + save + "\n"));
+                    file.Write(System.Text.Encoding.UTF8.GetBytes(text));
                 }
-                var reload = await lub.Must("""{"cmd":"wait","for":"reload","timeout":120}""", TimeSpan.FromMinutes(3));
-                run.Check(reload["reload"]?.GetValue<string>() == "applied", $"save {save} did not reload as its text: " + reload.ToJsonString());
+                else
+                {
+                    if (way == "emptied and closed") File.WriteAllText(source, "");
+                    else File.Move(source, source + "~", overwrite: true);
+                    await Task.Delay(30);
+                    File.WriteAllText(source, text);
+                }
+                var took = began.ElapsedMilliseconds;
+                var reload = await waiting;
+                if (took >= 100 && reload["reload"]?.GetValue<string>() == "failed")
+                    reload = await lub.Must("""{"cmd":"wait","for":"reload","timeout":120}""", TimeSpan.FromMinutes(3));
+                run.Check(reload["reload"]?.GetValue<string>() == "applied", $"save {save} ({way}, in {took} ms) did not reload as its text: " + reload.ToJsonString());
                 await lub.Must("""{"cmd":"run","frames":1}""");
             }
             await Quit(run, lub);
@@ -110,7 +219,7 @@ public static class Files
     }
 
     /// <summary>`lub /abs/game/Game.csproj` started in another directory: the game reads data/ of its project, an edit reloads,
-    /// and the diagnostics of a broken edit name the file by its absolute path.</summary>
+    /// and the diagnostics of a broken edit name the file by its path from the project.</summary>
     private static async Task Elsewhere(Run run)
     {
         await Prepare.Lub(run);
@@ -124,19 +233,18 @@ public static class Files
             var falling = await Velocity(run, lub);
             run.Check(falling < 0, $"the cube does not fall (velocityY {falling}): the game did not read its shaders");
 
-            File.WriteAllText(source, original.Replace("velocityY - 8.0f * dt", "velocityY - 1.0f * dt"));
+            File.WriteAllText(source, original.Replace("Gravity * dt", "1.0f * dt"));
             var applied = await lub.Must("""{"cmd":"wait","for":"reload","timeout":120}""", TimeSpan.FromMinutes(3));
             run.Check(applied["reload"]?.GetValue<string>() == "applied", "the edit: " + applied.ToJsonString());
             await lub.Must("""{"cmd":"run","frames":30}""");
             var slower = await Velocity(run, lub);
             run.Check(slower < falling && slower > falling - 1, $"the edited gravity did not apply: velocityY {falling} then {slower}");
 
-            File.WriteAllText(source, original.Replace("velocityY - 8.0f * dt", "velocityY - undefinedName * dt"));
+            File.WriteAllText(source, original.Replace("Gravity * dt", "undefinedName * dt"));
             var broken = await lub.Must("""{"cmd":"wait","for":"reload","timeout":120}""", TimeSpan.FromMinutes(3));
-            // lub names a file with '/' on every OS
             var errors = broken["errors"]?.GetValue<string>() ?? "";
-            run.Check(broken["reload"]?.GetValue<string>() == "build_failed" && errors.StartsWith(source.Replace('\\', '/') + "(", StringComparison.Ordinal),
-                "the diagnostics do not name " + source + ": " + broken.ToJsonString());
+            run.Check(broken["reload"]?.GetValue<string>() == "build_failed" && errors.StartsWith("Game.cs(", StringComparison.Ordinal),
+                "the diagnostics do not name Game.cs: " + broken.ToJsonString());
             await Quit(run, lub);
         }
         finally
@@ -154,18 +262,18 @@ public static class Files
         var work = Path.Combine(run.Temp, "work");
         Control.CopyTree(run.Site.Path_("cs-lib"), Path.Combine(work, "cs-lib"));
         Control.CopyTree(run.Site.Path_("templates", "game"), Path.Combine(work, "game"));
-        var color = Path.Combine(work, "cs-lib", "lubx", "Color.cs");
-        var original = File.ReadAllText(color);
+        var shapes = Path.Combine(work, "cs-lib", "lubx", "Shapes.cs");
+        var original = File.ReadAllText(shapes);
         var csproj = Path.Combine(work, "game", "Game.csproj");
 
         async Task<JsonObject> EditLubx(string[] mount)
         {
-            File.WriteAllText(color, original);
+            File.WriteAllText(shapes, original);
             var lub = run.Control(run.Site.Lub, [csproj, .. mount], cwd: work);
             try
             {
                 await lub.Must("""{"cmd":"run","frames":2}""", TimeSpan.FromMinutes(5));
-                File.WriteAllText(color, original + "\npublic static class EditedInLubx\n{\n}\n");
+                File.WriteAllText(shapes, original + "\nstatic class EditedInLubx\n{\n}\n");
                 var answer = await lub.Send("""{"cmd":"wait","for":"reload","timeout":5}""", TimeSpan.FromMinutes(3));
                 await Quit(run, lub);
                 return answer;
@@ -173,7 +281,7 @@ public static class Files
             finally
             {
                 lub.Kill();
-                File.WriteAllText(color, original);
+                File.WriteAllText(shapes, original);
             }
         }
         var mounted = await EditLubx(["--mount", "cs-lib=cs-lib"]);
@@ -190,7 +298,7 @@ public static class Files
     /// <summary>A game whose csproj declares keep (AppData) and work (WorkDir): it writes keep/note.txt and reads work/marker.txt.
     /// AppData is appdata/kinds in the state directory with --state-dir, else the user's data directory ($XDG_DATA_HOME/kinds, Linux);
     /// --mount gives keep a directory, and then lub makes nothing in the user's data directory; WorkDir is where lub starts;
-    /// a .tcsb reads the mounts from the .csproj of its name in its project; a Kind lub does not know ends lub before it starts.</summary>
+    /// a .tcsb reads the mounts from the .csproj of the same name beside it; a Kind lub does not know ends lub before it starts.</summary>
     /// <summary>A game that declares an AppData mount (keep/) and a WorkDir one (work/), in run.Temp/game, that writes keep/note.txt and prints work/marker.txt;
     /// the directory to start lub in, which has marker.txt; and an environment that keeps the user's data directories in run.Temp.</summary>
     private static (string Csproj, string Start, Dictionary<string, string?> Env) KindsGame(Run run)
@@ -208,16 +316,16 @@ public static class Files
         File.WriteAllText(Path.Combine(game, "Kinds.cs"), """
             using Lub;
 
-            public static class Kinds
+            class Kinds : IGame
             {
-                public static void OnInit()
+                public void Init()
                 {
-                    Io.SaveText("keep/note.txt", "kept");
-                    Io.LoadText("work/marker.txt", out var text, out _, out var status, out _);
-                    System.Console.WriteLine("marker: " + (text ?? status.ToString()));
+                    _ = Io.SaveText("keep/note.txt", "kept");
+                    var marker = Io.LoadText("work/marker.txt");
+                    Console.WriteLine($"marker: {marker.Text ?? $"{marker.Status}"}");
                 }
 
-                public static void OnFrame(float dt)
+                public void Frame(float dt)
                 {
                     App.Quit(0);
                 }
@@ -273,9 +381,9 @@ public static class Files
             run.Check(File.ReadAllText(Path.Combine(exported, "appdata", "kinds", "note.txt")) == "kept", "the snapshot did not keep the mounts of the project");
         }
 
-        // The build in .lub/, started as a .tcsb: the mounts come from Kinds.csproj next to .lub/
-        var built = Path.Combine(Path.GetDirectoryName(csproj)!, ".lub", "Kinds.tcsb");
-        run.Check(File.Exists(built), built + " was not built");
+        // Started as a .tcsb: the mounts come from the .csproj of the same name beside it
+        var built = Path.ChangeExtension(csproj, ".tcsb");
+        await run.MustTcs(["vm", built, .. Prepare.Sources(run.Site, Path.GetDirectoryName(csproj)!)]);
         var again = Path.Combine(run.Temp, "again");
         await Start(run.Site.Lub, built, "--state-dir", again);
         run.Check(File.ReadAllText(Path.Combine(again, "appdata", "kinds", "note.txt")) == "kept", "a .tcsb did not read the mounts of its .csproj");

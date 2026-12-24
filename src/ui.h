@@ -5,14 +5,14 @@
 // (g_backend), so a single integration works for all of sdlgpu / d3d12 / vulkan
 // / metal / webgpu.
 //
-// - ui_new_frame: call every frame before OnFrame (in host_api.c
+// - ui_new_frame: call every frame before Frame (in host_api.c
 //   lub_host_frame_begin). Feeds input to ImGui
 //   and calls NewFrame. For frames where the game does not use the UI, the next
 //   new_frame discards it with EndFrame.
 // - C API (lub_ui_* in include/lub/lub_api.h): begin_window / end_window /
 //   text / button / checkbox / slider_float / ... and render. render must be
 //   called during begin_pass (it issues the draw list with the same internal
-//   mechanism as draw). The tcs VM host functions are in src/gen/vm_api_gen.c.
+//   mechanism as draw).
 // - Positioned as a debug/dev UI.
 //   The main game UI is drawn by the game itself, as before.
 struct App;

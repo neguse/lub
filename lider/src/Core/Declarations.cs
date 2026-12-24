@@ -1,320 +1,263 @@
-// Picks up the names and lines of declarations (types, methods, constructors, properties, fields) from C# source.
-// It only looks at syntax, so it does not check types. It does not read inside strings and comments, and skips method bodies and initializers.
-// Enum members, operators and indexers are not picked up.
-using System.Collections.Generic;
+// Picks up the names and lines of declarations (types, methods, fields) from TinyC# source.
+// It only looks at syntax, so it does not check types. It skips method bodies and initial values.
+// The cases of an enum or a union and operators are not picked up.
 
 namespace LiderCore;
 
-public class Declaration
+// Static: a field that the type has once and that is no const. Field: one that every object of the type has
+enum DeclarationKind { Type, Method, Const, Static, Field }
+
+// Name is "Type.Member", or "Type", without the namespace. It goes from Line (from 0) to End: up to its {, or up to its ; if it has none
+record struct Declaration(string Name, DeclarationKind Kind, int Line, int End);
+
+enum ReadingPlace
 {
-    // "Outer.Inner.Member" (namespace not included)
-    public string Name = "";
-    // From 0
-    public int Line;
-    // A const field
-    public bool Const;
-    // A type declaration
-    public bool IsType;
-    // A declaration with statements (method, constructor, property with a body)
-    public bool IsCode;
+    // In front of or in the words of a declaration, up to its body or its initial value
+    Head,
+    // In the ( ) of a head
+    Parentheses,
+    // Behind the = of a field or a method
+    Value,
+    // In the { } of a method or an enum
+    Body,
 }
 
-public static class Declarations
-{
-    static readonly List<string> typeWords = new List<string> { "class", "struct", "interface", "enum", "record" };
-    static readonly List<string> skipWords = new List<string> { "using", "namespace", "extern", "global" };
-    // List cannot hold null, so this marks a '{' that is not a type
-    const string Body = "{";
+// What the text up to the end of a line leaves open
+record struct ReadingState(
+    LineState Open,
+    ReadingPlace Place,
+    // How many ( or { are open in that place
+    int Depth,
+    // The type whose members are read ("" outside)
+    string Type,
+    // The words of the declaration that has begun, a space between them. A ( ) is one (
+    string Head,
+    // How many lines ago it has begun
+    int Age
+);
 
-    public static List<Declaration> Scan(List<string> lines)
+// Reads the declarations of a file.
+// What a line adds follows from its text and from what stands open before it. So when the text of the last time is given with a few changes, only the lines are read for which one of the two is another now
+class DeclarationReader
+{
+    static readonly ReadingState start = new ReadingState(LineState.Code, ReadingPlace.Head, 0, "", "", 0);
+    static readonly List<string> typeWords = ["class", "record", "union", "enum", "interface"];
+    // Text that is no code goes on without an end. More of it than this belongs to no declaration
+    const int LongestHead = 2000;
+    List<string> texts = [];
+    // Behind each line of it
+    List<ReadingState> states = [];
+    List<Declaration> found = [];
+
+    // The declarations of a file with these lines, in their order
+    public List<Declaration> Read(List<string> now)
     {
-        var found = new List<Declaration>();
-        var s = string.Join("\n", lines);
-        // Type name for each open '{' ("" for a namespace, Body for bodies and initializers)
-        var stack = new List<string>();
-        var head = "";
-        // Whether head is still only whitespace (calling Trim every time stalls on every keystroke in long files)
-        var headEmpty = true;
-        var headLine = 0;
-        var line = 0;
-        var parens = 0;
-        // After '=' (skip to ';')
-        var skipping = false;
-        for (var i = 0; i < Utf8.Bytes(s); i++)
+        var (head, tail) = LineDiff.CommonEnds(texts, now);
+        // How far what is behind the change has moved
+        var moved = now.Count - texts.Count;
+        List<ReadingState> read = [];
+        List<Declaration> added = [];
+        var state = StateBefore(head);
+        var at = head;
+        while (at < now.Count && (at < now.Count - tail || StateBefore(at - moved) != state))
         {
-            var c = Utf8.At(s, i);
-            if (c == '\n')
-                line++;
-            var next = i + 1 < Utf8.Bytes(s) ? Utf8.At(s, i + 1) : '\0';
-            if (c == '/' && next == '/')
-            {
-                while (i + 1 < Utf8.Bytes(s) && Utf8.At(s, i + 1) != '\n')
-                    i++;
-                continue;
-            }
-            if (c == '/' && next == '*')
-            {
-                i += 2;
-                while (i + 1 < Utf8.Bytes(s) && !(Utf8.At(s, i) == '*' && Utf8.At(s, i + 1) == '/'))
-                {
-                    if (Utf8.At(s, i) == '\n')
-                        line++;
-                    i++;
-                }
-                i++;
-                continue;
-            }
-            if (c == '"')
-            {
-                var close = SkipString(s, i);
-                for (var j = i; j < close && j < Utf8.Bytes(s); j++)
-                    if (Utf8.At(s, j) == '\n')
-                        line++;
-                i = close;
-                continue;
-            }
-            if (c == '\'')
-            {
-                // Up to the closing ' (it can be long, like '\u0041')
-                i++;
-                while (i < Utf8.Bytes(s) && Utf8.At(s, i) != '\'' && Utf8.At(s, i) != '\n')
-                    i += Utf8.At(s, i) == '\\' ? 2 : 1;
-                continue;
-            }
-            if (c == '#' && headEmpty)
-            {
-                while (i + 1 < Utf8.Bytes(s) && Utf8.At(s, i + 1) != '\n')
-                    i++;
-                continue;
-            }
-            var inBody = stack.Count > 0 && stack[stack.Count - 1] == Body;
-            if (c == '{')
-            {
-                if (inBody || skipping)
-                {
-                    stack.Add(Body);
-                    continue;
-                }
-                var type = TypeName(head);
-                if (type != null)
-                {
-                    Add(found, stack, type, headLine);
-                    found[found.Count - 1].IsType = true;
-                    stack.Add((" " + head + " ").Contains(" enum ") ? Body : type);
-                }
-                else if (FirstWord(head) == "namespace")
-                    stack.Add("");
-                else
-                {
-                    Member(found, stack, head, headLine, true);
-                    stack.Add(Body);
-                }
-                head = "";
-                headEmpty = true;
-                parens = 0;
-                continue;
-            }
-            if (c == '}')
-            {
-                if (stack.Count > 0)
-                    stack.RemoveAt(stack.Count - 1);
-                if (!skipping)
-                {
-                    head = "";
-                    headEmpty = true;
-                }
-                continue;
-            }
-            if (inBody)
-                continue;
-            if (c == ';')
-            {
-                if (!skipping)
-                {
-                    var type = TypeName(head);
-                    if (type != null)
-                    {
-                        Add(found, stack, type, headLine);
-                        found[found.Count - 1].IsType = true;
-                    }
-                    else
-                        Member(found, stack, head, headLine, false);
-                }
-                head = "";
-                headEmpty = true;
-                parens = 0;
-                skipping = false;
-                continue;
-            }
-            if (skipping)
-                continue;
-            if (c == '[' && parens == 0 && headEmpty)
-            {
-                var depth = 1;
-                while (i + 1 < Utf8.Bytes(s) && depth > 0)
-                {
-                    i++;
-                    if (Utf8.At(s, i) == '[')
-                        depth++;
-                    else if (Utf8.At(s, i) == ']')
-                        depth--;
-                    else if (Utf8.At(s, i) == '\n')
-                        line++;
-                }
-                continue;
-            }
-            if (c == '(')
-                parens++;
-            else if (c == ')')
-                parens--;
-            else if (c == '=' && parens == 0 && next != '=')
-            {
-                Member(found, stack, head, headLine, false);
-                head = "";
-                headEmpty = true;
-                skipping = true;
-                continue;
-            }
-            if (headEmpty && c != ' ' && c != '\n' && c != '\r' && c != '\t')
-            {
-                headLine = line;
-                headEmpty = false;
-            }
-            // Appends byte by byte (a UTF-8 character becomes whole again once its following bytes are appended)
-            head += c == '\n' ? " " : Utf8.Sub(s, i, 1);
+            state = StateBehind(now[at], state, at, added);
+            read.Add(state);
+            at++;
         }
+        // A declaration belongs to the line that it is complete with
+        var behind = found.Where(one => one.End >= at - moved);
+        found = [.. found.Where(one => one.End < head), .. added, .. moved == 0 ? behind : behind.Select(one => one with { Line = one.Line + moved, End = one.End + moved })];
+        states = [.. states.Take(head), .. read, .. states.Skip(at - moved)];
+        texts = [.. now];
         return found;
     }
 
-    // Position of the closing '"' of the string that starts with the '"' at s[at] (handles @ strings and """)
-    static int SkipString(string s, int at)
+    ReadingState StateBefore(int line) => line > 0 ? states[line - 1] : start;
+
+    static ReadingState StateBehind(string text, ReadingState before, int line, List<Declaration> added)
     {
-        if (at + 2 < Utf8.Bytes(s) && Utf8.At(s, at + 1) == '"' && Utf8.At(s, at + 2) == '"')
+        var state = before;
+        if (!IsPassed(text, before))
         {
-            var i = at + 3;
-            while (i + 2 < Utf8.Bytes(s) && !(Utf8.At(s, i) == '"' && Utf8.At(s, i + 1) == '"' && Utf8.At(s, i + 2) == '"'))
-                i++;
-            return i + 2;
+            List<Token> tokens = [];
+            state = before with { Open = Lexer.Read(text, before.Open, tokens) };
+            foreach (var token in tokens)
+                if (token.Kind != TokenKind.Space && token.Kind != TokenKind.Comment)
+                    state = Next(state, token.Text, line, added);
         }
-        var verbatim = (at > 0 && Utf8.At(s, at - 1) == '@') || (at > 1 && Utf8.At(s, at - 2) == '@');
-        for (var i = at + 1; i < Utf8.Bytes(s); i++)
+        return state.Head != "" ? state with { Age = state.Age + 1 } : state;
+    }
+
+    // Whether the line has nothing in it that matters where it stands. True for most lines of a body and of a long value, and seen in far less time than it takes to read the tokens
+    static bool IsPassed(string text, ReadingState state)
+    {
+        if (!Lexer.IsPlain(text, state.Open))
+            return false;
+        if (state.Open != LineState.Code)
+            return true;
+        var hasBrace = text.Contains("{") || text.Contains("}");
+        return state.Place switch
         {
-            var c = Utf8.At(s, i);
-            if (c == '\n' && !verbatim)
-                return i - 1;
-            if (c == '\\' && !verbatim)
-                i++;
-            else if (c == '"')
-            {
-                if (verbatim && i + 1 < Utf8.Bytes(s) && Utf8.At(s, i + 1) == '"')
-                    i++;
-                else
-                    return i;
-            }
+            ReadingPlace.Head => text == "",
+            ReadingPlace.Parentheses => text == "",
+            ReadingPlace.Value => !hasBrace && !text.Contains(";"),
+            ReadingPlace.Body => !hasBrace,
+        };
+    }
+
+    static ReadingState Next(ReadingState state, string word, int line, List<Declaration> added) => state.Place switch
+    {
+        ReadingPlace.Head => InHead(state, word, line, added),
+        ReadingPlace.Parentheses => InParentheses(state, word, line, added),
+        ReadingPlace.Value => InValue(state, word, line, added),
+        ReadingPlace.Body => InBody(state, word),
+    };
+
+    static ReadingState InHead(ReadingState state, string word, int line, List<Declaration> added)
+    {
+        if (word == "{")
+        {
+            // The cases of an enum are no members here
+            var type = state.Type == "" && !Words(state.Head).Contains("enum") ? TypeName(state.Head) : null;
+            var behind = Added(state, line, added);
+            return type is { } name ? behind with { Type = name } : behind with { Place = ReadingPlace.Body, Depth = 1 };
         }
-        return Utf8.Bytes(s);
+        if (word == ";")
+            return Added(state, line, added);
+        if (word == "=")
+            return state with { Place = ReadingPlace.Value };
+        if (word == "}")
+            return state with { Type = "", Head = "", Age = 0 };
+        var longer = state.Head == "" ? state with { Head = word } : state.Head.ByteCount() < LongestHead ? state with { Head = $"{state.Head} {word}" } : state;
+        return word == "(" ? longer with { Place = ReadingPlace.Parentheses, Depth = 1 } : longer;
     }
 
-    static bool IsWordChar(int c)
+    static ReadingState InParentheses(ReadingState state, string word, int line, List<Declaration> added)
     {
-        return char.IsLetterOrDigit((char)c) || c == '_';
+        if (word == "(")
+            return state with { Depth = state.Depth + 1 };
+        if (word == ")" && state.Depth > 1)
+            return state with { Depth = state.Depth - 1 };
+        var behind = state with { Place = ReadingPlace.Head, Depth = 0 };
+        if (word == ")")
+            return behind;
+        // The ) is missing
+        return word == "{" || word == "}" || word == ";" ? InHead(behind, word, line, added) : state;
     }
 
-    static string FirstWord(string head)
+    static ReadingState InValue(ReadingState state, string word, int line, List<Declaration> added)
     {
-        var t = head.Trim();
-        var end = 0;
-        while (end < Utf8.Bytes(t) && IsWordChar(Utf8.At(t, end)))
-            end++;
-        return Utf8.Sub(t, 0, end);
+        if (word == "{")
+            return state with { Depth = state.Depth + 1 };
+        if (word == "}" && state.Depth > 0)
+            return state with { Depth = state.Depth - 1 };
+        // The ; is missing, and this is the } of the type
+        if (word == "}")
+            return InHead(Added(state, line, added), word, line, added);
+        return word == ";" && state.Depth == 0 ? Added(state, line, added) : state;
     }
 
-    // If it is the header of a type declaration, the name of that type
+    static ReadingState InBody(ReadingState state, string word)
+    {
+        if (word == "{")
+            return state with { Depth = state.Depth + 1 };
+        if (word == "}")
+            return state.Depth > 1 ? state with { Depth = state.Depth - 1 } : state with { Place = ReadingPlace.Head, Depth = 0 };
+        return state;
+    }
+
+    // The state behind the declaration that has begun, which is added if it is one
+    static ReadingState Added(ReadingState state, int line, List<Declaration> added)
+    {
+        if (state.Type != "")
+        {
+            if (Member(state.Type, state.Head) is { } member)
+                added.Add(member with { Line = line - state.Age, End = line });
+        }
+        else if (TypeName(state.Head) is { } name)
+            added.Add(new Declaration(name, DeclarationKind.Type, line - state.Age, line));
+        return state with { Place = ReadingPlace.Head, Depth = 0, Head = "", Age = 0 };
+    }
+
+    static List<string> Words(string head) => head.SplitBy(" ");
+
+    static bool IsName(string word) => word != "" && Lexer.IsNameByte(word.ByteAt(0)) && !Lexer.IsDigit(word.ByteAt(0));
+
+    // If head is that of a type declaration, the name of that type
     static string? TypeName(string head)
     {
-        var i = 0;
-        while (i < Utf8.Bytes(head))
-        {
-            if (Utf8.At(head, i) == '(' || Utf8.At(head, i) == '<')
-                return null;
-            if (!IsWordChar(Utf8.At(head, i)))
-            {
-                i++;
-                continue;
-            }
-            var start = i;
-            while (i < Utf8.Bytes(head) && IsWordChar(Utf8.At(head, i)))
-                i++;
-            var word = Utf8.Sub(head, start, i - start);
-            if (!typeWords.Contains(word))
-                continue;
-            while (i < Utf8.Bytes(head) && !IsWordChar(Utf8.At(head, i)))
-                i++;
-            start = i;
-            while (i < Utf8.Bytes(head) && IsWordChar(Utf8.At(head, i)))
-                i++;
-            // record struct P, record class P
-            if (word == "record" && (Utf8.Sub(head, start, i - start) == "struct" || Utf8.Sub(head, start, i - start) == "class"))
-            {
-                while (i < Utf8.Bytes(head) && !IsWordChar(Utf8.At(head, i)))
-                    i++;
-                start = i;
-                while (i < Utf8.Bytes(head) && IsWordChar(Utf8.At(head, i)))
-                    i++;
-            }
-            return i > start ? Utf8.Sub(head, start, i - start) : null;
-        }
-        return null;
+        var words = Words(head);
+        if (words.IndexOrNull(word => typeWords.Contains(word)) is not { } at)
+            return null;
+        // record struct Name
+        var name = words[at] == "record" ? at + 2 : at + 1;
+        return name < words.Count && IsName(words[name]) ? words[name] : null;
     }
 
-    // Reads the name from the header of a member inside a type (the name before '(' or the last name in the header)
-    static void Member(List<Declaration> found, List<string> stack, string head, int line, bool body)
+    // The member that head declares: its name stands in front of the last ( ) or, for a field, at the end
+    static Declaration? Member(string type, string head)
     {
-        if (skipWords.Contains(FirstWord(head)) || stack.Count == 0)
-            return;
-        // The parameter parentheses come after a tuple return type and before a constructor initializer (: base(...)) and where
-        var open = -1;
+        var words = Words(head);
+        var at = words.Count - 1;
+        while (at > 0 && words[at] != "(")
+            at--;
+        var isMethod = at > 0;
+        at = isMethod ? at - 1 : words.Count - 1;
+        // The <T> of a generic method
+        if (isMethod && words[at] == ">")
+        {
+            while (at > 0 && words[at] != "<")
+                at--;
+            at--;
+        }
+        if (at < 1 || !IsName(words[at]) || words.Contains("operator"))
+            return null;
+        var kind = isMethod ? DeclarationKind.Method
+            : words.Contains("const") ? DeclarationKind.Const
+            : words.Contains("static") ? DeclarationKind.Static : DeclarationKind.Field;
+        return new Declaration($"{type}.{words[at]}", kind, 0, 0);
+    }
+
+    // The fields ("Type.Field") that two versions of a file both have with another initial value
+    public List<string> ChangedValues(List<string> before, List<string> after)
+    {
+        // A field that stands where nothing has changed has the value that it had
+        var (head, tail) = LineDiff.CommonEnds(before, after);
+        Dictionary<string, string> values = [];
+        foreach (var field in FieldsIn(before, head, before.Count - tail))
+            values[field.Name] = ValueOf(before, field);
+        List<string> changed = [];
+        foreach (var field in FieldsIn(after, head, after.Count - tail))
+            if (values.GetOrNull(field.Name) is { } value && value != ValueOf(after, field))
+                changed.Add(field.Name);
+        return changed;
+    }
+
+    // The fields that stand, or go on, on the lines from first to in front of end
+    List<Declaration> FieldsIn(List<string> text, int first, int end) =>
+        Read(text).Where(one => one.Kind == DeclarationKind.Field && one.End >= first && one.Line < end);
+
+    // The words of the initial value of a field ("" without one)
+    static string ValueOf(List<string> text, Declaration field)
+    {
+        List<Token> tokens = [];
+        var state = LineState.Code;
+        for (var i = field.Line; i <= field.End; i++)
+            state = Lexer.Read(text[i], state, tokens);
+        var words = tokens.Where(token => token.Kind != TokenKind.Space && token.Kind != TokenKind.Comment).Select(token => token.Text);
+        var name = field.Name.Cut(".") is { } parts ? parts.After : field.Name;
+        // Another field can stand in front of it or behind it on the same line
+        var from = 0;
+        while (from < words.Count && (words[from] != name || from + 1 == words.Count || words[from + 1] != "="))
+            from++;
         var depth = 0;
-        for (var i = 0; i < Utf8.Bytes(head); i++)
+        var to = from;
+        while (to < words.Count && (words[to] != ";" || depth > 0))
         {
-            if (Utf8.At(head, i) == ':' && depth == 0 && open >= 0)
-                break;
-            if (depth == 0 && i + 7 <= Utf8.Bytes(head) && Utf8.Sub(head, i, 7) == " where ")
-                break;
-            if (Utf8.At(head, i) == '(' && depth++ == 0)
-                open = i;
-            else if (Utf8.At(head, i) == ')')
-                depth--;
+            depth += words[to] == "{" ? 1 : words[to] == "}" ? -1 : 0;
+            to++;
         }
-        var end = open >= 0 ? open : Utf8.Bytes(head);
-        while (end > 0 && (Utf8.At(head, end - 1) == ' ' || Utf8.At(head, end - 1) == '\t' || Utf8.At(head, end - 1) == '\r'))
-            end--;
-        // Strips the <T> of a generic method
-        if (open >= 0 && end > 0 && Utf8.At(head, end - 1) == '>')
-        {
-            while (end > 0 && Utf8.At(head, end - 1) != '<')
-                end--;
-            end--;
-            while (end > 0 && Utf8.At(head, end - 1) == ' ')
-                end--;
-        }
-        var start = end;
-        while (start > 0 && IsWordChar(Utf8.At(head, start - 1)))
-            start--;
-        var name = Utf8.Sub(head, start, end - start);
-        if (name == "" || char.IsDigit((char)Utf8.At(name, 0)) || name == "this" || name == "base" || name == "new" || Utf8.Sub(head, 0, start).Contains("operator"))
-            return;
-        Add(found, stack, name, line);
-        found[found.Count - 1].Const = (" " + head + " ").Contains(" const ");
-        found[found.Count - 1].IsCode = open >= 0 || body;
-    }
-
-    static void Add(List<Declaration> found, List<string> stack, string name, int line)
-    {
-        var full = name;
-        for (var i = stack.Count - 1; i >= 0; i--)
-            if (stack[i] != Body && stack[i] != "")
-                full = stack[i] + "." + full;
-        found.Add(new Declaration { Name = full, Line = line });
+        return words.Skip(from).Take(to - from).Join(" ");
     }
 }

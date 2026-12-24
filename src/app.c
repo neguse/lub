@@ -145,18 +145,34 @@ bool app_init(App *app, Process *proc) {
   pass_state_init(&app->pass);
   pass_state_set_app(&app->pass, app);
   profile_state_init(&app->profile);
-  res_table_init(&app->res, &proc->res_next_handle);
-  phys2d_state_init(&app->phys);
-  phys3d_state_init(&app->phys3);
+  res_table_init(&app->res, &proc->res_next_handle, &app->versions);
   pipeline_cache_init(&app->pip_cache);
-  app->frame_index = 0;
   app->declare_epoch = 1;
-  app->resource_frame = 0;
-  app->quit_requested = false;
-  app->exit_code = 0;
+  app_begin(app);
+  return true;
+}
+
+void app_begin(App *app) {
+  app->in_init = true;
+  app->just_loaded = true;
+  // What App.Config sets
   app->readback_depth = 8;
   app->resource_sweep_after_frames = 120;
-  return true;
+  app->readback_fixed_latency = app->proc->readback_fixed_latency;
+  phys2d_state_shutdown(&app->phys);
+  phys2d_state_init(&app->phys, &app->versions);
+  phys3d_state_shutdown(&app->phys3);
+  phys3d_state_init(&app->phys3, &app->versions);
+  api_app_shutdown(app);
+  // Answers to questions of the game that was here before
+  api_gfx_drop_reads(app);
+  pick_shutdown(app);
+  free(app->error);
+  app->error = NULL;
+  if (app->audio)
+    audio_master_volume(app->audio, 1.0f);
+  api_input_release_mouse(app);
+  versions_set_back(&app->versions, &(Versions){0});
 }
 
 bool app_backend_init(App *app) {
@@ -333,14 +349,13 @@ static void app_on_shader_release(void *ctx, uintptr_t old_shader) {
   pipeline_cache_invalidate_shader(&app->pip_cache, old_shader);
 }
 
-void app_frame_end(App *app, bool frame_ok) {
+void app_frame_end(App *app) {
   // Sweep of snds / readback queues declared by key.
   // The PCM of retired snds is reclaimed afterwards by audio_state_frame_end.
   api_audio_frame_end(app);
-  api_app_frame_end(app);
   api_gfx_frame_end(app);
   if (app->audio) {
-    audio_state_frame_end(app->audio);
+    audio_state_frame_end(app->audio, app->proc->frame_dt);
   }
   if (app->resource_sweep_after_frames > 0) {
     int64_t cf = app->resource_frame;
@@ -353,7 +368,8 @@ void app_frame_end(App *app, bool frame_ok) {
   // Reclaim the backing data of frame-scoped views
   app_frame_garbage_drain(app);
   digest_frame_end(app);
-  if (frame_ok)
+  app->just_loaded = false;
+  if (!app->stopped)
     app->resource_frame++;
   app->frame_index++;
 }
@@ -378,11 +394,17 @@ bool app_set_args(App *app, LubStr args) {
 void app_shutdown(App *app) {
   // Close opened apps while the backend still exists
   api_app_shutdown(app);
+  api_input_release_mouse(app);
   free(app->args);
   free(app->args_text);
   app->args = NULL;
   app->args_text = NULL;
   app->nargs = 0;
+  free(app->events);
+  app->events = NULL;
+  app->nevents = app->capevents = 0;
+  free(app->error);
+  app->error = NULL;
   gpu_time_forget(app);
   pick_shutdown(app);
   // Pipelines reference shaders, so destroy pipelines before resources.
@@ -390,14 +412,12 @@ void app_shutdown(App *app) {
   api_gfx_shutdown(
       app); // readback queues (including the backend's readback requests)
   api_audio_shutdown(app);
-  app_frame_garbage_drain(app);
-  free(app->frame_garbage);
-  app->frame_garbage = NULL;
-  app->frame_garbage_count = app->frame_garbage_cap = 0;
+  app_frame_garbage_free(app);
   api_io_shutdown(app);
   audio_state_destroy(app->audio);
   app->audio = NULL;
   phys3d_state_shutdown(&app->phys3);
   phys2d_state_shutdown(&app->phys);
   res_table_shutdown(&app->res);
+  versions_free(&app->versions);
 }

@@ -3,7 +3,7 @@
 // CaptureMouse returns false when it could not be applied, and releasing it
 // succeeds.
 #include "api_internal.h"
-#include <lub/lub_host.h>
+#include "game_host.h"
 #include <stdio.h>
 
 static int failures;
@@ -22,14 +22,17 @@ int main(void) {
   if (!ctx)
     return 1;
   SDL_Window *window = lub_api_app(ctx)->proc->window;
-  LubEventData event;
-  while (lub_host_poll_event(ctx, &event)) {
-  }
-  check(lub_input_focused(ctx), "the offscreen window has input focus");
-  check(!lub_input_capture_mouse(ctx, true) &&
+  SDL_Event event;
+  while (SDL_PollEvent(&event))
+    game_host_sdl_event(lub_api_app(ctx), &event);
+  bool out = false;
+  check(lub_input_focused(ctx, &out) == LUB_OK && out,
+        "the offscreen window has input focus");
+  check(lub_input_capture_mouse(ctx, true) == LUB_OK &&
+            lub_input_mouse_captured(ctx, &out) == LUB_OK && !out &&
             !SDL_GetWindowRelativeMouseMode(window),
-        "capture reports that offscreen cannot apply it");
-  check(lub_input_capture_mouse(ctx, false), "release is accepted");
+        "the mouse is not captured where offscreen cannot do it");
+  check(lub_input_capture_mouse(ctx, false) == LUB_OK, "release is accepted");
   lub_host_destroy(ctx);
   if (!failures)
     puts("window input smoke: PASS");

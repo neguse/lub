@@ -5,14 +5,14 @@ using Lub;
 
 namespace LiderCore;
 
-public class InputMap
+class InputMap
 {
     // Texture size in pixels
     public int W = 1;
     public int H = 1;
     // Pointed position within the picture (top left is 0,0, bottom right is 1,1)
-    float u;
-    float v;
+    float u = 0;
+    float v = 0;
     // Texture pixels per 1 unit of screen coordinates (to convert mouse movement amounts)
     float scale = 1;
 
@@ -31,25 +31,15 @@ public class InputMap
         scale = screenW > 0 ? W / screenW : 1;
     }
 
-    public float X => u * W;
-    public float Y => v * H;
+    // The pointed position in pixels of the picture
+    public Vec2 At() => new Vec2(u * W, v * H);
 
     // The event with its position converted. Mouse movement amounts become pixels on the picture
-    public EventData Event(EventData e)
+    public InputEvent Event(InputEvent e) => e switch
     {
-        var motion = e.Kind == EventKind.MouseMotion;
-        return new EventData
-        {
-            Kind = e.Kind,
-            Key = e.Key,
-            Mods = e.Mods,
-            Typed = e.Typed,
-            Plain = e.Plain,
-            Button = e.Button,
-            X = X,
-            Y = Y,
-            Dx = motion ? e.Dx * scale : e.Dx,
-            Dy = motion ? e.Dy * scale : e.Dy,
-        };
-    }
+        MouseDownEvent down => down with { Position = At() },
+        MouseUpEvent up => up with { Position = At() },
+        MouseMoveEvent move => new MouseMoveEvent(At(), move.Delta * scale),
+        _ => e,
+    };
 }

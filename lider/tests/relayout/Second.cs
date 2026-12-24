@@ -1,6 +1,6 @@
 // File that TestRelayout opens.
-public static class RelayoutSecond
+static class RelayoutSecond
 {
-    public static int A;
-    public static int B;
+    public static int A = 0;
+    public static int B = 0;
 }

@@ -1,30 +1,25 @@
-# tcs-vm: the VM that runs a .tcsb made by `tcs vm` (docs/tcs/vm-design.md), as a library (tcsvm.h), and tcsvm, the command that runs one.
-# The root CMakeLists.txt adds this directory. Configured on its own (cmake -S src/tcs-vm), it builds only the VM, for the tcs tests.
-# Built with the same flags as tcs-runtime so that f32 operations are not fused.
-cmake_minimum_required(VERSION 3.16)
-if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-  project(tcs-vm C)
-  add_subdirectory(../tcs-runtime tcs-runtime)
-endif()
-
-file(GLOB TCS_VM_SRC CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.c)
-list(FILTER TCS_VM_SRC EXCLUDE REGEX "tcsvm_main\\.c$")
-add_library(tcs-vm STATIC ${TCS_VM_SRC})
-set_property(TARGET tcs-vm PROPERTY C_STANDARD 11)
+# tcs-vm: loads the modules that tcs writes and runs them on tcs-runtime (src/tcs-runtime).
+set(TCS_VM_LIBRARY ${CMAKE_CURRENT_BINARY_DIR}/vm_library.c)
+file(GLOB_RECURSE TCS_VM_DECLARATIONS CONFIGURE_DEPENDS
+  ${CMAKE_CURRENT_SOURCE_DIR}/../tcs-system/*.ref.cs)
+add_custom_command(OUTPUT ${TCS_VM_LIBRARY}
+  COMMAND ${CMAKE_COMMAND} -DSYSTEM=${CMAKE_CURRENT_SOURCE_DIR}/../tcs-system
+    -DOUT=${TCS_VM_LIBRARY} -P ${CMAKE_CURRENT_SOURCE_DIR}/library.cmake
+  DEPENDS library.cmake ${TCS_VM_DECLARATIONS}
+  VERBATIM)
+add_library(tcs-vm STATIC vm_read.c vm_code.c vm_run.c vm_plan.c
+            vm_move.c vm_watch.c ${TCS_VM_LIBRARY})
+set_target_properties(tcs-vm PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS ON)
 target_include_directories(tcs-vm PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(tcs-vm PUBLIC tcs-runtime)
+# Fused multiply-add stays off, as in tcs-runtime. A register is read as whatever its instruction says, so types can not tell what is where.
 if(MSVC)
   target_compile_options(tcs-vm PRIVATE /fp:precise)
 else()
-  target_compile_options(tcs-vm PRIVATE -ffp-contract=off -fno-fast-math)
+  target_compile_options(tcs-vm PRIVATE -ffp-contract=off -fno-fast-math -fno-strict-aliasing)
 endif()
 
-# The command is a tool of the tcs tests and benchmarks, so a lub build does not build it unless asked
-add_executable(tcsvm EXCLUDE_FROM_ALL tcsvm_main.c)
-set_property(TARGET tcsvm PROPERTY C_STANDARD 11)
-target_link_libraries(tcsvm PRIVATE tcs-vm)
-if(MSVC)
-  target_compile_options(tcsvm PRIVATE /fp:precise)
-else()
-  target_compile_options(tcsvm PRIVATE -ffp-contract=off -fno-fast-math)
-endif()
+# tcs-vm-run: runs the Main of a module.
+add_executable(tcs-vm-run EXCLUDE_FROM_ALL main.c)
+set_target_properties(tcs-vm-run PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_link_libraries(tcs-vm-run PRIVATE tcs-vm)

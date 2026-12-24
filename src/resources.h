@@ -1,6 +1,7 @@
 #pragma once
 #include "enums.h"
 #include "shader.h"
+#include "versions.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -12,15 +13,15 @@ typedef enum { RES_NONE = 0, RES_BUFFER, RES_TEXTURE, RES_SHADER } ResKind;
 typedef struct ResEntry {
   char *key; // strdup'd
   ResKind kind;
-  // C API handle (LubHandle in lub_api.h).
+  // The Id of a TextureRef, ShaderRef or BufferRef.
   // Keeps the same value for the lifetime of the entry, and is stale after the
   // entry is removed by sweep. A 1-based serial number; when it reaches the
   // int32 maximum, it wraps back to 1, skipping live values.
   int32_t handle;
-  int64_t version;
+  Version version; // none of a shader: its text says what it is
   int64_t last_seen_frame;
-  // The App.declare_epoch of the last declaration, and the version at that
-  // time. Differs from version when compile fails.
+  // The App.declare_epoch of the last declaration, and the number that it was
+  // given, for a second one in the same frame.
   uint64_t declared_epoch;
   int64_t declared_version;
   union {
@@ -42,14 +43,17 @@ typedef struct ResEntry {
     struct {
       uintptr_t h;
       ShaderReflection refl;
-      // Version whose compile failed.
-      // Declarations with the same version are not compiled again until it is
-      // fixed.
-      bool failed;
-      int64_t failed_version;
-      // Vertex shader source used by Gfx.Pick to replay draws (graphics shaders
-      // only). pick_h is the shader that combines it with a fragment shader
-      // writing the draw index, created on the first Pick
+      // What the last declaration was given, compiled or not: the vertex or the
+      // compute source, NUL, the fragment source, NUL. fs_len is -1 for a
+      // compute shader. NULL before the first declaration.
+      char *text;
+      int32_t first_len, fs_len;
+      // Why there is no h: the text did not compile, and there was no shader
+      // before it.
+      char *error;
+      // The vertex source of h, with which Gfx.Pick replays draws (NULL for a
+      // compute shader). pick_h is the shader that combines it with a fragment
+      // shader writing the draw index, created on the first Pick
       char *vs_src;
       uintptr_t pick_h;
       ShaderReflection pick_refl;
@@ -71,11 +75,6 @@ typedef struct ResSwept {
 } ResSwept;
 
 typedef struct ResTable {
-  // Effective-version counter for "content changed" declarations (use_* with
-  // a NULL version).  Lives in the table so it can never desync from the
-  // entries it versions: entry hot reloads keep both, a fresh player resets
-  // both together.
-  int64_t revision;
   ResEntry *buckets[RES_BUCKETS];
   // handle → entry.
   // Open addressing table holding only live entries (linear probing, capacity
@@ -86,6 +85,7 @@ typedef struct ResTable {
   int32_t handle_count;
   // Location of the last issued handle (the counter of res_table_init)
   int32_t *next_handle;
+  Versions *versions;
   ResSwept swept[RES_SWEPT_KEEP];
   int32_t swept_next;
 } ResTable;
@@ -93,17 +93,11 @@ typedef struct ResTable {
 // Handle serial numbers come from counter (counter must outlive the table).
 // Tables that share a counter never have overlapping handles, so passing a
 // handle of another table never points to a different entry.
-void res_table_init(ResTable *t, int32_t *counter);
+// versions has what the numbers of the entries stand for.
+void res_table_init(ResTable *t, int32_t *counter, Versions *versions);
 void res_table_shutdown(ResTable *t);
 
-// Issues a fresh effective version for a "content changed" declaration.
-// Monotonic within the table's lifetime, so it never repeats a value a live
-// entry may still store.
-int64_t res_table_next_revision(ResTable *t);
-
 ResEntry *res_table_get(ResTable *t, const char *key);
-// Variant that takes the key length (for LubStr that is not NUL-terminated).
-ResEntry *res_table_get_n(ResTable *t, const char *key, size_t len);
 ResEntry *res_table_get_by_handle(ResTable *t, int32_t handle);
 // Record of a handle removed by sweep. NULL if it is not remembered.
 const ResSwept *res_table_find_swept(const ResTable *t, int32_t handle);

@@ -25,10 +25,12 @@
 
 #include <regex>
 #include <set>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 // Per-target shader prelude. SDL_GPU wants textures and samplers as
@@ -242,6 +244,152 @@ static bool storage_format_of_element(bool float32, int components,
   return true;
 }
 
+// The element of a StructuredBuffer<T> or a part of it, as both readers of the
+// reflection give it.
+struct BufferType {
+  enum class Kind {
+    Other,   // what a buffer does not hold
+    Numbers, // 1 to 4 of 32 bits
+    Array,   // of parts[0]
+    Struct,  // of the parts. What it has from its base is the first of them
+  };
+  Kind kind = Kind::Other;
+  std::string name; // of the field
+  size_t count = 0; // of the numbers, of the elements
+  const char *elements = "elements";
+  std::vector<BufferType> parts;
+};
+
+static BufferType buffer_numbers(bool of_32_bits, size_t count) {
+  BufferType out;
+  if (of_32_bits) {
+    out.kind = BufferType::Kind::Numbers;
+    out.count = count;
+  }
+  return out;
+}
+
+static BufferType buffer_array(BufferType element, size_t count) {
+  BufferType out;
+  out.kind = BufferType::Kind::Array;
+  out.count = count;
+  out.parts.push_back(std::move(element));
+  return out;
+}
+
+// A matrix lies as an array of its rows, a column_major one of its columns.
+static BufferType buffer_matrix(bool of_32_bits, size_t rows, size_t columns,
+                                bool column_major) {
+  BufferType out =
+      buffer_array(buffer_numbers(of_32_bits, column_major ? rows : columns),
+                   column_major ? columns : rows);
+  out.elements = column_major ? "columns" : "rows";
+  return out;
+}
+
+static bool buffer_layout_error(char *err, size_t errsz, const char *format,
+                                ...) {
+  int n = snprintf(err, errsz, "buffer layout: ");
+  va_list args;
+  va_start(args, format);
+  if (n >= 0 && (size_t)n < errsz)
+    vsnprintf(err + n, errsz - (size_t)n, format, args);
+  va_end(args);
+  return false;
+}
+
+static size_t round_up(size_t n, size_t to) { return (n + to - 1) / to * to; }
+
+// Where SPIR-V and WGSL place so many numbers: at a multiple of this.
+static size_t numbers_align(size_t count) {
+  return count == 1 ? 4 : count == 2 ? 8 : 16;
+}
+
+// A game gives the elements of a buffer as numbers of 4 bytes with nothing
+// between them, the same on every target. DXIL and MSL read them so. SPIR-V and
+// WGSL place them by the rules of std430: a float2 at a multiple of 8, a float3
+// and a float4 at one of 16, and the size of a struct is a multiple of the
+// largest of these in it. So a T must come out the same by both. What Slang
+// says of a layout shows that only for the target that it compiles for, so
+// this works it out from the type, and every target gives the same answer.
+static bool check_layout(const BufferType &t, const std::string &path,
+                         size_t *size, size_t *align, char *err, size_t errsz) {
+  if (t.kind == BufferType::Kind::Other)
+    return buffer_layout_error(
+        err, errsz,
+        "%s is not made of 32-bit numbers (float, int, uint), which is all "
+        "that a buffer holds; use uint for a bool",
+        path.c_str());
+  if (t.kind == BufferType::Kind::Numbers) {
+    *size = 4 * t.count;
+    *align = numbers_align(t.count);
+    return true;
+  }
+  if (t.kind == BufferType::Kind::Array) {
+    size_t element = 0;
+    if (!check_layout(t.parts[0], path, &element, align, err, errsz))
+      return false;
+    if (element % *align != 0)
+      return buffer_layout_error(
+          err, errsz,
+          "the %s of %s are %zu bytes, but SPIR-V and WGSL read them with a "
+          "stride of %zu; use float4, or a struct with a float behind the "
+          "float3",
+          t.elements, path.c_str(), element, round_up(element, *align));
+    *size = t.count * element;
+    return true;
+  }
+  *size = 0;
+  *align = 4;
+  for (const BufferType &f : t.parts) {
+    std::string at = path + "." + f.name;
+    size_t field = 0, field_align = 4;
+    if (!check_layout(f, at, &field, &field_align, err, errsz))
+      return false;
+    if (*size % field_align != 0)
+      return buffer_layout_error(
+          err, errsz,
+          "%s comes at byte %zu, but SPIR-V and WGSL read it at byte %zu; pad "
+          "the member before it (a float3 is followed by a float)",
+          at.c_str(), *size, round_up(*size, field_align));
+    *size += field;
+    if (field_align > *align)
+      *align = field_align;
+  }
+  if (*size % *align != 0)
+    return buffer_layout_error(
+        err, errsz,
+        "%s is %zu bytes, but SPIR-V and WGSL read it as %zu; pad it to a "
+        "multiple of %zu%s",
+        path.c_str(), *size, round_up(*size, *align), *align,
+        *align == 16 ? " (it has a float3 or float4)" : "");
+  return true;
+}
+
+// Fills in the stride of the elements. `buffer` is what the shader calls it,
+// and `reads` the stride that Slang gives it on this target. That is the same
+// number, or what is worked out here is not what the shader does.
+static bool check_element_layout(BufferType element, const char *buffer,
+                                 size_t reads, int *stride, char *err,
+                                 size_t errsz) {
+  if (!buffer)
+    buffer = "?";
+  size_t size = 0, align = 0;
+  if (!check_layout(buffer_array(std::move(element), 1), buffer, &size, &align,
+                    err, errsz))
+    return false;
+  if (size == 0)
+    return buffer_layout_error(err, errsz, "%s holds nothing", buffer);
+  if (size != reads)
+    return buffer_layout_error(
+        err, errsz,
+        "%s is %zu bytes by its fields, but the shader reads it with a stride "
+        "of %zu",
+        buffer, size, reads);
+  *stride = (int)size;
+  return true;
+}
+
 static const char kStorageFormatUnknown[] =
     "storage texture: %s shader variable '%s' has no format lub can bind; "
     "declare one with [format(\"rgba16f\")] (rgba8, r8, rg8, r16f, rg16f, "
@@ -303,6 +451,67 @@ static bool merge_fits(const ShaderReflection *dst, const ShaderReflection *src,
   return true;
 }
 
+// One stage as it comes out of the compiler. A shader is made of its stages by
+// giving what they declare the slots of one table.
+struct CompiledStage {
+  std::string code;      // SPIR-V or DXIL, or the text of WGSL or MSL
+  ShaderReflection refl; // in the slots that the compiler gave
+};
+
+// The stages of a shader in their order: a vertex and a fragment stage, or a
+// compute stage alone.
+static SglShaderStage stage_at(int count, int i) {
+  return count == 1 ? SGL_STAGE_COMPUTE
+         : i == 0   ? SGL_STAGE_VERTEX
+                    : SGL_STAGE_FRAGMENT;
+}
+
+static const char *entry_name(SglShaderStage stage) {
+  return stage == SGL_STAGE_VERTEX     ? "vs_main"
+         : stage == SGL_STAGE_FRAGMENT ? "fs_main"
+                                       : "cs_main";
+}
+
+static bool compile_stage(ShaderTargetBackend target, SglShaderStage stage,
+                          const char *src, CompiledStage *out, char *err_buf,
+                          size_t err_buf_size);
+
+// The stages that were compiled, by target, stage and source.
+static std::unordered_map<std::string, CompiledStage> g_stages;
+
+// The stage of this source, nullptr with the reason in err_buf. It follows from
+// the target, the stage and the source alone, so it is compiled once: when a
+// fragment shader is edited the vertex shader stays, and a stage that several
+// shaders share is compiled for the first of them.
+static const CompiledStage *stage_of(ShaderTargetBackend target,
+                                     SglShaderStage stage, const char *src,
+                                     char *err_buf, size_t err_buf_size) {
+  std::string key = std::to_string(target) + entry_name(stage) + src;
+  auto at = g_stages.find(key);
+  if (at != g_stages.end())
+    return &at->second;
+  CompiledStage made = {};
+  if (!compile_stage(target, stage, src, &made, err_buf, err_buf_size))
+    return nullptr;
+  return &g_stages.emplace(std::move(key), std::move(made)).first->second;
+}
+
+// A copy of the code for the caller, with a NUL behind it for those that read
+// it as text.
+static bool copy_code(const std::string &code, ShaderBlob *out, char *err_buf,
+                      size_t err_buf_size) {
+  out->spirv = (uint32_t *)malloc(code.size() + 1);
+  if (!out->spirv) {
+    if (err_buf && err_buf_size)
+      snprintf(err_buf, err_buf_size, "out of memory (%zu bytes of code)",
+               code.size());
+    return false;
+  }
+  memcpy(out->spirv, code.c_str(), code.size() + 1);
+  out->bytes = code.size();
+  return true;
+}
+
 // WGSL target. The wasm build compiles in the page with slang-wasm (the
 // EM_JS bridge below); native builds compile with Slang to export a
 // web package. Both hand Slang's raw WGSL and reflection JSON for one entry
@@ -316,13 +525,12 @@ typedef bool (*WgslStageCompiler)(const char *src, const char *entry,
                                   std::string &refl_json, char *err_buf,
                                   size_t err_buf_size);
 namespace {
-bool wgsl_compile_graphics(WgslStageCompiler cc, const char *vs_src,
-                           const char *fs_src, ShaderBlob *out_vs,
-                           ShaderBlob *out_fs, ShaderReflection *out_refl,
-                           char *err_buf, size_t err_buf_size);
-bool wgsl_compile_compute(WgslStageCompiler cc, const char *cs_src,
-                          ShaderBlob *out_cs, ShaderReflection *out_refl,
-                          char *err_buf, size_t err_buf_size);
+bool wgsl_compile_stage(WgslStageCompiler cc, const char *src,
+                        SglShaderStage stage, CompiledStage *out, char *err_buf,
+                        size_t err_buf_size);
+bool wgsl_join_stages(const CompiledStage *const *stages, int count,
+                      ShaderBlob *const *blobs, ShaderReflection *out_refl,
+                      char *err_buf, size_t err_buf_size);
 } // namespace
 #endif
 
@@ -384,10 +592,12 @@ static void configure_target(TargetDesc *target, ShaderTargetBackend backend) {
   configure_spirv_target(target);
 }
 
-bool ensure_global_session() {
+bool ensure_global_session(char *err_buf, size_t err_buf_size) {
   if (g_slang.g)
     return true;
   if (SLANG_FAILED(slang::createGlobalSession(&g_slang.g))) {
+    if (err_buf && err_buf_size)
+      snprintf(err_buf, err_buf_size, "createGlobalSession failed");
     return false;
   }
   // Target spirv_1_0 to match SDL_GPU's Vulkan 1.0 target-env (silences
@@ -628,190 +838,45 @@ static bool refl_stex_exists(const ShaderReflection *refl, SglShaderStage stage,
   return false;
 }
 
-// --- portable buffer layouts -------------------------------------------------
-// lub fills StructuredBuffer<T> from one flat float list on every target, so
-// the layout Slang computes for T must equal tight packing: 4-byte scalars,
-// vectors of N*4 bytes, members back to back, no implicit padding. SPIR-V and
-// WGSL use std430, which pads float3 / float4 members up to 16-byte offsets
-// and rounds the struct size up; DXIL packs tightly. A struct that already
-// satisfies std430 when packed tightly is identical everywhere, and that is
-// what this check enforces (the manual states the rule as: a float3 is
-// followed by a float, and the struct size is a multiple of 16 when it holds
-// float3 / float4 members, of 8 when float2 is the widest).
-static size_t tight_size_of(TypeReflection *t) {
-  if (!t)
-    return 0;
-  switch (t->getKind()) {
+static bool is_32_bits(TypeReflection *t) {
+  if (!t || t->getKind() != TypeReflection::Kind::Scalar)
+    return false;
+  TypeReflection::ScalarType s = t->getScalarType();
+  return s == TypeReflection::ScalarType::Float32 ||
+         s == TypeReflection::ScalarType::Int32 ||
+         s == TypeReflection::ScalarType::UInt32;
+}
+
+// An element of a buffer for check_element_layout. This reads the layout, as
+// the type alone leaves out the fields of a base, what numbers an enum is, and
+// that a matrix is column_major.
+static BufferType buffer_type_of(TypeLayoutReflection *l) {
+  TypeReflection *t = l ? l->getType() : nullptr;
+  switch (t ? t->getKind() : TypeReflection::Kind::None) {
   case TypeReflection::Kind::Scalar:
-    return 4;
+    return buffer_numbers(is_32_bits(t), 1);
   case TypeReflection::Kind::Vector:
-    return 4 * (size_t)t->getElementCount();
+    return buffer_numbers(is_32_bits(t->getElementType()),
+                          t->getElementCount());
   case TypeReflection::Kind::Matrix:
-    return 4 * (size_t)t->getRowCount() * (size_t)t->getColumnCount();
+    return buffer_matrix(
+        is_32_bits(t->getElementType()), t->getRowCount(), t->getColumnCount(),
+        l->getMatrixLayoutMode() == SLANG_MATRIX_LAYOUT_COLUMN_MAJOR);
   case TypeReflection::Kind::Array:
-    return (size_t)t->getElementCount() * tight_size_of(t->getElementType());
+    return buffer_array(buffer_type_of(l->getElementTypeLayout()),
+                        t->getElementCount());
   case TypeReflection::Kind::Struct: {
-    size_t n = 0;
-    for (unsigned i = 0; i < t->getFieldCount(); ++i)
-      n += tight_size_of(t->getFieldByIndex(i)->getType());
-    return n;
+    BufferType out;
+    out.kind = BufferType::Kind::Struct;
+    for (unsigned i = 0; i < l->getFieldCount(); ++i) {
+      VariableLayoutReflection *f = l->getFieldByIndex(i);
+      out.parts.push_back(buffer_type_of(f->getTypeLayout()));
+      out.parts.back().name = f->getName() ? f->getName() : "?";
+    }
+    return out;
   }
   default:
-    return 0;
-  }
-}
-
-static bool check_tight_layout(TypeLayoutReflection *tl, const char *name,
-                               char *err, size_t errsz) {
-  TypeReflection *t = tl ? tl->getType() : nullptr;
-  if (!t)
-    return true;
-  const char *nm = name ? name : "?";
-  switch (t->getKind()) {
-  case TypeReflection::Kind::Struct: {
-    size_t off = 0;
-    for (unsigned i = 0; i < tl->getFieldCount(); ++i) {
-      VariableLayoutReflection *fl = tl->getFieldByIndex(i);
-      size_t got = fl->getOffset(SLANG_PARAMETER_CATEGORY_UNIFORM);
-      if (got != off) {
-        if (err && errsz)
-          snprintf(err, errsz,
-                   "buffer layout: %s.%s sits at byte %zu on this target but "
-                   "%zu when packed tightly; pad the member before it (a "
-                   "float3 is followed by a float) so every target agrees",
-                   nm, fl->getName() ? fl->getName() : "?", got, off);
-        return false;
-      }
-      if (!check_tight_layout(fl->getTypeLayout(), fl->getName(), err, errsz))
-        return false;
-      off += tight_size_of(fl->getType());
-    }
-    size_t size = tl->getSize(SLANG_PARAMETER_CATEGORY_UNIFORM);
-    if (size != off) {
-      if (err && errsz)
-        snprintf(err, errsz,
-                 "buffer layout: struct %s is %zu bytes on this target but %zu "
-                 "when packed tightly; pad it to a multiple of 16 (8 when "
-                 "float2 is the widest member)",
-                 nm, size, off);
-      return false;
-    }
-    return true;
-  }
-  case TypeReflection::Kind::Array: {
-    size_t stride = tl->getElementStride(SLANG_PARAMETER_CATEGORY_UNIFORM);
-    size_t tight = tight_size_of(t->getElementType());
-    if (stride != tight) {
-      if (err && errsz)
-        snprintf(err, errsz,
-                 "buffer layout: array %s has element stride %zu on this "
-                 "target but %zu when packed tightly; use float4 (or pad) "
-                 "elements",
-                 nm, stride, tight);
-      return false;
-    }
-    return check_tight_layout(tl->getElementTypeLayout(), nm, err, errsz);
-  }
-  default: {
-    size_t size = tl->getSize(SLANG_PARAMETER_CATEGORY_UNIFORM);
-    size_t tight = tight_size_of(t);
-    if (size != tight) {
-      if (err && errsz)
-        snprintf(err, errsz,
-                 "buffer layout: %s is %zu bytes on this target but %zu when "
-                 "packed tightly (use 32-bit scalars, float4 matrix rows)",
-                 nm, size, tight);
-      return false;
-    }
-    return true;
-  }
-  }
-}
-
-// Metal variant of the same rule. Slang lays Metal structs out with a 16-byte
-// float3, so its reflection can't be compared against tight packing. The MSL
-// is rewritten to packed_float3 instead (msl_pack_buffer_structs), which
-// matches tight packing exactly when the struct is tight under std430, so the
-// check computes std430 alignment from the types alone. Returns the std430
-// alignment of `t` through out_align.
-static bool check_tight_std430(TypeReflection *t, const char *name,
-                               size_t *out_align, char *err, size_t errsz) {
-  *out_align = 4;
-  if (!t)
-    return true;
-  const char *nm = name ? name : "?";
-  switch (t->getKind()) {
-  case TypeReflection::Kind::Vector: {
-    size_t n = t->getElementCount();
-    *out_align = n <= 1 ? 4 : n == 2 ? 8 : 16;
-    return true;
-  }
-  case TypeReflection::Kind::Matrix: {
-    size_t cols = t->getColumnCount();
-    size_t align = cols <= 1 ? 4 : cols == 2 ? 8 : 16;
-    *out_align = align;
-    if ((4 * cols) % align != 0) {
-      if (err && errsz)
-        snprintf(err, errsz,
-                 "buffer layout: %s is %zu bytes on this target but %zu when "
-                 "packed tightly (use 32-bit scalars, float4 matrix rows)",
-                 nm, (size_t)t->getRowCount() * align, tight_size_of(t));
-      return false;
-    }
-    return true;
-  }
-  case TypeReflection::Kind::Array: {
-    TypeReflection *el = t->getElementType();
-    if (!check_tight_std430(el, nm, out_align, err, errsz))
-      return false;
-    size_t tight = tight_size_of(el);
-    size_t stride = (tight + *out_align - 1) / *out_align * *out_align;
-    if (stride != tight) {
-      if (err && errsz)
-        snprintf(err, errsz,
-                 "buffer layout: array %s has element stride %zu on this "
-                 "target but %zu when packed tightly; use float4 (or pad) "
-                 "elements",
-                 nm, stride, tight);
-      return false;
-    }
-    return true;
-  }
-  case TypeReflection::Kind::Struct: {
-    size_t off = 0, max_align = 4;
-    for (unsigned i = 0; i < t->getFieldCount(); ++i) {
-      slang::VariableReflection *f = t->getFieldByIndex(i);
-      size_t align = 4;
-      if (!check_tight_std430(f->getType(), f->getName(), &align, err, errsz))
-        return false;
-      if (off % align != 0) {
-        if (err && errsz)
-          snprintf(err, errsz,
-                   "buffer layout: %s.%s sits at byte %zu on this target but "
-                   "%zu when packed tightly; pad the member before it (a "
-                   "float3 is followed by a float) so every target agrees",
-                   nm, f->getName() ? f->getName() : "?",
-                   (off + align - 1) / align * align, off);
-        return false;
-      }
-      off += tight_size_of(f->getType());
-      if (align > max_align)
-        max_align = align;
-    }
-    *out_align = max_align;
-    if (off % max_align != 0) {
-      if (err && errsz)
-        snprintf(err, errsz,
-                 "buffer layout: struct %s is %zu bytes on this target but %zu "
-                 "when packed tightly; pad it to a multiple of 16 (8 when "
-                 "float2 is the widest member)",
-                 nm, (off + max_align - 1) / max_align * max_align, off);
-      return false;
-    }
-    return true;
-  }
-  default:
-    return true;
+    return BufferType();
   }
 }
 
@@ -836,9 +901,8 @@ static bool param_used(slang::IMetadata *md, VariableLayoutReflection *p) {
 // `ss` for pair_samplers, so callers must feed a stage's parameters in
 // declaration order. `md` is the stage's entry-point metadata (may be null).
 bool fill_global_param(VariableLayoutReflection *p, ShaderReflection *out,
-                       SglShaderStage stage, ShaderTargetBackend target,
-                       StageSamplers *ss, slang::IMetadata *md, char *err,
-                       size_t errsz) {
+                       SglShaderStage stage, StageSamplers *ss,
+                       slang::IMetadata *md, char *err, size_t errsz) {
   {
     SlangParameterCategory cat = (SlangParameterCategory)p->getCategory();
     TypeReflection *t =
@@ -892,22 +956,12 @@ bool fill_global_param(VariableLayoutReflection *p, ShaderReflection *out,
         sb->stage = stage;
         sb->readonly = readonly;
         sb->elem_stride = 0;
-        if (TypeLayoutReflection *tl = p->getTypeLayout()) {
-          if (TypeLayoutReflection *el = tl->getElementTypeLayout()) {
-            if (target == SHADER_TARGET_METAL) {
-              size_t align = 4;
-              sb->elem_stride = (int)tight_size_of(el->getType());
-              if (!check_tight_std430(el->getType(), p->getName(), &align, err,
-                                      errsz))
-                return false;
-            } else {
-              sb->elem_stride =
-                  (int)el->getSize(SLANG_PARAMETER_CATEGORY_UNIFORM);
-              if (!check_tight_layout(el, p->getName(), err, errsz))
-                return false;
-            }
-          }
-        }
+        TypeLayoutReflection *element =
+            p->getTypeLayout()->getElementTypeLayout();
+        if (element && !check_element_layout(buffer_type_of(element),
+                                             p->getName(), element->getStride(),
+                                             &sb->elem_stride, err, errsz))
+          return false;
       }
       return true;
     }
@@ -1018,8 +1072,8 @@ bool fill_global_param(VariableLayoutReflection *p, ShaderReflection *out,
 }
 
 bool fill_global_reflection(ProgramLayout *layout, ShaderReflection *out,
-                            SglShaderStage stage, ShaderTargetBackend target,
-                            slang::IMetadata *md, char *err, size_t errsz) {
+                            SglShaderStage stage, slang::IMetadata *md,
+                            char *err, size_t errsz) {
   if (!layout)
     return false;
   StageSamplers ss;
@@ -1028,28 +1082,10 @@ bool fill_global_reflection(ProgramLayout *layout, ShaderReflection *out,
     VariableLayoutReflection *p = layout->getParameterByIndex(i);
     if (!p)
       continue;
-    if (!fill_global_param(p, out, stage, target, &ss, md, err, errsz))
+    if (!fill_global_param(p, out, stage, &ss, md, err, errsz))
       return false;
   }
   return pair_samplers(out, stage, ss, err, errsz);
-}
-
-// Slang puts everything in set 0 by default, and strict drivers crash because
-// the VkPipelineLayout and the SPIR-V disagree.
-// patch_spirv_bindings_from_reflection rewrites the decorations to the set and
-// binding of spirv_layout.h.
-enum class SpvStage { Vertex, Fragment, Compute };
-
-SglShaderStage to_sgl_stage(SpvStage stage) {
-  switch (stage) {
-  case SpvStage::Vertex:
-    return SGL_STAGE_VERTEX;
-  case SpvStage::Fragment:
-    return SGL_STAGE_FRAGMENT;
-  case SpvStage::Compute:
-    return SGL_STAGE_COMPUTE;
-  }
-  return SGL_STAGE_NONE;
 }
 
 // A texture and its paired sampler share one combined image-sampler binding:
@@ -1090,8 +1126,11 @@ static bool reflected_binding_for_name(const ShaderReflection *refl,
   return true;
 }
 
+// Slang puts everything in set 0 by default, and strict drivers crash because
+// the VkPipelineLayout and the SPIR-V disagree. This rewrites the decorations
+// to the set and binding of spirv_layout.h.
 void patch_spirv_bindings_from_reflection(void *spv, size_t size_bytes,
-                                          SpvStage spv_stage,
+                                          SglShaderStage stage,
                                           const ShaderReflection *refl) {
   if (!spv || size_bytes < 20 || !refl)
     return;
@@ -1134,7 +1173,6 @@ void patch_spirv_bindings_from_reflection(void *spv, size_t size_bytes,
     return nullptr;
   };
 
-  SglShaderStage stage = to_sgl_stage(spv_stage);
   i = 5;
   while (i < nwords) {
     uint32_t hdr = words[i];
@@ -1164,8 +1202,9 @@ void patch_spirv_bindings_from_reflection(void *spv, size_t size_bytes,
 // sit where the reflection (and so the backend's layout) puts it. One that
 // was left at Slang's own numbering reads a descriptor the pipeline layout
 // doesn't have, which is undefined behavior on the GPU instead of an error.
-bool check_spirv_layout(const void *spv, size_t size_bytes, SpvStage spv_stage,
-                        const ShaderReflection *refl, char *err, size_t errsz) {
+bool check_spirv_layout(const void *spv, size_t size_bytes,
+                        SglShaderStage stage, const ShaderReflection *refl,
+                        char *err, size_t errsz) {
   if (!spv || size_bytes < 20 || !refl)
     return true;
   const uint32_t *words = (const uint32_t *)spv;
@@ -1222,7 +1261,6 @@ bool check_spirv_layout(const void *spv, size_t size_bytes, SpvStage spv_stage,
     }
   }
 
-  SglShaderStage stage = to_sgl_stage(spv_stage);
   for (const Var &v : vars) {
     if (v.set < 0 && v.binding < 0)
       continue;
@@ -1246,7 +1284,7 @@ bool check_spirv_layout(const void *spv, size_t size_bytes, SpvStage spv_stage,
 }
 
 void patch_spirv_storage_image_formats(void *spv, size_t size_bytes,
-                                       SpvStage spv_stage,
+                                       SglShaderStage stage,
                                        const ShaderReflection *refl) {
   if (!spv || size_bytes < 20 || !refl)
     return;
@@ -1321,7 +1359,6 @@ void patch_spirv_storage_image_formats(void *spv, size_t size_bytes,
   auto image_format_for_name = [&](const char *name, uint32_t *out) -> bool {
     if (!name || !out)
       return false;
-    SglShaderStage stage = to_sgl_stage(spv_stage);
     for (int k = 0; k < refl->storage_tex_count; ++k) {
       const ShaderStorageTexture *st = &refl->storage_texs[k];
       if (st->stage == stage && strcmp(st->name, name) == 0) {
@@ -1375,132 +1412,6 @@ void patch_spirv_storage_image_formats(void *spv, size_t size_bytes,
     }
     i += wc;
   }
-}
-
-// Metal: make StructuredBuffer elements pack tightly. Slang emits `float3`
-// members, which MSL aligns and sizes to 16 bytes; every other target reads
-// the same flat float list with a 12-byte float3 (check_tight_std430 has
-// already required the struct to be tight). The packed vector types fix the
-// layout but don't work with matrix operators, so the shader keeps computing
-// on the struct Slang emitted and only the buffer memory changes type: every
-// struct reachable from a `device*` buffer parameter gets a `<name>_packed`
-// twin with packed 3-component vectors that converts to and from the
-// original, and the buffer pointers are retargeted to the twin.
-static void msl_pack_buffer_structs(std::string &msl) {
-  static const std::regex vec3(R"(\b(float|int|uint)3\b)");
-  static const std::regex vec3_ptr(
-      R"(\b(float|int|uint)3(\s+(?:const\s+)?device\s*\*))");
-  static const std::regex buf_ptr(R"(\b(\w+)\s+(?:const\s+)?device\s*\*)");
-  static const std::regex struct_def(R"(\bstruct\s+(\w+)\s*\{([^{}]*)\}\s*;)");
-  static const std::regex ident(R"(\b[A-Za-z_]\w*\b)");
-  static const std::regex member(R"(^\s*(.*\S)\s+([A-Za-z_]\w*)\s*$)");
-  static const std::regex array_type(R"(^array<.*,\s*int\((\d+)\)\s*>$)");
-
-  // StructuredBuffer<float3> and friends: the element itself is the vector.
-  msl = std::regex_replace(msl, vec3_ptr, "packed_$013$2");
-
-  struct Def {
-    std::string name, body;
-    size_t end;
-  };
-  std::vector<Def> defs;
-  for (std::sregex_iterator it(msl.begin(), msl.end(), struct_def), end;
-       it != end; ++it)
-    defs.push_back({(*it)[1].str(), (*it)[2].str(),
-                    (size_t)(it->position(0) + it->length(0))});
-
-  std::set<std::string> packed;
-  std::vector<std::string> work;
-  for (std::sregex_iterator it(msl.begin(), msl.end(), buf_ptr), end; it != end;
-       ++it)
-    work.push_back((*it)[1].str());
-  while (!work.empty()) {
-    std::string name = work.back();
-    work.pop_back();
-    for (const Def &d : defs) {
-      if (d.name != name || !packed.insert(name).second)
-        continue;
-      for (std::sregex_iterator it(d.body.begin(), d.body.end(), ident), end;
-           it != end; ++it)
-        work.push_back(it->str());
-    }
-  }
-  if (packed.empty())
-    return;
-
-  auto packed_type = [&](const std::string &type) {
-    std::string vectors = std::regex_replace(type, vec3, "packed_$013");
-    std::string out;
-    size_t pos = 0;
-    for (std::sregex_iterator it(vectors.begin(), vectors.end(), ident), end;
-         it != end; ++it) {
-      out.append(vectors, pos, (size_t)it->position(0) - pos);
-      out += it->str();
-      if (packed.count(it->str()))
-        out += "_packed";
-      pos = (size_t)(it->position(0) + it->length(0));
-    }
-    out.append(vectors, pos, std::string::npos);
-    return out;
-  };
-
-  // Back to front so earlier offsets stay valid. A twin sits right after its
-  // original, which is after any struct it nests.
-  for (size_t i = defs.size(); i-- > 0;) {
-    const Def &d = defs[i];
-    if (!packed.count(d.name))
-      continue;
-    std::string fields, load, store;
-    size_t pos = 0;
-    while (pos < d.body.size()) {
-      size_t semi = d.body.find(';', pos);
-      if (semi == std::string::npos)
-        break;
-      std::string decl = d.body.substr(pos, semi - pos);
-      pos = semi + 1;
-      std::smatch m;
-      if (!std::regex_match(decl, m, member))
-        continue;
-      std::string type = m[1].str(), name = m[2].str();
-      std::string twin = packed_type(type);
-      fields += "    " + twin + " " + name + ";\n";
-      std::smatch am;
-      if (twin != type && std::regex_match(type, am, array_type)) {
-        std::string loop =
-            "        for (int i = 0; i < " + am[1].str() + "; ++i) ";
-        load += loop + "r." + name + "[i] = " + name + "[i];\n";
-        store += loop + name + "[i] = v." + name + "[i];\n";
-      } else {
-        load += "        r." + name + " = " + name + ";\n";
-        store += "        " + name + " = v." + name + ";\n";
-      }
-    }
-    msl.insert(d.end,
-               "\nstruct " + d.name + "_packed\n{\n" + fields +
-                   "    operator " + d.name + "() const device\n    {\n" +
-                   "        " + d.name + " r;\n" + load +
-                   "        return r;\n    }\n    void operator=(" + d.name +
-                   " v) device\n    {\n" + store + "    }\n};\n");
-  }
-  for (const std::string &name : packed)
-    msl = std::regex_replace(
-        msl, std::regex("\\b" + name + R"((\s+(?:const\s+)?device\s*\*))"),
-        name + "_packed$1");
-}
-
-// Metal: turn Slang's MSL blob into the NUL-terminated source the backend
-// hands to newLibraryWithSource.
-static bool finish_msl_blob(ShaderBlob *blob) {
-  std::string msl((const char *)blob->spirv, blob->bytes);
-  msl_pack_buffer_structs(msl);
-  char *text = (char *)malloc(msl.size() + 1);
-  if (!text)
-    return false;
-  memcpy(text, msl.c_str(), msl.size() + 1);
-  free(blob->spirv);
-  blob->spirv = (uint32_t *)text;
-  blob->bytes = msl.size();
-  return true;
 }
 
 static void remap_stage_for_sdlgpu(ShaderReflection *stage) {
@@ -1579,6 +1490,8 @@ bool compile_d3d12_graphics(const char *vs_src, const char *fs_src,
                             ShaderBlob *out_vs, ShaderBlob *out_fs,
                             ShaderReflection *out_refl, char *err_buf,
                             size_t err_buf_size) {
+  if (!ensure_global_session(err_buf, err_buf_size))
+    return false;
   TargetDesc slang_target = {};
   configure_target(&slang_target, SHADER_TARGET_D3D12);
   SessionDesc sd = {};
@@ -1704,8 +1617,8 @@ bool compile_d3d12_graphics(const char *vs_src, const char *fs_src,
       VariableLayoutReflection *p = layout->getParameterByIndex(i);
       if (!p || !p->getName())
         continue;
-      if (!fill_global_param(p, out_refl, stage, SHADER_TARGET_D3D12, &ss,
-                             md.get(), err_buf, err_buf_size))
+      if (!fill_global_param(p, out_refl, stage, &ss, md.get(), err_buf,
+                             err_buf_size))
         return false;
     }
     if (!pair_samplers(out_refl, stage, ss, err_buf, err_buf_size))
@@ -1797,292 +1710,156 @@ static bool compile_wgsl_stage_native(const char *src, const char *entry,
   return true;
 }
 
-static bool compile_graphics(const char *vs_src, const char *fs_src,
-                             ShaderTargetBackend target, ShaderBlob *out_vs,
-                             ShaderBlob *out_fs, ShaderReflection *out_refl,
-                             char *err_buf, size_t err_buf_size) {
-  if (!ensure_global_session()) {
-    if (err_buf && err_buf_size)
-      snprintf(err_buf, err_buf_size, "createGlobalSession failed");
-    return false;
-  }
+// What Slang makes of one stage. The session has to outlive the rest.
+struct LinkedStage {
+  ComPtr<ISession> session;
+  ComPtr<IComponentType> linked;
+  ComPtr<IBlob> code;
+};
 
-  if (target == SHADER_TARGET_D3D12) {
-    return compile_d3d12_graphics(vs_src, fs_src, out_vs, out_fs, out_refl,
-                                  err_buf, err_buf_size);
-  }
-  if (target == SHADER_TARGET_WGSL)
-    return wgsl_compile_graphics(compile_wgsl_stage_native, vs_src, fs_src,
-                                 out_vs, out_fs, out_refl, err_buf,
-                                 err_buf_size);
-
+// Has Slang compile one stage. `capabilities` is whether Slang works out what
+// every function needs: with it, a function that the stage doesn't have is an
+// error, and the code asks for all that the functions need.
+static bool link_native_stage(ShaderTargetBackend target, SglShaderStage stage,
+                              const std::string &source, bool capabilities,
+                              LinkedStage *out, char *err_buf,
+                              size_t err_buf_size) {
   TargetDesc slang_target = {};
   configure_target(&slang_target, target);
-
-  SessionDesc sd = {};
-  sd.targets = &slang_target;
-  sd.targetCount = 1;
-  sd.defaultMatrixLayoutMode = SLANG_MATRIX_LAYOUT_ROW_MAJOR;
-
-  ComPtr<ISession> session;
-  if (SLANG_FAILED(g_slang.g->createSession(sd, session.writeRef()))) {
-    if (err_buf && err_buf_size)
-      snprintf(err_buf, err_buf_size, "createSession failed");
-    return false;
-  }
-
-  const char *prelude = prelude_for_target(target);
-
-  auto compile_stage = [&](const char *src, const char *entry,
-                           const char *module_name, SglShaderStage sgl_stage,
-                           SpvStage spv_stage, ShaderBlob *out_blob,
-                           ShaderReflection *stage_refl) -> bool {
-    memset(stage_refl, 0, sizeof(*stage_refl));
-    std::string source;
-    source.reserve(strlen(prelude) + strlen(src) + 1);
-    source.append(prelude);
-    source.append(src);
-
-    ComPtr<IBlob> diag;
-    IModule *modRaw = session->loadModuleFromSourceString(
-        module_name, (std::string(module_name) + ".slang").c_str(),
-        source.c_str(), diag.writeRef());
-    if (!modRaw) {
-      copy_diag(diag.get(), err_buf, err_buf_size);
-      return false;
-    }
-    ComPtr<IModule> module(modRaw);
-
-    ComPtr<IEntryPoint> ep;
-    if (SLANG_FAILED(module->findEntryPointByName(entry, ep.writeRef())) ||
-        !ep) {
-      if (err_buf && err_buf_size)
-        snprintf(err_buf, err_buf_size, "%s entry point not found", entry);
-      return false;
-    }
-
-    IComponentType *components[] = {module.get(), ep.get()};
-    ComPtr<IComponentType> composite;
-    if (SLANG_FAILED(session->createCompositeComponentType(
-            components, 2, composite.writeRef(), diag.writeRef()))) {
-      copy_diag(diag.get(), err_buf, err_buf_size);
-      return false;
-    }
-    ComPtr<IComponentType> linked;
-    if (SLANG_FAILED(composite->link(linked.writeRef(), diag.writeRef()))) {
-      copy_diag(diag.get(), err_buf, err_buf_size);
-      return false;
-    }
-
-    ComPtr<IBlob> code;
-    if (SLANG_FAILED(linked->getEntryPointCode(0, 0, code.writeRef(),
-                                               diag.writeRef()))) {
-      copy_diag(diag.get(), err_buf, err_buf_size);
-      return false;
-    }
-
-    ProgramLayout *programLayout = linked->getLayout(0, diag.writeRef());
-    if (!programLayout) {
-      copy_diag(diag.get(), err_buf, err_buf_size);
-      return false;
-    }
-
-    ComPtr<slang::IMetadata> md;
-    linked->getEntryPointMetadata(0, 0, md.writeRef(), diag.writeRef());
-    if (!fill_global_reflection(programLayout, stage_refl, sgl_stage, target,
-                                md.get(), err_buf, err_buf_size))
-      return false;
-
-    size_t size = code->getBufferSize();
-    out_blob->spirv = (uint32_t *)malloc(size);
-    if (!out_blob->spirv) {
-      if (err_buf && err_buf_size)
-        snprintf(err_buf, err_buf_size, "OOM (%s blob)", entry);
-      return false;
-    }
-    memcpy(out_blob->spirv, code->getBufferPointer(), size);
-    out_blob->bytes = size;
-    (void)spv_stage;
-    return true;
+  slang::CompilerOptionEntry ignore = {
+      slang::CompilerOptionName::IgnoreCapabilities,
+      {slang::CompilerOptionValueKind::Int, !capabilities, 0, nullptr, nullptr},
   };
-
-  ShaderReflection vs_refl;
-  ShaderReflection fs_refl;
-  memset(&vs_refl, 0, sizeof(vs_refl));
-  memset(&fs_refl, 0, sizeof(fs_refl));
-  if (!compile_stage(vs_src, "vs_main", "user_vs", SGL_STAGE_VERTEX,
-                     SpvStage::Vertex, out_vs, &vs_refl)) {
-    shader_blob_free(out_vs);
-    return false;
-  }
-  if (!compile_stage(fs_src, "fs_main", "user_fs", SGL_STAGE_FRAGMENT,
-                     SpvStage::Fragment, out_fs, &fs_refl)) {
-    shader_blob_free(out_vs);
-    shader_blob_free(out_fs);
-    return false;
-  }
-
-  merge_stage_reflection(out_refl, &vs_refl, target);
-  if (!merge_fits(out_refl, &fs_refl, err_buf, err_buf_size)) {
-    shader_blob_free(out_vs);
-    shader_blob_free(out_fs);
-    return false;
-  }
-  merge_stage_reflection(out_refl, &fs_refl, target);
-
-  if (target == SHADER_TARGET_SDLGPU) {
-    patch_spirv_bindings_from_reflection(out_vs->spirv, out_vs->bytes,
-                                         SpvStage::Vertex, out_refl);
-    patch_spirv_bindings_from_reflection(out_fs->spirv, out_fs->bytes,
-                                         SpvStage::Fragment, out_refl);
-    patch_spirv_storage_image_formats(out_vs->spirv, out_vs->bytes,
-                                      SpvStage::Vertex, out_refl);
-    patch_spirv_storage_image_formats(out_fs->spirv, out_fs->bytes,
-                                      SpvStage::Fragment, out_refl);
-    if (!check_spirv_layout(out_vs->spirv, out_vs->bytes, SpvStage::Vertex,
-                            out_refl, err_buf, err_buf_size) ||
-        !check_spirv_layout(out_fs->spirv, out_fs->bytes, SpvStage::Fragment,
-                            out_refl, err_buf, err_buf_size)) {
-      shader_blob_free(out_vs);
-      shader_blob_free(out_fs);
-      return false;
-    }
-  }
-  if (target == SHADER_TARGET_METAL &&
-      (!finish_msl_blob(out_vs) || !finish_msl_blob(out_fs))) {
-    shader_blob_free(out_vs);
-    shader_blob_free(out_fs);
-    if (err_buf && err_buf_size)
-      snprintf(err_buf, err_buf_size, "OOM (msl blobs)");
-    return false;
-  }
-  return true;
-}
-
-static bool compile_compute(const char *cs_src, ShaderTargetBackend target,
-                            ShaderBlob *out_cs, ShaderReflection *out_refl,
-                            char *err_buf, size_t err_buf_size) {
-  if (!ensure_global_session()) {
-    if (err_buf && err_buf_size)
-      snprintf(err_buf, err_buf_size, "createGlobalSession failed");
-    return false;
-  }
-  if (target == SHADER_TARGET_WGSL)
-    return wgsl_compile_compute(compile_wgsl_stage_native, cs_src, out_cs,
-                                out_refl, err_buf, err_buf_size);
-
-  TargetDesc slang_target = {};
-  configure_target(&slang_target, target);
-
   SessionDesc sd = {};
   sd.targets = &slang_target;
   sd.targetCount = 1;
   sd.defaultMatrixLayoutMode = SLANG_MATRIX_LAYOUT_ROW_MAJOR;
-
-  ComPtr<ISession> session;
-  if (SLANG_FAILED(g_slang.g->createSession(sd, session.writeRef()))) {
+  sd.compilerOptionEntries = &ignore;
+  sd.compilerOptionEntryCount = 1;
+  if (SLANG_FAILED(g_slang.g->createSession(sd, out->session.writeRef()))) {
     if (err_buf && err_buf_size)
       snprintf(err_buf, err_buf_size, "createSession failed");
     return false;
   }
 
-  const char *prelude = prelude_for_target(target);
-  std::string cs_with_prelude;
-  cs_with_prelude.reserve(strlen(prelude) + strlen(cs_src) + 1);
-  cs_with_prelude.append(prelude);
-  cs_with_prelude.append(cs_src);
-
+  // What the messages of the compiler call the source
+  std::string name = stage == SGL_STAGE_VERTEX     ? "user_vs"
+                     : stage == SGL_STAGE_FRAGMENT ? "user_fs"
+                                                   : "user_cs";
   ComPtr<IBlob> diag;
-  IModule *modRaw = session->loadModuleFromSourceString(
-      "user_cs", "user_cs.slang", cs_with_prelude.c_str(), diag.writeRef());
+  IModule *modRaw = out->session->loadModuleFromSourceString(
+      name.c_str(), (name + ".slang").c_str(), source.c_str(), diag.writeRef());
   if (!modRaw) {
     copy_diag(diag.get(), err_buf, err_buf_size);
     return false;
   }
   ComPtr<IModule> module(modRaw);
 
-  ComPtr<IEntryPoint> csEp;
-  if (SLANG_FAILED(module->findEntryPointByName("cs_main", csEp.writeRef())) ||
-      !csEp) {
+  ComPtr<IEntryPoint> ep;
+  if (SLANG_FAILED(
+          module->findEntryPointByName(entry_name(stage), ep.writeRef())) ||
+      !ep) {
     if (err_buf && err_buf_size)
-      snprintf(err_buf, err_buf_size, "cs_main entry point not found");
+      snprintf(err_buf, err_buf_size, "%s entry point not found",
+               entry_name(stage));
     return false;
   }
 
-  IComponentType *components[] = {module.get(), csEp.get()};
+  IComponentType *components[] = {module.get(), ep.get()};
   ComPtr<IComponentType> composite;
-  if (SLANG_FAILED(session->createCompositeComponentType(
-          components, 2, composite.writeRef(), diag.writeRef()))) {
+  if (SLANG_FAILED(out->session->createCompositeComponentType(
+          components, 2, composite.writeRef(), diag.writeRef())) ||
+      SLANG_FAILED(composite->link(out->linked.writeRef(), diag.writeRef())) ||
+      SLANG_FAILED(out->linked->getEntryPointCode(0, 0, out->code.writeRef(),
+                                                  diag.writeRef()))) {
     copy_diag(diag.get(), err_buf, err_buf_size);
     return false;
   }
-  ComPtr<IComponentType> linked;
-  if (SLANG_FAILED(composite->link(linked.writeRef(), diag.writeRef()))) {
+  return true;
+}
+
+// Compiles one stage for every target but WGSL.
+static bool compile_native_stage(ShaderTargetBackend target,
+                                 SglShaderStage stage, const char *src,
+                                 CompiledStage *out, char *err_buf,
+                                 size_t err_buf_size) {
+  std::string source = std::string(prelude_for_target(target)) + src;
+  LinkedStage checked, plain;
+  if (!link_native_stage(target, stage, source, true, &checked, err_buf,
+                         err_buf_size))
+    return false;
+  // SDL_GPU runs on Vulkan 1.0, which takes SPIR-V 1.0. Slang writes the newest
+  // version that a function needs in any stage: ddx is made for the ray tracing
+  // stages too, and those need 1.4. Without the capabilities Slang keeps to the
+  // version of the profile. The errors they give are out of the way by then.
+  static const uint32_t kSpirv1_0 = 0x00010000;
+  bool too_new =
+      target == SHADER_TARGET_SDLGPU &&
+      ((const uint32_t *)checked.code->getBufferPointer())[1] > kSpirv1_0;
+  if (too_new && !link_native_stage(target, stage, source, false, &plain,
+                                    err_buf, err_buf_size))
+    return false;
+  const LinkedStage &made = too_new ? plain : checked;
+  ComPtr<IBlob> diag;
+  ProgramLayout *layout = made.linked->getLayout(0, diag.writeRef());
+  if (!layout) {
     copy_diag(diag.get(), err_buf, err_buf_size);
     return false;
   }
 
-  ComPtr<IBlob> csBlob;
-  if (SLANG_FAILED(linked->getEntryPointCode(0, 0, csBlob.writeRef(),
-                                             diag.writeRef()))) {
-    copy_diag(diag.get(), err_buf, err_buf_size);
-    return false;
-  }
-
-  ProgramLayout *programLayout = linked->getLayout(0, diag.writeRef());
-  if (!programLayout) {
-    copy_diag(diag.get(), err_buf, err_buf_size);
-    return false;
-  }
-
-  out_refl->is_compute = true;
-  out_refl->workgroup[0] = out_refl->workgroup[1] = out_refl->workgroup[2] = 1;
-  SlangUInt epc = programLayout->getEntryPointCount();
-  for (SlangUInt i = 0; i < epc; ++i) {
-    EntryPointReflection *ep = programLayout->getEntryPointByIndex(i);
-    if (!ep || ep->getStage() != SLANG_STAGE_COMPUTE)
-      continue;
+  if (stage == SGL_STAGE_COMPUTE) {
     SlangUInt sizes[3] = {1, 1, 1};
-    ep->getComputeThreadGroupSize(3, sizes);
-    out_refl->workgroup[0] = (int)sizes[0];
-    out_refl->workgroup[1] = (int)sizes[1];
-    out_refl->workgroup[2] = (int)sizes[2];
-    break;
+    layout->getEntryPointByIndex(0)->getComputeThreadGroupSize(3, sizes);
+    out->refl.is_compute = true;
+    for (int i = 0; i < 3; ++i)
+      out->refl.workgroup[i] = (int)sizes[i];
   }
   ComPtr<slang::IMetadata> md;
-  linked->getEntryPointMetadata(0, 0, md.writeRef(), diag.writeRef());
-  if (!fill_global_reflection(programLayout, out_refl, SGL_STAGE_COMPUTE,
-                              target, md.get(), err_buf, err_buf_size))
+  made.linked->getEntryPointMetadata(0, 0, md.writeRef(), diag.writeRef());
+  if (!fill_global_reflection(layout, &out->refl, stage, md.get(), err_buf,
+                              err_buf_size))
     return false;
-  if (target == SHADER_TARGET_SDLGPU)
-    remap_stage_for_sdlgpu(out_refl);
 
-  size_t cs_size = csBlob->getBufferSize();
-  out_cs->spirv = (uint32_t *)malloc(cs_size);
-  if (!out_cs->spirv) {
-    if (err_buf && err_buf_size)
-      snprintf(err_buf, err_buf_size, "OOM (cs blob)");
+  out->code.assign((const char *)made.code->getBufferPointer(),
+                   made.code->getBufferSize());
+  return true;
+}
+
+static bool compile_stage(ShaderTargetBackend target, SglShaderStage stage,
+                          const char *src, CompiledStage *out, char *err_buf,
+                          size_t err_buf_size) {
+  if (!ensure_global_session(err_buf, err_buf_size))
     return false;
-  }
-  memcpy(out_cs->spirv, csBlob->getBufferPointer(), cs_size);
-  out_cs->bytes = cs_size;
+  if (target == SHADER_TARGET_WGSL)
+    return wgsl_compile_stage(compile_wgsl_stage_native, src, stage, out,
+                              err_buf, err_buf_size);
+  return compile_native_stage(target, stage, src, out, err_buf, err_buf_size);
+}
 
-  if (target == SHADER_TARGET_SDLGPU) {
-    patch_spirv_bindings_from_reflection(out_cs->spirv, out_cs->bytes,
-                                         SpvStage::Compute, out_refl);
-    patch_spirv_storage_image_formats(out_cs->spirv, out_cs->bytes,
-                                      SpvStage::Compute, out_refl);
-    if (!check_spirv_layout(out_cs->spirv, out_cs->bytes, SpvStage::Compute,
-                            out_refl, err_buf, err_buf_size)) {
-      shader_blob_free(out_cs);
+static bool join_stages(ShaderTargetBackend target,
+                        const CompiledStage *const *stages, int count,
+                        ShaderBlob *const *blobs, ShaderReflection *out_refl,
+                        char *err_buf, size_t err_buf_size) {
+  if (target == SHADER_TARGET_WGSL)
+    return wgsl_join_stages(stages, count, blobs, out_refl, err_buf,
+                            err_buf_size);
+  for (int i = 0; i < count; ++i) {
+    if (!merge_fits(out_refl, &stages[i]->refl, err_buf, err_buf_size) ||
+        !copy_code(stages[i]->code, blobs[i], err_buf, err_buf_size))
       return false;
-    }
+    merge_stage_reflection(out_refl, &stages[i]->refl, target);
   }
-  if (target == SHADER_TARGET_METAL && !finish_msl_blob(out_cs)) {
-    shader_blob_free(out_cs);
-    if (err_buf && err_buf_size)
-      snprintf(err_buf, err_buf_size, "OOM (msl blob)");
-    return false;
+  if (target != SHADER_TARGET_SDLGPU)
+    return true;
+  for (int i = 0; i < count; ++i) {
+    SglShaderStage stage = stage_at(count, i);
+    patch_spirv_bindings_from_reflection(blobs[i]->spirv, blobs[i]->bytes,
+                                         stage, out_refl);
+    patch_spirv_storage_image_formats(blobs[i]->spirv, blobs[i]->bytes, stage,
+                                      out_refl);
+    if (!check_spirv_layout(blobs[i]->spirv, blobs[i]->bytes, stage, out_refl,
+                            err_buf, err_buf_size))
+      return false;
   }
   return true;
 }
@@ -2250,7 +2027,7 @@ bool stex_slot_exists(const ShaderReflection *refl, SglShaderStage stage,
 
 // ---------------------------------------------------------------------------
 // clang-format off
-// Reflection schema reference (Slang release v2026.8.1+):
+// Reflection schema reference:
 //
 // Top-level object from ProgramLayout::toJsonObject():
 // {
@@ -2425,35 +2202,50 @@ static bool storage_format_from_json(const json &param, const json &type,
       vector ? rt.value("elementCount", 1) : 1, out);
 }
 
-// Size of the type when tightly packed (reflection JSON version of
-// tight_size_of). 0 for unknown types.
-int json_tight_size(const json &t) {
-  std::string kind = t.value("kind", std::string(""));
-  if (kind == "scalar") {
-    std::string s = t.value("scalarType", std::string(""));
-    return s == "float32" || s == "int32" || s == "uint32" ? 4 : 0;
-  }
-  if (kind == "vector" || kind == "array" || kind == "matrix") {
-    if (!t.contains("elementType") || !t["elementType"].is_object())
-      return 0;
-    int n = kind == "matrix"
-                ? t.value("rowCount", 0) * t.value("columnCount", 0)
-                : t.value("elementCount", 0);
-    return n * json_tight_size(t["elementType"]);
-  }
-  if (kind == "struct" && t.contains("fields") && t["fields"].is_array()) {
-    int total = 0;
-    for (const auto &f : t["fields"]) {
-      int size = f.contains("type") && f["type"].is_object()
-                     ? json_tight_size(f["type"])
-                     : 0;
-      if (size == 0)
-        return 0;
-      total += size;
-    }
-    return total;
-  }
+// What the reflection JSON says of the bytes of a type: its size ("value") or
+// its "alignment".
+static size_t json_bytes(const json &t, const char *what) {
+  for (const auto &s : t.value("sizes", json::array()))
+    if (s.value("kind", std::string("")) == "uniform")
+      return s.value(what, (size_t)0);
   return 0;
+}
+
+// The same as buffer_type_of, from the reflection JSON.
+BufferType buffer_type_from_json(const json &t) {
+  std::string kind = t.value("kind", std::string(""));
+  json element = t.value("elementType", json::object());
+  auto is_32_bits = [](const json &scalar) {
+    std::string s = scalar.value("scalarType", std::string(""));
+    return s == "float32" || s == "int32" || s == "uint32";
+  };
+  if (kind == "scalar")
+    return buffer_numbers(is_32_bits(t), 1);
+  if (kind == "vector")
+    return buffer_numbers(is_32_bits(element), t.value("elementCount", 0));
+  if (kind == "matrix") {
+    // The JSON leaves out which way the matrix lies. In WGSL its size tells,
+    // but for a square, which is as large both ways
+    size_t rows = t.value("rowCount", 0), columns = t.value("columnCount", 0);
+    size_t align = numbers_align(rows);
+    bool column_major =
+        rows != columns && json_bytes(t, "alignment") == align &&
+        json_bytes(t, "value") == columns * round_up(4 * rows, align);
+    return buffer_matrix(is_32_bits(element), rows, columns, column_major);
+  }
+  if (kind == "array")
+    return buffer_array(buffer_type_from_json(element),
+                        t.value("elementCount", 0));
+  BufferType out;
+  if (kind == "struct") {
+    out.kind = BufferType::Kind::Struct;
+    for (const auto &f : t.value("fields", json::array())) {
+      out.parts.push_back(
+          buffer_type_from_json(f.value("type", json::object())));
+      out.parts.back().name = f.value("name", std::string("?"));
+    }
+  }
+  return out;
 }
 
 // Top-level parameters[] walker. Each entry is either a UB, a texture, a
@@ -2523,8 +2315,13 @@ bool process_global_parameter(const json &p, ShaderReflection *out,
       // access="readWrite" => writable; absent or "read" => readonly.
       sb->readonly = (t->value("access", std::string("")) != "readWrite");
       sb->elem_stride = 0;
-      if (t->contains("resultType") && (*t)["resultType"].is_object())
-        sb->elem_stride = json_tight_size((*t)["resultType"]);
+      if (t->contains("resultType") && (*t)["resultType"].is_object()) {
+        const json &element = (*t)["resultType"];
+        if (!check_element_layout(buffer_type_from_json(element), sb->name,
+                                  json_bytes(element, "value"),
+                                  &sb->elem_stride, err, errsz))
+          return false;
+      }
       return true;
     }
     std::string access = t->value("access", std::string(""));
@@ -2584,9 +2381,8 @@ bool process_global_parameter(const json &p, ShaderReflection *out,
 // The webgpu backend expects UBs in @group(0) and the rest in @group(1).
 // remap_wgsl_groups patches the WGSL group indices. The slots here start
 // from Slang's descriptorTableSlot index and are compacted per group at the
-// end; patch_wgsl_bindings_from_reflection rewrites the @binding numbers to
-// match.
-bool reflect_from_slang_json(const char *json_text, const ShaderBlob *wgsl,
+// end; wgsl_with_bindings rewrites the @binding numbers to match.
+bool reflect_from_slang_json(const char *json_text, const std::string &wgsl,
                              ShaderReflection *out,
                              SglShaderStage reflect_stage, char *err,
                              size_t errsz) {
@@ -2607,22 +2403,17 @@ bool reflect_from_slang_json(const char *json_text, const ShaderBlob *wgsl,
     // Slang leaves the globals an entry point never reads out of the WGSL,
     // so a global is used when the WGSL declares its binding.
     std::vector<std::string> vars;
-    if (wgsl && wgsl->spirv) {
-      std::string src((const char *)wgsl->spirv, wgsl->bytes);
-      size_t pos = 0;
-      while (pos < src.size()) {
-        size_t end = src.find('\n', pos);
-        if (end == std::string::npos)
-          end = src.size();
-        std::string line = src.substr(pos, end - pos);
-        if (line.find("@binding(") != std::string::npos)
-          vars.push_back(wgsl_extract_var_name(line));
-        pos = end + 1;
-      }
+    size_t pos = 0;
+    while (pos < wgsl.size()) {
+      size_t end = wgsl.find('\n', pos);
+      if (end == std::string::npos)
+        end = wgsl.size();
+      std::string line = wgsl.substr(pos, end - pos);
+      if (line.find("@binding(") != std::string::npos)
+        vars.push_back(wgsl_extract_var_name(line));
+      pos = end + 1;
     }
     auto used = [&](const char *name) {
-      if (!wgsl || !wgsl->spirv)
-        return true;
       for (const auto &v : vars)
         if (wgsl_name_matches(v, name))
           return true;
@@ -2880,12 +2671,10 @@ static std::string wgsl_extract_var_name(const std::string &line) {
   return p > start ? line.substr(start, p - start) : "";
 }
 
-static void patch_wgsl_bindings_from_reflection(ShaderBlob *blob,
-                                                SglShaderStage stage,
-                                                const ShaderReflection *refl) {
-  if (!blob || !blob->spirv || !refl)
-    return;
-  std::string src((const char *)blob->spirv, blob->bytes);
+// The code of a stage with the slots that the shader gives its declarations.
+static std::string wgsl_with_bindings(const std::string &src,
+                                      SglShaderStage stage,
+                                      const ShaderReflection *refl) {
   std::string out;
   out.reserve(src.size());
   size_t pos = 0;
@@ -2911,14 +2700,7 @@ static void patch_wgsl_bindings_from_reflection(ShaderBlob *blob,
       out.push_back('\n');
     pos = end + 1;
   }
-  uint32_t *patched = (uint32_t *)malloc(out.size() + 1);
-  if (!patched)
-    return;
-  memcpy(patched, out.data(), out.size());
-  ((char *)patched)[out.size()] = '\0';
-  free(blob->spirv);
-  blob->spirv = patched;
-  blob->bytes = out.size();
+  return out;
 }
 
 static bool wgsl_is_space(char c) {
@@ -3015,34 +2797,7 @@ static int remap_wgsl_groups(std::string &s) {
   return count;
 }
 
-// WebGPU core only has write-only storage textures. Slang emits read_write
-// for RWTexture2D; downgrade it to match the backend's writeonly
-// bind-group layout entry.
-static void downgrade_wgsl_storage_textures(std::string &s) {
-  static const char kPrefix[] = "texture_storage_";
-  size_t pos = 0;
-  while ((pos = s.find(kPrefix, pos)) != std::string::npos) {
-    size_t start = pos++;
-    size_t w0 = start + strlen(kPrefix);
-    size_t w1 = w0;
-    while (w1 < s.size() && wgsl_is_word(s[w1]))
-      w1++;
-    if (w1 == w0 || w1 >= s.size() || s[w1] != '<')
-      continue;
-    size_t comma = s.find(',', w1 + 1);
-    if (comma == std::string::npos || comma == w1 + 1)
-      continue;
-    size_t p = wgsl_skip_space(s, comma + 1);
-    if (s.compare(p, strlen("read_write>"), "read_write>") != 0)
-      continue;
-    size_t end = p + strlen("read_write>");
-    std::string rep = s.substr(start, comma - start) + ", write>";
-    s.replace(start, end - start, rep);
-    pos = start + rep.size();
-  }
-}
-
-// Bind groups and storage access the backend expects, from Slang's raw WGSL.
+// Bind groups the backend expects, from Slang's raw WGSL.
 static void finish_raw_wgsl(std::string &wgsl, const std::string &refl_json) {
   int remapped = remap_wgsl_groups(wgsl);
   json j = json::parse(refl_json, nullptr, false);
@@ -3057,85 +2812,61 @@ static void finish_raw_wgsl(std::string &wgsl, const std::string &refl_json) {
             "shader: WGSL group remap matched %d declarations but reflection "
             "reports %d parameters; group rewrite may have missed a form\n",
             remapped, expected);
-  downgrade_wgsl_storage_textures(wgsl);
 }
 
-static bool wgsl_compile_stage(WgslStageCompiler cc, const char *src,
-                               const char *entry, SglShaderStage stage,
-                               ShaderBlob *out_blob, std::string &refl_json,
-                               char *err_buf, size_t err_buf_size) {
-  std::string source =
-      std::string(prelude_for_target(SHADER_TARGET_WGSL)) + src;
-  std::string wgsl;
-  if (!cc(source.c_str(), entry, stage, wgsl, refl_json, err_buf, err_buf_size))
-    return false;
-  finish_raw_wgsl(wgsl, refl_json);
-  // WGSL source text, NUL-terminated, in the blob's byte container.
-  out_blob->spirv = (uint32_t *)malloc(wgsl.size() + 1);
-  if (!out_blob->spirv) {
-    if (err_buf && err_buf_size)
-      snprintf(err_buf, err_buf_size, "OOM copying WGSL (%zu bytes)",
-               wgsl.size());
-    return false;
+// WebGPU core only has write-only storage textures, and the webgpu backend
+// binds them so. An RWTexture2D therefore becomes Slang's own write-only type,
+// and the extension gives that type the `dst[xy] = color` it lacks.
+static const char kWriteOnlyTexture[] = "#define RWTexture2D WTexture2D\n";
+// Behind the source of the shader, where it shifts no line that a message names
+static const char kWriteOnlyTextureStore[] = R"(
+extension<T : ITexelElement, let samples : int, let format : int>
+WTexture2D<T, samples, format> {
+  __subscript(uint2 at) -> T {
+    get {
+      static_assert(false, "WebGPU can only write an RWTexture2D; "
+                           "read it as a texture in a later pass");
+      T none = {};
+      return none;
+    }
+    [nonmutating] set { Store(at, newValue); }
   }
-  memcpy(out_blob->spirv, wgsl.data(), wgsl.size());
-  ((char *)out_blob->spirv)[wgsl.size()] = '\0';
-  out_blob->bytes = wgsl.size();
-  return true;
 }
+)";
 
-bool wgsl_compile_graphics(WgslStageCompiler cc, const char *vs_src,
-                           const char *fs_src, ShaderBlob *out_vs,
-                           ShaderBlob *out_fs, ShaderReflection *out_refl,
-                           char *err_buf, size_t err_buf_size) {
-  std::string vs_refl_json, fs_refl_json;
-  if (!wgsl_compile_stage(cc, vs_src, "vs_main", SGL_STAGE_VERTEX, out_vs,
-                          vs_refl_json, err_buf, err_buf_size))
-    return false;
-  if (!wgsl_compile_stage(cc, fs_src, "fs_main", SGL_STAGE_FRAGMENT, out_fs,
-                          fs_refl_json, err_buf, err_buf_size)) {
-    shader_blob_free(out_vs);
-    return false;
-  }
-  ShaderReflection vs_refl;
-  ShaderReflection fs_refl;
-  memset(&vs_refl, 0, sizeof(vs_refl));
-  memset(&fs_refl, 0, sizeof(fs_refl));
-  if (!reflect_from_slang_json(vs_refl_json.c_str(), out_vs, &vs_refl,
-                               SGL_STAGE_VERTEX, err_buf, err_buf_size) ||
-      !reflect_from_slang_json(fs_refl_json.c_str(), out_fs, &fs_refl,
-                               SGL_STAGE_FRAGMENT, err_buf, err_buf_size)) {
-    shader_blob_free(out_vs);
-    shader_blob_free(out_fs);
-    return false;
-  }
-  wgsl_merge_stage_reflection(out_refl, &vs_refl);
-  if (!merge_fits(out_refl, &fs_refl, err_buf, err_buf_size)) {
-    shader_blob_free(out_vs);
-    shader_blob_free(out_fs);
-    return false;
-  }
-  wgsl_merge_stage_reflection(out_refl, &fs_refl);
-  patch_wgsl_bindings_from_reflection(out_vs, SGL_STAGE_VERTEX, out_refl);
-  patch_wgsl_bindings_from_reflection(out_fs, SGL_STAGE_FRAGMENT, out_refl);
-  return true;
-}
-
-bool wgsl_compile_compute(WgslStageCompiler cc, const char *cs_src,
-                          ShaderBlob *out_cs, ShaderReflection *out_refl,
-                          char *err_buf, size_t err_buf_size) {
+bool wgsl_compile_stage(WgslStageCompiler cc, const char *src,
+                        SglShaderStage stage, CompiledStage *out, char *err_buf,
+                        size_t err_buf_size) {
+  std::string source = std::string(prelude_for_target(SHADER_TARGET_WGSL)) +
+                       kWriteOnlyTexture + src + kWriteOnlyTextureStore;
   std::string refl_json;
-  if (!wgsl_compile_stage(cc, cs_src, "cs_main", SGL_STAGE_COMPUTE, out_cs,
-                          refl_json, err_buf, err_buf_size))
+  if (!cc(source.c_str(), entry_name(stage), stage, out->code, refl_json,
+          err_buf, err_buf_size))
     return false;
-  out_refl->is_compute = true;
-  out_refl->workgroup[0] = out_refl->workgroup[1] = out_refl->workgroup[2] = 1;
-  if (!reflect_from_slang_json(refl_json.c_str(), out_cs, out_refl,
-                               SGL_STAGE_COMPUTE, err_buf, err_buf_size)) {
-    shader_blob_free(out_cs);
-    return false;
+  finish_raw_wgsl(out->code, refl_json);
+  if (stage == SGL_STAGE_COMPUTE) {
+    out->refl.is_compute = true;
+    out->refl.workgroup[0] = out->refl.workgroup[1] = out->refl.workgroup[2] =
+        1;
   }
-  patch_wgsl_bindings_from_reflection(out_cs, SGL_STAGE_COMPUTE, out_refl);
+  return reflect_from_slang_json(refl_json.c_str(), out->code, &out->refl,
+                                 stage, err_buf, err_buf_size);
+}
+
+bool wgsl_join_stages(const CompiledStage *const *stages, int count,
+                      ShaderBlob *const *blobs, ShaderReflection *out_refl,
+                      char *err_buf, size_t err_buf_size) {
+  for (int i = 0; i < count; ++i) {
+    if (!merge_fits(out_refl, &stages[i]->refl, err_buf, err_buf_size))
+      return false;
+    wgsl_merge_stage_reflection(out_refl, &stages[i]->refl);
+  }
+  for (int i = 0; i < count; ++i) {
+    if (!copy_code(
+            wgsl_with_bindings(stages[i]->code, stage_at(count, i), out_refl),
+            blobs[i], err_buf, err_buf_size))
+      return false;
+  }
   return true;
 }
 
@@ -3204,24 +2935,49 @@ EM_JS(int, lub_slang_available_js, (void), {
 
 static bool have_compiler() { return lub_slang_available_js(); }
 
-static bool compile_graphics(const char *vs_src, const char *fs_src,
-                             ShaderTargetBackend target, ShaderBlob *out_vs,
-                             ShaderBlob *out_fs, ShaderReflection *out_refl,
-                             char *err_buf, size_t err_buf_size) {
+static bool compile_stage(ShaderTargetBackend target, SglShaderStage stage,
+                          const char *src, CompiledStage *out, char *err_buf,
+                          size_t err_buf_size) {
   (void)target;
-  return wgsl_compile_graphics(compile_one, vs_src, fs_src, out_vs, out_fs,
-                               out_refl, err_buf, err_buf_size);
+  return wgsl_compile_stage(compile_one, src, stage, out, err_buf,
+                            err_buf_size);
 }
 
-static bool compile_compute(const char *cs_src, ShaderTargetBackend target,
-                            ShaderBlob *out_cs, ShaderReflection *out_refl,
-                            char *err_buf, size_t err_buf_size) {
+static bool join_stages(ShaderTargetBackend target,
+                        const CompiledStage *const *stages, int count,
+                        ShaderBlob *const *blobs, ShaderReflection *out_refl,
+                        char *err_buf, size_t err_buf_size) {
   (void)target;
-  return wgsl_compile_compute(compile_one, cs_src, out_cs, out_refl, err_buf,
-                              err_buf_size);
+  return wgsl_join_stages(stages, count, blobs, out_refl, err_buf,
+                          err_buf_size);
 }
 #elif defined(LUB_HAS_SLANG)
 static bool have_compiler() { return true; }
+#endif
+
+#if defined(__EMSCRIPTEN__) || defined(LUB_HAS_SLANG)
+static bool compile_stages(ShaderTargetBackend target, const char *const *srcs,
+                           int count, ShaderBlob *const *blobs,
+                           ShaderReflection *out_refl, char *err_buf,
+                           size_t err_buf_size) {
+#ifdef LUB_HAS_SLANG
+  if (target == SHADER_TARGET_D3D12 && count == 2)
+    return compile_d3d12_graphics(srcs[0], srcs[1], blobs[0], blobs[1],
+                                  out_refl, err_buf, err_buf_size);
+#endif
+  // Every edit of a shader leaves a stage behind
+  if (g_stages.size() > 1000)
+    g_stages.clear();
+  const CompiledStage *stages[2];
+  for (int i = 0; i < count; ++i) {
+    stages[i] =
+        stage_of(target, stage_at(count, i), srcs[i], err_buf, err_buf_size);
+    if (!stages[i])
+      return false;
+  }
+  return join_stages(target, stages, count, blobs, out_refl, err_buf,
+                     err_buf_size);
+}
 #endif
 
 // Entry points: shader cache first, then the compiler this player has. A
@@ -3240,35 +2996,48 @@ static bool cache_miss(const char *key, char *err_buf, size_t err_buf_size) {
   if (err_buf && err_buf_size)
     snprintf(err_buf, err_buf_size,
              "this player has no shader compiler and cache/shader/%s.lubshader "
-             "is missing; export the game with `lub export` and have its "
-             "OnExport use this shader",
+             "is missing; export the game with `lub export` and have it use "
+             "this shader when App.Exporting() is true",
              key);
   return false;
+}
+
+// The shader of these stages: a vertex and a fragment source, or a compute
+// source.
+static bool compile_shader(ShaderTargetBackend target, const char *const *srcs,
+                           int count, ShaderBlob *const *blobs,
+                           ShaderReflection *out_refl, char *err_buf,
+                           size_t err_buf_size) {
+  for (int i = 0; i < count; ++i)
+    *blobs[i] = {};
+  memset(out_refl, 0, sizeof(*out_refl));
+  char key[SHADER_CACHE_KEY_CHARS];
+  shader_cache_key(target, srcs, count, key);
+  if (shader_cache_load(key, blobs, count, out_refl))
+    return true;
+#if defined(__EMSCRIPTEN__) || defined(LUB_HAS_SLANG)
+  if (have_compiler()) {
+    if (compile_stages(target, srcs, count, blobs, out_refl, err_buf,
+                       err_buf_size)) {
+      shader_cache_store(key, blobs, count, out_refl);
+      return true;
+    }
+    for (int i = 0; i < count; ++i)
+      shader_blob_free(blobs[i]);
+    return false;
+  }
+#endif
+  return cache_miss(key, err_buf, err_buf_size);
 }
 
 extern "C" bool shader_compile(const char *vs_src, const char *fs_src,
                                ShaderTargetBackend target, ShaderBlob *out_vs,
                                ShaderBlob *out_fs, ShaderReflection *out_refl,
                                char *err_buf, size_t err_buf_size) {
-  *out_vs = {};
-  *out_fs = {};
-  memset(out_refl, 0, sizeof(*out_refl));
-  const char *sources[] = {vs_src, fs_src};
+  const char *srcs[] = {vs_src, fs_src};
   ShaderBlob *blobs[] = {out_vs, out_fs};
-  char key[SHADER_CACHE_KEY_CHARS];
-  shader_cache_key(target, sources, 2, key);
-  if (shader_cache_load(key, blobs, 2, out_refl))
-    return true;
-#if defined(__EMSCRIPTEN__) || defined(LUB_HAS_SLANG)
-  if (have_compiler()) {
-    if (!compile_graphics(vs_src, fs_src, target, out_vs, out_fs, out_refl,
-                          err_buf, err_buf_size))
-      return false;
-    shader_cache_store(key, blobs, 2, out_refl);
-    return true;
-  }
-#endif
-  return cache_miss(key, err_buf, err_buf_size);
+  return compile_shader(target, srcs, 2, blobs, out_refl, err_buf,
+                        err_buf_size);
 }
 
 extern "C" bool shader_compile_compute(const char *cs_src,
@@ -3276,22 +3045,6 @@ extern "C" bool shader_compile_compute(const char *cs_src,
                                        ShaderBlob *out_cs,
                                        ShaderReflection *out_refl,
                                        char *err_buf, size_t err_buf_size) {
-  *out_cs = {};
-  memset(out_refl, 0, sizeof(*out_refl));
-  const char *sources[] = {cs_src};
-  ShaderBlob *blobs[] = {out_cs};
-  char key[SHADER_CACHE_KEY_CHARS];
-  shader_cache_key(target, sources, 1, key);
-  if (shader_cache_load(key, blobs, 1, out_refl))
-    return true;
-#if defined(__EMSCRIPTEN__) || defined(LUB_HAS_SLANG)
-  if (have_compiler()) {
-    if (!compile_compute(cs_src, target, out_cs, out_refl, err_buf,
-                         err_buf_size))
-      return false;
-    shader_cache_store(key, blobs, 1, out_refl);
-    return true;
-  }
-#endif
-  return cache_miss(key, err_buf, err_buf_size);
+  return compile_shader(target, &cs_src, 1, &out_cs, out_refl, err_buf,
+                        err_buf_size);
 }

@@ -1,0 +1,36 @@
+# The tests of the runtime and of the tcs VM that are written in C.
+#   cmake -S tests/tcs/c -B build-tcs-runtime -G Ninja && cmake --build build-tcs-runtime && ctest --test-dir build-tcs-runtime
+cmake_minimum_required(VERSION 3.20)
+project(tcs-c-tests C)
+option(TCS_SANITIZE "Build with the address and undefined behaviour sanitizers" ON)
+if(TCS_SANITIZE)
+  add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer -g -O1)
+  add_link_options(-fsanitize=address,undefined)
+endif()
+if(NOT MSVC)
+  add_compile_options(-Wall -Wextra)
+endif()
+enable_testing()
+add_subdirectory(../../../src/tcs-runtime tcs-runtime)
+
+function(tcs_test name library)
+  add_executable(${name} ${name}.c)
+  set_target_properties(${name} PROPERTIES C_STANDARD 17)
+  target_link_libraries(${name} PRIVATE ${library})
+  add_test(NAME ${name} COMMAND ${name})
+endfunction()
+
+tcs_test(heap_test tcs-runtime)
+tcs_test(state_test tcs-runtime)
+
+# scripts/tcs-lib-test.sh writes this file and feeds the program.
+set(TCS_LIBRARY_CALLS "" CACHE FILEPATH "The C that tests/tcs/library writes for library_test")
+if(TCS_LIBRARY_CALLS)
+  add_executable(library_test library_test.c ${TCS_LIBRARY_CALLS})
+  set_target_properties(library_test PROPERTIES C_STANDARD 17)
+  target_include_directories(library_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  if(NOT MSVC)
+    target_compile_options(library_test PRIVATE -Werror=incompatible-pointer-types -Werror=implicit-function-declaration)
+  endif()
+  target_link_libraries(library_test PRIVATE tcs-runtime)
+endif()

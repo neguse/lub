@@ -1,165 +1,116 @@
-// One open file. The text, cursor and editing are held by the editor core's view (EditorHost, Id), and this exposes what lider looks at.
-// lider holds the version the game is running (LiveLines) and the version that has been saved but not yet applied by a reload chunk.
-// Saves, whether by the editor's Ctrl+S or by Save, are picked up by Sync from changes in the editor's save count.
-using System.Collections.Generic;
+// One open file: its text in the editor (View), beside the version the game is running (LiveLines) and the version that has been saved but not yet applied by a reload chunk.
 using Lub;
 using LiderEditor;
 
 namespace LiderCore;
 
-public class Document
+class Document
 {
-    public string Path;
-    // Id of the editor view
-    public readonly int Id;
+    // The view that edits it
+    public required DocView View;
     // The version the game is running: the last loaded content, or the content applied by a reload chunk after a save (shown in the back layer as the old version of changed lines)
-    public List<string> LiveLines;
+    public List<string> LiveLines = [];
     // Content that has been saved but not yet applied by a reload chunk
-    List<string>? saved;
-    int saves;
-    int changeId;
+    List<string>? saved = null;
+    int changeId = 0;
     // Incremented whenever the text or LiveLines changes (the window boards and search reload on it)
-    public int Revision;
-    // Number of saves picked up, and number of times saved content entered the game (the reload was applied)
-    public int Saved;
-    public int Landed;
+    public int Revision = 0;
+    // Doc.Saves as of the last Sync, and number of times saved content entered the game (the reload was applied)
+    public int Saved = 0;
+    public int Landed = 0;
 
-    Document(string path, int id)
+    public static Document Make(DocView view)
     {
-        Path = path;
-        Id = id;
-        LiveLines = Lines();
-        saves = EditorHost.SaveCount(id);
-        changeId = EditorHost.ChangeId(id);
+        var document = new Document { View = view };
+        document.LiveLines = document.Lines();
+        document.Saved = view.Doc.Saves;
+        document.changeId = view.Doc.ChangeId();
+        return document;
     }
 
-    public static bool Booted;
+    // "" for a file without a name
+    public string Path() => View.Doc.Path;
 
-    // Starts the editor core (from the second call on, only changes the column width and line height).
-    // Starts loading the kana-kanji conversion dictionary (dict/mozc.dict: the mount lub edit gives) in the background
-    public static void Boot(float cellW, float lineH)
-    {
-        var err = EditorHost.Init(cellW, lineH);
-        if (err != "")
-            System.Console.WriteLine("editor: " + err);
-        if (Booted)
-            return;
-        Booted = true;
-        EditorHost.ImeDict("dict/mozc.dict");
-    }
-
-    // The doc for a view (id) the editor opened. The path of an unnamed doc is ""
-    public static Document Adopt(string path, int id)
-    {
-        return new Document(path, id);
-    }
-
-    public static Document? Open(string path)
-    {
-        if (!Booted)
-            Boot(8, 16);
-        var id = EditorHost.Open(path);
-        if (id == 0)
-            return null;
-        return new Document(path, id);
-    }
-
-    public bool Dirty => EditorHost.Dirty(Id);
+    public bool Dirty() => View.Doc.IsDirty();
     // Cursor line and byte column (both from 0)
-    public int Line => EditorHost.CursorLine(Id) - 1;
-    public int Col => EditorHost.CursorCol(Id) - 1;
+    public int Line() => View.Doc.Selected().Line1 - 1;
+    public int Col() => View.Doc.Selected().Col1 - 1;
 
-    public int LineCount()
-    {
-        return EditorHost.LineCount(Id);
-    }
+    public int LineCount() => View.Doc.Lines.Count;
 
-    // Line number line (from 0, without the newline)
-    public string Text(int line)
-    {
-        return EditorHost.Line(Id, line + 1);
-    }
+    // Line number line (from 0, without the newline; "" if there is none)
+    public string Text(int line) => line >= 0 && line < LineCount() ? View.Doc.Lines[line] : "";
 
-    public List<string> Lines()
-    {
-        var lines = new List<string>();
-        var n = LineCount();
-        for (var i = 0; i < n; i++)
-            lines.Add(Text(i));
-        return lines;
-    }
+    // The lines as they are now
+    public List<string> Lines() => [.. View.Doc.Lines];
 
-    // Picks up changes to the editor's text and saves (after passing keys, and every frame)
-    public void Sync()
+    // Picks up what the editor changed in the text, and its saves. true if it was saved
+    public bool Sync()
     {
-        var id = EditorHost.ChangeId(Id);
-        if (id != changeId)
+        var change = View.Doc.ChangeId();
+        if (change != changeId)
         {
-            changeId = id;
+            changeId = change;
             Revision++;
         }
-        var n = EditorHost.SaveCount(Id);
-        if (n != saves)
+        if (Saved != View.Doc.Saves)
         {
-            saves = n;
+            Saved = View.Doc.Saves;
             saved = Lines();
-            Saved++;
             Revision++;
+            return true;
         }
+        return false;
     }
 
-    public void Save()
+    // The game took in saved source: what was saved before that is what it runs now.
+    // Returns the fields whose initial value changed with it and is not taken over by running objects ("Type.Field")
+    public List<string> Reloaded(DeclarationReader reader)
     {
-        EditorHost.Save(Id);
-        Sync();
-    }
-
-    // lub applied a reload chunk (OnReload).
-    // lub does not report compile or reload failures, so the first OnReload after a save is taken to mean the saved content entered the game
-    public void Reloaded()
-    {
-        Sync();
-        if (saved == null)
-            return;
-        LiveLines = saved;
+        _ = Sync();
+        if (saved is not { } lines)
+            return [];
+        var changed = reader.ChangedValues(LiveLines, lines);
+        LiveLines = lines;
         saved = null;
         Landed++;
         Revision++;
+        return changed;
     }
 
     // Text line → LiveLines line (-1 for changed and added lines). Rebuilt when the text or LiveLines changes
-    int[] live = new int[0];
-    bool differs;
+    List<int> live = [];
+    bool differs = false;
     // In the inline form, the running version's unmatched lines to insert (from 0), and the text line above which each is inserted (from 1; line count + 1 is below the last line).
     // gaps[line] is the number of lines inserted above line number line
-    readonly List<int> inlineOld = new List<int>();
-    readonly List<int> inlineAt = new List<int>();
-    int[] gaps = new int[0];
+    List<int> inlineOld = [];
+    List<int> inlineAt = [];
+    List<int> gaps = [];
     int liveChange = -1;
     int liveLanded = -1;
 
     void MatchLive()
     {
-        var change = EditorHost.ChangeId(Id);
+        var change = View.Doc.ChangeId();
         if (change == liveChange && Landed == liveLanded)
             return;
         live = LineDiff.Match(LiveLines, Lines());
         liveChange = change;
         liveLanded = Landed;
         // The mapping is increasing, so if the line counts are equal and every line matches, the content is the same
-        differs = live.Length != LiveLines.Count;
+        differs = live.Count != LiveLines.Count;
         foreach (var l in live)
             if (l < 0)
                 differs = true;
         // Unmatched running-version lines between matched lines are inserted above the block on the side of the next matched line (below the last line if there is none)
         inlineOld.Clear();
         inlineAt.Clear();
-        gaps = new int[live.Length + 2];
+        gaps = Lists.Repeat(0, live.Count + 2);
         var prevNew = -1;
         var prevOld = -1;
-        for (var line = 0; line <= live.Length; line++)
+        for (var line = 0; line <= live.Count; line++)
         {
-            var o = line < live.Length ? live[line] : LiveLines.Count;
+            var o = line < live.Count ? live[line] : LiveLines.Count;
             if (o < 0)
                 continue;
             for (var k = prevOld + 1; k < o; k++)
@@ -178,18 +129,18 @@ public class Document
     public int LiveLine(int line)
     {
         MatchLive();
-        return line >= 0 && line < live.Length ? live[line] : -1;
+        return line >= 0 && line < live.Count ? live[line] : -1;
     }
 
     // LiveLine for every line of the text
-    public int[] LiveMap()
+    public List<int> LiveMap()
     {
         MatchLive();
         return live;
     }
 
-    // In the inline form, the number of lines inserted above line number line (from 1) (passed to EditorHost.SetGaps)
-    public int[] InlineGaps()
+    // In the inline form, the number of lines inserted above line number line (from 1) (passed to DocView.SetGaps)
+    public List<int> InlineGaps()
     {
         MatchLive();
         return gaps;
@@ -221,31 +172,8 @@ public class Document
         return LiveLine(line) < 0;
     }
 
-    // Types at the cursor (may contain newlines)
-    public void Type(string s)
-    {
-        EditorHost.Insert(Id, s);
-        Sync();
-    }
-
     public void MoveTo(int line, int col)
     {
-        EditorHost.SetCursor(Id, line + 1, col + 1);
-    }
-
-    // Moves to the first occurrence of text (false if there is none)
-    public bool Find(string text)
-    {
-        var n = LineCount();
-        for (var i = 0; i < n; i++)
-        {
-            var at = Utf8.IndexOf(Text(i), text);
-            if (at >= 0)
-            {
-                MoveTo(i, at);
-                return true;
-            }
-        }
-        return false;
+        View.Doc.SetCaret(line + 1, col + 1);
     }
 }

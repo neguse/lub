@@ -1,5 +1,5 @@
 // The file TestIme opens in lider to type Japanese.
-public static class Target
+static class Target
 {
     // 
     public static int Value()

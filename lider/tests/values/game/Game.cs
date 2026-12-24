@@ -1,22 +1,25 @@
-// The game ../TestValues.cs opens in lider. Increases Count and Thing's A by 1 every frame. Does not change Score and Flag itself.
-public class Thing
+// The game ../TestValues.cs opens in lider. Increases Count and Thing's A by 1 every frame. Does not change Score and Flag.
+using Lub;
+
+class Thing
 {
     public int A = 5;
 }
 
-public static class Game
+class Game : IGame
 {
-    public static int Count;
-    public static int Score;
-    public static bool Flag;
-    public static Thing T = new Thing();
+    public int Count = 0;
+    public int Score = 0;
+    public bool Flag = false;
+    public Thing T = new Thing { };
 
-    public static void OnFrame(float dt)
+    public void Init()
+    {
+    }
+
+    public void Frame(float dt)
     {
         Count++;
         T.A++;
-        // An unread static does not go into the module
-        if (Flag && Score < 0)
-            Count = 0;
     }
 }

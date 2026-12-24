@@ -1,0 +1,131 @@
+==== texts, hashes and comparisons of values with parts
+---- Game.cs
+record struct Inner(int X, string Name);
+record struct Outer(Inner Left, Inner Right);
+union Some(int, Outer);
+static class Program
+{
+    static string Show(Outer a) => $"{a}";
+    static bool Same(Outer a, Outer b) => a == b;
+    static bool Has(HashSet<Some> all, Some one) => all.Contains(one);
+    static void Main() => Console.WriteLine($"{Show(new Outer(new Inner(1, "a"), new Inner(2, "b")))}");
+}
+==== a part that has no text, and that can be compared
+---- Game.cs
+record struct Inner(int? X, string Name);
+record struct Outer(Inner Left, Inner Right);
+union Some(int, Outer);
+static class Program
+{
+    static string Show(Outer a) => $"{a}";
+    static bool Same(Outer a, Outer b) => a == b;
+    static bool Has(HashSet<Some> all, Some one) => all.Contains(one);
+    static void Main() => Console.WriteLine($"{Show(new Outer(new Inner(1, "a"), new Inner(2, "b")))}");
+}
+==== nobody asks for the text
+---- Game.cs
+record struct Inner(int? X, string Name);
+record struct Outer(Inner Left, Inner Right);
+union Some(int, Outer);
+static class Program
+{
+    static string Show(Outer a) => "";
+    static bool Same(Outer a, Outer b) => a == b;
+    static bool Has(HashSet<Some> all, Some one) => all.Contains(one);
+    static void Main() => Console.WriteLine($"{Show(new Outer(new Inner(1, "a"), new Inner(2, "b")))}");
+}
+==== a part that can not be compared
+---- Game.cs
+record struct Inner(List<int> X, string Name);
+record struct Outer(Inner Left, Inner Right);
+union Some(int, Outer);
+static class Program
+{
+    static string Show(Outer a) => "";
+    static bool Same(Outer a, Outer b) => a == b;
+    static bool Has(HashSet<Some> all, Some one) => all.Contains(one);
+    static void Main() => Console.WriteLine($"{Show(new Outer(new Inner([1], "a"), new Inner([2], "b")))}");
+}
+==== a tuple
+---- Game.cs
+record struct Inner((int A, int B) X, string Name);
+record struct Outer(Inner Left, Inner Right);
+union Some(int, Outer);
+static class Program
+{
+    static string Show(Outer a) => "";
+    static bool Same(Outer a, Outer b) => a == b;
+    static bool Has(HashSet<Some> all, Some one) => all.Contains(one);
+    static void Main() => Console.WriteLine("");
+}
+==== a class in place of the part
+---- Game.cs
+class Inner { public int X = 1; }
+record struct Outer(Inner Left, Inner Right);
+union Some(int, Outer);
+static class Program
+{
+    static string Show(Outer a) => "";
+    static bool Same(Outer a, Outer b) => a == b;
+    static bool Has(HashSet<Some> all, Some one) => all.Contains(one);
+    static void Main() => Console.WriteLine("");
+}
+==== an enum in place of the part, and its text again
+---- Game.cs
+enum Inner { X, Y }
+record struct Outer(Inner Left, Inner Right);
+union Some(int, Outer);
+static class Program
+{
+    static string Show(Outer a) => $"{a}";
+    static bool Same(Outer a, Outer b) => a == b;
+    static bool Has(HashSet<Some> all, Some one) => all.Contains(one);
+    static void Main() => Console.WriteLine("");
+}
+==== a class in place of the value itself
+---- Game.cs
+enum Inner { X, Y }
+class Outer { public Inner Left = Inner.X; }
+union Some(int, Outer);
+static class Program
+{
+    static string Show(Outer a) => $"{a}";
+    static bool Same(Outer a, Outer b) => a == b;
+    static bool Has(HashSet<Some> all, Some one) => all.Contains(one);
+    static void Main() => Console.WriteLine("");
+}
+==== a union in place of it
+---- Game.cs
+enum Inner { X, Y }
+union Outer(Inner, int);
+union Some(int, Outer);
+static class Program
+{
+    static string Show(Outer a) => $"{a}";
+    static bool Same(Outer? a, Outer? b) => a == b;
+    static bool Has(HashSet<Some> all, Some one) => all.Contains(one);
+    static void Main() => Console.WriteLine("");
+}
+==== and a value again
+---- Game.cs
+enum Inner { X, Y }
+record struct Outer(Inner Left, Inner Right);
+union Some(int, Outer);
+static class Program
+{
+    static string Show(Outer a) => $"{a}";
+    static bool Same(Outer? a, Outer? b) => a == b;
+    static bool Has(HashSet<Some> all, Some one) => all.Contains(one);
+    static void Main() => Console.WriteLine("");
+}
+==== without the enum
+---- Game.cs
+union Some(int, Outer);
+record struct Outer(Inner Left, Inner Right);
+static class Program
+{
+    static string Show(Outer a) => $"{a}";
+    static bool Same(Outer? a, Outer? b) => a == b;
+    static bool Has(HashSet<Some> all, Some one) => all.Contains(one);
+    static void Main() => Console.WriteLine("");
+}

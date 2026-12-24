@@ -1,0 +1,28 @@
+<Project>
+  <!-- What the .csproj of a game imports to run on .NET.
+       The library of TinyC#, the engine and cs-lib become part of the game's own assembly, and the program starts at Main.cs.
+       The player of lub does not read this file: to lub the .csproj says where the game is, and which mounts it has. -->
+  <Import Project="$(MSBuildThisFileDirectory)../../src/tcs-system/tcs-system.props" />
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- lub writes under .lub -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);.lub/**</DefaultItemExcludes>
+    <!-- The game: its paths go to the directory of this project, and its mounts stand in it -->
+    <LubProject Condition="'$(LubProject)' == ''">$(MSBuildProjectFullPath)</LubProject>
+    <!-- Where the shared library is: bin/ of the release kit, or the release build of the checkout -->
+    <LubNativeDir Condition="'$(LubNativeDir)' == '' and Exists('$(MSBuildThisFileDirectory)../../bin')">$(MSBuildThisFileDirectory)../../bin</LubNativeDir>
+    <LubNativeDir Condition="'$(LubNativeDir)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">$(MSBuildThisFileDirectory)../../build-release</LubNativeDir>
+    <LubNativeDir Condition="'$(LubNativeDir)' == ''">$(MSBuildThisFileDirectory)../../build-release-linux</LubNativeDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)*.cs" Link="Lub/dotnet/%(Filename)%(Extension)" Visible="false" />
+    <Compile Include="$(MSBuildThisFileDirectory)../../cs-lib/*.ref.cs" Link="Lub/%(Filename)%(Extension)" Visible="false" />
+    <Compile Include="$(MSBuildThisFileDirectory)../../cs-lib/lub/*.cs" Link="Lub/%(Filename)%(Extension)" Visible="false" />
+    <Compile Include="$(MSBuildThisFileDirectory)../../cs-lib/lubx/*.cs" Link="Lubx/%(Filename)%(Extension)" Visible="false" />
+    <!-- LubHost.cs reads both when the program runs -->
+    <RuntimeHostConfigurationOption Include="Lub.Project" Value="$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(LubProject)'))" />
+    <RuntimeHostConfigurationOption Include="Lub.NativeDir" Value="$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(LubNativeDir)'))" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,576 @@
+==== a breakpoint pauses in front of the statement, and the locals are there
+namespace Cave;
+static class Game
+{
+    static int score = 0;
+    static int Add(int one, int other)
+    {
+        var sum = one + other;
+        return sum;
+    }
+    static void Main()
+    {
+        var first = 2;
+        score = Add(first, 3);
+        Console.WriteLine($"{score}");
+    }
+}
+----
+> watch
+> break 8
+line 8
+> main
+paused at 0 Cave.Game.Add 8:9
+1 Cave.Game.Main 13:9
+> inside 0:
+0:one = 2 (int)
+0:other = 3 (int)
+0:sum = 5 (int)
+> inside 1:
+1:first = 2 (int)
+> look Cave.Game.score
+Cave.Game.score = 0 (int)
+> go
+5
+done
+> unbreak 8
+line 8
+> main
+5
+done
+==== a breakpoint in a line without a statement comes to the next one
+namespace Cave;
+static class Game
+{
+    static int score = 0;
+
+    static void Main()
+    {
+        // Nothing here.
+
+        score = 1;
+        score = 2;
+    }
+}
+----
+> break 8
+line 0
+> watch
+> break 8
+line 10
+> break 4
+line 4
+> break 40
+line 0
+> main
+paused at 0 Cave.Game.Main 10:9
+> go
+done
+> unbreak 8
+line 10
+> main
+done
+> unwatch
+> main
+done
+==== a step goes into a call, over it and out of it
+namespace Cave;
+static class Game
+{
+    static int score = 0;
+    static void Twice(int by)
+    {
+        Once(by);
+        Once(by);
+    }
+    static void Once(int by)
+    {
+        score += by;
+    }
+    static void Main()
+    {
+        Twice(2);
+        Twice(3);
+        score = 0;
+    }
+}
+----
+> watch
+> pause
+> main
+paused at 0 Cave.Game.Main 16:9
+> into
+paused at 0 Cave.Game.Twice 7:9
+1 Cave.Game.Main 16:9
+> into
+paused at 0 Cave.Game.Once 12:9
+1 Cave.Game.Twice 7:9
+2 Cave.Game.Main 16:9
+> into
+paused at 0 Cave.Game.Once 10:17
+1 Cave.Game.Twice 7:9
+2 Cave.Game.Main 16:9
+> out
+paused at 0 Cave.Game.Twice 8:9
+1 Cave.Game.Main 16:9
+> over
+paused at 0 Cave.Game.Twice 5:17
+1 Cave.Game.Main 16:9
+> out
+paused at 0 Cave.Game.Main 17:9
+> over
+paused at 0 Cave.Game.Main 18:9
+> over
+paused at 0 Cave.Game.Main 14:17
+> over
+done
+> over
+nothing has paused
+==== a step over a call pauses at a breakpoint inside of it
+namespace Cave;
+static class Game
+{
+    static int score = 0;
+    static void Once(int by)
+    {
+        score += by;
+    }
+    static void Main()
+    {
+        Once(2);
+        Once(3);
+    }
+}
+----
+> watch
+> break 7
+line 7
+> pause
+> main
+paused at 0 Cave.Game.Main 11:9
+> over
+paused at 0 Cave.Game.Once 7:9
+1 Cave.Game.Main 11:9
+> out
+paused at 0 Cave.Game.Main 12:9
+> over
+paused at 0 Cave.Game.Once 7:9
+1 Cave.Game.Main 12:9
+> unbreak 7
+line 7
+> over
+paused at 0 Cave.Game.Once 5:17
+1 Cave.Game.Main 12:9
+==== each turn of a loop is a statement again
+namespace Cave;
+static class Game
+{
+    static int score = 0;
+    static List<string> names = ["a", "b"];
+    static void Main()
+    {
+        for (var i = 0; i < 2; i++)
+            score += i;
+        while (score < 3) score++;
+        foreach (var name in names)
+            score += name == "a" ? 10 : 20;
+    }
+}
+----
+> watch
+> pause
+> main
+paused at 0 Cave.Game.Main 8:18
+> over
+paused at 0 Cave.Game.Main 8:25
+> look 0:i
+0:i = 0 (int)
+> over
+paused at 0 Cave.Game.Main 9:13
+> look 0:i
+0:i = 0 (int)
+> over
+paused at 0 Cave.Game.Main 8:32
+> over
+paused at 0 Cave.Game.Main 8:25
+> over
+paused at 0 Cave.Game.Main 9:13
+> over
+paused at 0 Cave.Game.Main 8:32
+> over
+paused at 0 Cave.Game.Main 8:25
+> over
+paused at 0 Cave.Game.Main 10:16
+> over
+paused at 0 Cave.Game.Main 10:27
+> over
+paused at 0 Cave.Game.Main 10:16
+> over
+paused at 0 Cave.Game.Main 10:27
+> over
+paused at 0 Cave.Game.Main 10:16
+> over
+paused at 0 Cave.Game.Main 11:30
+> over
+paused at 0 Cave.Game.Main 11:9
+> over
+paused at 0 Cave.Game.Main 11:9
+> over
+paused at 0 Cave.Game.Main 12:13
+==== a call that has paused is given up
+namespace Cave;
+static class Game
+{
+    static int score = 0;
+    static List<int> items = [];
+    static void Main()
+    {
+        score++;
+        items.Add(score);
+        score++;
+    }
+}
+----
+> watch
+> break 10
+line 10
+> main
+paused at 0 Cave.Game.Main 10:9
+> main
+paused at 0 Cave.Game.Main 10:9
+> give up
+> look Cave.Game.score
+Cave.Game.score = 1 (int)
+> look Cave.Game.items
+Cave.Game.items = [1] (TinySystem.List<int>)
+> go
+nothing has paused
+> main
+paused at 0 Cave.Game.Main 10:9
+> go
+done
+> look Cave.Game.score
+Cave.Game.score = 3 (int)
+==== while it has paused, values can be set, and the program goes on with them
+namespace Cave;
+record struct Cell(int X, int Y);
+class Hero
+{
+    public required Cell At;
+    public string Name = "Ann";
+    public Hero? Friend = null;
+    public List<int> Items = [1, 2];
+}
+static class Game
+{
+    static Hero hero = new Hero { At = new Cell(1, 2) };
+    static void Main()
+    {
+        var at = hero.At;
+        var count = 3;
+        Hero? other = hero;
+        var friend = other is { } there ? there.Name : "nobody";
+        var name = hero.Name;
+        Console.WriteLine($"{at} {count} {friend} {other == null} {name} {hero.Items[1]} {hero.At}");
+    }
+}
+----
+> watch
+> break 20
+line 20
+> main
+paused at 0 Cave.Game.Main 20:9
+> inside 0:
+0:at = Cell { X = 1, Y = 2 } (Cave.Cell)
+0:count = 3 (int)
+0:other = Hero { At = Cell { X = 1, Y = 2 }, Name = "Ann", … } (Cave.Hero) id 1
+0:there = Hero { At = Cell { X = 1, Y = 2 }, Name = "Ann", … } (Cave.Hero) id 1
+0:friend = "Ann" (string)
+0:name = "Ann" (string)
+> inside 0:other
+0:other.At = Cell { X = 1, Y = 2 } (Cave.Cell)
+0:other.Name = "Ann" (string)
+0:other.Friend = null (Cave.Hero?)
+0:other.Items = [2] (TinySystem.List<int>)
+> look 0:other
+0:other = Hero { At = Cell { X = 1, Y = 2 }, Name = "Ann", … } (Cave.Hero) id 1
+> set 0:at.X 7
+> set 0:count 8
+> set 0:name "Bob"
+> set 0:other null
+> set Cave.Game.hero.Items[1] 9
+> set Cave.Game.hero.At.Y 5
+> set 0:count "text"
+no: "text" is no value of the type int
+> set 0:nobody 1
+no: nothing is at 0:nobody
+> set 5:count 1
+no: nothing is at 5:count
+> look 0:hero
+no: nothing is at 0:hero
+> go
+Cell { X = 7, Y = 2 } 8 Ann True Bob 9 Cell { X = 1, Y = 5 }
+done
+==== a path that leads beside what is there, and a number that does not fit
+namespace Cave;
+static class Game
+{
+    static List<int> all = [10, 20, 30];
+    static Queue<int> coming = [];
+    static Grid<int> floor = Grid<int>.Make(3, 2, 0);
+    static Dictionary<int, int> byId = [];
+    static byte light = 200;
+    static int count = 5;
+    static void Main()
+    {
+        coming.Enqueue(40);
+        for (var i = 0; i < 6; i++) floor[i % 3, i / 3] = i;
+        byId[-1] = 60;
+        Console.WriteLine($"{all[0]} {all[1]} {all[2]} {light} {count}");
+    }
+}
+----
+> main
+10 20 30 200 5
+done
+> look Cave.Game.all[2]
+Cave.Game.all[2] = 30 (int)
+> look Cave.Game.all[-1]
+no: nothing is at Cave.Game.all[-1]
+> look Cave.Game.all[-9]
+no: nothing is at Cave.Game.all[-9]
+> look Cave.Game.all[3]
+no: nothing is at Cave.Game.all[3]
+> look Cave.Game.all[4294967296]
+no: nothing is at Cave.Game.all[4294967296]
+> look Cave.Game.all[18446744073709551615]
+no: nothing is at Cave.Game.all[18446744073709551615]
+> look Cave.Game.coming[-1]
+no: nothing is at Cave.Game.coming[-1]
+> look Cave.Game.floor[2, 1]
+Cave.Game.floor[2, 1] = 5 (int)
+> look Cave.Game.floor[4, 0]
+no: nothing is at Cave.Game.floor[4, 0]
+> look Cave.Game.floor[-1, 1]
+no: nothing is at Cave.Game.floor[-1, 1]
+> look Cave.Game.floor[1, -1]
+no: nothing is at Cave.Game.floor[1, -1]
+> look Cave.Game.byId[-1]
+Cave.Game.byId[-1] = 60 (int)
+> set Cave.Game.all[-1] 7
+no: nothing is at Cave.Game.all[-1]
+> set Cave.Game.light -1
+no: -1 is no value of the type byte
+> set Cave.Game.light 256
+no: 256 is no value of the type byte
+> set Cave.Game.light -0
+> set Cave.Game.count -2147483648
+> set Cave.Game.count 2147483648
+no: 2147483648 is no value of the type int
+> set Cave.Game.count -2147483649
+no: -2147483649 is no value of the type int
+> main
+10 20 30 0 -2147483648
+done
+==== a pause that somebody asks for comes at the next statement
+using Host;
+namespace Cave;
+static class Game
+{
+    static int score = 0;
+    static void Main()
+    {
+        score = 1;
+        Debugger.Pause();
+        score = 2;
+        var all = 0;
+        for (var i = 0; i < 1000; i++) all += i;
+        score = all;
+    }
+}
+----
+> watch
+> main
+paused at 0 Cave.Game.Main 10:9
+> look Cave.Game.score
+Cave.Game.score = 1 (int)
+> go
+done
+> look Cave.Game.score
+Cave.Game.score = 499500 (int)
+> pause
+> main
+paused at 0 Cave.Game.Main 8:9
+> go
+paused at 0 Cave.Game.Main 10:9
+==== the program does not pause while C has called it back, but as soon as that is over
+using Host;
+namespace Cave;
+static class Game
+{
+    static int score = 0;
+    static int Next(int of)
+    {
+        score++;
+        return of + 1;
+    }
+    static void Main()
+    {
+        var next = Debugger.Call(one => Next(one), 4);
+        score += next;
+    }
+}
+----
+> watch
+> break 8
+line 8
+> main
+paused at 0 Cave.Game.Main 14:9
+> look Cave.Game.score
+Cave.Game.score = 1 (int)
+> inside 0:
+0:next = 5 (int)
+> go
+done
+==== a look at all objects changes nothing under a method of a Dictionary that has paused
+namespace Cave;
+static class Game
+{
+    static Dictionary<string, Hero> heroes = [("Ann", new Hero { }), ("Bob", new Hero { }), ("Cyd", new Hero { }), ("Dan", new Hero { }), ("Eve", new Hero { })];
+    static void Main()
+    {
+
+        heroes.Remove("Ann");
+        heroes.Remove("Cyd");
+        Console.WriteLine(heroes.Pairs().Select(pair => pair.Key).Join(" "));
+    }
+}
+class Hero { }
+----
+> watch all
+> break 9
+line 9
+> main
+paused at 0 Cave.Game.Main 9:9
+> into
+paused at 0 TinySystem.Dictionary<string, Cave.Hero>.Remove 27:9 of 1
+1 Cave.Game.Main 9:9
+> over
+paused at 0 TinySystem.Dictionary<string, Cave.Hero>.Remove 28:9 of 1
+1 Cave.Game.Main 9:9
+> objects 5
+Cave.Game.heroes["Bob"] (Cave.Hero) id 2
+Cave.Game.heroes["Cyd"] (Cave.Hero) id 3
+Cave.Game.heroes["Dan"] (Cave.Hero) id 4
+Cave.Game.heroes["Eve"] (Cave.Hero) id 5
+> go
+Bob Dan Eve
+done
+==== nothing pauses that is not watched
+namespace Cave;
+static class Game
+{
+    static int score = 0;
+    static void Main() { score++; }
+}
+----
+> pause
+> main
+done
+> break 5
+line 0
+> main
+done
+> watch
+> main
+paused at 0 Cave.Game.Main 5:26
+> give up
+> break 5
+line 5
+> main
+paused at 0 Cave.Game.Main 5:26
+> give up
+==== somebody ends a call that goes on for ever
+using Host;
+namespace Cave;
+static class Game
+{
+    static int score = 0;
+    static void Main()
+    {
+        score++;
+        if (score == 3) return;
+        Debugger.Interrupt();
+        while (true) score = 2;
+    }
+}
+----
+> main
+stopped: somebody has ended it
+  at Cave.Game.Main 11:9
+> main
+done
+> watch
+> main
+stopped: somebody has ended it
+  at Cave.Game.Main 11:9
+> interrupt
+> main
+done
+> main
+stopped: somebody has ended it
+  at Cave.Game.Main 11:9
+==== a bug says where, and what was called
+using Host;
+namespace Cave;
+static class Game
+{
+    static List<int> items = [1];
+    static int At(int at) => items[at];
+    static int Deep(int at)
+    {
+        return at > 2 ? At(at) : Deep(at + 1);
+    }
+    static void Main()
+    {
+        var next = Debugger.Call(one => Deep(one), 1);
+        items.Add(next);
+    }
+}
+----
+> main
+stopped: index 3 is outside a list of 1
+  at Cave.Game.At 6:30
+  at Cave.Game.Deep 9:9
+  at Cave.Game.Deep 9:9
+  at Cave.Game.Deep 9:9
+  at Cave.Game.Main#0 13:41
+  at Cave.Game.Main 13:9
+> watch
+> main
+stopped: index 3 is outside a list of 1
+  at Cave.Game.At 6:30
+  at Cave.Game.Deep 9:9
+  at Cave.Game.Deep 9:9
+  at Cave.Game.Deep 9:9
+  at Cave.Game.Main#0 13:41
+  at Cave.Game.Main 13:9
+> pause
+> main
+paused at 0 Cave.Game.Main 13:9
+> over
+stopped: index 3 is outside a list of 1
+  at Cave.Game.At 6:30
+  at Cave.Game.Deep 9:9
+  at Cave.Game.Deep 9:9
+  at Cave.Game.Deep 9:9
+  at Cave.Game.Main#0 13:41
+  at Cave.Game.Main 13:9
+> main
+stopped: index 3 is outside a list of 1
+  at Cave.Game.At 6:30
+  at Cave.Game.Deep 9:9
+  at Cave.Game.Deep 9:9
+  at Cave.Game.Deep 9:9
+  at Cave.Game.Main#0 13:41
+  at Cave.Game.Main 13:9

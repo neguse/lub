@@ -1,25 +1,11 @@
-// Rect of the implementation library lubx.
-// A plain class with public fields + a positional constructor.
+namespace Lubx;
 
 using Lub;
 
-namespace Lubx;
-
-/// <summary>Rectangle (px, top-left origin).
-/// Used for the SpriteBatch src (inside the atlas) and Renderer3d.Viewport (inside the screen).
-/// </summary>
-public readonly struct Rect
+/// 整数の px で測る長方形。X と Y は左上。
+/// `SpriteBatch` に渡す画像の範囲と、`Renderer3d.Viewport` に使う。
+record struct Rect(int X, int Y, int W, int H)
 {
-    public readonly int X;
-    public readonly int Y;
-    public readonly int W;
-    public readonly int H;
-
-    public Rect(int x, int y, int w, int h)
-    {
-        this.X = x;
-        this.Y = y;
-        this.W = w;
-        this.H = h;
-    }
+    /// point が中にあるか。左と上の辺は中、右と下の辺は外。
+    public bool Contains(Vec2 point) => point.X >= X && point.X < X + W && point.Y >= Y && point.Y < Y + H;
 }

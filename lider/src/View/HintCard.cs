@@ -1,14 +1,12 @@
 // Tag for operation hints (Hints). At the bottom right of the pointed point, shows one line per button: the button image and what pressing it does.
 // Button images are drawn once at startup from distance functions into pixels and made into an atlas (each image is a square of Cell pixels).
 // Faded while the pointed place moves, and solid when it stops (so it does not hide too much of the code being read).
-using System;
-using System.Collections.Generic;
 using Lub;
 using Lubx;
 
 namespace LiderCore;
 
-public class HintCard
+class HintCard
 {
     const int Cell = 64;
     const int RowH = 28;
@@ -17,11 +15,12 @@ public class HintCard
     // Pixel density is the same as the code panels (PanelView)
     const float PerPx = PanelView.BaseW / PanelView.BasePxW;
 
-    readonly SpriteBatch batch = new SpriteBatch("lider_hints", 1, 1);
-    readonly Atlas icons = Atlas.FromPixels("lider_hint_icons", Cell * 7, Cell, IconPixels(), 1);
+    SpriteBatch batch = new SpriteBatch { Key = "lider_hints", LogicalW = 1, LogicalH = 1 };
+    Atlas icons = new Atlas { Key = "lider_hint_icons" };
+    // What is drawn on which texture (lub gives an empty new one after the declaration lapsed)
     string drawn = "";
-    readonly DeclareGap gap = new DeclareGap();
-    int rows;
+    TextureRef? drawnOn = null;
+    int rows = 0;
     // Tag size (px). Decided by the number of hint lines shown and the longest line
     int pxW = 1;
     int pxH = 1;
@@ -29,18 +28,18 @@ public class HintCard
     int texW = Grain;
     int texH = Grain;
     const int Grain = 128;
-    public TextureRef? Texture;
+    public TextureRef? Texture = null;
     // Angle and height of the middle of the tag's text area (decided by the placer)
-    public float Angle;
-    public float Y;
-    public bool Shown;
+    public float Angle = 0;
+    public float Y = 0;
+    public bool Shown = false;
 
     // Declares the texture and redraws if the hints changed (call outside the pass to the display)
     public void Prepare(List<Hint> hints, MonoText text)
     {
         var width = 1f;
         foreach (var h in hints)
-            width = Math.Max(width, Pad + IconWidth(h, text) + 8 + Utf8.Cells(h.Label, Utf8.Bytes(h.Label)) * text.CellW + Pad);
+            width = Math.Max(width, Pad + IconWidth(h, text) + 8 + Cells.Before(h.Label, h.Label.ByteCount()) * text.CellW + Pad);
         pxW = (int)Math.Ceiling(width);
         pxH = hints.Count * RowH + 2 * Pad;
         texW = Math.Max(texW, (pxW + Grain - 1) / Grain * Grain);
@@ -48,18 +47,19 @@ public class HintCard
         batch.LogicalW = texW;
         batch.LogicalH = texH;
         batch.Ensure();
-        Texture = Assets.RenderTarget("lider_hints", texW, texH, Gfx.PixelFormat.Rgba8);
-        if (gap.Lapsed())
-            drawn = "";
+        Texture = Assets.RenderTarget("lider_hints", texW, texH, GfxPixelFormat.Rgba8);
         // Growing the image recreates the texture, so redraw
-        var key = texW + "x" + texH + "\n";
+        var key = $"{texW}x{texH}\n";
         foreach (var h in hints)
-            key += (int)h.Icon + h.Key + "\t" + h.Label + "\n";
-        if (Texture == null || key == drawn)
+            key = $"{key}{h.Icon} {h.Key}\t{h.Label}\n";
+        if (Texture == null || (key == drawn && Texture == drawnOn))
             return;
         drawn = key;
+        drawnOn = Texture;
         rows = hints.Count;
-        Render(hints, text);
+        if (icons.W == 0)
+            icons.SetPixels(Cell * 7, Cell, IconPixels());
+        Render(hints, text, icons);
     }
 
     // Draws on the screen surface (radius Space.R)
@@ -79,21 +79,21 @@ public class HintCard
         return PerPx * pxH;
     }
 
-    public void Draw(Mat4 vp)
+    public void Draw(Canvas on)
     {
-        if (!Shown || Texture == null || rows == 0)
+        if (!Shown || Texture is not { } texture || rows == 0)
             return;
-        Theme.Plate(vp, Color.Rgb(Theme.Surface.R, Theme.Surface.G, Theme.Surface.B, 0.92f), Angle, Y, Radius() + 0.003f, UsedW(), Height());
+        Theme.Plate(on, new Color(Theme.Surface.R, Theme.Surface.G, Theme.Surface.B, 0.92f), Angle, Y, Radius() + 0.003f, UsedW(), Height());
         // The image uses only the tag size from the top left, so shift the image-width board to the right so the tag's middle comes to Angle
         var wide = PerPx * texW;
-        Quad3d.Curved(vp, Texture, Color.Rgb(1, 1, 1, 1), Angle + (wide - UsedW()) * 0.5f / Radius(), Y, Radius(), wide, Height(), 0, (float)pxH / texH);
+        Quad3d.Curved(on, texture, new Color(1, 1, 1, 1), Angle + (wide - UsedW()) * 0.5f / Radius(), Y, Radius(), wide, Height(), 0, (float)pxH / texH);
     }
 
-    void Render(List<Hint> hints, MonoText text)
+    void Render(List<Hint> hints, MonoText text, Atlas sheet)
     {
-        Gfx.BeginPass(new PassOpts { Target = Texture, ClearColor = new float[] { 0, 0, 0, 0 } });
+        Gfx.BeginPass(new PassOptions { Target = Texture, ClearColor = new Color(0, 0, 0, 0) });
         batch.Begin();
-        batch.Rect(0, 0, 1, 1, Color.Rgb(0, 0, 0, 0));
+        batch.Rect(0, 0, 1, 1, new Color(0, 0, 0, 0));
         var ink = Theme.Ink;
         for (var i = 0; i < hints.Count; i++)
         {
@@ -101,7 +101,7 @@ public class HintCard
             var x = (float)Pad;
             var cy = Pad + i * RowH + RowH * 0.5f;
             var w = IconWidth(h, text);
-            DrawIcon(h, x, cy, w, text);
+            DrawIcon(h, x, cy, w, text, sheet);
             text.Draw(batch, h.Label, x + w + 8, cy - text.LineH * 0.5f, ink, 0, pxW);
         }
         batch.Flush();
@@ -113,19 +113,19 @@ public class HintCard
         if (h.Icon == HintIcon.None)
             return -8;
         if (h.Icon == HintIcon.KeyCap)
-            return Math.Max(IconS, Utf8.Cells(h.Key, Utf8.Bytes(h.Key)) * text.CellW + 12);
+            return Math.Max(IconS, Cells.Before(h.Key, h.Key.ByteCount()) * text.CellW + 12);
         // Room for the hand letter (L or R) added at the bottom right
         if (h.Icon != HintIcon.Face && h.Key != "")
             return IconS + text.CellW;
         return IconS;
     }
 
-    void DrawIcon(Hint h, float x, float cy, float w, MonoText text)
+    void DrawIcon(Hint h, float x, float cy, float w, MonoText text, Atlas sheet)
     {
         if (h.Icon == HintIcon.None)
             return;
         var y = cy - IconS * 0.5f;
-        var light = Color.Rgb(0.93f, 0.95f, 1.0f, 1);
+        var light = new Color(0.93f, 0.95f, 1.0f, 1);
         var index = h.Icon == HintIcon.Face ? 0 : h.Icon == HintIcon.Trigger ? 1 : h.Icon == HintIcon.StickUpDown ? 2
             : h.Icon == HintIcon.StickLeftRight ? 3 : h.Icon == HintIcon.KeyCap ? 4 : h.Icon == HintIcon.MouseLeft ? 5 : 6;
         if (h.Icon == HintIcon.KeyCap)
@@ -133,23 +133,23 @@ public class HintCard
             // Paste the rounded-corner frame split into the left and right ends and the stretched middle
             var edge = IconS * 0.4f;
             var src = (int)(Cell * 0.4f);
-            batch.Quad(icons, new Rect(index * Cell, 0, src, Cell), x, y, edge, IconS, light);
-            batch.Quad(icons, new Rect(index * Cell + src, 0, Cell - 2 * src, Cell), x + edge, y, w - 2 * edge, IconS, light);
-            batch.Quad(icons, new Rect(index * Cell + Cell - src, 0, src, Cell), x + w - edge, y, edge, IconS, light);
-            text.Draw(batch, h.Key, x + (w - Utf8.Cells(h.Key, Utf8.Bytes(h.Key)) * text.CellW) * 0.5f, cy - text.LineH * 0.5f, light, 0, pxW);
+            batch.Quad(sheet, new Rect(index * Cell, 0, src, Cell), x, y, edge, IconS, light);
+            batch.Quad(sheet, new Rect(index * Cell + src, 0, Cell - 2 * src, Cell), x + edge, y, w - 2 * edge, IconS, light);
+            batch.Quad(sheet, new Rect(index * Cell + Cell - src, 0, src, Cell), x + w - edge, y, edge, IconS, light);
+            text.Draw(batch, h.Key, x + (w - Cells.Before(h.Key, h.Key.ByteCount()) * text.CellW) * 0.5f, cy - text.LineH * 0.5f, light, 0, pxW);
             return;
         }
-        batch.Quad(icons, new Rect(index * Cell, 0, Cell, Cell), x, y, IconS, IconS, light);
+        batch.Quad(sheet, new Rect(index * Cell, 0, Cell, Cell), x, y, IconS, IconS, light);
         if (h.Icon == HintIcon.Face)
-            text.Draw(batch, h.Key, x + (IconS - text.CellW) * 0.5f, cy - text.LineH * 0.5f, Color.Rgb(0.05f, 0.06f, 0.1f, 1), 0, pxW);
+            text.Draw(batch, h.Key, x + (IconS - text.CellW) * 0.5f, cy - text.LineH * 0.5f, new Color(0.05f, 0.06f, 0.1f, 1), 0, pxW);
         else if (h.Key != "")
-            text.Draw(batch, h.Key, x + IconS, cy - text.LineH * 0.2f, Color.Rgb(0.6f, 0.75f, 1.0f, 1), 0, pxW);
+            text.Draw(batch, h.Key, x + IconS, cy - text.LineH * 0.2f, new Color(0.6f, 0.75f, 1.0f, 1), 0, pxW);
     }
 
     // Pixels (RGBA) of the 7 images laid side by side. Drawn in white; color is applied when pasting
-    static List<int> IconPixels()
+    static List<byte> IconPixels()
     {
-        var px = new List<int>();
+        List<byte> px = [];
         for (var y = 0; y < Cell; y++)
         {
             for (var x = 0; x < Cell * 7; x++)
@@ -160,7 +160,7 @@ public class HintCard
                 px.Add(255);
                 px.Add(255);
                 px.Add(255);
-                px.Add((int)(Math.Max(0, Math.Min(1, a)) * 255));
+                px.Add((byte)(int)(Math.Max(0, Math.Min(1, a)) * 255));
             }
         }
         return px;
@@ -180,8 +180,7 @@ public class HintCard
                 if (v < 0.2f)
                     blade = 1;
                 return Math.Max(Fill(grip), Fill(blade));
-            case 2:
-            case 3:
+            case 2 or 3:
                 // Stick head (ring and inner circle) and arrows for the tilt direction
                 var stick = Math.Max(Fill(Math.Abs(Circle(u, v, 0.5f, 0.5f, 0.2f)) - 0.035f), Fill(Circle(u, v, 0.5f, 0.5f, 0.1f)));
                 if (index == 2)
@@ -215,7 +214,7 @@ public class HintCard
     {
         var dx = u - cx;
         var dy = v - cy;
-        return (float)Math.Sqrt(dx * dx + dy * dy) - r;
+        return Math.Sqrt(dx * dx + dy * dy) - r;
     }
 
     static float RoundRect(float u, float v, float cx, float cy, float hw, float hh, float r)
@@ -224,7 +223,7 @@ public class HintCard
         var qy = Math.Abs(v - cy) - hh + r;
         var ox = Math.Max(qx, 0);
         var oy = Math.Max(qy, 0);
-        return (float)Math.Sqrt(ox * ox + oy * oy) + Math.Min(Math.Max(qx, qy), 0) - r;
+        return Math.Sqrt(ox * ox + oy * oy) + Math.Min(Math.Max(qx, qy), 0) - r;
     }
 
     // Triangle with its tip at (tx, ty), pointing toward (dx, dy)

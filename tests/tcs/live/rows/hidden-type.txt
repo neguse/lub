@@ -1,0 +1,10 @@
+==== a type
+---- Box.cs
+---- Game.cs
+class Box<T> { public required T Thing; public List<T> Twice() => [Thing, Thing]; }
+static class Program { static void Main() => Console.WriteLine($"{new Box<int> { Thing = 3 }.Twice().Count}"); }
+==== another one of its name in a file above
+---- Box.cs
+class Box { public int Count = 0; }
+==== that one is gone again, and the file of the first has never changed
+---- Box.cs

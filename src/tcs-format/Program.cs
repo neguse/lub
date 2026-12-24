@@ -1,24 +1,17 @@
-// Entry that exposes C# formatting to JS on browser-wasm.
-// The JS side calls dotnet.create() → getAssemblyExports("tcs-format") → SessionExports.Format.
+// The page calls Formatter.Format (web/lib/format-worker.ts). Main only keeps the runtime alive.
 using System.Runtime.InteropServices.JavaScript;
+using CSharpier.Core;
+using CSharpier.Core.CSharp;
 
-// Main waits only to keep the runtime resident (the actual work is on the JSExport side).
 await Task.Delay(Timeout.Infinite);
 
-public static partial class SessionExports
+public static partial class Formatter
 {
-    // Formats C#. If there is a syntax error or formatting fails, returns content unchanged
+    /// <summary>C# in lines of at most width columns. Text with a syntax error comes back as it was.</summary>
     [JSExport]
-    public static string Format(string content, int width)
+    public static string Format(string text, int width)
     {
-        try
-        {
-            var result = CSharpier.Core.CSharp.CSharpFormatter.Format(content, new CSharpier.Core.CodeFormatterOptions { Width = width });
-            return result.CompilationErrors.Any() ? content : result.Code;
-        }
-        catch (Exception)
-        {
-            return content;
-        }
+        var result = CSharpFormatter.Format(text, new CodeFormatterOptions { Width = width });
+        return result.ErrorDiagnostics.Any() ? text : result.Code;
     }
 }

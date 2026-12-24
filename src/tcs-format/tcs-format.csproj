@@ -1,29 +1,29 @@
 <Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+  <!-- The formatter of the site: CSharpier as WebAssembly. web/scripts/gen-format.mjs publishes it, and web/lib/format-worker.ts runs it. -->
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <LangVersion>15</LangVersion>
-    <!-- The JSExport source generator requires unsafe -->
+    <!-- The generator behind JSExport writes unsafe code -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>TcsFormat</RootNamespace>
-    <!-- Drop ICU data to reduce download size (culture data is not needed for compiler use) -->
+    <!-- A smaller download: no data of cultures, and the messages of Roslyn in English only -->
     <InvariantGlobalization>true</InvariantGlobalization>
-    <!-- Roslyn's localized diagnostic resources affect download size, so English only -->
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <RunAOTCompilation>true</RunAOTCompilation>
+    <!-- The server that the site is deployed to compresses -->
+    <CompressionEnabled>false</CompressionEnabled>
     <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
-    <!-- IL2104 aggregates trim warnings inside Roslyn (Microsoft.CodeAnalysis, an external assembly) and cannot be fixed here.
-         Trim problems in our own code are made errors by the build analysis (IL2026 etc.) -->
-    <NoWarn>$(NoWarn);IL2104</NoWarn>
-  </PropertyGroup>
-
-  <PropertyGroup>
-    <!-- Disable fingerprinting so the worker can import from a stable URL
-         (gen-tcs-assets.mjs on the lub side handles cache busting at the copy destination) -->
+    <!-- The worker imports from an address that stays the same -->
     <WasmFingerprintAssets>false</WasmFingerprintAssets>
+    <!-- IL2104 is about trimming inside of Roslyn. What this project does wrong itself has numbers of its own (IL2026 etc.) and is an error -->
+    <NoWarn>$(NoWarn);IL2104</NoWarn>
+    <!-- A lock file would name the packs that the workload adds, and their version follows the patch version of the SDK -->
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="CSharpier.Core" Version="1.2.6" />
+    <PackageReference Include="CSharpier.Core" Version="1.4.3" />
   </ItemGroup>
 </Project>

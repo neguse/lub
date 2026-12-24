@@ -1,10 +1,10 @@
 // Hints for the actions that work on the pointed thing at that moment (the button, and what pressing it does).
 // Obvious actions, such as grabbing with grip, are not shown.
-using System.Collections.Generic;
+using LiderEditor;
 
 namespace LiderCore;
 
-public enum HintIcon
+enum HintIcon
 {
     // The Key letter in a circle (A or X on a controller)
     Face,
@@ -20,7 +20,7 @@ public enum HintIcon
     None,
 }
 
-public enum HintTarget
+enum HintTarget
 {
     // An empty spot (the game's objects)
     Nothing,
@@ -32,57 +32,55 @@ public enum HintTarget
     Edge,
 }
 
-public class Hint
+class Hint
 {
-    public HintIcon Icon;
+    public required HintIcon Icon;
     public string Key = "";
     public string Label = "";
-
-    public Hint(HintIcon icon, string key, string label)
-    {
-        Icon = icon;
-        Key = key;
-        Label = label;
-    }
 }
 
-public class HintContext
+class HintContext
 {
-    public HintTarget Target;
+    public HintTarget Target = HintTarget.Nothing;
     // When pointing at an inspector line, whether that line can be opened and whether it is open
-    public bool Openable;
+    public bool Openable = false;
     // Pointing at a value that can be edited while paused
-    public bool Editable;
-    public bool Open;
+    public bool Editable = false;
+    public bool Open = false;
     // Whether pointing at a jump-to-declaration mark, a scope-in mark, or a breadcrumb
-    public bool Jump;
-    public bool Scope;
-    public bool Crumb;
+    public bool Jump = false;
+    public bool Scope = false;
+    public bool Crumb = false;
     // Whether pointing at an instance mark or the show-more mark on a class line in the window
-    public bool InstanceMark;
-    public bool MoreMark;
-    public bool InspectShown;
+    public bool InstanceMark = false;
+    public bool MoreMark = false;
+    public bool InspectShown = false;
     // Whether the focused window's text differs from the version the game is running, and whether the running version is shown side by side
-    public bool Differs;
-    public bool SideBySide;
-    public bool Paused;
+    public bool Differs = false;
+    public bool SideBySide = false;
+    public bool Paused = false;
     // Whether there is a compile error to jump to
-    public bool Errors;
-    // Strength of sounds and effects (Lider.Juice)
+    public bool Errors = false;
+    // Strength of sounds and effects (Effects.Juice)
     public int Juice = 2;
     // Code that drew the pointed game object (innermost first)
-    public List<string> What = new List<string>();
-    public bool Zen;
-    public bool Vr;
+    public List<string> What = [];
+    public bool Zen = false;
+    public bool Vr = false;
 }
 
-public static class HintRules
+static class HintRules
 {
-    public static List<Hint> For(HintContext c)
+    public static List<Hint> For(HintContext c, Keymap keys)
     {
-        var hints = new List<Hint>();
-        var press = c.Vr ? new Hint(HintIcon.Trigger, "R", "") : new Hint(HintIcon.MouseLeft, "", "");
-        var scroll = c.Vr ? new Hint(HintIcon.StickUpDown, "R", "scroll") : new Hint(HintIcon.MouseWheel, "", "scroll");
+        List<Hint> hints = [];
+        var press = c.Vr ? new Hint { Icon = HintIcon.Trigger, Key = "R", Label = "" } : new Hint { Icon = HintIcon.MouseLeft, Key = "", Label = "" };
+        var scroll = c.Vr ? new Hint { Icon = HintIcon.StickUpDown, Key = "R", Label = "scroll" } : new Hint
+        {
+            Icon = HintIcon.MouseWheel,
+            Key = "",
+            Label = "scroll",
+        };
         switch (c.Target)
         {
             case HintTarget.Edge:
@@ -93,16 +91,41 @@ public static class HintRules
                 press.Label = c.InstanceMark ? "この個体に絞り込む・やめる" : c.MoreMark ? "続きの個体を並べる" : c.Editable ? "値を書き換える" : "カーソルを置く・引いて選ぶ";
                 hints.Add(press);
                 if (!c.Vr)
-                    hints.Add(new Hint(HintIcon.KeyCap, "右ドラッグ", "窓の並びを変える (ホイールで大きさ)"));
+                    hints.Add(new Hint { Icon = HintIcon.KeyCap, Key = "右ドラッグ", Label = "窓の並びを変える (ホイールで大きさ)" });
                 hints.Add(scroll);
                 if (!c.Vr)
                 {
-                    hints.Add(new Hint(HintIcon.KeyCap, KeysOf(new List<string> { "search:open" }), "file と宣言と命令を探す"));
-                    hints.Add(new Hint(HintIcon.KeyCap, KeysOf(new List<string> { "code:go-to-definition", "code:back" }), "定義へ飛ぶ・戻る"));
-                    hints.Add(new Hint(HintIcon.KeyCap, KeysOf(new List<string> { "tab:next" }), "隣のタブへ"));
-                    hints.Add(new Hint(HintIcon.KeyCap, KeysOf(new List<string> { "tab:move-left", "tab:move-right" }), "タブを隣の窓へ移す"));
-                    hints.Add(new Hint(HintIcon.KeyCap, KeysOf(new List<string> { "window:focus-left", "window:focus-right", "window:focus-up", "window:focus-down" }), "隣のウィンドウへ"));
-                    hints.Add(new Hint(HintIcon.KeyCap, KeysOf(new List<string> { "window:close" }), "タブを閉じる"));
+                    hints.Add(new Hint
+                    {
+                        Icon = HintIcon.KeyCap,
+                        Key = KeysOf(keys, ["search:open"]),
+                        Label = "file と宣言と命令を探す",
+                    });
+                    hints.Add(new Hint
+                    {
+                        Icon = HintIcon.KeyCap,
+                        Key = KeysOf(keys, ["code:go-to-definition", "code:back"]),
+                        Label = "定義へ飛ぶ・戻る",
+                    });
+                    hints.Add(new Hint { Icon = HintIcon.KeyCap, Key = KeysOf(keys, ["tab:next"]), Label = "隣のタブへ" });
+                    hints.Add(new Hint
+                    {
+                        Icon = HintIcon.KeyCap,
+                        Key = KeysOf(keys, ["tab:move-left", "tab:move-right"]),
+                        Label = "タブを隣の窓へ移す",
+                    });
+                    hints.Add(new Hint
+                    {
+                        Icon = HintIcon.KeyCap,
+                        Key = KeysOf(keys, ["window:focus-left", "window:focus-right", "window:focus-up", "window:focus-down"]),
+                        Label = "隣のウィンドウへ",
+                    });
+                    hints.Add(new Hint
+                    {
+                        Icon = HintIcon.KeyCap,
+                        Key = KeysOf(keys, ["window:close"]),
+                        Label = "タブを閉じる",
+                    });
                 }
                 break;
             case HintTarget.Close:
@@ -139,7 +162,7 @@ public static class HintRules
                 break;
             default:
                 foreach (var w in c.What)
-                    hints.Add(new Hint(HintIcon.None, "", w));
+                    hints.Add(new Hint { Icon = HintIcon.None, Key = "", Label = w });
                 // Game objects can be inspected or opened only while paused.
                 // When pointing at something, shows only what it is and how to open it
                 press.Label = c.What.Count > 0 ? "このコードを開く" : "指した物を描いたコードを開く";
@@ -149,26 +172,61 @@ public static class HintRules
                     return hints;
                 if (!c.Vr)
                 {
-                    hints.Add(new Hint(HintIcon.KeyCap, "右ドラッグ", "窓の列を動かす"));
-                    hints.Add(new Hint(HintIcon.KeyCap, KeysOf(new List<string> { "search:open" }), "file と宣言と命令を探す"));
-                    hints.Add(new Hint(HintIcon.KeyCap, KeysOf(new List<string> { "focus:game" }), "ゲームを触る"));
+                    hints.Add(new Hint { Icon = HintIcon.KeyCap, Key = "右ドラッグ", Label = "窓の列を動かす" });
+                    hints.Add(new Hint
+                    {
+                        Icon = HintIcon.KeyCap,
+                        Key = KeysOf(keys, ["search:open"]),
+                        Label = "file と宣言と命令を探す",
+                    });
+                    hints.Add(new Hint
+                    {
+                        Icon = HintIcon.KeyCap,
+                        Key = KeysOf(keys, ["focus:game"]),
+                        Label = "ゲームを触る",
+                    });
                 }
                 break;
         }
         var tree = c.InspectShown ? "インスペクタへ移る (もう一度でしまう)" : "インスペクタを出す";
-        hints.Add(c.Vr ? new Hint(HintIcon.Face, "X", tree) : new Hint(HintIcon.KeyCap, KeysOf(new List<string> { "inspector:toggle" }), tree));
+        hints.Add(c.Vr ? new Hint { Icon = HintIcon.Face, Key = "X", Label = tree } : new Hint
+        {
+            Icon = HintIcon.KeyCap,
+            Key = KeysOf(keys, ["inspector:toggle"]),
+            Label = tree,
+        });
         if (!c.Vr)
-            hints.Add(new Hint(HintIcon.KeyCap, KeysOf(new List<string> { "window:zen" }), c.Zen ? "窓を元の大きさに戻す" : "窓を画面いっぱいに広げる"));
+            hints.Add(new Hint
+            {
+                Icon = HintIcon.KeyCap,
+                Key = KeysOf(keys, ["window:zen"]),
+                Label = c.Zen ? "窓を元の大きさに戻す" : "窓を画面いっぱいに広げる",
+            });
         if (!c.Vr)
-            hints.Add(new Hint(HintIcon.KeyCap, KeysOf(new List<string> { "game:pause" }), c.Paused ? "ゲームを続ける" : "ゲームを止める"));
+            hints.Add(new Hint
+            {
+                Icon = HintIcon.KeyCap,
+                Key = KeysOf(keys, ["game:pause"]),
+                Label = c.Paused ? "ゲームを続ける" : "ゲームを止める",
+            });
         if (!c.Vr)
-            hints.Add(new Hint(HintIcon.KeyCap, KeysOf(new List<string> { "game:restart" }), "ゲームを最初から作り直す"));
+            hints.Add(new Hint
+            {
+                Icon = HintIcon.KeyCap,
+                Key = KeysOf(keys, ["game:restart"]),
+                Label = "ゲームを最初から作り直す",
+            });
         if (!c.Vr && c.Errors)
-            hints.Add(new Hint(HintIcon.KeyCap, KeysOf(new List<string> { "code:next-error" }), "エラーの行へ"));
+            hints.Add(new Hint { Icon = HintIcon.KeyCap, Key = KeysOf(keys, ["code:next-error"]), Label = "エラーの行へ" });
         if (c.Paused)
-            hints.Add(c.Vr ? new Hint(HintIcon.StickLeftRight, "L", "1 frame 戻す・進める") : new Hint(HintIcon.KeyCap, KeysOf(new List<string> { "game:step-back", "game:step-forward" }), "1 frame 戻す・進める"));
+            hints.Add(c.Vr ? new Hint { Icon = HintIcon.StickLeftRight, Key = "L", Label = "1 frame 戻す・進める" } : new Hint
+            {
+                Icon = HintIcon.KeyCap,
+                Key = KeysOf(keys, ["game:step-back", "game:step-forward"]),
+                Label = "1 frame 戻す・進める",
+            });
         // Lines for commands with no key assigned are not shown
-        var bound = new List<Hint>();
+        List<Hint> bound = [];
         foreach (var hint in hints)
             if (hint.Icon != HintIcon.KeyCap || hint.Key != "")
                 bound.Add(hint);
@@ -177,29 +235,29 @@ public static class HintRules
 
     // How the keys assigned to commands are written in hints ("" if none is assigned).
     // Arrows with the same modifiers are combined into one ("Alt+←→"), keys without modifiers are joined with "/", and the others with spaces
-    static string KeysOf(List<string> names)
+    static string KeysOf(Keymap keys, List<string> names)
     {
         var text = "";
         var last = "";
         foreach (var name in names)
         {
-            var shown = LiderEditor.Keymap.ShownOf(name);
+            var shown = keys.ShownOf(name);
             if (shown == "")
                 continue;
-            var parts = shown.Split('+');
-            var key = parts[parts.Length - 1];
+            var parts = shown.SplitBy("+");
+            var key = parts[parts.Count - 1];
             var mods = "";
-            for (var i = 0; i + 1 < parts.Length; i++)
-                mods += parts[i] + "+";
+            for (var i = 0; i + 1 < parts.Count; i++)
+                mods = $"{mods}{parts[i]}+";
             var arrow = key == "←" || key == "→" || key == "↑" || key == "↓";
             if (text == "")
                 text = shown;
             else if (arrow && mods == last && mods != "")
-                text += key;
+                text = $"{text}{key}";
             else if (mods == "" && last == "")
-                text += "/" + shown;
+                text = $"{text}/{shown}";
             else
-                text += " " + shown;
+                text = $"{text} {shown}";
             last = arrow || mods == "" ? mods : "\n";
         }
         return text;

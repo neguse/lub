@@ -1,126 +1,47 @@
-// The game in its edited version: compiled from the unsaved text of open files (GameBuild's draft) and run next to the saved version (GameApp).
-// The text is passed to the compile after typing has paused for Settle seconds.
-// When opened and when recreated (the first module and restart), copies the state of the saved version (App.Save and App.Load).
-// Paused while the saved version is paused. The value tree and the execution record look only at the saved version.
-using System;
-using System.Collections.Generic;
+// The version of the game with the unsaved texts of the open files (App.Edit), next to the saved version.
+// A text is passed on after typing has paused for Settle seconds.
+// When it first runs and when it started over, it takes the state of the saved version (App.Save and App.Load).
 using Lub;
+using LiderEditor;
 
 namespace LiderCore;
 
-public static class DraftGame
+class DraftGame
 {
-    // Seconds after typing stops before the text is passed to the compile
+    // Seconds after typing stops before the text is passed on
     public const float Settle = 0.3f;
-    // Slot number of the saved copy used to copy state (in a range that does not overlap the numbers AppTimeline uses)
+    // Slot number used to copy the state (in a range that does not overlap the numbers AppTimeline uses)
     const int StateSlot = 1000000;
 
-    public static GameBuild? Build;
-    public static AppRef? Ref;
-    public static TextureRef? Target;
-    public static readonly InputMap Map = new InputMap();
+    public GameVersion Version = new GameVersion { Name = "draft" };
     // Why the state could not be copied (empty if it was copied)
-    public static string Notice = "";
-    // Copies the saved version's state before the next Step
-    public static bool CopyPending;
+    public string Notice = "";
+    // Whether it takes the state of the saved version with the next frame
+    public bool CopyPending = false;
     // Number of times the state was copied
-    public static int Copies;
-    // The text passed to the compile, and per text, the seconds since it last changed
-    static readonly Dictionary<string, string> settled = new Dictionary<string, string>();
-    static readonly Dictionary<string, string> typing = new Dictionary<string, string>();
-    static readonly Dictionary<string, float> quiet = new Dictionary<string, float>();
-    static bool running;
-    static int seenRestarts;
+    public int Copies = 0;
+    // Per unsaved file: the text it had last, the seconds since it changed, and whether the app has it
+    Dictionary<string, DraftText> texts = [];
 
-    public static bool Shown => Build != null;
-
-    // Label of the side-by-side window (also says so if the compile failed)
-    public static string Label()
+    // Label of its window (also says so if the build failed)
+    public string Label()
     {
-        if (Build == null || (Build.LastKind != "error" && Build.LastKind != "faulted"))
+        var status = Version.Status();
+        if (status.BuildErrors.Count == 0)
             return "編集中";
-        return Build.Revision > 0 ? "編集中 (変換エラー: 最後に通った版)" : "編集中 (変換エラー)";
+        return status.Running ? "編集中 (変換エラー: 最後に通った版)" : "編集中 (変換エラー)";
     }
 
-    // Opens the edited version (the same game as the saved version)
-    public static void Open(string project)
+    // Takes the state of the saved version if it is to (see CopyPending) and both run. true if it tried. If it cannot, Notice says why
+    public bool CopyFrom(GameVersion saved)
     {
-        Build = new GameBuild(project, "draft");
-        settled.Clear();
-        typing.Clear();
-        quiet.Clear();
-        running = false;
-        Notice = "";
-    }
-
-    // Closes it (it stops declaring, so the app closes on the next frame)
-    public static void Close()
-    {
-        Build = null;
-        Ref = null;
-        Target = null;
-        Notice = "";
-    }
-
-    // Advances 1 frame. docs are the open files (their unsaved text is used).
-    // Does not advance if paused (the saved version is paused); w, h, keyboard and mouse are the same as GameApp.Step
-    // Whether it is placed in Space (same as GameApp.InSpace)
-    public static bool InSpace;
-
-    public static void Step(float dt, bool keyboard, bool mouse, bool paused, int w, int h, Dictionary<string, Document> docs)
-    {
-        if (Build == null)
-            return;
-        Settled(dt, docs);
-        var unsaved = new Dictionary<string, string>();
-        foreach (var pair in settled)
-            unsaved[pair.Key] = pair.Value;
-        Build.Unsaved = unsaved;
-        Build.Tick(dt);
-        w = Math.Max(1, w);
-        h = Math.Max(1, h);
-        Map.Set(w, h);
-        Target = Gfx.UseTexture("lider_draft", w, h, Gfx.PixelFormat.Rgba8, null, GameApp.SizeVersion(w, h), new TextureOpts { Target = true });
-        if (Build.ModulePath == "" || Target == null)
-            return;
-        // The module name (<Entry>.draft.tcsb) differs from the entry, so the entry is passed
-        Ref = App.Use("lider_draft_app", Build.ModulePath, Build.Entry);
-        // The copy happens after the saved version has advanced this frame. The copied version is already at the same frame, so it does not advance this frame
-        if (CopyPending && GameApp.Ref != null && running)
-        {
-            CopyState();
-            return;
-        }
-        if (paused)
-            return;
-        var input = new StepInput { MouseX = Map.X, MouseY = Map.Y };
-        input.Keyboard = keyboard;
-        input.Mouse = mouse;
-        GameApp.ShowViewer(input, InSpace, Target);
-        App.Step(Ref, Target, dt, input);
-        // Copies the saved version's state when it first runs and when it is recreated
-        var status = App.Status(Ref);
-        if ((status.Running && !running) || status.Restarts != seenRestarts)
-            CopyPending = true;
-        running = status.Running;
-        seenRestarts = status.Restarts;
-    }
-
-    public static void Send(EventData e)
-    {
-        if (Ref != null)
-            App.SendEvent(Ref, Map.Event(e));
-    }
-
-    // Copies the saved version's current state into the edited version. If it cannot, puts the reason in Notice
-    static void CopyState()
-    {
+        if (!CopyPending || !Version.Running || saved.Ref is not { } from || Version.Ref is not { } to)
+            return false;
         CopyPending = false;
-        string? error;
-        if (!App.Save(GameApp.Ref!, StateSlot, out error) || !App.Load(Ref!, StateSlot, out error))
+        if ((App.Save(from, StateSlot) ?? App.Load(to, StateSlot)) is { } reason)
         {
-            Notice = "編集中の版に、保存した版の状態を写せません: " + (error ?? "") + " (編集中の版は最初から動いています)";
-            Console.WriteLine("lider: draft state not copied: " + (error ?? ""));
+            Notice = $"編集中の版に、保存した版の状態を写せません: {reason} (編集中の版は最初から動いています)";
+            Console.WriteLine($"lider: draft state not copied: {reason}");
         }
         else
         {
@@ -129,37 +50,54 @@ public static class DraftGame
             Console.WriteLine("lider: draft state copied");
         }
         App.Drop(StateSlot);
+        return true;
     }
 
-    // Puts the unsaved texts whose typing has paused for Settle seconds into settled (by full path). Saved files are removed from settled
-    static void Settled(float dt, Dictionary<string, Document> docs)
+    // Gives the app the unsaved texts whose typing has paused for Settle seconds, and the files on the disk again once no doc has an unsaved text for them:
+    // it was saved, also under another name, or the file was deleted.
+    // dir is the directory of the game
+    public void PassTexts(string dir, float dt, List<Document> docs)
     {
-        var dirty = new List<string>();
-        foreach (var pair in docs)
+        if (Version.Ref is not { } app)
+            return;
+        Dictionary<string, DraftText> unsaved = [];
+        foreach (var doc in docs)
         {
-            var doc = pair.Value;
-            if (!doc.Dirty)
+            var path = doc.Path();
+            // Only a .cs file can be a source of the game. A doc without a name is none
+            if (!path.EndsWith(".cs") || !doc.Dirty())
                 continue;
-            var path = pair.Key;
-            dirty.Add(path);
-            var text = string.Join("\n", doc.Lines());
-            if (!typing.TryGetValue(path, out var before) || before != text)
+            var text = doc.Lines().Join("\n");
+            if (texts.GetOrNull(path) is not { } typed)
             {
-                typing[path] = text;
-                quiet[path] = 0;
+                unsaved[path] = new DraftText { Text = text };
                 continue;
             }
-            quiet[path] += dt;
-            if (quiet[path] >= Settle)
-                settled[path] = text;
+            unsaved[path] = typed;
+            typed.Quiet = typed.Text == text ? typed.Quiet + dt : 0;
+            if (typed.Text != text)
+                typed.Pending = true;
+            typed.Text = text;
+            if (typed.Quiet < Settle || !typed.Pending)
+                continue;
+            App.Edit(app, Paths.From(dir, path), text);
+            typed.Pending = false;
+            typed.Passed = true;
         }
-        foreach (var path in new List<string>(settled.Keys))
-            if (!dirty.Contains(path))
-            {
-                settled.Remove(path);
-                typing.Remove(path);
-                quiet.Remove(path);
-            }
+        foreach (var (path, last) in texts.Pairs())
+            if (last.Passed && !unsaved.ContainsKey(path))
+                App.Edit(app, Paths.From(dir, path), null);
+        texts = unsaved;
     }
+}
 
+// The unsaved text of a file
+class DraftText
+{
+    public required string Text;
+    // Seconds since it changed
+    public float Quiet = 0;
+    // Whether the app does not have it yet, and whether the app ever got a text of this file
+    public bool Pending = true;
+    public bool Passed = false;
 }

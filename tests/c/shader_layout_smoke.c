@@ -1,13 +1,14 @@
-// Buffer layout smoke: StructuredBuffer<T> element structs must have the same
-// layout on every target, so shader_compile rejects a struct whose std430
-// layout differs from tight packing and accepts one that is already aligned.
-// Runs on the SDL_GPU (SPIR-V) target, where std430 applies, and on Apple
-// also on the Metal target, which must give the same verdicts and emit the
-// packed twin struct that makes the MSL layout tight. It also checks that
-// separately declared textures and samplers pair up, and that shapes lub
+// Buffer layout smoke: the elements of a StructuredBuffer<T> must have the same
+// layout on every target, so shader_compile rejects a T whose std430 layout
+// differs from tight packing and accepts one that is already aligned. The
+// SDL_GPU (SPIR-V), WGSL and Metal targets must give the same verdicts, and
+// Metal must declare the elements with the packed vector types that make the
+// MSL layout tight. (shader_d3d12_smoke.c does this for DXIL.) It also checks
+// that separately declared textures and samplers pair up, and that shapes lub
 // can't bind fail the compile instead of reaching the GPU. The WGSL target
 // (what the web player runs) checks the pairing and the bind groups the
-// webgpu backend expects.
+// webgpu backend expects. Shaders that share a stage come out as they do
+// without the other.
 #include "../../src/shader.h"
 #include <stdio.h>
 #include <string.h>
@@ -27,24 +28,23 @@ static const char *kFs =
     "[shader(\"fragment\")] float4 fs_main() : SV_Target {\n"
     "  return float4(1.0, 0.5, 0.0, 1.0); }\n";
 
-static const char *vs_with(const char *members, char *buf, size_t cap) {
+// `types` declares V, which has a pos.
+static const char *vs_with(const char *types, char *buf, size_t cap) {
   snprintf(
       buf, cap,
-      "struct V { %s };\n"
+      "%s\n"
       "StructuredBuffer<V> verts;\n"
       "struct VSOut { float4 pos : SV_Position; };\n"
       "[shader(\"vertex\")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {\n"
       "  VSOut o; o.pos = float4(verts[vid].pos.xy, 0.0, 1.0); return o; }\n",
-      members);
+      types);
   return buf;
 }
 
 static ShaderTargetBackend g_target = SHADER_TARGET_SDLGPU;
 
-static void expect(const char *label, const char *members, int should_pass,
-                   int stride, const char *err_needle) {
-  char vs[1024];
-  vs_with(members, vs, sizeof(vs));
+static void expect_vs(const char *label, const char *vs, int should_pass,
+                      int stride, const char *err_needle) {
   ShaderBlob vsb = {0}, fsb = {0};
   ShaderReflection refl;
   char err[1024] = {0};
@@ -57,9 +57,9 @@ static void expect(const char *label, const char *members, int should_pass,
             refl.storage_buf_count);
       CHECK(refl.storage_bufs[0].elem_stride == stride, "%s: stride %d != %d",
             label, refl.storage_bufs[0].elem_stride, stride);
-      if (g_target == SHADER_TARGET_METAL && strstr(members, "float3"))
+      if (g_target == SHADER_TARGET_METAL && strstr(vs, "float3 pos"))
         CHECK(strstr((const char *)vsb.spirv, "packed_float3 pos") != NULL,
-              "%s: MSL lacks the packed twin struct", label);
+              "%s: MSL does not pack float3", label);
     }
   } else {
     CHECK(!ok, "%s: compile should have failed", label);
@@ -76,6 +76,36 @@ static void expect(const char *label, const char *members, int should_pass,
          ok ? "" : " -> ", ok ? "" : err);
 }
 
+// The buffer holds the V that these types declare.
+static void expect_types(const char *label, const char *types, int should_pass,
+                         int stride, const char *err_needle) {
+  char vs[1024];
+  vs_with(types, vs, sizeof(vs));
+  expect_vs(label, vs, should_pass, stride, err_needle);
+}
+
+// The buffer holds structs of these members.
+static void expect(const char *label, const char *members, int should_pass,
+                   int stride, const char *err_needle) {
+  char types[512];
+  snprintf(types, sizeof(types), "struct V { %s };", members);
+  expect_types(label, types, should_pass, stride, err_needle);
+}
+
+// The buffer holds this type itself.
+static void expect_alone(const char *type, int should_pass, int stride,
+                         const char *err_needle) {
+  char vs[1024];
+  snprintf(vs, sizeof(vs),
+           "StructuredBuffer<%s> verts;\n"
+           "struct VSOut { float4 pos : SV_Position; };\n"
+           "[shader(\"vertex\")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {\n"
+           "  %s v = verts[vid];\n"
+           "  VSOut o; o.pos = float4(0.0, 0.0, 0.0, 1.0); return o; }\n",
+           type, type);
+  expect_vs(type, vs, should_pass, stride, err_needle);
+}
+
 static void run_target(ShaderTargetBackend target) {
   g_target = target;
   expect("float2 pair", "float2 pos; float2 uv;", 1, 16, NULL);
@@ -85,6 +115,51 @@ static void run_target(ShaderTargetBackend target) {
   expect("size not multiple of 16", "float3 pos; float pad; float2 uv;", 0, 0,
          "multiple of 16");
   expect("float3 array", "float3 p[2]; float2 pos;", 0, 0, "stride");
+  expect("float4x4 and int4", "float4 pos; float4x4 bind; int4 joints;", 1, 96,
+         NULL);
+  expect("rows of 3", "float4x3 bind; float4 pos;", 0, 0, "rows");
+  expect("rows of a square", "float3x3 bind; float4 pos;", 0, 0, "rows");
+  expect("columns of 3", "column_major float3x4 bind; float4 pos;", 0, 0,
+         "columns");
+  expect("columns of 4", "column_major float4x3 bind; float4 pos;", 1, 64,
+         NULL);
+  expect("columns of 2", "column_major float2x4 bind; float2 pos;", 1, 40,
+         NULL);
+  expect_types("fields of a base",
+               "struct P { float4 pos; }; struct V : P { float4 uv; };", 1, 32,
+               NULL);
+  expect_types("a float after a base",
+               "struct P { float4 pos; }; struct V : P { float b; };", 0, 0,
+               "multiple of 16");
+  expect_types("a base that ends short",
+               "struct A { float2 a; }; struct B : A { float b; };\n"
+               "struct V : B { float2 pos; };",
+               0, 0, "verts.$base");
+  expect_types("a float4 after a base",
+               "struct P { float2 a; }; struct V : P { float4 pos; };", 0, 0,
+               "verts.pos");
+  expect_types("only a base", "struct P { float4 pos; }; struct V : P { };", 1,
+               16, NULL);
+  expect_types("a base of nothing",
+               "struct P { }; struct V : P { float4 pos; };", 1, 16, NULL);
+  expect_types("an enum",
+               "enum Kind : uint { A, B };\n"
+               "struct V { float2 pos; Kind kind; uint n; };",
+               1, 16, NULL);
+  if (target != SHADER_TARGET_WGSL) // Slang has no bytes there, and says so
+    expect_types("an enum of bytes",
+                 "enum Kind : uint8_t { A, B };\n"
+                 "struct V { float2 pos; Kind kind; uint n; };",
+                 0, 0, "verts.kind");
+  expect("struct in a struct", "float4 pos; struct { float2 a; uint b; } in;",
+         0, 0, "in");
+  expect("bool", "float2 pos; bool on; int n;", 0, 0, "verts.on");
+  expect("half", "float2 pos; half2 uv; int n;", 0, 0, "verts.uv");
+  expect_alone("float", 1, 4, NULL);
+  expect_alone("uint2", 1, 8, NULL);
+  expect_alone("float4x4", 1, 64, NULL);
+  expect_alone("float3", 0, 0, "stride");
+  expect_alone("bool", 0, 0, "verts");
 }
 
 // Texture/sampler pairing and the SPIR-V descriptor layout check.
@@ -160,6 +235,74 @@ static void expect_fs(const char *label, const char *decls, const char *body,
            "  return %s; }\n",
            decls, body);
   expect_graphics(label, kQuadVs, fs, pairs, err_needle);
+}
+
+// Every vector that an MSL buffer holds is packed, also the ones inside of
+// nested structs and arrays, and elements that are vectors themselves.
+static void run_msl_packing(void) {
+  const char *cs =
+      "struct Bone { float3 tip; float w; };\n"
+      "struct Limb { Bone root; Bone rest[2]; float4x4 bind; };\n"
+      "StructuredBuffer<Limb> src;\n"
+      "StructuredBuffer<float4> loose;\n"
+      "RWStructuredBuffer<Limb> dst;\n"
+      "[shader(\"compute\")][numthreads(1, 1, 1)]\n"
+      "void cs_main(uint3 id : SV_DispatchThreadID) {\n"
+      "  Limb l = src[id.x];\n"
+      "  l.rest[1].tip = mul(l.bind, float4(src[id.y].root.tip, 1)).xyz;\n"
+      "  dst[id.x] = l;\n"
+      "  dst[id.x].rest[0].tip.y += loose[id.x].y; }\n";
+  const char *want[] = {"packed_float3 tip", "packed_float4 device*",
+                        "packed_float4, int(4)>"};
+  const char *label = "msl packing";
+  ShaderBlob b = {0};
+  ShaderReflection refl;
+  char err[1024] = {0};
+  int ok = shader_compile_compute(cs, SHADER_TARGET_METAL, &b, &refl, err,
+                                  sizeof(err));
+  if (ok) {
+    const char *msl = (const char *)b.spirv;
+    for (int i = 0; i < 3; i++)
+      CHECK(strstr(msl, want[i]) != NULL, "%s: MSL lacks '%s'", label, want[i]);
+    shader_blob_free(&b);
+  }
+  report(label, ok, NULL, err);
+}
+
+// SDL_GPU runs on Vulkan 1.0, which takes SPIR-V 1.0 only.
+static void expect_spirv_1_0(const char *label, const char *vs,
+                             const char *fs) {
+  ShaderBlob b[2] = {{0}, {0}};
+  ShaderReflection refl;
+  char err[1024] = {0};
+  int ok = shader_compile(vs, fs, SHADER_TARGET_SDLGPU, &b[0], &b[1], &refl,
+                          err, sizeof(err));
+  for (int i = 0; ok && i < 2; i++) {
+    uint32_t version = ((const uint32_t *)b[i].spirv)[1];
+    CHECK(version == 0x00010000, "%s: SPIR-V version %x in stage %d", label,
+          (unsigned)version, i);
+    shader_blob_free(&b[i]);
+  }
+  report(label, ok, NULL, err);
+}
+
+static void run_spirv_version(void) {
+  // Functions that other stages have too, in newer versions of SPIR-V
+  expect_spirv_1_0(
+      "spirv version of derivatives", kQuadVs,
+      "struct FSIn { float2 uv : TEXCOORD0; };\n"
+      "StructuredBuffer<float4> tints;\n"
+      "[shader(\"fragment\")] float4 fs_main(FSIn i)\n"
+      "    : SV_Target {\n"
+      "  return tints[int(i.uv.x)] * (ddx(i.uv.x) + ddy(i.uv.y) +\n"
+      "                               fwidth(i.uv.x)); }\n");
+  // The stage still has to have what it uses
+  expect_graphics("derivative in the vertex stage",
+                  "struct VSOut { float4 pos : SV_Position; };\n"
+                  "[shader(\"vertex\")] VSOut vs_main(uint vid :\n"
+                  "    LUB_VERTEX_ID) {\n"
+                  "  VSOut o; o.pos = ddx(float4(vid, 0, 0, 1)); return o; }\n",
+                  kFs, NULL, "'vertex' stage");
 }
 
 static void run_texture_target(ShaderTargetBackend target) {
@@ -313,6 +456,28 @@ static void run_wgsl_groups(void) {
     shader_blob_free(&csb);
   }
   report("wgsl storage texture", ok, NULL, err);
+
+  ok = shader_compile_compute(
+      "[format(\"rgba16f\")] RWTexture2D<float4> dst;\n"
+      "void put(RWTexture2D<float4> to, uint2 at) { to[at] = 1.0; }\n"
+      "[shader(\"compute\")][numthreads(8, 8, 1)]\n"
+      "void cs_main(uint3 tid : SV_DispatchThreadID) { put(dst, tid.xy); }\n",
+      SHADER_TARGET_WGSL, &csb, &refl, err, sizeof(err));
+  if (ok) {
+    check_wgsl("wgsl storage texture parameter", &csb);
+    shader_blob_free(&csb);
+  }
+  report("wgsl storage texture parameter", ok, NULL, err);
+
+  ok =
+      shader_compile_compute("[format(\"rgba8\")] RWTexture2D<float4> dst;\n"
+                             "[shader(\"compute\")][numthreads(8, 8, 1)]\n"
+                             "void cs_main(uint3 tid : SV_DispatchThreadID) {\n"
+                             "  dst[tid.xy] = dst[tid.xy] * 0.5; }\n",
+                             SHADER_TARGET_WGSL, &csb, &refl, err, sizeof(err));
+  if (ok)
+    shader_blob_free(&csb);
+  report("wgsl storage texture read", ok, "can only write", err);
 }
 
 // Format operand of a SPIR-V storage image.
@@ -368,15 +533,15 @@ static void expect_storage_format(ShaderTargetBackend target, const char *decl,
 static void run_storage_format_target(ShaderTargetBackend target) {
   static const char kFloat4[] = "float4(1, 0, 0, 1)";
   expect_storage_format(target, "RWTexture2D<float4>", kFloat4, SGL_PF_RGBA32F,
-                        1, "rgba32float");
+                        1, "rgba32float, write>");
   expect_storage_format(target, "RWTexture2D<float>", "1.0", SGL_PF_R32F, 3,
-                        "r32float");
+                        "r32float, write>");
   expect_storage_format(target, "[format(\"rgba32f\")] RWTexture2D<float4>",
-                        kFloat4, SGL_PF_RGBA32F, 1, "rgba32float");
+                        kFloat4, SGL_PF_RGBA32F, 1, "rgba32float, write>");
   expect_storage_format(target, "[format(\"rgba16f\")] RWTexture2D<float4>",
-                        kFloat4, SGL_PF_RGBA16F, 2, "rgba16float");
+                        kFloat4, SGL_PF_RGBA16F, 2, "rgba16float, write>");
   expect_storage_format(target, "[format(\"rgba8\")] RWTexture2D<float4>",
-                        kFloat4, SGL_PF_RGBA8, 4, "rgba8unorm");
+                        kFloat4, SGL_PF_RGBA8, 4, "rgba8unorm, write>");
 
   ShaderBlob csb = {0};
   ShaderReflection refl;
@@ -558,23 +723,85 @@ static void run_uniform_target(ShaderTargetBackend target) {
   shader_blob_free(&fsb);
 }
 
+static bool same_shader(const ShaderBlob *a, const ShaderBlob *b,
+                        const ShaderReflection *ra,
+                        const ShaderReflection *rb) {
+  for (int i = 0; i < 2; i++)
+    if (a[i].bytes != b[i].bytes || memcmp(a[i].spirv, b[i].spirv, a[i].bytes))
+      return false;
+  return memcmp(ra, rb, sizeof *ra) == 0;
+}
+
+// Two shaders share the vertex stage. The slots of a fragment stage go behind
+// those of the vertex stage, so the code of each depends on both. Each has to
+// come out as it does when no other shader has its stages.
+static void run_shared_stage(ShaderTargetBackend target) {
+  static const char kVs[] =
+      "struct VSOut { float4 pos : SV_Position; float2 uv : TEXCOORD0; };\n"
+      "ConstantBuffer<float4> place;\n"
+      "StructuredBuffer<float4> verts;\n"
+      "LUB_TEXTURE2D(heights);\n"
+      "[shader(\"vertex\")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {\n"
+      "  VSOut o; o.uv = verts[vid].xy;\n"
+      "  o.pos = place + LUB_SAMPLE_LOD(heights, o.uv); return o; }\n";
+  static const char *const kFss[] = {
+      "ConstantBuffer<float4> tint;\n"
+      "[shader(\"fragment\")] float4 fs_main(float2 uv : TEXCOORD0)\n"
+      "    : SV_Target { return tint; }\n",
+      "LUB_TEXTURE2D(front);\n"
+      "LUB_TEXTURE2D(back);\n"
+      "[shader(\"fragment\")] float4 fs_main(float2 uv : TEXCOORD0)\n"
+      "    : SV_Target { return LUB_SAMPLE(front, uv) +\n"
+      "                         LUB_SAMPLE(back, uv); }\n",
+  };
+  // The first one again at the end: the second one left the stages as they were
+  static const int kOrder[] = {0, 1, 0};
+  for (int i = 0; i < 3; i++) {
+    const char *fs = kFss[kOrder[i]];
+    // Another text with the same meaning
+    char own_vs[1024], own_fs[1024];
+    snprintf(own_vs, sizeof own_vs, "%s// %d\n", kVs, i);
+    snprintf(own_fs, sizeof own_fs, "%s// %d\n", fs, i);
+    ShaderBlob shared[2] = {0}, own[2] = {0};
+    ShaderReflection shared_refl, own_refl;
+    char err[1024] = {0};
+    bool ok = shader_compile(kVs, fs, target, &shared[0], &shared[1],
+                             &shared_refl, err, sizeof err) &&
+              shader_compile(own_vs, own_fs, target, &own[0], &own[1],
+                             &own_refl, err, sizeof err);
+    CHECK(ok, "shared stage, target %d: %s", target, err);
+    CHECK(!ok || same_shader(shared, own, &shared_refl, &own_refl),
+          "shared stage, target %d: shader %d differs from the one with "
+          "stages of its own",
+          target, i);
+    for (int k = 0; k < 2; k++) {
+      shader_blob_free(&shared[k]);
+      shader_blob_free(&own[k]);
+    }
+  }
+}
+
 int main(void) {
   run_uniform_target(SHADER_TARGET_SDLGPU);
   run_uniform_target(SHADER_TARGET_WGSL);
+  run_uniform_target(SHADER_TARGET_METAL);
   run_target(SHADER_TARGET_SDLGPU);
   run_texture_target(SHADER_TARGET_SDLGPU);
+  run_spirv_version();
+  run_target(SHADER_TARGET_WGSL);
   run_texture_target(SHADER_TARGET_WGSL);
   run_wgsl_groups();
   run_storage_format_target(SHADER_TARGET_SDLGPU);
   run_storage_format_target(SHADER_TARGET_WGSL);
   run_ub_limit_target(SHADER_TARGET_SDLGPU);
   run_ub_limit_target(SHADER_TARGET_WGSL);
-#ifdef __APPLE__
-  run_uniform_target(SHADER_TARGET_METAL);
+  run_shared_stage(SHADER_TARGET_SDLGPU);
+  run_shared_stage(SHADER_TARGET_WGSL);
   run_target(SHADER_TARGET_METAL);
+  run_msl_packing();
   run_texture_target(SHADER_TARGET_METAL);
   run_ub_limit_target(SHADER_TARGET_METAL);
-#endif
+  run_shared_stage(SHADER_TARGET_METAL);
 #ifdef _WIN32
   run_uniform_target(SHADER_TARGET_D3D12);
 #endif

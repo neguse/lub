@@ -1,60 +1,98 @@
 # 入力
 
-`Input` は、そのフレームのキーボード・マウス・ゲームパッドの状態をスナップショットとして返す。
-`lub --control` で program から動かすときは、入力は OS からではなくその命令から入る (「実行モードと配布」の `--control`)。
+キーボード、マウス、ゲームパッドは `Input` で読む。値はフレームの始まりに決まり、そのフレームの間は何度読んでも同じである。
 
-## キーボード
+どの入力にも、3 つの読み方がある。
 
-```csharp
-if (Input.KeyPressed("space")) Jump();
-if (Input.KeyDown("right")) MoveRight(dt);
-if (Input.KeyReleased("left")) StopMove();
-```
+| 読み方 | `true` になるとき | 使う所 |
+| --- | --- | --- |
+| `…Down` | 押している間ずっと | 移動、溜め |
+| `…Pressed` | 押したフレームだけ | ジャンプ、決定 |
+| `…Released` | 離したフレームだけ | 引いて放つ、溜めて撃つ |
 
-- `KeyDown(name)`: 押されている間ずっと `true`。
-- `KeyPressed(name)`: このフレームで押された瞬間だけ `true`。
-- `KeyReleased(name)`: このフレームで離された瞬間だけ `true`。
+```csharp members
+Vec2 player = Vec2.Zero;
+float jump = 0;
 
-キー名は大文字・小文字を区別しない。よく使う名前は短縮名を受け付け、それ以外は SDL のスキャンコード名で解決される:
-
-- 英数字: `"a"`〜`"z"`、`"0"`〜`"9"`
-- 方向・制御: `"left"` / `"right"` / `"up"` / `"down"`、`"space"`、`"enter"`、`"escape"` (`"esc"`)、`"tab"`、`"backspace"`
-- ファンクション: `"f1"`〜`"f12"`
-
-## マウスとフォーカス
-
-```csharp
-Input.MousePos(out var mx, out var my);
-Input.MouseDelta(out var dx, out var dy);
-if (Input.MousePressed(1)) Shoot(mx, my);
-```
-
-- ボタン: `MouseDown` / `MousePressed` / `MouseReleased`。引数の `button` は `1` が左 (省略時の既定)、`2` が中、`3` が右。
-- 座標と移動量: `MousePos(out x, out y)` はウィンドウ座標 (ピクセル)、`MouseDelta(out dx, out dy)` はそのフレーム内の相対移動量の合計。
-- カーソル捕捉: `Input.CaptureMouse(true)` でカーソルを隠して相対移動を取れる (FPS 視点など)。Web では次のユーザー操作時に Pointer Lock を要求する。
-- フォーカス: `Input.Focused()` はウィンドウが入力フォーカスを持っている間 `true`。
-
-## ゲームパッド
-
-最大 4 台 (スロット `0`〜`3`) に対応する:
-
-```csharp
-if (Input.GamepadConnected(0))
+void Move(float dt)
 {
-    var lx = Input.GamepadAxis(0, PadAxis.LeftX);
-    var ly = Input.GamepadAxis(0, PadAxis.LeftY);
-    if (Input.GamepadPressed(0, PadButton.South)) Jump();
+    var direction = Vec2.Zero;
+    if (Input.KeyDown(Key.Left)) direction += new Vec2(-1, 0);
+    if (Input.KeyDown(Key.Right)) direction += new Vec2(1, 0);
+    if (Input.GamepadConnected(0)) direction += new Vec2(Input.GamepadAxis(0, InputPadAxis.LeftX), 0);
+    player += direction * 5 * dt;
+
+    if (Input.KeyPressed(Key.Space) || Input.MousePressed() || Input.GamepadPressed(0, InputPadButton.South)) jump = 8;
 }
 ```
 
-- 接続状態: `GamepadConnected(player)`。
-- 軸: `GamepadAxis(player, axis)`。スティックは `-1`〜`1` (右と下が正)、トリガーは `0`〜`1`。
-- ボタン: `GamepadDown` / `GamepadPressed` / `GamepadReleased`。ボタン名は印字ではなく配置基準 (`PadButton.South` / `East` / `West` / `North` 等)。
-- ボタンを押したまま切断されたときは `GamepadReleased` が 1 回発火する。
-- Web ブラウザでは、利用者が最初にいずれかのボタンを押すまでゲームパッドが接続済みとして見えない。
+[`FixedStep`](03-lifecycle.md) の `Tick` の中では、キー、マウス、ゲームパッドの `Pressed` と `Released` を、`Input` ではなく `step.KeyPressed` のように `FixedStep` から読む。
 
-## 固定 tick (`FixedStep`) との併用
+## キーボード
 
-`KeyPressed` や `MousePressed` のような瞬間イベントは、描画フレームが 1 回進む間に `FixedStep` の tick が 0 回しか走らないと取りこぼす。
-固定 tick 内でゲームロジックを進める場合は、キーボードとマウスは `FixedStep` 側の `step.KeyPressed` / `step.KeyReleased` / `step.MousePressed` / `step.MouseReleased` を使う。
-ゲームパッドの押下やクリック座標など `FixedStep` が持たない入力は、描画側でフラグや座標を保持して次の tick で消費する。
+キーは `Key.A`、`Key.Digit1`、`Key.Left`、`Key.Space` のように書く。キーの位置を表し、名前は US 配列のものである。`Key.Q` は、フランス語の配列でも、左上の同じ位置のキーになる。
+
+打った文字を受け取るときは、後の「起きた順に読む」の `KeyDownEvent` を使う。
+
+## マウスとタッチ
+
+`Input.MousePos()` はウィンドウの左上からのピクセル、`Input.MouseDelta()` はそのフレームに動いた量である。2D の画面やワールドの位置に直すには、[座標系](04-coordinates.md) の `Camera2d` を使う。
+ボタンは、書かなければ左である。右は `Input.MousePressed(MouseButton.Right)` のように書く。
+
+スマホの画面に触れた指は、1 本目がマウスの左ボタンとして届く。だから、クリックで遊べるゲームは、そのままタッチでも遊べる。
+
+一人称視点のように、向きを変えるだけにマウスを使うときは、`Input.CaptureMouse(true)` でカーソルを隠し、`Input.MouseDelta()` を読む。Web では、頼んだ後に次のクリックかキーで始まる。
+
+```csharp members
+float yaw = 0;
+float pitch = 0;
+
+void Look()
+{
+    if (Input.MousePressed()) Input.CaptureMouse(true);
+    if (Input.KeyPressed(Key.Escape)) Input.CaptureMouse(false);
+    var moved = Input.MouseDelta();
+    yaw += moved.X * 0.003f;
+    pitch = Math.Clamp(pitch + moved.Y * 0.003f, -1.5f, 1.5f);
+}
+```
+
+`Input.Focused()` は、ウィンドウが入力を受けているかを返す。ほかのウィンドウに移ったときに止めるのに使う。
+
+## ゲームパッド
+
+つないだ順に 0 から 3 の番号が付く。抜いても、ほかのゲームパッドの番号は変わらない。
+
+- `GamepadAxis` は、スティックなら -1 から 1 で、右と下が正である。トリガーは 0 から 1 である。
+- ボタンの名前は、書いてある文字ではなく位置を表す。`South` は 4 つのボタンの下、`East` は右である。
+- つながっていない番号では、軸は 0、ボタンは `false` になる。
+- Web では、どれかのボタンを押すまで、つながっていないように見える。
+
+## 起きた順に読む
+
+`Input.Events()` は、そのフレームに起きたことを順に並べて返す。文字を打つ欄、ホイール、1 フレームの間に何度も起きる入力は、こちらで読む。
+
+```csharp members
+string name = "";
+float zoom = 1;
+
+void ReadEvents()
+{
+    foreach (var e in Input.Events())
+    {
+        if (e is KeyDownEvent key) Type(key);
+        if (e is MouseWheelEvent wheel) zoom *= 1 + wheel.Delta.Y * 0.1f;
+    }
+}
+
+void Type(KeyDownEvent key)
+{
+    if (key.Key == Key.Backspace && name != "") name = name.Slice(0, name.PreviousAt(name.ByteCount()));
+    // Ctrl と一緒に押した文字は、打った文字ではない
+    if (key.Typed != 0 && (key.Mods & KeyMods.Ctrl) == 0) name = $"{name}{Texts.CharOf(key.Typed)}";
+}
+```
+
+- `KeyDownEvent` は、押し続けている間の繰り返しでも届く。
+- `Typed` は、いまの配列で打つ文字の番号で、文字を打たないキーなら 0 である。`Texts.CharOf` で文字列になる。
+- かな漢字変換で入れた文字は届かない。

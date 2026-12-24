@@ -1,42 +1,37 @@
-using System.Collections.Generic;
+// The app that ../game/Game.cs measures. It names the lines below by their numbers.
 using Lub;
 
-public static class Child
+class Child : IGame
 {
-    public static List<int>? Keep;
-    public static int[]? Big;
-    static int sum;
+    List<int> few = [];
+    List<int> many = [];
+    int sum = 0;
 
-    public static void OnInit()
-    {
-        App.Config(new ConfigOpts { Width = 64, Height = 64 });
-    }
+    public void Init() { }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
-        Keep = new List<int> { 1, 2, 3 };
-        for (int i = 0; i < 200000; i++)
-            sum += i;
-        Big = new int[100000];
-        var sh = Gfx.UseShader("profile", Vs, Fs, 1);
-        if (sh == null)
-            return;
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex });
-        var b = new Bindings();
-        b.Set("rect", new Vec4(-1, -1, 1, 1));
-        Gfx.Draw(4, b, new DrawOpts { Shader = sh, Primitive = Gfx.Primitive.TriangleStrip, Cull = Gfx.Cull.None });
-        Gfx.Draw(4, b, new DrawOpts { Shader = sh, Primitive = Gfx.Primitive.TriangleStrip, Cull = Gfx.Cull.None });
+        few = [1, 2, 3];
+        for (var i = 0; i < 200_000; i++)
+            sum = sum * 31 + i;
+        many = Lists.Repeat(0, 100_000);
+        var shader = Gfx.UseShader("full", Vertex, Fragment);
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
+        Gfx.Draw(shader, 3, [], new DrawOptions { Cull = GfxCull.None });
+        Gfx.Draw(shader, 3, [], new DrawOptions { Cull = GfxCull.None });
         Gfx.EndPass();
     }
 
-    const string Vs = "struct U { float4 rect; };\n"
-        + "ConstantBuffer<U> u;\n"
-        + "struct VSOut { float4 pos : SV_Position; };\n"
-        + "[shader(\"vertex\")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {\n"
-        + "  float2 c = float2(float(vid & 1), float(vid >> 1));\n"
-        + "  VSOut o;\n"
-        + "  o.pos = float4(lerp(u.rect.x, u.rect.z, c.x), lerp(u.rect.y, u.rect.w, c.y), 0.5, 1.0);\n"
-        + "  return o;\n"
-        + "}\n";
-    const string Fs = "[shader(\"fragment\")] float4 fs_main() : SV_Target { return float4(0.5, 0.5, 0.5, 1.0); }\n";
+    const string Vertex = """
+        struct VSOut { float4 pos : SV_Position; };
+        [shader("vertex")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {
+            VSOut o;
+            o.pos = float4(vid == 1 ? 3 : -1, vid == 2 ? 3 : -1, 0.5, 1.0);
+            return o;
+        }
+        """;
+
+    const string Fragment = """
+        [shader("fragment")] float4 fs_main() : SV_Target { return float4(0.5, 0.5, 0.5, 1.0); }
+        """;
 }

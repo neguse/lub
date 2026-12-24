@@ -3,53 +3,35 @@
 //   - While focus is on the game, Zen's expanded window goes back to its original size, and expands again when going back to Code. Search is closed
 //   - The screen:hide command hides the screens other than the game view, and running it again shows them. Pressing F1 while they are hidden shows them and moves focus to Code
 //   - Pressing the game view moves focus to the game, and pressing a window goes back to Code
-using System;
 using Lub;
 using LiderCore;
 
-public static class TestStages
+class TestStages : IGame
 {
-    static int frames;
-    static int stage;
-    static float waited;
-    static bool failed;
-    static Window? window;
+    LiderTest lider = new LiderTest { };
+    int frames = 0;
+    int stage = 0;
+    float waited = 0;
+    Window? window = null;
 
-    public static void OnInit()
+    public void Init()
     {
-        TestInit();
-        Lider.OnInit();
-        // Check in the overlay layout (code windows lined up in a horizontal row on the cylindrical screen in space)
-        Lider.Arrange(Lider.Overlay);
+        lider.Init(1280, 720, overlay: true);
     }
 
-    public static void OnEvent(EventData e)
+    public void Frame(float dt)
     {
-        Lider.OnEvent(e);
-    }
-
-    public static void OnQuit()
-    {
-        Lider.OnQuit();
-    }
-
-    public static void OnFrame(float dt)
-    {
+        Test.CheckError();
         TestFrame(dt);
-        Lider.OnFrame(dt);
+        lider.Frame(dt);
     }
 
-    static void TestInit()
+    void TestFrame(float dt)
     {
-        App.Config(new ConfigOpts { Width = 1280, Height = 720 });
-    }
-
-    static void TestFrame(float dt)
-    {
-        if (failed)
+        if (Test.Failed)
             return;
         frames++;
-        var w = Lider.Work!;
+        var w = lider.Work();
         var path = Options.TestFile;
         if (frames == 2)
             w.FocusOn(path);
@@ -60,78 +42,59 @@ public static class TestStages
         if (waited < 0.6f)
             return;
         waited = 0;
-        window ??= w.Windows[0];
-        switch (stage++)
+        // The first window that was there, also when another has the focus
+        var code = window ?? w.Windows()[0];
+        window = code;
+        var now = stage;
+        stage++;
+        switch (now)
         {
             case 0:
-                Check(!w.OnGame && !Lider.Hidden && Lider.Opacity == 1, "not editing at first");
-                Key(Keys.Return, Keys.ModAlt);
+                Test.Check(!w.OnGame() && !lider.Hidden() && lider.Opacity() == 1, "not editing at first");
+                lider.Press(Key.Enter, KeyMods.Alt);
                 break;
             case 1:
-                Check(window.PxW > PanelView.BasePxW, "Alt+Enter did not widen the window: " + window.PxW);
-                Lider.Search.Open(w);
-                Key(Keys.F1, 0);
-                Check(w.OnGame && !Lider.Hidden, "F1 did not hand the input to the game");
-                Check(!Lider.Search.Shown, "the search stayed open");
-                w.BuildFailed(path + "(3,1): error CS0001: broken");
+                Test.Check(code.PxW > PanelView.BasePxW, $"Alt+Enter did not widen the window: {code.PxW}");
+                lider.Search().Open(w);
+                lider.Press(Key.F1);
+                Test.Check(w.OnGame() && !lider.Hidden(), "F1 did not hand the input to the game");
+                Test.Check(!lider.Search().Shown, "the search stayed open");
+                w.TakeErrors([new BuildError(path, 3, 1, "broken")]);
                 break;
             case 2:
-                Check(Lider.Opacity < 0.5f && Lider.Opacity > 0, "the windows are not faint: " + Lider.Opacity);
-                Check(window.PxW == PanelView.BasePxW, "the Zen window stays wide: " + window.PxW);
-                Check(Lider.Panel(window).Errors.Count == 1, "the window did not take the error");
-                Key(Keys.F1, 0);
-                Check(!w.OnGame, "F1 did not return to editing");
+                Test.Check(lider.Opacity() < 0.5f && lider.Opacity() > 0, $"the windows are not faint: {lider.Opacity()}");
+                Test.Check(code.PxW == PanelView.BasePxW, $"the Zen window stays wide: {code.PxW}");
+                Test.Check(lider.Panel(code).Errors.Count == 1, "the window did not take the error");
+                lider.Press(Key.F1);
+                Test.Check(!w.OnGame(), "F1 did not return to editing");
                 break;
             case 3:
-                Check(Lider.Opacity == 1, "the windows did not come back: " + Lider.Opacity);
-                Check(window.PxW > PanelView.BasePxW, "Zen did not come back: " + window.PxW);
-                Key(Keys.F1, 0);
-                Lider.Run("screen:hide");
-                Check(w.OnGame && Lider.Hidden, "screen:hide did not show the game only");
+                Test.Check(lider.Opacity() == 1, $"the windows did not come back: {lider.Opacity()}");
+                Test.Check(code.PxW > PanelView.BasePxW, $"Zen did not come back: {code.PxW}");
+                lider.Press(Key.F1);
+                lider.Run("screen:hide");
+                Test.Check(w.OnGame() && lider.Hidden(), "screen:hide did not show the game only");
                 break;
             case 4:
-                Lider.Run("screen:hide");
-                Check(w.OnGame && !Lider.Hidden, "screen:hide did not show the screens again");
-                Lider.Run("screen:hide");
-                Key(Keys.F1, 0);
-                Check(!w.OnGame && !Lider.Hidden, "F1 did not return from the game only to editing");
+                lider.Run("screen:hide");
+                Test.Check(w.OnGame() && !lider.Hidden(), "screen:hide did not show the screens again");
+                lider.Run("screen:hide");
+                lider.Press(Key.F1);
+                Test.Check(!w.OnGame() && !lider.Hidden(), "F1 did not return from the game only to editing");
                 break;
             case 5:
                 // Pressing the game view (where there is no window) moves focus to the game, and pressing a window goes back to Code
-                Click(2, 2);
-                Check(w.OnGame && w.Focused != window, "a click on the game did not move the focus to the game");
-                Check(w.FocusWindow == window, "the code window was forgotten");
+                lider.Click(2, 2);
+                Test.Check(w.OnGame() && w.Focused() != code, "a click on the game did not move the focus to the game");
+                Test.Check(w.FocusWindow == code, "the code window was forgotten");
                 break;
             case 6:
-                Click(Lider.CaretViewport.X + 4, Lider.CaretViewport.Y + 4);
-                Check(!w.OnGame && w.Focused == window, "a click on the window did not move the focus to the code");
-                if (!failed)
-                {
-                    Console.WriteLine("PASS");
-                    App.Quit(0);
-                }
+                lider.Click(lider.CaretViewport().X + 4, lider.CaretViewport().Y + 4);
+                Test.Check(!w.OnGame() && w.Focused() == code, "a click on the window did not move the focus to the code");
+                Test.Pass();
+                break;
+            default:
                 break;
         }
-    }
-
-    static void Click(float x, float y)
-    {
-        Lider.OnEvent(new EventData { Kind = EventKind.MouseButtonDown, Button = 1, X = x, Y = y });
-        Lider.OnEvent(new EventData { Kind = EventKind.MouseButtonUp, Button = 1, X = x, Y = y });
-    }
-
-    static void Key(int key, int mods)
-    {
-        Lider.OnEvent(new EventData { Kind = EventKind.KeyDown, Key = key, Mods = mods, Typed = 0, Plain = 0 });
-        Lider.OnEvent(new EventData { Kind = EventKind.KeyUp, Key = key, Mods = 0, Typed = 0, Plain = 0 });
-    }
-
-    static void Check(bool ok, string message)
-    {
-        if (ok || failed)
-            return;
-        failed = true;
-        Console.WriteLine("FAIL " + message);
-        App.Quit(1);
     }
 }

@@ -1,34 +1,37 @@
 // Matches the lines of two versions with the Myers diff.
 // Strips identical leading and trailing lines first and compares only the remaining middle (diffs while typing are small, so this is usually enough).
 // If the middle differs by more than MaxEdits, all middle lines are treated as unmatched.
-using System.Collections.Generic;
 
 namespace LiderCore;
 
-public static class LineDiff
+static class LineDiff
 {
     public const int MaxEdits = 400;
 
+    // How many lines both have in common from the start, and how many of the others from the end
+    public static (int Head, int Tail) CommonEnds(List<string> before, List<string> after)
+    {
+        var most = Math.Min(before.Count, after.Count);
+        var head = 0;
+        while (head < most && before[head] == after[head])
+            head++;
+        var tail = 0;
+        while (tail < most - head && before[before.Count - 1 - tail] == after[after.Count - 1 - tail])
+            tail++;
+        return (head, tail);
+    }
+
     // For each line of after, the index of the same line in before (-1 if it matches none)
-    public static int[] Match(List<string> before, List<string> after)
+    public static List<int> Match(List<string> before, List<string> after)
     {
         var n = before.Count;
         var m = after.Count;
-        var map = new int[m];
-        for (var i = 0; i < m; i++)
-            map[i] = -1;
-        var head = 0;
-        while (head < n && head < m && before[head] == after[head])
-        {
-            map[head] = head;
-            head++;
-        }
-        var tail = 0;
-        while (tail < n - head && tail < m - head && before[n - 1 - tail] == after[m - 1 - tail])
-        {
-            map[m - 1 - tail] = n - 1 - tail;
-            tail++;
-        }
+        var map = Lists.Repeat(-1, m);
+        var (head, tail) = CommonEnds(before, after);
+        for (var i = 0; i < head; i++)
+            map[i] = i;
+        for (var i = 1; i <= tail; i++)
+            map[m - i] = n - i;
         var a = n - head - tail;
         var b = m - head - tail;
         if (a == 0 || b == 0)
@@ -37,12 +40,12 @@ public static class LineDiff
         // v[k + off]: the furthest x on diagonal k (x - y). trace[d] is the part of v for k in -d..d before the d-th edit
         var max = a + b;
         var off = max + 1;
-        var v = new int[2 * max + 3];
-        var trace = new List<int[]>();
+        var v = Lists.Repeat(0, 2 * max + 3);
+        List<List<int>> trace = [];
         var edits = -1;
         for (var d = 0; d <= max && d <= MaxEdits; d++)
         {
-            var snap = new int[2 * d + 1];
+            var snap = Lists.Repeat(0, 2 * d + 1);
             for (var k = -d; k <= d; k++)
                 snap[k + d] = v[k + off];
             trace.Add(snap);

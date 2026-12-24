@@ -1,9 +1,15 @@
 // The game ../TestRewind.cs opens in lider. Increases the count by 1 every frame.
-public static class Game
-{
-    public static int Count;
+using Lub;
 
-    public static void OnFrame(float dt)
+class Game : IGame
+{
+    public int Count = 0;
+
+    public void Init()
+    {
+    }
+
+    public void Frame(float dt)
     {
         Count++;
     }

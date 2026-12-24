@@ -1,10 +1,20 @@
-// The lub host API.
-// A pull-style surface used by whatever drives the runtime (the lub player, the
-// .NET execution host, the tcs2c execution host), separate from the surface the
-// game sees (lub_api.h). The host calls
-//   create → game OnInit → start → { poll_event* → frame_begin →
-//   game OnFrame → frame_end }* → game OnQuit → destroy
-// in this order.
+// What a program that runs a game with lub calls: the player, the program that
+// tcs c makes, and the .NET side. The functions the game calls are in
+// lub_api.h.
+//
+//   ctx = lub_host_create(&opts);
+//   game = new Game(); game.Init();
+//   if (lub_host_start(ctx) == LUB_OK)
+//     for (;;)
+//       switch (lub_host_frame_begin(ctx, &dt)) {
+//       case LUB_HOST_FRAME: game.Frame(dt); lub_host_frame_end(ctx); break;
+//       case LUB_HOST_WAIT: sleep a little; break;
+//       case LUB_HOST_RESTART: game = new Game(); game.Init(); break;
+//       case LUB_HOST_END: goto end;
+//       }
+//   end: code = lub_host_exit_code(ctx); lub_host_destroy(ctx);
+//
+// When Init or Frame stops in the middle, lub_host_stopped comes right after.
 // Main thread only.
 #pragma once
 #include "lub_api.h"
@@ -17,37 +27,36 @@ typedef struct LubHostOpts {
   // The backend and its device, "<backend>[:<device>]" as the option --backend
   // of the players takes it ("vulkan", "d3d12:warp", "vulkan:lavapipe").
   // It wins over the backend of the game's Config, which is logged and not
-  // used. len 0 = the game's Config, else the platform's default.
+  // used. len 0 = the game's Config.
   LubStr backend;
   // If > 0, this dt is used every frame (for tests).
   // 0 = measured.
   float fixed_dt;
   // len 0 = none.
-  // Writes frame number capture_frame to a PNG, after which
-  // lub_host_quit_requested returns true.
+  // Writes frame number capture_frame to a PNG, and then ends the run as Quit
+  // does.
   LubStr capture_path;
   int32_t capture_frame;
   // Prints a digest of each frame (the structure of draws and resource
   // declarations) to stdout.
   bool digest;
-  // Default for the mode that guarantees the frame in which readbacks arrive
-  // (ReadbackFixedLatency in the game's Config wins if specified).
+  // Turns on ReadbackFixedLatency of the game's Config.
   bool readback_fixed_latency;
   // Shows no window, opens no audio device, reads no OS input and connects to
   // no D-Bus; every frame still runs and draws, at Width / Height from the
   // game's Config. Neither a display nor a GPU is needed when the backend's
   // device does not need them.
   bool headless;
-  // Where the run writes (src/state_dir.h): the build of a project, the saves
-  // (save/<name>/) and the temporary files of the programs lub starts.
-  // len 0 = where lub always writes (the project's .lub/, the user's data
-  // directory), or with state_dir_temporary a fresh private temporary
-  // directory, removed when the run ends.
+  // Where the run writes (src/state_dir.h): the saves (save/<name>/) and the
+  // data of the user. len 0 = the user's data directory, or with
+  // state_dir_temporary a fresh private temporary directory, removed when the
+  // run ends.
   LubStr state_dir;
   bool state_dir_temporary;
-  // A person is debugging, and a hook of the game may stop at a breakpoint:
-  // no hook is timed (src/watchdog.h). Otherwise a hook that the player marks
-  // and that has not returned in 10 seconds ends the process with exit code 1.
+  // A person is debugging, and the game may stop at a breakpoint:
+  // no call into it is timed (src/watchdog.h). Otherwise one that the player
+  // marks and that has not returned in 10 seconds ends the process with exit
+  // code 1.
   bool debug;
   // The directory the game's relative paths go to (src/files.h): the
   // directory of its project. len 0 = the working directory at the start.
@@ -84,29 +93,49 @@ typedef struct LubHostOpts {
 // NULL on failure (already logged).
 LUB_API LubContext *lub_host_create(const LubHostOpts *opts);
 
-// Call after the game's OnInit (Config).
-// Applies the window size and starts the backend.
+// Call after the game's Init, whose App.Config chose the size and the backend.
+// Opens the backend. Nothing to open, and LUB_OK, when Init called App.Quit.
+// On LUB_ERROR the reason is in the log and the exit code is 1.
 LUB_API LubStatus lub_host_start(LubContext *ctx);
 
-// Takes one pending event.
-// false if there is none.
-// A quit request arrives as LUB_EVENT_KIND_QUIT, after which quit_requested
-// becomes true.
-LUB_API bool lub_host_poll_event(LubContext *ctx, LubEventData *out);
+typedef enum LubHostStep {
+  // Call the game's Frame with dt, then lub_host_frame_end.
+  LUB_HOST_FRAME = 0,
+  // Nothing can be drawn now (the window has no size, or on the web the GPU is
+  // not done). Wait a little and ask again.
+  LUB_HOST_WAIT = 1,
+  // App.Restart: make a new game and call its Init, then ask again. Only for a
+  // host that said that it can.
+  LUB_HOST_RESTART = 2,
+  // The last frame was run. Leave the loop.
+  LUB_HOST_END = 3,
+} LubHostStep;
 
-// Begins a frame and returns dt (seconds).
-// false means a frame that cannot be drawn (the window has 0 size, or on the
-// web the GPU results the frame needs have not arrived yet), and the host waits
-// a little and moves on to the next frame.
-LUB_API bool lub_host_frame_begin(LubContext *ctx, float *dt);
+// Takes the events that wait, and says what comes next.
+LUB_API LubHostStep lub_host_frame_begin(LubContext *ctx, float *dt);
 
-// Ends the frame (after the game's OnFrame).
-// frame_ok is whether the game's OnFrame finished without an error.
-// Frames with false are not counted toward the frames until the resource sweep.
-LUB_API void lub_host_frame_end(LubContext *ctx, bool frame_ok);
+LUB_API void lub_host_frame_end(LubContext *ctx);
 
-// Quit was called, the capture finished, or the window was closed.
-LUB_API bool lub_host_quit_requested(LubContext *ctx);
+// Init or Frame, as `in` says, stopped before its end. why, with the place,
+// goes to the log and to App.TakeError. The frame still ends with
+// lub_host_frame_end, and no resource is dropped for not being declared in it.
+LUB_API void lub_host_stopped(LubContext *ctx, const char *in, LubStr why);
+
+// --control (docs/manual/11-export-and-run.md): another program gives the input
+// and says when a frame runs. Call this after lub_host_create, before the
+// game's Init. frame runs one frame as the loop above does, and returns false
+// when none ran. false: the reason is in the log.
+// From here on stdout belongs to the answers, so what the game writes goes to
+// lub_host_wrote.
+LUB_API bool lub_host_control(LubContext *ctx, bool (*frame)(void *user),
+                              void *user);
+
+// Goes one step on with the command that waits. true: call it again. false: the
+// run ends, and the loop above is there for the last frame.
+LUB_API bool lub_host_command(LubContext *ctx);
+
+// Text that the game wrote. A \n ends a line.
+LUB_API void lub_host_wrote(LubContext *ctx, LubStr text);
 
 // The exit code passed to Quit (0 if there was no Quit).
 LUB_API int32_t lub_host_exit_code(LubContext *ctx);

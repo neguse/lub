@@ -1,0 +1,325 @@
+==== a value that goes deeper than the stack of C, in all that looks at a state
+namespace Cave;
+record struct Both(Tree Left, int Right);
+union Tree(int, Both);
+static class Game
+{
+    static Tree tree = 0;
+    static void Main()
+    {
+        for (var i = 1; i <= 200000; i++) tree = new Both(tree, i);
+    }
+}
+----
+namespace Cave;
+record struct Both(Tree Left, int Right, bool IsNew = true);
+union Tree(int, Both);
+static class Game
+{
+    static Tree tree = 0;
+    static int Depth()
+    {
+        var depth = 0;
+        var at = tree;
+        while (at is Both both)
+        {
+            depth++;
+            at = both.Left;
+        }
+        return depth;
+    }
+    static void Main() => Console.WriteLine($"{Depth()}");
+}
+----
+> watch lines costs kept
+> main
+done
+> look Cave.Game.tree
+Cave.Game.tree = Both (Cave.Tree)
+> inside Cave.Game.tree
+Cave.Game.tree.Left = Both (Cave.Tree)
+Cave.Game.tree.Right = 200000 (int)
+> json 3
+{"Cave.Game.tree":{"$case":"Cave.Both","Left":{"$case":"Cave.Both","Left":{"$case":"Cave.Both"},"Right":199999},"Right":200000}}
+> objects 4
+> values
+9:18 i = 1
+9:38 i = 200001
+9:43 Cave.Game.tree = Both
+> costs
+9: 0 microseconds, 200000 things
+> kept
+9: 200000 things in Cave.Game.tree
+> save
+> load
+> look Cave.Game.tree
+Cave.Game.tree = Both (Cave.Tree)
+> edit
+> look Cave.Game.tree
+Cave.Game.tree = Both (Cave.Tree)
+> main
+200000
+done
+==== objects one behind the other
+namespace Cave;
+class Link
+{
+    public required int Number;
+    public Link? Next = null;
+}
+static class Game
+{
+    static Link? first = null;
+    static void Main()
+    {
+        for (var i = 1; i <= 200000; i++) first = new Link { Number = i, Next = first };
+    }
+}
+----
+namespace Cave;
+class Link
+{
+    public required int Number;
+    public bool IsNew = true;
+    public Link? Next = null;
+}
+static class Game
+{
+    static Link? first = null;
+    static int Depth()
+    {
+        var depth = 0;
+        var at = first;
+        while (at is { } link)
+        {
+            depth++;
+            at = link.Next;
+        }
+        return depth;
+    }
+    static void Main() => Console.WriteLine($"{Depth()}");
+}
+----
+> watch lines costs kept
+> main
+done
+> look Cave.Game.first
+Cave.Game.first = Link { Number = 200000, … } (Cave.Link) id 1
+> inside Cave.Game.first
+Cave.Game.first.Number = 200000 (int)
+Cave.Game.first.Next = Link { Number = 199999, … } (Cave.Link) id 2
+> json 3
+{"Cave.Game.first":{"$type":"Cave.Link","$id":1,"Number":200000,"Next":{"$type":"Cave.Link","$id":2,"Number":199999,"Next":{"$type":"Cave.Link","$id":3}}}}
+> objects 4
+Cave.Game.first (Cave.Link) id 1
+Cave.Game.first.Next (Cave.Link) id 2
+Cave.Game.first.Next.Next (Cave.Link) id 3
+Cave.Game.first.Next.Next.Next (Cave.Link) id 4
+> values
+5:25 Next = null
+12:18 i = 1
+12:38 i = 200001
+12:43 Cave.Game.first = Link { Number = 200000, … }
+12:43 Next = Link { Number = 199999, … }
+12:43 Number = 200000
+> costs
+12: 0 microseconds, 200000 things
+> kept
+12: 200000 things in Cave.Game.first
+> save
+> load
+> look Cave.Game.first
+Cave.Game.first = Link { Number = 200000, … } (Cave.Link) id 1
+> edit
+> look Cave.Game.first
+Cave.Game.first = Link { Number = 200000, IsNew = true, … } (Cave.Link) id 1
+> main
+200000
+done
+==== a state that is cut off, or that another program has saved, is refused and changes nothing
+namespace Cave;
+class Hero { public string Name = "Ann"; }
+static class Game
+{
+    static List<Hero> all = [];
+    static void Main() => all.Add(new Hero { });
+}
+----
+namespace Cave;
+class Hero { public string Name = "Ann"; public int Hp = 3; }
+static class Game
+{
+    static List<Hero> all = [];
+    static void Main() => all.Add(new Hero { });
+}
+----
+> main
+done
+> main
+done
+> save
+> cut 0
+> load
+no: the state is damaged
+> save
+> cut 7
+> load
+no: the state is damaged
+> save
+> cut 40
+> load
+no: the state is damaged
+> look Cave.Game.all
+Cave.Game.all = [2] (TinySystem.List<Cave.Hero>)
+> save
+> edit
+> main
+done
+> load
+no: a program with other types or other statics has saved this state
+> look Cave.Game.all
+Cave.Game.all = [3] (TinySystem.List<Cave.Hero>)
+> main
+done
+> look Cave.Game.all
+Cave.Game.all = [4] (TinySystem.List<Cave.Hero>)
+==== a state of the program before, and what an initial value makes for it, which is no more than a call may make
+namespace Cave;
+static class Game
+{
+    static int score = 0;
+    static List<int> marks = [];
+    static void Main()
+    {
+        score++;
+        marks.Add(score);
+        Console.WriteLine($"{score} {marks.Count}");
+    }
+}
+----
+namespace Cave;
+static class Game
+{
+    static int score = 0;
+    static List<int> marks = [];
+    static List<int> cells = Lists.Repeat(7, 100000);
+    static void Main()
+    {
+        score++;
+        marks.Add(score);
+        Console.WriteLine($"{score} {marks.Count} {cells.Count}");
+    }
+}
+----
+> main
+1 1
+done
+> main
+2 2
+done
+> save
+> edit
+> heap 2
+> most 100000
+> load before
+no: Cave.cs:6: an initial value stops: out of memory
+> main
+1 1 100000
+done
+> most 0
+> load before
+> main
+3 3 100000
+done
+==== a damaged state in which a value lies inside of itself
+namespace Cave;
+record struct Both(Tree Left, int Right);
+union Tree(int, Both);
+static class Game
+{
+    static Tree tree = 0;
+    static void Main()
+    {
+        tree = new Both(new Both(1, 2), 3);
+    }
+}
+----
+namespace Cave;
+record struct Both(Tree Left, int Right, bool IsNew = true);
+union Tree(int, Both);
+static class Game
+{
+    static Tree tree = 0;
+    static int Right() => tree switch { int x => x, Both x => x.Right };
+    static void Main() => Console.WriteLine($"{Right()}");
+}
+----
+> main
+done
+> save
+> byte 17 1
+> cut 22
+> load
+> json 3
+{"Cave.Game.tree":{"$case":"Cave.Both","Left":{"$case":"Cave.Both","Left":{"$case":"Cave.Both"},"Right":3},"Right":3}}
+> save
+> edit
+> json 2
+{"Cave.Game.tree":{"$case":"Cave.Both","Left":{"$case":"Cave.Both"},"Right":3,"IsNew":true}}
+> main
+3
+done
+==== a type that only an edit with a mistake has named
+namespace Cave;
+static class Game
+{
+    static List<int> all = [];
+    static void Main() => all.Add(3);
+}
+----
+// wrong
+namespace Cave;
+class Hero { public int Hp = 3; }
+static class Game
+{
+    static List<int> all = [];
+    static List<Hero> heroes = [];
+    static void Main() => all.Add("three");
+}
+----
+namespace Cave;
+static class Game
+{
+    static List<int> all = [];
+    static void Main() => all.Add(4);
+}
+----
+namespace Cave;
+class Hero { public int Hp = 3; }
+static class Game
+{
+    static List<int> all = [];
+    static List<Hero> heroes = [];
+    static void Main()
+    {
+        all.Add(5);
+        heroes.Add(new Hero { });
+    }
+}
+----
+> main
+done
+> edit
+> main
+done
+> save
+> load
+> json 2
+{"Cave.Game.all":[3,4]}
+> edit
+> main
+done
+> save
+> load
+> json 3
+{"Cave.Game.all":[3,4,5],"Cave.Game.heroes":[{"$type":"Cave.Hero","$id":1,"Hp":3}]}

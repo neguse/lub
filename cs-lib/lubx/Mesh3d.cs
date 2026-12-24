@@ -1,76 +1,125 @@
-// Mesh3d of the implementation library lubx.
-using System.Collections.Generic;
-using Lub;
-
 namespace Lubx;
 
-/// <summary>
-/// Instance that turns MeshData (Mesh.sdf_mesh / Io.load_gltf / Shapes3d) into GPU buffers and holds them.
-/// rebuild() uploads with a "change declaration" that omits version, so the caller does not need to manage version (just call rebuild() on every hot reload or edit).
-/// MeshData with bones automatically uses the skinned layout (Io.interleave_pncmw, 20 floats), otherwise Io.interleave_pncm (16 floats: pos pad nrm pad albedo pad mr pad).
-/// This vertex layout is the material contract of Renderer3d.
-/// The buffers are re-asserted with the previous version each time ready() is called (data is not read), so they are not swept as long as they keep being drawn.
-/// Renderer3d.Draw goes through ready(), so the drawing side does not need to think about re-asserting.
-/// </summary>
-public class Mesh3d
-{
-    private string key;
-    // UseBuffer keys (not recreated by every frame's Ready)
-    private string vbKey;
-    private string ibKey;
-    // Interleaved vertices and indices built by rebuild().
-    // Used for re-asserting in ready() and for recreating after a sweep.
-    private List<float>? verts = null;
-    private List<float>? indices = null;
+using Lub;
+using TinySystem;
 
-    public MeshData? Data;
-    public BufferRef? Vb;
-    public BufferRef? Ib;
+/// GPU で描く mesh。`Renderer3d.Draw` に渡す。
+/// 形は、`Sdf` で作ったものを `SetSdf`、`Shapes` の部品を `SetParts`、`Io.LoadGltf` などの mesh を `SetData` で入れる。
+/// どれも形を覚えるだけで、GPU には描くときに送るので、`Init` でも呼べる。
+///
+/// ```
+/// if (App.JustLoaded())
+/// {
+///     snowman.SetSdf(Snowman(), 48);
+///     house.SetParts(House());
+/// }
+/// ```
+///
+/// 頂点は `MeshLayout.PositionNormalColor`、骨のある mesh では `MeshLayout.PositionNormalColorSkin` の並びになる。
+class Mesh3d
+{
+    /// 資源の key。頂点は `<Key>/vb`、index は `<Key>/ib`。
+    public required string Key;
+    /// いまの mesh。まだ入れていなければ null。
+    public MeshData? Data = null;
+    /// 宣言した頂点と index。`Ensure` が決め、mesh が無ければ null。
+    public BufferRef? Vb = null;
+    public BufferRef? Ib = null;
     public int IndexCount = 0;
+    /// 骨があるか。
     public bool Skinned = false;
 
-    public Mesh3d(string key)
+    // What the mesh was made of. null when it was given as it is.
+    MeshSource? source = null;
+    // Made again from these when the buffers were swept
+    List<float> verts = [];
+    int version = 0;
+    string vbKey = "";
+    string ibKey = "";
+
+    // Counts the meshes of all, so that a new Mesh3d of a used key does not take up an old version
+    static int meshes = 0;
+
+    /// `Sdf` の形を入れる。
+    /// 前と同じ形なら何もしない。細かい形を作り直すと、その frame は長くかかる。
+    /// n と skinK は `Sdf.ToMesh` と同じ。
+    public void SetSdf(SdfShape shape, int n, float skinK = 0.1f)
     {
-        this.key = key;
-        vbKey = key + "/vb";
-        ibKey = key + "/ib";
+        var next = new MeshSource { Nodes = Sdf.Nodes(shape), N = n, SkinK = skinK };
+        if (source is { } made && made.IsSame(next)) return;
+        SetData(Mesh.SdfMesh(next.Nodes, next.Nodes.Count - 1, n, skinK));
+        source = next;
     }
 
-    /// <summary>Replaces the mesh (including the first time).
-    /// Re-uploads to the GPU on every call.
-    /// </summary>
-    public void Rebuild(MeshData data)
+    /// `Shapes` の部品を、1 つの mesh にして入れる。
+    /// 前と同じ部品なら何もしない。
+    public void SetParts(List<MeshPart> parts)
     {
-        this.Data = data;
-        Skinned = data.Bones != null;
-        var v = Skinned ? Io.InterleavePncmw(data) : Io.InterleavePncm(data);
-        Vb = Gfx.UseBuffer(vbKey, Gfx.BufferType.Storage, v);
-        // use_buffer takes a List<float>, so indices are repacked.
-        // The runtime copies the INDEX float sequence into uint32, so the GPU indices are the same as the original integers.
-        var idx = new List<float>();
-        foreach (var i in data.Indices)
-        {
-            idx.Add(i);
-        }
-        Ib = Gfx.UseBuffer(ibKey, Gfx.BufferType.Index, idx);
-        verts = v;
-        indices = idx;
-        IndexCount = data.IndexCount;
+        var next = new MeshSource { Parts = [.. parts] };
+        if (source is { } made && made.IsSame(next)) return;
+        SetData(Mesh.PartsMesh(parts));
+        source = next;
     }
 
-    /// <summary>Whether it has been rebuilt and can be drawn.
-    /// Call it in every frame that draws (Renderer3d.Draw calls it).
-    /// Re-asserts the buffers with the previous version to prevent sweep.
-    /// </summary>
-    public bool Ready()
+    /// mesh をそのまま入れる。
+    /// 呼ぶたびに GPU に送り直すので、形が変わったときだけ呼ぶ。
+    public void SetData(MeshData data)
     {
-        if (Vb == null || Ib == null || verts == null || indices == null
-            || IndexCount <= 0)
+        Data = data;
+        Skinned = data.Bones.Count > 0;
+        IndexCount = data.Indices.Count;
+        source = null;
+        verts = Mesh.Interleave(data, Skinned ? MeshLayout.PositionNormalColorSkin : MeshLayout.PositionNormalColor);
+        meshes += 1;
+        version = meshes;
+        vbKey = $"{Key}/vb";
+        ibKey = $"{Key}/ib";
+    }
+
+    /// 描く mesh があるか。
+    public bool Ready() => IndexCount > 0;
+
+    /// buffer を宣言する。
+    /// `Renderer3d` は描く前に呼ぶ。
+    /// 描かない frame が続くときに呼んでおくと、次に描く frame で GPU に送り直さない。
+    public void Ensure()
+    {
+        if (Data is not { } data || !Ready()) return;
+        Vb = Gfx.UseBuffer(vbKey, verts, version);
+        Ib = Gfx.UseIndices(ibKey, data.Indices, version);
+    }
+}
+
+/// `Mesh3d` が、前と同じ形かを比べるために覚えるもの。
+class MeshSource
+{
+    public List<SdfNode> Nodes = [];
+    public int N = 0;
+    public float SkinK = 0;
+    public List<MeshPart> Parts = [];
+
+    public bool IsSame(MeshSource other)
+    {
+        if (N != other.N || SkinK != other.SkinK) return false;
+        if (Nodes.Count != other.Nodes.Count || Parts.Count != other.Parts.Count) return false;
+        for (var i = 0; i < Parts.Count; i++)
         {
-            return false;
+            if (Parts[i] != other.Parts[i]) return false;
         }
-        Vb = Gfx.UseBuffer(vbKey, Gfx.BufferType.Storage, verts, Vb.Version);
-        Ib = Gfx.UseBuffer(ibKey, Gfx.BufferType.Index, indices, Ib.Version);
-        return Vb != null && Ib != null;
+        for (var i = 0; i < Nodes.Count; i++)
+        {
+            if (!IsSameNode(Nodes[i], other.Nodes[i])) return false;
+        }
+        return true;
+    }
+
+    static bool IsSameNode(SdfNode a, SdfNode b)
+    {
+        if (a.Op != b.Op || a.A != b.A || a.B != b.B || a.Name != b.Name || a.Params.Count != b.Params.Count) return false;
+        for (var i = 0; i < a.Params.Count; i++)
+        {
+            if (a.Params[i] != b.Params[i]) return false;
+        }
+        return true;
     }
 }

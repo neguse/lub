@@ -1,0 +1,4 @@
+the game stopped: a list of -1 items
+the child begins with 12 fields
+the child has frame 2
+PASS

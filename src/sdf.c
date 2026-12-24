@@ -9,7 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-// The tree arrives already flat (LubSdfNodeDesc array from the C API); it
+// The tree arrives already flat (LubSdfNode array from the C API); it
 // is converted once into SdfNode (validating and precomputing as we go), so the
 // per-grid-point evaluation is a small recursion over node indices:
 // transforms rewrite the point on the way down, combinators merge child
@@ -981,10 +981,10 @@ static void sdf_aabb(const SdfNode *ns, int ni, float mn[3], float mx[3]) {
 }
 
 // ---------------------------------------------------------------------------
-// convert (LubSdfNodeDesc -> SdfNode, bone parts)
+// convert (LubSdfNode -> SdfNode, bone parts)
 
 typedef struct {
-  const LubSdfNodeDesc *in;
+  const LubSdfNode *in;
   int count;
   SdfTree *t;
   int depth;
@@ -1087,9 +1087,12 @@ static bool conv_node(SdfConv *c, int i) {
     return conv_fail(c, "sdf_mesh: node index out of range%s", "");
   if (++c->depth > SDF_MAX_DEPTH)
     return conv_fail(c, "sdf_mesh: tree deeper than the limit%s", "");
-  const LubSdfNodeDesc *in = &c->in[i];
+  const LubSdfNode *in = &c->in[i];
   SdfNode *n = &c->t->nodes[i];
-  const float *q = in->params;
+  // Params that the game left out are 0
+  float q[8] = {0};
+  for (int k = 0; k < in->params_count && k < 8; ++k)
+    q[k] = in->params[k];
   memset(n, 0, sizeof(*n));
   n->a = -1;
   n->b = -1;
@@ -1455,7 +1458,7 @@ static bool conv_node(SdfConv *c, int i) {
   return true;
 }
 
-bool sdf_tree_convert(const LubSdfNodeDesc *nodes, int count, int root,
+bool sdf_tree_convert(const LubSdfNode *nodes, int count, int root,
                       SdfTree *out, char *err, size_t err_size) {
   memset(out, 0, sizeof(*out));
   if (!nodes || count <= 0 || root < 0 || root >= count) {
@@ -1505,6 +1508,11 @@ bool sdf_mesh_build(const SdfTree *t, int n, float skin_k, SdfMeshOut *out,
   memset(out, 0, sizeof(*out));
   if (n < 4 || n > 512) {
     snprintf(err, err_size, "sdf_mesh: n must be in [4, 512] (got %d)", n);
+    return false;
+  }
+  if (!(skin_k >= 0)) {
+    snprintf(err, err_size, "sdf_mesh: skinK can not be negative (got %g)",
+             skin_k);
     return false;
   }
   const SdfNode *nodes = t->nodes;
@@ -1585,10 +1593,8 @@ bool sdf_mesh_build(const SdfTree *t, int n, float skin_k, SdfMeshOut *out,
 
   // skinning: if there are bone nodes, bake the weights of the two nearest
   // parts per vertex. w0 = the two-part version of softmax(-d/k) = 1 / (1 +
-  // e^((d0-d1)/k)). k is the blend width.
+  // e^((d0-d1)/k)). k is the blend width, and 0 gives all to the nearest.
   if (t->part_count > 0) {
-    if (skin_k <= 0)
-      skin_k = 0.1f;
     out->joints = (float *)malloc((vc ? vc : 1) * 2 * sizeof(float));
     out->weights = (float *)malloc((vc ? vc : 1) * 2 * sizeof(float));
     if (!out->joints || !out->weights) {
@@ -1614,8 +1620,9 @@ bool sdf_mesh_build(const SdfTree *t, int n, float skin_k, SdfMeshOut *out,
           j1 = pi;
         }
       }
-      float w0 =
-          t->part_count > 1 ? 1.0f / (1.0f + expf((d0 - d1) / skin_k)) : 1.0f;
+      float w0 = t->part_count > 1 && skin_k > 0
+                     ? 1.0f / (1.0f + expf((d0 - d1) / skin_k))
+                     : 1.0f;
       out->joints[v * 2] = (float)j0;
       out->joints[v * 2 + 1] = (float)j1;
       out->weights[v * 2] = w0;

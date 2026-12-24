@@ -1,46 +1,18 @@
-// File paths and the file system (a reduced version of Lite XL core's project dir and common path functions).
-// A path is one lider names through lub's Io (its project, or a mount such as work/), never one of the machine.
-// The project dir is the directory of the code lider shows (Lider sets it to its workspace), or else lider's own project (".").
-// A doc is named by its full path (the project dir and the path in it); what is typed and shown is the path in the project dir.
-using System;
-using System.Collections.Generic;
+// File paths. A path is one that lub's Io names from lider's project or a mount such as work/, never one of the machine.
+// A doc is named by its full path. What is typed and shown is the path in the project dir, the directory of the code that lider shows.
 using Lub;
 
 namespace LiderEditor;
 
-public static class Paths
+static class Paths
 {
-    public static string ProjectDir = ".";
-    static bool projectDirSet;
-
-    public static void Init()
-    {
-        if (!projectDirSet)
-            SetProjectDir(".");
-    }
-
-    public static void SetProjectDir(string dir)
-    {
-        ProjectDir = Normalize(dir);
-        projectDirSet = true;
-    }
-
-    public static bool Exists(string path)
-    {
-        return path != "" && Disk.Stat(path) != null;
-    }
-
-    public static bool IsDir(string path)
-    {
-        var st = path != "" ? Disk.Stat(path) : null;
-        return st != null && st.IsDir;
-    }
+    public static bool Exists(string path) => path != "" && Io.Stat(path).Kind != IoKind.Missing;
 
     // Removes "." and cancels ".." against the preceding part
     public static string Normalize(string path)
     {
-        var accu = new List<string>();
-        foreach (var part in path.Split('/'))
+        List<string> accu = [];
+        foreach (var part in path.SplitBy("/"))
         {
             if (part == "" || part == ".")
                 continue;
@@ -49,97 +21,82 @@ public static class Paths
             else
                 accu.Add(part);
         }
-        var npath = string.Join("/", accu);
+        var npath = accu.Join("/");
         return npath == "" ? "." : npath;
     }
 
-    // A full path: if inside the project dir, the path from there
-    public static string ToProject(string filename)
+    // The path that is shown for a full path: the one in the project dir if it is inside of it
+    public static string ToProject(string projectDir, string path)
     {
-        filename = Normalize(filename);
-        if (ProjectDir != "." && filename.StartsWith(ProjectDir + "/"))
-            filename = Str.From(filename, Str.Len(ProjectDir) + 1);
-        return filename;
+        path = Normalize(path);
+        return projectDir != "." && path.StartsWith($"{projectDir}/") ? path.Slice(projectDir.ByteCount() + 1) : path;
     }
 
     // The full path of a path in the project dir
-    public static string Absolute(string filename)
-    {
-        return Normalize(ProjectDir + "/" + filename);
-    }
+    public static string Absolute(string projectDir, string path) => Normalize($"{projectDir}/{path}");
 
     // The dir part of path (null if none)
     public static string? Dirname(string path)
     {
-        var u = new TinySystem.Text.Utf8Bytes(path);
-        for (var i = u.Length - 1; i > 0; i--)
-            if (u[i] == '/')
-                return i + 1 < u.Length ? Str.Slice(path, 0, i) : null;
-        return null;
+        return path.LastIndexOrNull("/") is { } slash && slash > 0 && slash + 1 < path.ByteCount() ? path.Slice(0, slash) : null;
     }
 
-    // Deletes the file (false if it cannot)
-    public static bool Remove(string path)
+    // The path that leads from dir to path, both full ("../x" for one outside dir)
+    public static string From(string dir, string path)
     {
-        return Disk.Remove(path);
+        List<string> from = dir == "." ? [] : dir.SplitBy("/");
+        var to = path.SplitBy("/");
+        var same = 0;
+        while (same < from.Count && same + 1 < to.Count && from[same] == to[same])
+            same++;
+        var up = Lists.Repeat("../", from.Count - same).Join("");
+        return $"{up}{to.Skip(same).Join("/")}";
     }
 
-    // Files and dirs in text's dir that start with text (paths in the project dir; dirs get "/")
-    public static List<string> Suggest(string text)
+    // Files and dirs in the dir of text that start with text (paths in the project dir; dirs get "/")
+    public static List<string> Suggest(string projectDir, string text)
     {
-        var res = new List<string>();
-        var slash = -1;
-        var u = new TinySystem.Text.Utf8Bytes(text);
-        for (var i = 0; i < u.Length; i++)
-            if (u[i] == '/')
-                slash = i;
-        var path = Str.Slice(text, 0, slash + 1);
-        var dir = Absolute(path);
-        if (!IsDir(dir))
-            return res;
-        var lower = Str.Lower(text);
-        foreach (var e in Disk.ListDir(dir))
+        List<string> found = [];
+        var path = text.LastIndexOrNull("/") is { } slash ? text.Slice(0, slash + 1) : "";
+        var lower = text.ToLowerAscii();
+        foreach (var e in Io.ListDirectory(Absolute(projectDir, path)) ?? [])
         {
-            var file = path + e.Name;
-            if (e.IsDir)
-                file += "/";
-            if (Str.Lower(file).StartsWith(lower))
-                res.Add(file);
+            var file = $"{path}{e.Name}{(e.Kind == IoKind.Directory ? "/" : "")}";
+            if (file.ToLowerAscii().StartsWith(lower))
+                found.Add(file);
         }
-        return res;
+        return found;
     }
 
-    public const int MaxProjectFiles = 2000;
+    const int MaxProjectFiles = 2000;
 
-    // Files under the project dir (paths from the project). null if there are too many
-    public static List<string>? ProjectFiles()
+    // Files under the project dir (paths in it). null if there are too many
+    public static List<string>? ProjectFiles(string projectDir)
     {
-        var files = new List<string>();
-        if (!Walk(ProjectDir, "", files, 0))
-            return null;
-        return files;
+        List<string> files = [];
+        return Walk(projectDir, "", files, 0) ? files : null;
     }
 
     static bool Walk(string dir, string prefix, List<string> files, int depth)
     {
         if (depth > 16)
             return true;
-        var dirs = new List<DirEntry>();
-        foreach (var e in Disk.ListDir(dir))
+        List<string> dirs = [];
+        foreach (var e in Io.ListDirectory(dir) ?? [])
         {
-            if (Ignored(e.Name, e.IsDir))
+            if (Ignored(e.Name, e.Kind == IoKind.Directory))
                 continue;
-            if (e.IsDir)
-                dirs.Add(e);
+            if (e.Kind == IoKind.Directory)
+                dirs.Add(e.Name);
             else
             {
-                files.Add(prefix + e.Name);
+                files.Add($"{prefix}{e.Name}");
                 if (files.Count > MaxProjectFiles)
                     return false;
             }
         }
-        foreach (var e in dirs)
-            if (!Walk(dir + "/" + e.Name, prefix + e.Name + "/", files, depth + 1))
+        foreach (var name in dirs)
+            if (!Walk($"{dir}/{name}", $"{prefix}{name}/", files, depth + 1))
                 return false;
         return true;
     }
@@ -151,7 +108,7 @@ public static class Paths
             return name.StartsWith(".") || name == "node_modules" || name == "__pycache__" || name == "CVS";
         if (name == "desktop.ini" || name == ".DS_Store" || name == ".directory")
             return true;
-        foreach (var ext in ".pyc .pyo .exe .dll .obj .o .a .lib .so .dylib .ncb .sdf .suo .pdb .idb .class .psd .db".Split(' '))
+        foreach (var ext in ".pyc .pyo .exe .dll .obj .o .a .lib .so .dylib .ncb .sdf .suo .pdb .idb .class .psd .db".SplitBy(" "))
             if (name.EndsWith(ext))
                 return true;
         return false;

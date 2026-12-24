@@ -2,56 +2,38 @@
 //   - Closing a window, waiting SweepFrames, and reopening it redraws everything
 //   - Hiding lider, waiting SweepFrames, and showing it again redraws everything
 //   - If the declaration has not stopped, typing redraws only the band (the characters of the hint that typing shows are put into the atlas first, then measured)
-using System;
 using Lub;
 using LiderCore;
 
-public static class TestReopen
+class TestReopen : IGame
 {
+    LiderTest lider = new LiderTest { };
     // Wait longer than the number of frames until lub discards it
     const int SweepFrames = 130;
-    static int frames;
-    static int stage;
-    static int waitUntil;
-    static bool failed;
-    static string file = "";
-    static Window? closed;
+    int frames = 0;
+    int stage = 0;
+    int waitUntil = 0;
+    string file = "";
+    Window? closed = null;
 
-    public static void OnInit()
+    public void Init()
     {
-        TestInit();
-        Lider.OnInit();
-        // Check in the overlay layout (code windows lined up in a horizontal row on the cylindrical screen in space)
-        Lider.Arrange(Lider.Overlay);
+        lider.Init(320, 180, overlay: true);
     }
 
-    public static void OnEvent(EventData e)
+    public void Frame(float dt)
     {
-        Lider.OnEvent(e);
-    }
-
-    public static void OnQuit()
-    {
-        Lider.OnQuit();
-    }
-
-    public static void OnFrame(float dt)
-    {
+        Test.CheckError();
         TestFrame(dt);
-        Lider.OnFrame(dt);
+        lider.Frame(dt);
     }
 
-    static void TestInit()
-    {
-        App.Config(new ConfigOpts { Width = 320, Height = 180 });
-    }
-
-    static void TestFrame(float dt)
+    void TestFrame(float dt)
     {
         frames++;
-        if (failed || frames < waitUntil)
+        if (Test.Failed || frames < waitUntil)
             return;
-        var w = Lider.Work!;
+        var w = lider.Work();
         switch (stage)
         {
             case 0:
@@ -61,24 +43,25 @@ public static class TestReopen
                 break;
             case 1:
                 // Typing shows a hint (F9). At density 1, the hint and the window share the glyph atlas, and a character appearing in the hint for the first time redraws the whole window, so it is shown first
-                w.Focus!.Type("x");
+                Ed.Put(lider.FocusFile(), "x");
                 waitUntil = frames + 3;
                 break;
             case 2:
-                Lider.Panel(w.FocusWindow!).RedrawnLines = Untouched;
-                w.Focus!.Type("x");
+                lider.Panel(lider.FocusWindow()).RedrawnLines = Untouched;
+                Ed.Put(lider.FocusFile(), "x");
                 waitUntil = frames + 3;
                 break;
             case 3:
-                Check(Lider.Panel(w.FocusWindow!).RedrawnLines >= 0, "typing redrew everything: " + Lider.Panel(w.FocusWindow!).RedrawnLines);
-                closed = w.FocusWindow;
-                w.CloseTab();
+                Test.Check(lider.Panel(lider.FocusWindow()).RedrawnLines >= 0, $"typing redrew everything: {lider.Panel(lider.FocusWindow()).RedrawnLines}");
+                closed = lider.FocusWindow();
+                w.CloseFocusedTab();
                 break;
             case 4:
                 // Declarations continue during the closing animation
-                if (Lider.MotionOf(closed!) != null)
+                var gone = closed ?? throw new Exception("no window was closed");
+                if (lider.MotionOf(gone) != null)
                     return;
-                Lider.Panel(closed!).RedrawnLines = Untouched;
+                lider.Panel(gone).RedrawnLines = Untouched;
                 waitUntil = frames + SweepFrames;
                 break;
             case 5:
@@ -86,21 +69,18 @@ public static class TestReopen
                 waitUntil = frames + 3;
                 break;
             case 6:
-                Check(Lider.Panel(w.FocusWindow!).RedrawnLines == -1, "reopening did not redraw everything: " + Lider.Panel(w.FocusWindow!).RedrawnLines);
-                Lider.Panel(w.FocusWindow!).RedrawnLines = Untouched;
-                Lider.SetHidden(true);
+                Test.Check(lider.Panel(lider.FocusWindow()).RedrawnLines == -1, $"reopening did not redraw everything: {lider.Panel(lider.FocusWindow()).RedrawnLines}");
+                lider.Panel(lider.FocusWindow()).RedrawnLines = Untouched;
+                lider.SetHidden(true);
                 waitUntil = frames + SweepFrames;
                 break;
             case 7:
-                Lider.FocusCode();
+                lider.FocusCode();
                 waitUntil = frames + 3;
                 break;
             default:
-                Check(Lider.Panel(w.FocusWindow!).RedrawnLines == -1, "showing lider again did not redraw everything: " + Lider.Panel(w.FocusWindow!).RedrawnLines);
-                if (failed)
-                    return;
-                Console.WriteLine("PASS");
-                App.Quit(0);
+                Test.Check(lider.Panel(lider.FocusWindow()).RedrawnLines == -1, $"showing lider again did not redraw everything: {lider.Panel(lider.FocusWindow()).RedrawnLines}");
+                Test.Pass();
                 break;
         }
         stage++;
@@ -108,13 +88,4 @@ public static class TestReopen
 
     // Marker for "not redrawn"
     const int Untouched = -2;
-
-    static void Check(bool ok, string message)
-    {
-        if (ok || failed)
-            return;
-        failed = true;
-        Console.WriteLine("FAIL " + message);
-        App.Quit(1);
-    }
 }

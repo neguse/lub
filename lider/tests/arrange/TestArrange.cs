@@ -3,48 +3,35 @@
 //   - Recording the current arrangement writes it to a file, and after switching to another arrangement, the arrangement with that name can be restored (the screen rules and the window order)
 //   - The name for recording is decided by typing it in the search field
 //   - An arrangement reloaded from the file's lines is the same as the one written
-using System;
-using System.Collections.Generic;
 using Lub;
 using LiderCore;
 
-public static class TestArrange
+class TestArrange : IGame
 {
-    const int A = 4;
-    static int frames;
-    static int stage;
-    static float waited;
-    static bool failed;
+    LiderTest lider = new LiderTest { };
+    int frames = 0;
+    int stage = 0;
+    float waited = 0;
 
-    public static void OnInit()
+    public void Init()
     {
-        App.Config(new ConfigOpts { Width = 1280, Height = 720 });
-        Lider.OnInit();
+        lider.Init(1280, 720);
     }
 
-    public static void OnEvent(EventData e)
+    public void Frame(float dt)
     {
-        Lider.OnEvent(e);
-    }
-
-    public static void OnQuit()
-    {
-        Lider.OnQuit();
-    }
-
-    public static void OnFrame(float dt)
-    {
+        Test.CheckError();
         TestFrame(dt);
-        Lider.OnFrame(dt);
+        lider.Frame(dt);
     }
 
-    static void TestFrame(float dt)
+    void TestFrame(float dt)
     {
-        if (failed)
+        if (Test.Failed)
             return;
         frames++;
-        var w = Lider.Work!;
-        var backdrop = Lider.Screens[0];
+        var w = lider.Work();
+        var backdrop = lider.Backdrop();
         if (frames == 2)
             w.FocusOn(Options.TestFile);
         if (frames < 6)
@@ -53,49 +40,51 @@ public static class TestArrange
         if (waited < 0.4f)
             return;
         waited = 0;
-        var code = w.FocusWindow!;
-        var inspector = Lider.InspectWindow;
-        switch (stage++)
+        var code = lider.FocusWindow();
+        var inspector = lider.InspectWindow();
+        var now = stage;
+        stage++;
+        switch (now)
         {
             case 0:
-                Check(Lider.ArrangementName == Lider.SideBySide && Lider.Tiled && w.ScreenOf(code) == backdrop, "not side-by-side at first");
+                Test.Check(lider.ArrangementName() == Arrangements.SideBySide && lider.Tiled() && w.ScreenOf(code) == backdrop, "not side-by-side at first");
                 // Code panels opened after startup also go into the order decided by the arrangement (before the inspector)
-                Check(Order(w, backdrop) == "game:saved code:Target.cs inspector", "the order at first: " + Order(w, backdrop));
-                Check(Lider.Run("arrange:" + Lider.Overlay), "arrange:overlay did not run");
-                Check(Lider.ArrangementName == Lider.Overlay && w.ScreenOf(code) == w.CodeScreen && w.ScreenOf(inspector) == w.CodeScreen, "overlay did not move the windows to the code screen");
-                Check(Lider.Run("arrange:" + Lider.SideBySide), "arrange:side-by-side did not run");
-                Check(Lider.Tiled && w.ScreenOf(code) == backdrop && w.ScreenOf(inspector) == backdrop, "side-by-side did not move the windows to the backdrop");
-                Check(backdrop.Layout is MainStack && Order(w, backdrop) == "game:saved code:Target.cs inspector", "side-by-side order: " + Order(w, backdrop));
+                Test.Check(Order(w, backdrop) == "game:saved code:Target.cs inspector", $"the order at first: {Order(w, backdrop)}");
+                lider.Run($"arrange:{Arrangements.Overlay}");
+                Test.Check(lider.ArrangementName() == Arrangements.Overlay && w.ScreenOf(code) == w.CodeScreen && w.ScreenOf(inspector) == w.CodeScreen, "overlay did not move the windows to the code screen");
+                lider.Run($"arrange:{Arrangements.SideBySide}");
+                Test.Check(lider.Tiled() && w.ScreenOf(code) == backdrop && w.ScreenOf(inspector) == backdrop, "side-by-side did not move the windows to the backdrop");
+                Test.Check(backdrop.Layout is MainStack && Order(w, backdrop) == "game:saved code:Target.cs inspector", $"side-by-side order: {Order(w, backdrop)}");
                 break;
             case 1:
                 // Change the order (inspector to the front) and the rule too, then record
                 backdrop.Windows.Remove(inspector);
                 backdrop.Windows.Insert(1, inspector);
                 backdrop.Layout = new Even { Rows = true };
-                Lider.SaveArrangement("mine");
-                Io.LoadText(w.Root + "/.lider/arrangements.txt", out var text, out _, out _, out _);
-                Check(text != null && text.Contains("arrangement mine\n") && text.Contains(" Even rows\n") && text.Contains("window inspector\n"), "the file: " + text);
-                var read = text != null ? Arrangement.Read(text) : new List<Arrangement>();
-                Check(read.Count == 1 && string.Join("\n", read[0].Lines()) + "\n" == text, "reading the file back gave different lines");
-                Check(Lider.Run("arrange:" + Lider.Overlay), "arrange:overlay did not run");
-                Check(!Lider.Tiled && w.ScreenOf(code) == w.CodeScreen && w.ScreenOf(inspector) == w.CodeScreen && backdrop.Layout is Even,
+                lider.SaveArrangement("mine");
+                var text = Test.FileText($"{w.Root}/.lider/arrangements.txt");
+                Test.Check(text.Contains("arrangement mine\n") && text.Contains(" Even rows\n") && text.Contains("window inspector\n"), $"the file: {text}");
+                var read = Arrangement.Read(text);
+                Test.Check(read.Count == 1 && $"{read[0].Lines().Join("\n")}\n" == text, "reading the file back gave different lines");
+                lider.Run($"arrange:{Arrangements.Overlay}");
+                Test.Check(!lider.Tiled() && w.ScreenOf(code) == w.CodeScreen && w.ScreenOf(inspector) == w.CodeScreen && backdrop.Layout is Even,
                     "the overlay did not move the windows back");
-                Check(Order(w, w.CodeScreen) == "inspector code:Target.cs", "overlay order: " + Order(w, w.CodeScreen));
+                Test.Check(Order(w, w.CodeScreen) == "inspector code:Target.cs", $"overlay order: {Order(w, w.CodeScreen)}");
                 break;
             case 2:
-                Check(Lider.Run("arrange:mine"), "arrange:mine did not run");
-                Check(backdrop.Layout is Even rows && rows.Rows && Order(w, backdrop) == "game:saved inspector code:Target.cs", "mine: " + Order(w, backdrop));
-                Check(Lider.ArrangementName == "mine" && Lider.Tiled, "the home of the code windows did not come back");
+                lider.Run("arrange:mine");
+                Test.Check(backdrop.Layout is Even rows && rows.Rows && Order(w, backdrop) == "game:saved inspector code:Target.cs", $"mine: {Order(w, backdrop)}");
+                Test.Check(lider.ArrangementName() == "mine" && lider.Tiled(), "the home of the code windows did not come back");
                 // The name is typed in the search field
-                Check(Lider.Run("arrange:save") && Lider.Search.Shown && Lider.Search.Prompt != "", "arrange:save did not ask for a name");
-                Lider.OnEvent(new EventData { Kind = EventKind.KeyDown, Key = A, Mods = 0, Typed = 'a', Plain = 'a' });
-                Lider.OnEvent(new EventData { Kind = EventKind.KeyDown, Key = Keys.Return, Mods = 0, Typed = 0, Plain = 0 });
-                Check(!Lider.Search.Shown && Lider.ArrangementName == "a" && Lider.Run("arrange:a"), "typing a name did not save the arrangement");
-                if (!failed)
-                {
-                    Console.WriteLine("PASS");
-                    App.Quit(0);
-                }
+                lider.Run("arrange:save");
+                Test.Check(lider.Search().Shown && lider.Search().Prompt != "", "arrange:save did not ask for a name");
+                lider.Press(Key.A);
+                lider.Press(Key.Enter);
+                Test.Check(!lider.Search().Shown && lider.ArrangementName() == "a", "typing a name did not save the arrangement");
+                lider.Run("arrange:a");
+                Test.Pass();
+                break;
+            default:
                 break;
         }
     }
@@ -103,18 +92,9 @@ public static class TestArrange
     // Keys of the windows on the screen, in list order
     static string Order(Workspace w, Screen screen)
     {
-        var keys = new List<string>();
+        List<string> keys = [];
         foreach (var window in screen.Windows)
             keys.Add(Arrangement.KeyOf(w, window));
-        return string.Join(" ", keys);
-    }
-
-    static void Check(bool ok, string message)
-    {
-        if (ok || failed)
-            return;
-        failed = true;
-        Console.WriteLine("FAIL " + message);
-        App.Quit(1);
+        return keys.Join(" ");
     }
 }

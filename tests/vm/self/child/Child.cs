@@ -1,55 +1,54 @@
+// The app that ../game/Game.cs looks at. It names the lines below by their numbers.
 using Lub;
 
-// A single plane. Drawn by its own Draw
-public class Crate
+// A half of the picture
+class Crate
 {
-    public float X0;
-    public float X1;
-    public int Spins;
+    public required float From;
+    public required float To;
+    public int Spins = 0;
 
-    public void Draw(ShaderRef sh)
+    public void Draw(ShaderRef shader)
     {
-        var b = new Bindings();
-        b.Set("rect", new Vec4(X0, -1, X1, 1));
-        Gfx.Draw(4, b, new DrawOpts { Shader = sh, Primitive = Gfx.Primitive.TriangleStrip, Cull = Gfx.Cull.None });
+        Gfx.Draw(shader, 4, [new Binding("rect", new Vec4(From, -1, To, 1))], new DrawOptions { Primitive = GfxPrimitive.TriangleStrip, Cull = GfxCull.None });
     }
 
     public void Spin()
     {
-        Spins = Spins + 1;
+        Spins += 1;
     }
 }
 
-public static class Child
+class Child : IGame
 {
-    const string Vs = "struct U { float4 rect; };\n"
-        + "ConstantBuffer<U> u;\n"
-        + "struct VSOut { float4 pos : SV_Position; };\n"
-        + "[shader(\"vertex\")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {\n"
-        + "  float2 c = float2(float(vid & 1), float(vid >> 1));\n"
-        + "  VSOut o;\n"
-        + "  o.pos = float4(lerp(u.rect.x, u.rect.z, c.x), lerp(u.rect.y, u.rect.w, c.y), 0.5, 1.0);\n"
-        + "  return o;\n"
-        + "}\n";
-    const string Fs = "[shader(\"fragment\")] float4 fs_main() : SV_Target { return float4(0.5, 0.5, 0.5, 1.0); }\n";
+    Crate left = new Crate { From = -1, To = 0 };
+    Crate right = new Crate { From = 0, To = 1 };
 
-    public static Crate Left = new Crate { X0 = -1, X1 = 0 };
-    public static Crate Right = new Crate { X0 = 0, X1 = 1 };
+    public void Init() { }
 
-    public static void OnInit()
+    public void Frame(float dt)
     {
-        App.Config(new ConfigOpts { Width = 64, Height = 64 });
-    }
-
-    public static void OnFrame(float dt)
-    {
-        var sh = Gfx.UseShader("test_self", Vs, Fs, 1);
-        if (sh == null)
-            return;
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex });
-        Left.Draw(sh);
-        Right.Draw(sh);
+        var shader = Gfx.UseShader("half", Vertex, Fragment);
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
+        left.Draw(shader);
+        right.Draw(shader);
         Gfx.EndPass();
-        Right.Spin();
+        right.Spin();
     }
+
+    const string Vertex = """
+        struct U { float4 rect; };
+        ConstantBuffer<U> u;
+        struct VSOut { float4 pos : SV_Position; };
+        [shader("vertex")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {
+            float2 c = float2(float(vid & 1), float(vid >> 1));
+            VSOut o;
+            o.pos = float4(lerp(u.rect.x, u.rect.z, c.x), lerp(u.rect.y, u.rect.w, c.y), 0.5, 1.0);
+            return o;
+        }
+        """;
+
+    const string Fragment = """
+        [shader("fragment")] float4 fs_main() : SV_Target { return float4(0.5, 0.5, 0.5, 1.0); }
+        """;
 }

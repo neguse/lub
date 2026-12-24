@@ -20,11 +20,8 @@
 //     [[buffer]] / [[texture]] / [[sampler]] indices bound as-is (uniform
 //     blocks and StructuredBuffers share the [[buffer]] index space). Uniform
 //     data is zero-padded to a 16-byte multiple to match MSL struct rounding.
-//     To keep StructuredBuffer elements packed (float3 = 12 bytes) across
-//     backends, shader.cpp rewrites buffer structs to a <name>_packed variant
-//     using packed_float3 and converts on load; direct expressions like
-//     mul(m, verts[i].nrm) without binding V v = verts[i] first fail MSL
-//     compilation.
+//     StructuredBuffer elements are packed (float3 = 12 bytes) as on the other
+//     backends: Slang declares them with packed_float3 and converts on load.
 //   * Binding & resources: uniforms use setVertexBytes / setFragmentBytes
 //     under 4 KB and a transient buffer otherwise. Buffer / texture updates
 //     replace the MTLBuffer / MTLTexture instead of writing in place so
@@ -32,8 +29,8 @@
 //     Scissor rects are clamped to the pass viewport; an empty clamp drops
 //     draws until the next set_scissor.
 //   * High pixel density & safe area: rendering uses physical pixels and mouse
-//     coordinates are scaled via lub_host_pixel_density. On notched devices,
-//     the main image has the size of the safe area (lub_host_main_rect);
+//     coordinates are scaled via process_pixel_density. On notched devices,
+//     the main image has the size of the safe area (process_main_rect);
 //     end_frame clears the drawable to black and copies the main image to
 //     the safe area.
 //   * Readback: readback blits to a CPU-readable buffer on the frame
@@ -43,7 +40,6 @@
 #include "backend.h"
 #include "gpu_stats.h"
 #include "gpu_time.h"
-#include "host_api.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_metal.h>
 #include <stdint.h>
@@ -163,7 +159,7 @@ static id<MTLCommandBuffer> g_cmd; // current frame
 static id<MTLCommandBuffer> g_frame_cmds[MT_FRAMES_IN_FLIGHT];
 static int g_frame_slot;
 
-// Where in the drawable end_frame puts the main image (lub_host_main_rect):
+// Where in the drawable end_frame puts the main image (process_main_rect):
 // the safe area on a notched device, everything otherwise.
 static int g_main_x, g_main_y;
 
@@ -563,7 +559,7 @@ static void mt_begin_frame(Process *proc, int *out_w, int *out_h) {
       g_layer.drawableSize = CGSizeMake(w, h);
     g_main_x = g_main_y = 0;
     int mx = 0, my = 0, mw = 0, mh = 0;
-    lub_host_main_rect(proc, &mx, &my, &mw, &mh);
+    process_main_rect(proc, &mx, &my, &mw, &mh);
     if (mw > 0 && mh > 0 && mx + mw <= w && my + mh <= h) {
       g_main_x = mx;
       g_main_y = my;
@@ -879,6 +875,40 @@ static id<MTLSamplerState> mt_sampler(SglFilter filter, SglWrap wrap) {
   return cache[f][c];
 }
 
+// Metal does not say what a new texture holds. The clear of a target runs
+// before the open frame, whose command buffer is committed later.
+static bool mt_clear_image(MtImage *im) {
+  if (!im->render_target) {
+    size_t row = (size_t)im->w * (size_t)mt_bytes_per_pixel(im->fmt);
+    void *zeros = calloc((size_t)im->h, row);
+    if (!zeros)
+      return false;
+    [im->tex replaceRegion:MTLRegionMake2D(0, 0, (NSUInteger)im->w,
+                                           (NSUInteger)im->h)
+               mipmapLevel:0
+                 withBytes:zeros
+               bytesPerRow:row];
+    free(zeros);
+    return true;
+  }
+  MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+  if (mt_is_depth_format(im->fmt)) {
+    rp.depthAttachment.texture = im->tex;
+    rp.depthAttachment.loadAction = MTLLoadActionClear;
+    rp.depthAttachment.storeAction = MTLStoreActionStore;
+    rp.depthAttachment.clearDepth = 0;
+  } else {
+    rp.colorAttachments[0].texture = im->tex;
+    rp.colorAttachments[0].loadAction = MTLLoadActionClear;
+    rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+    rp.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0);
+  }
+  id<MTLCommandBuffer> cmd = [g_queue commandBuffer];
+  [[cmd renderCommandEncoderWithDescriptor:rp] endEncoding];
+  [cmd commit];
+  return true;
+}
+
 static BackendImage mt_make_image(const ImageDesc *d) {
   if (!g_device) {
     SDL_Log("mt_make_image: no Metal device");
@@ -891,8 +921,9 @@ static BackendImage mt_make_image(const ImageDesc *d) {
     im->fmt = d->fmt;
     im->render_target = d->render_target;
     im->storage = d->storage;
-    im->tex =
-        mt_new_texture(im, d->render_target ? NULL : d->data, d->data_bytes);
+    im->tex = mt_new_texture(im, d->data, d->data_bytes);
+    if (im->tex && !d->data && !mt_clear_image(im))
+      im->tex = nil;
     im->gen = ++g_last_gen;
     im->smp = mt_sampler(d->filter, d->wrap);
     if (!im->tex || !im->smp) {

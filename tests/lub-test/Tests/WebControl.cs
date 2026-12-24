@@ -7,7 +7,7 @@ namespace LubTest.Tests;
 
 /// <summary>--control on the web player page (player.html): the page's window.lubControl.send takes the same lines as stdin of the native players,
 /// and resolves with the lines lub writes up to the answer, in the same form (docs/manual/11-export-and-run.md).
-/// A small game writes a line in its callbacks and clears the screen to a color that a held key and the time choose: the commands run its frames, give it input, capture,
+/// A small game writes a line in each frame and clears the screen to a color that a held key and the time choose: the commands run its frames, give it input, capture,
 /// wait for a line, inspect, and quit, and two runs of the same commands give the same lines and the same captures, byte for byte.
 /// The site must be served (--web-url), as for the other tests of label web. Built only with -p:Web=true.</summary>
 public static class WebControl
@@ -18,60 +18,50 @@ public static class WebControl
     }
 
     private const string Game = """
-        using System;
         using Lub;
 
-        public static class Game
+        class Game : IGame
         {
-            static float t = 0;
+            float t = 0;
 
-            public static void OnInit()
+            public void Init()
             {
-                App.Config(new ConfigOpts { Width = 64, Height = 64 });
+                App.Config(new ConfigOptions { Width = 64, Height = 64 });
                 Console.WriteLine("init");
             }
 
-            public static void OnEvent(EventData e)
+            public void Frame(float dt)
             {
-                if (e.Kind == EventKind.MouseMotion) Console.WriteLine("move " + e.Dx + "," + e.Dy);
-            }
-
-            public static void OnFrame(float dt)
-            {
-                t = t + dt;
-                Console.WriteLine("t=" + t);
-                var held = Input.KeyDown("space");
-                Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { held ? 1.0f : 0.0f, t, 0.5f, 1.0f } });
+                if (App.Quitting())
+                {
+                    Console.WriteLine("bye");
+                    return;
+                }
+                t += dt;
+                foreach (var e in Input.Events())
+                    if (e is MouseMoveEvent move) Console.WriteLine($"move {move.Delta.X},{move.Delta.Y}");
+                Console.WriteLine($"t={t}");
+                Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(Input.KeyDown(Key.Space) ? 1 : 0, t, 0.5f) });
                 Gfx.EndPass();
-            }
-
-            public static void OnQuit()
-            {
-                Console.Write("bye");
             }
         }
         """;
 
     // Quits before any frame: lub ends while it starts
     private const string QuitGame = """
-        using System;
         using Lub;
 
-        public static class Game
+        class Game : IGame
         {
-            public static void OnInit()
+            public void Init()
             {
                 Console.WriteLine("init");
                 App.Quit(0);
             }
 
-            public static void OnFrame(float dt)
+            public void Frame(float dt)
             {
-            }
-
-            public static void OnQuit()
-            {
-                Console.Write("bye");
+                Console.WriteLine("bye");
             }
         }
         """;
@@ -144,7 +134,7 @@ public static class WebControl
         }
     }
 
-    /// <summary>A game that quits in OnInit ends lub before any answer, as on native, where stdout gives the lines of OnInit and OnQuit and then ends:
+    /// <summary>A game that quits in Init ends lub before any answer, as on native, where stdout gives the lines of Init and then ends (no frame has run, so there is no last one):
     /// the first send rejects with those lines, and the others with none.</summary>
     private static async Task QuitInInit(Run run, IBrowserContext context, string module)
     {
@@ -164,10 +154,10 @@ public static class WebControl
                   return out;
                 }
                 """, module);
-            const string lines = """["{\"event\":\"log\",\"frame\":0,\"text\":\"init\"}","{\"event\":\"log\",\"frame\":0,\"text\":\"bye\"}"]""";
-            run.Check(got[0] == "rejected: lub ended " + lines, "the first send of a game that quits in OnInit: " + got[0]);
+            const string lines = """["{\"event\":\"log\",\"frame\":0,\"text\":\"init\"}"]""";
+            run.Check(got[0] == "rejected: lub ended " + lines, "the first send of a game that quits in Init: " + got[0]);
             foreach (var g in got.Skip(1))
-                run.Check(g == "rejected: lub ended []", "a later send of a game that quits in OnInit: " + g);
+                run.Check(g == "rejected: lub ended []", "a later send of a game that quits in Init: " + g);
         }
         finally
         {
@@ -272,7 +262,7 @@ public static class WebControl
                       return out;
                     }
                     """, new object[] { module, rate });
-                run.Check(got.SequenceEqual(["""{"ok":true,"frame":1}""", """{"ok":true,"frame":31}""", """{"ok":true,"frame":32}""", """{"ok":true,"frame":32}"""]),
+                run.Check(got.SequenceEqual(["""{"ok":true,"frame":1}""", """{"ok":true,"frame":31}""", """{"ok":true,"frame":32}""", """{"ok":true,"frame":33}"""]),
                     "SDL_MAIN_CALLBACK_RATE=" + rate + ": the answers were " + string.Join(", ", got));
             }
             finally
@@ -289,13 +279,13 @@ public static class WebControl
         Directory.CreateDirectory(dir);
         File.WriteAllText(Path.Combine(dir, "Game.cs"), Game);
         var module = Path.Combine(dir, "Game.tcsb");
-        await run.MustTcs(["vm", Path.Combine(dir, "Game.cs"), "--ref", "cs-lib/lub_stub.cs", "--export", "Game.*", "-o", module]);
+        await run.MustTcs(["vm", module, .. Prepare.Sources(run.Site, dir)]);
         var bytes = Convert.ToBase64String(File.ReadAllBytes(module));
         var quitDir = Path.Combine(run.Temp, "quit");
         Directory.CreateDirectory(quitDir);
         File.WriteAllText(Path.Combine(quitDir, "Game.cs"), QuitGame);
         var quitModule = Path.Combine(quitDir, "Game.tcsb");
-        await run.MustTcs(["vm", Path.Combine(quitDir, "Game.cs"), "--ref", "cs-lib/lub_stub.cs", "--export", "Game.*", "-o", quitModule]);
+        await run.MustTcs(["vm", quitModule, .. Prepare.Sources(run.Site, quitDir)]);
         var context = await (await Web.Browser(run)).NewContextAsync();
         Transcript first, second;
         try
@@ -364,7 +354,7 @@ public static class WebControl
             static string? Text(JsonObject o) => o["text"]?.GetValue<string>();
 
             var ten = await Must("""{"cmd":"run","frames":10,"capture":"/ten.png"}""");
-            run.Check(Text(ten[0]) == "init" && Frame(ten[0]) == 0, "the first line is not what OnInit wrote: " + ten[0].ToJsonString());
+            run.Check(Text(ten[0]) == "init" && Frame(ten[0]) == 0, "the first line is not what Init wrote: " + ten[0].ToJsonString());
             run.Check(ten.Count == 12 && ten.Skip(1).Take(10).Select(Frame).SequenceEqual(Enumerable.Range(1, 10).Select(f => (long)f)) && Frame(ten[^1]) == 10,
                 "the lines of 10 frames: " + string.Join(" ", ten.Select(l => l.ToJsonString())));
 
@@ -381,15 +371,15 @@ public static class WebControl
 
             var waited = await Must("""{"cmd":"wait","for":"log","text":"t=","frames":5}""");
             run.Check(Frame(waited[^1]) == 13 && Text(waited[^1])?.StartsWith("t=", StringComparison.Ordinal) == true, "wait log: " + waited[^1].ToJsonString());
-            var inspected = await Must("""{"cmd":"inspect","path":"Game"}""");
+            var inspected = await Must("""{"cmd":"inspect","path":"game(Game)"}""");
             var inspectedLine = lines[^1];
-            run.Check(inspected[^1]["nodes"]!.AsArray().Any(n => n!["name"]!.GetValue<string>() == "t"), "inspect has no Game.t: " + inspected[^1].ToJsonString());
+            run.Check(inspected[^1]["nodes"]!.AsArray().Any(n => n!["name"]!.GetValue<string>() == "t"), "inspect has no t: " + inspected[^1].ToJsonString());
 
-            // A failed command changes nothing, and the files did not change, so no reload ends
+            // A failed command changes nothing. A module does not change while it runs, so waiting for that is answered at once
             var wrong = await Send("""{"cmd":"key","key":"space","down":false}""");
             run.Check(!wrong[^1]["ok"]!.GetValue<bool>() && Frame(wrong[^1]) == 13, "releasing a key not held: " + wrong[^1].ToJsonString());
-            var noReload = await Send("""{"cmd":"wait","for":"reload","timeout":0.5}""");
-            run.Check(!noReload[^1]["ok"]!.GetValue<bool>() && Frame(noReload[^1]) == 13, "a reload ended with no change: " + noReload[^1].ToJsonString());
+            var noReload = await Send("""{"cmd":"wait","for":"reload"}""");
+            run.Check(!noReload[^1]["ok"]!.GetValue<bool>() && Frame(noReload[^1]) == 13, "waiting for the reload of a module: " + noReload[^1].ToJsonString());
             // A U+0000 reaches lub as a byte of the line, as on stdin: the object ends before it, and the text after it fails the command
             var nul = await Send("{\"cmd\":\"run\",\"frames\":1}\u0000garbage");
             run.Check(nul[^1]["error"]?.GetValue<string>()?.Contains("text after the object", StringComparison.Ordinal) == true && Frame(nul[^1]) == 13,
@@ -403,7 +393,7 @@ public static class WebControl
                   const how = await settled(window.lubControl.send(line).then((lines) => { got = lines; }));
                   return how === "answered" ? got.join("\n") : how;
                 }
-                """, "{\"cmd\":\"inspect\",\"path\":\"Game\"" + new string(' ', 1_500_000) + "}");
+                """, "{\"cmd\":\"inspect\",\"path\":\"game(Game)\"" + new string(' ', 1_500_000) + "}");
             run.Check(longAnswer == inspectedLine, "a line of 1.5 MB was answered with: " + longAnswer + ", not " + inspectedLine);
 
             var captures = new Dictionary<string, byte[]>();
@@ -414,7 +404,7 @@ public static class WebControl
             foreach (var (name, png) in captures)
                 run.Check(png.Length > 8 && png[1] == (byte)'P' && png[2] == (byte)'N' && png[3] == (byte)'G', name + " is not a PNG");
 
-            // The answer to quit is the last line, after what OnQuit wrote. Then lub has ended: the line sent after quit and a later send reject
+            // The answer to quit is the last line, after what the last frame wrote. Then lub has ended: the line sent after quit and a later send reject
             var ended = await page.EvaluateAsync<string[]>("""
                 async () => {
                 """ + Settled + """
@@ -427,7 +417,7 @@ public static class WebControl
             foreach (var l in ended) run.Log("< " + l);
             lines.AddRange(ended.Take(ended.Length - 2));
             var quit = ended.Take(ended.Length - 2).Select(l => JsonNode.Parse(l)!.AsObject()).ToList();
-            run.Check(quit.Count == 2 && Text(quit[0]) == "bye" && Frame(quit[0]) == 13 && quit[1]["ok"]!.GetValue<bool>(),
+            run.Check(quit.Count == 2 && Text(quit[0]) == "bye" && Frame(quit[0]) == 14 && quit[1]["ok"]!.GetValue<bool>(),
                 "the lines of quit: " + string.Join(" ", ended));
             run.Check(ended[^2] == "rejected: lub ended" && ended[^1] == "rejected: lub ended", "the sends after quit: " + ended[^2] + ", " + ended[^1]);
             lock (errors) run.Check(errors.Count == 0, "page errors: " + string.Join("; ", errors));

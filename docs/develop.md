@@ -2,122 +2,68 @@
 
 ## 構成
 
-`lub` は以下の要素で構成される:
-
-- `liblub` (ライブラリ): `Lub API` の C/C++ 実装ライブラリ (描画・物理・音・入力・IO・グラフィックスバックエンド)
-- `player` (ライブラリ `lub_vm_player`): `liblub` と `tcs VM` でバイトコード (`.tcsb`) を動かす最小限の実行ライブラリ。`lub` CLI・Web (`lub.wasm`)・外部 CMake プロジェクト (`find_package(lub)`) がリンクして使う
-- `lub` CLI (実行ファイル): プレイヤーの起動と `check` / `edit` / `export` を持つコマンドライン入口
-- `lub_compiler` (ライブラリ): C にした tcs。desktop の `player` は、これを 1 つの thread で動かして `.csproj` を build する。Web・iOS・Android の player は持たない
-- `tcs`: TinyC# コンパイラ (`tcs vm` / `tcs c`) と VM
-- `Lub API` / `Lubx API`: API 定義の正本 (`cs-lib/lub_stub.cs`) と C# 便利層 (`cs-lib/`)。lub の build が cs-lib を stored の zip にして `liblub` に埋め込み、ゲームの path の `cs-lib/...` はそこから読む (`src/files.h`、`cmake/Pack.cmake`)
-- `lider` / `web`: ホットリロード対応の専用エディタ (lub の上で動く TinyC# アプリ。`lub edit` で動く) と Web 配信ページ
-- `lub_editor` (ライブラリ): `lub edit` が動かす lider。lider の bytecode・`.csproj`・font を stored の zip にしたもの (`cmake/Pack.cmake`) と、lider が呼ぶかな漢字変換 (`third_party/jamo`、Rust、`src/jamo_extension.c`)。desktop の `lub` と Web のエディタ (`lub_edit`) だけがリンクする
-
-### 実行モード
-
-TinyC# のゲームは、用途に応じて 3 つの実行モードで共通の `liblub` 上に動く。
-
-#### `tcs VM` モード
-
-`tcs vm` でバイトコード (`.tcsb`) に変換し、`player` (`lub_vm_player`) 上で動かす。開発時のホットリロードに使う。
-`lub Game.csproj` は、自分の中の tcs (`lub_compiler`) で変換し、保存のたびに差分を作って当てる。
+lub は、エンジン `liblub` の上で、C# で書いたゲームを動かすプログラムである。C# を読むコンパイラ tcs は lub の中にあり、保存されたファイルをその場でバイトコードにして、動いているゲームに当てる。
 
 ```mermaid
 flowchart LR
-    subgraph vm_proc["プロセス"]
-        subgraph vm_mod["バイトコード (.tcsb)"]
-            direction TB
-            vm_game["ゲーム"] ~~~ vm_lubx["Lubx API"] ~~~ vm_ts["TinySystem"]
-        end
-        subgraph vm_player["player (lub_vm_player)"]
-            subgraph vm_core["VM 層"]
-                direction TB
-                vm_vm["tcs VM"] ~~~ vm_rt["tcs-runtime"] ~~~ vm_glue["VM 連携"]
-            end
-            vm_lib["liblub"]
-            vm_core ~~~ vm_lib
-        end
-        vm_mod ~~~ vm_player
-    end
+    cs["ゲームの C# と<br>.csproj"] -->|変わったファイル| tcs["tcs<br>(lub_compiler)"]
+    tcs -->|変わった関数の<br>バイトコード| vm["tcs VM<br>(lub_vm_player)"]
+    vm -->|Lub API| lib["liblub"]
+    lib --> os["OS と GPU"]
 ```
 
-#### `tcs C` モード
+これが `tcs VM` モードである。同じ C# を、ほかの 2 つの実行モードでも動かせる。
 
-`tcs c` で C コードに変換し、`liblub` と静的リンクして単一バイナリにする。実行性能を重視する配布ビルドに使う。
+| 実行モード | C# がなるもの | エンジンとのつなぎ | 使うとき |
+| --- | --- | --- | --- |
+| `tcs VM` | バイトコード (`.tcsb`) | `src/gen/lub_glue.c` | 開発と、ふつうの配布 |
+| `tcs C` | 1 つの C のファイル | 同じ `src/gen/lub_glue.c` | 計算の多いゲーム、Android |
+| `.NET` | .NET のアセンブリ | `dotnet/Lub/` の P/Invoke が、共有ライブラリの `liblub` を呼ぶ | IDE のデバッガで調べるときと、`tcs VM` と `tcs C` の結果を本物の C# と比べるとき |
 
-```mermaid
-flowchart LR
-    subgraph c_proc["プロセス"]
-        subgraph c_mod["生成 C"]
-            direction TB
-            c_game["ゲーム"] ~~~ c_lubx["Lubx API"] ~~~ c_ts["TinySystem"]
-        end
-        subgraph c_core["C 実行層"]
-            direction TB
-            c_host["エントリ接続 (tcs_host)"] ~~~ c_glue["C 接続"] ~~~ c_rt["tcs-runtime"]
-        end
-        c_lib["liblub"]
-        c_mod ~~~ c_core ~~~ c_lib
-    end
-```
+`tcs C` のプログラムと VM は、値を同じ形でメモリに置き、同じ関数で C を呼ぶ (`src/tcs-runtime/tcs.h`)。だから、エンジンとのつなぎは 1 つで済む。
 
-#### `.NET` モード
+CMake のターゲットは、下のものほど多くを含む。
 
-実 `.NET` 上で動かし、共有ライブラリ `liblub` を P/Invoke で呼ぶ。`.NET` のエコシステムを利用したいとき、および `tcs VM` / `tcs C` の実行結果を本家 C# と比較する検証に使う。
+| ターゲット | 中身 |
+| --- | --- |
+| `lub_objs` | エンジン。`cs-lib/` のソースも中に持つ (`cmake/Pack.cmake`) |
+| `lub_shared` | `lub_objs` を共有ライブラリにしたもの (`liblub.so`、`lub.dll`、`liblub.dylib`) |
+| `lub_vm_player` | tcs VM と、ゲームを動かすループ。コンパイラの要らない所 (Web のプレイヤー、iOS) は、これで `.tcsb` を動かす |
+| `lub_compiler` | プロジェクトのファイルを見張るところと、C にした tcs |
+| `lub_editor` | lider と、lider の使うかな漢字変換 (`third_party/jamo`) |
+| `lub` | 上のすべて |
 
-```mermaid
-flowchart LR
-    subgraph dn_proc["プロセス"]
-        subgraph dn_mod["アセンブリ"]
-            direction TB
-            dn_game["ゲーム"] ~~~ dn_lubx["Lubx API"] ~~~ dn_ts["TinySystem"] ~~~ dn_facade["dotnet/Lub (P/Invoke)"]
-        end
-        dn_clr[".NET CLR"]
-        dn_lib["liblub"]
-        dn_mod ~~~ dn_clr ~~~ dn_lib
-    end
-```
+`lub_vm_player` は、CMake の `find_package(lub)` でほかのプロジェクトからも使える (`include/lub/lub_player.h`)。
 
 | 場所 | 役割 |
 | --- | --- |
-| `src/`, `include/` | `liblub`、`player` (`lub_vm_player`)、`lub` CLI (`src/main.c`) |
-| `src/tcs/` | TinyC# コンパイラ (`tcs vm` / `tcs c`)。.NET では `tcs.dll`、C では `tcs`。lub の build が C にして組み込む (`src/tcs_compiler.c`) |
-| `src/tcs-vm/` | tcs VM |
-| `src/tcs-runtime/` | 標準 C 補助 (tcs VM と `tcs c` の出力が使う) |
-| `src/tcs-system/` | `TinySystem` (.NET で動かすときの型と、source で配る LINQ) |
-| `src/tcs-analyzers/` | IDE と `dotnet build` に TinyC# の診断を出す analyzer |
-| `src/tcs-format/` | サイトが C# を整形する wasm |
-| `tests/tcs/`, `tests/tcs-backends/`, `tests/tcs-vm/`, `tests/tcs-analyzers/`, `tests/tcs-perf/` | tcs のテストと性能の計測 (ランナーの label `tcs` が全部を回す) |
-| `cs-lib/` | `Lub API` の正本 (`lub_stub.cs`) と C# で書いた `Lubx API` (`lub/`, `lubx/`) |
-| `tools/lub-gen/` | `lub_stub.cs` から C ヘッダ・VM 連携・`.NET` facade・API docs を生成するツール |
-| `dotnet/` | `.NET` 実行モード用の facade (`dotnet/Lub`) とテストランナー (`SampleRunner`) |
-| `lider/` | ホットリロード対応の専用エディタ (自身も lub 上の TinyC# で動作) |
-| `web/` | ブラウザ版 (`lub.neguse.net`) の配信ページ (lider / player / docs) |
-| `samples/`, `templates/` | 動作サンプルとゲーム雛形 (`templates/game/`) |
-| `tests/` | `lub` 本体のテスト一式 (`cs/`, `golden/`, `c/`, `vm/`, `dotnet/`, `cmake/`) |
-| `scripts/`, `cmake/` | ビルド・検査・パッケージング用のスクリプトと CMake モジュール |
-| `third_party/` | 外部依存 (SDL3、Box2D、Box3D、OpenXR、Slang、jamo 等) |
+| `include/lub/`、`src/` | エンジン、プレイヤー、`lub` のコマンド |
+| `src/tcs/` | TinyC# のコンパイラ。これも TinyC# で書いてある |
+| `src/tcs-system/` | TinyC# の標準ライブラリ |
+| `src/tcs-runtime/`、`src/tcs-vm/` | tcs の作ったプログラムが使う C と、VM |
+| `cs-lib/` | Lub API の宣言 (`Lub.ref.cs`) とその値の型 (`lub/`)、Lubx API (`lubx/`) |
+| `tools/lub-gen/` | `Lub.ref.cs` から、C のヘッダ、VM と .NET のつなぎ、サイトの API リファレンスを書く |
+| `dotnet/` | .NET でゲームを動かすところ |
+| `lider/` | エディタ。lub の上で動く TinyC# のアプリである ([lider/README.md](../lider/README.md)) |
+| `web/` | サイト lub.neguse.net と Web のプレイヤー ([web/README.md](../web/README.md)) |
+| `samples/`、`templates/` | サンプルと、ゲームの雛形 |
+| `tests/` | テスト |
+| `scripts/`、`cmake/` | ビルド、検査、配布物を作るスクリプト |
+| `third_party/` | 外のライブラリ (SDL3、Box2D、Box3D、OpenXR、Slang など) |
+
+プレイヤーの中の分かれ方は各ヘッダの始めに (`src/project.h`、`src/compiler.h`、`src/player.h`、`src/run.h`)、tcs の中の分かれ方は [docs/tcs/design.md](tcs/design.md) にある。
 
 ## 環境準備
 
 必要なもの:
-- 共通
-    - CMake
-    - Ninja
-    - C11 / C++17 対応コンパイラ (GCC / Clang / MSVC)
-    - .NET SDK (lub の build は、組み込む tcs を .NET の tcs で C にする)
-        - [dotnetup](https://learn.microsoft.com/dotnet/core/tools/dotnetup) `dotnetup sdk install`
-    - Rust (cargo。lub の build は、lider のかな漢字変換 `third_party/jamo` を cargo で build する)
-    - bash
-- Windows
-    - clang-cl (Visual Studio の「C++ Clang tools」か LLVM)。C にした tcs は GNU C の文の式を使い、MSVC の cl では compile できないので、その 1 つの file だけを clang-cl で compile する
-    - bash は Git for Windows のもの
-- Linux
-    - Vulkan loader と開発ヘッダ
-        - Arch: `vulkan-icd-loader`
-        - Debian/Ubuntu: `libvulkan-dev`
 
-clone 後に一度、submodule の取得と commit フックの有効化を行う:
+- CMake、Ninja、bash (Windows では Git for Windows のもの)
+- C17 と C++17 のコンパイラ (GCC、Clang、MSVC)
+- .NET 11 の SDK ([dotnetup](https://learn.microsoft.com/dotnet/core/tools/dotnetup) の `dotnetup sdk install` で入る)。lub のビルドは、.NET で動く tcs で tcs 自身を C にする
+- Rust (cargo)。lider のかな漢字変換をビルドする
+- Linux では、Vulkan のローダと開発用のヘッダ (Arch は `vulkan-icd-loader` と `vulkan-headers`、Debian と Ubuntu は `libvulkan-dev`)
+
+clone したら一度だけ、サブモジュールの取得と commit フックの有効化を行う。
 
 ```sh
 git submodule update --init
@@ -127,101 +73,153 @@ git config core.hooksPath .githooks
 ## ビルド
 
 ```sh
-# Windows + Visual Studio の場合
+# Windows では、先に Visual Studio の環境に入る
 & 'C:\Program Files\Microsoft Visual Studio\18\Professional\VC\Auxiliary\Build\vcvars64.bat'
 cmake -S . -B build -G Ninja
 cmake --build build -j
 ```
 
-Release ビルドにする場合は configure 時に `-DCMAKE_BUILD_TYPE=Release` を付ける。
+何も付けなければ、最適化した Release のビルドになる。C の assert を入れて調べるには、1 行目に `-DCMAKE_BUILD_TYPE=Debug` を付ける。テストは、`scripts/build-release.sh` が作る Release のビルドを使う。Windows では `scripts/build-release.ps1` が、Visual Studio の環境に入るところから同じビルドを作る。どちらも `lub` のほかに `lub_shared` を作るので、サンプルは `dotnet run --project samples/01_triangle` でも動く。
 
-## フォーマットと検査
+## 整形と検査
 
-commit フックにより整形や lint が行われる。
+commit フックが、変えたファイルを整形し、文書を調べる。手で動かすときは次のとおり。
 
 ```sh
-# 手動で個別実行する場合
-scripts/format.sh            # 全ソースを整形 (clang-format / dotnet format / prettier)
-scripts/format.sh --check    # 整形確認のみ
-scripts/docs-lint.sh         # bold・リンク切れ・docs/ パスを検査
-scripts/gen-api.sh --check   # API 生成物が stub に追いついているか確認
+scripts/format.sh            # 全部のソースを整形する (clang-format、dotnet format、prettier)
+scripts/format.sh --check    # 整形されているかだけを調べる
+scripts/docs-lint.sh         # 太字、切れたリンク、無いファイルの名前を調べる
+scripts/gen-api.sh --check   # 生成するファイルが宣言と合っているかを調べる
 ```
 
 ## テスト
 
-テストは `tests/` の下に目的別に分かれている。
-
-- `tests/cs/` — エンジン API の挙動テスト (C# で書き、`lub` と .NET の両方で動かして終了コードで判定)
-- `tests/golden/` — 描画テスト (`tests/cs/` の一部) の正解画像
-- `tests/c/` — C 内部モジュールの単体テスト (CMake の `lub_*_smoke` ターゲット)
-- `tests/vm/` — ホットリロード・プロジェクト監視・拡張など player 周りの結合テスト
-- `tests/dotnet/` / `tests/cmake/` — .NET バインディングと外部 CMake 組み込みの検証
-- `tests/tcs*/` — tcs 自身のテスト
-- `tests/lub-test/` — テストを走らせるランナー
-
-`tests/cs/` のテストは `<Entry>.cs` と 1 行の `<Entry>.csproj` で書き、判定には `tests/cs/Check.cs`、一覧は `tests/cs/tests.json` に置く。
-
-テストは全部、ランナー (`tests/lub-test`) から走らせる。
-ランナーは、どのテストを、どの OS の、どの backend で走らせるかの宣言 (`tests/lub-test/Tests/`) を 1 か所に持ち、並列、timeout、絞り込み、分割、画面なしでの起動を受け持つ。
-lub の build は先に済ませておく (`scripts/build-release.sh`)。dotnet は必須。
+テストは全部、ランナー `tests/lub-test` で動かす。先に `scripts/build-release.sh` で lub をビルドしておく。
 
 ```sh
-dotnet run --project tests/lub-test -- --list                    # テストの一覧と label
+dotnet run --project tests/lub-test -- --list                    # テストの一覧とラベル
 dotnet run --project tests/lub-test --                           # 全部
-dotnet run --project tests/lub-test -- --label cs                # label で選ぶ (smoke、cs、golden、tools、bindings、vm、lider、tcs など)
+dotnet run --project tests/lub-test -- --label cs                # ラベルで選ぶ
 dotnet run --project tests/lub-test -- --name TestFixedDt        # 名前の正規表現で選ぶ
-dotnet run --project tests/lub-test -- --label golden --update-goldens   # 正解画像を作り直す
-dotnet run --project tests/lub-test -- --label fuzz --fuzz-count 500     # 長い fuzz (全部を回すときには走らない)
-dotnet run --project tests/lub-test -- --label leak --leak-frames 60000   # sample を長く回して、memory と GPU の資源が増えないことを見る
-./build/lub tests/cs/<Entry>.csproj                              # tests/cs/ のテストを 1 本、手で実行
+dotnet run --project tests/lub-test -- --label golden --update-goldens   # 正解の画像を作り直す
+dotnet run --project tests/lub-test -- --label leak --leak-frames 60000  # サンプルを長く動かし、メモリと GPU の資源が増えないことを見る
+./build/lub tests/cs/<Entry>.csproj                              # tests/cs の 1 つを手で動かす
 ```
 
-ほかの option (`--skip-label`、`--shard`、`--jobs`、`--build`、`--logs`) は `tests/lub-test/Program.cs` の先頭にある。
-失敗したテストは、出力と、作った file の置き場所を表示する。
+残りのオプションは `tests/lub-test/Program.cs` の始めにある。失敗したテストは、出力と、作ったファイルの置き場所を示す。
 
-tcs の program fuzz は `--name '^tcs.fuzz.programs$' --fuzz-count 500 --fuzz-seed 1000` で実行する。失敗した入力 (`original.cs`) と各実行経路の結果・環境 (`original.json`) は、表示されたログのディレクトリに残る。
-`TCS_FUZZ_REPLAY=/absolute/path/original.cs` を付けて同じランナーを呼ぶと、その入力だけを再実行する (entry は `Program.Main`)。`TCS_FUZZ_REDUCE=80` も付けると、最大 80 候補を試して不要な Main の文と宣言を削り、`reduced.cs` と `reduced.json` に残す。縮小は .NET で正常に動き、同じ経路間の出力不一致・同じ種類の失敗が続く候補だけを採用する。最小性は保証しない。
+ラベル `tcs` のテストは、tcs、標準ライブラリ、VM だけを調べる。lub のビルドは要らない。1 つのテストが 1 つのスクリプトを動かすので、tcs を直している間は、スクリプトのほうを手で動かしてもよい。スクリプトの一覧は [docs/tcs/design.md](tcs/design.md) の 10 章にある。
 
-ランナーは bash の script を起動しない。tcs の呼び出し、生成物の比較は全部 C# で持つ。
-ランナーはゲームを `--headless` と `--backend <組>` を付けて動かす。命令で動かすゲームは `--virtual` と `--backend <組>` で動かす。窓も display も使わず、どの組で描いたかはログに出るコマンド行でわかる。組はランナーの `--backend` (繰り返せる) で選ぶ。付けなければ、その OS で CI が使う組 (Linux は `sdlgpu:lavapipe` と `vulkan:lavapipe`、Windows は `d3d12:warp`、macOS は `metal`) で描く。1 本だけ同じように動かすときは `./build-release-linux/lub <args> --headless --backend sdlgpu:lavapipe` とする。
-C の tcs (`scripts/build-tcs-native.sh`)、C の lub-gen (`scripts/build-lub-gen.sh`) も、lub の build と同じく先に作っておく。lider のテストのかな漢字変換は、辞書 (`lider/scripts/build-dict.sh lider/data`) を使う。
-iOS の simulator のテストはランナーの `--label ios` (macOS で、`scripts/build-ios.sh` の後に走らせる)。browser の page のテスト (`--label web`、`web-site`、`web-export`、`web-tcs`) は `-p:Web=true` を付けて build する (`web/README.md`)。Linux と web をまとめて回すのは `scripts/pre-push.sh`。
-配布の kit (`scripts/package-release.sh` の出力) のテストはランナーの `--label kit --kit <lub-<target>.tar.gz か .zip>`。kit だけを展開した所で、template のゲームを export、check、.NET 実行、lider で開いて動かす。
+```sh
+scripts/tcs-test.sh                                              # 名前の一部を渡すと、それだけを試す
+```
 
-GitHub ActionsのCIにより自動でテスト通過が確認される。
+| 場所 | 調べること |
+| --- | --- |
+| `tests/tcs/` | tcs、標準ライブラリ、VM (`--label tcs`) |
+| `samples/`、`templates/` | 同じ入力で遊び、3 つの実行モードの画像、ログ、エンジンの呼び方が同じこと (`--label samples`) |
+| `tests/cs/` | Lub API と Lubx API。ゲームと同じ形で書き、3 つの実行モードで動かして、終了コードで判定する。一覧は `tests/cs/tests.json`、判定の関数は `tests/cs/Check.cs` |
+| `tests/golden/` | `tests/cs/` のうち、描いたものを比べるテストの正解の画像 |
+| `tests/c/` | C の部品 (CMake の `lub_*_smoke`) |
+| `tests/vm/` | ホットリロード、拡張、デバッガなど、プレイヤーの動きを調べるゲーム |
+| `tests/dotnet/` | .NET とエンジンのつなぎ |
+| `tests/cmake/` | ほかの CMake のプロジェクトから `find_package(lub)` で使えること |
+| `tests/lub-test/` | 上のものと、コマンド、lider、サイトのテストを走らせるランナー |
 
-### GPU も display も無い機械で、動いているゲームを確かめる
+ランナーは、ウィンドウを出さずに、CPU で描いてテストする。使うグラフィックスバックエンドとデバイスは `--backend` で選べ、付けなければ次の表の全部を使う。同じものでゲームを 1 本動かすには、`lub Game.csproj --headless --backend sdlgpu:lavapipe` のように書く。
 
-`lub <Entry>.csproj --virtual` で起動すると、窓を出さずに CPU で描き、標準入力の命令で frame を進め、入力を入れ、撮り、reload やログの行を待てる。
-frame の時間は固定なので、同じ命令の列は同じ画像を撮る。
-build とセーブは終わると消える一時 directory に置くので、同じ source directory から何本でも同時に動かせ、ゲームを複写しなくてよい。
-命令と答えの形と、`--virtual` がまとめる switch は `docs/manual/11-export-and-run.md` の「program から動かす」と「program が動かす実行」にある。
-人が見たいときは `--window` を足すと、同じ命令で窓に描く。
-agent がゲーム、hot reload、lider、窓ありの OS 入力を確かめる手順と、確かめる対象の一覧は `.claude/skills/verify-lub/` にある。
-
-GPU が無いときは、`--backend` で CPU で描く device を選ぶ。
-次の表は、CI (`.github/workflows/ci.yml` がランナーに渡す `--backend`) と `tests/lub-test/Tests/Backends.cs` が描いている組だけを並べている。
-`--virtual` は、各 OS の最初の組 (Linux は `sdlgpu:lavapipe`、Windows は `d3d12:warp`、macOS は `metal`) で描く。
-
-| OS | `--backend` | device の入手 |
+| OS | `--backend` | 入れるもの |
 | --- | --- | --- |
-| Linux | `sdlgpu:lavapipe`、`vulkan:lavapipe` | Mesa の lavapipe (Arch は `vulkan-swrast`、Debian/Ubuntu は `mesa-vulkan-drivers`) |
-| Linux | `sdlgpu:<path>`、`vulkan:<path>` | lavapipe の代わりの SwiftShader。Chrome に入っている ICD の manifest を path で渡す (`/opt/google/chrome/vk_swiftshader_icd.json`、Playwright の Chromium の `vk_swiftshader_icd.json`) |
-| Windows | `d3d12:warp` | Windows に入っている WARP。足すものは無い |
-| macOS | `metal` | CPU で描く device は無い。機械の GPU で描く (`--headless` なら display は要らない) |
+| Linux | `sdlgpu:lavapipe`、`vulkan:lavapipe` | Mesa の lavapipe (Arch は `vulkan-swrast`、Debian と Ubuntu は `mesa-vulkan-drivers`) |
+| Windows | `d3d12:warp` | 無し (Windows に入っている) |
+| macOS | `metal` | CPU で描くものが無いので、GPU で描く。ディスプレイは要らない |
 
-## API の追加と変更
+次のテストは、先にすることがある。
 
-API の正本は `cs-lib/lub_stub.cs` (`tools/lub-gen/Tool.cs` に規則と生成物一覧)。
+| テスト | 先にすること |
+| --- | --- |
+| lider のかな漢字変換 | `lider/scripts/build-dict.sh lider/data` で辞書を作る |
+| Web (`--label web` など) | [web/README.md](../web/README.md) を見る |
+| iOS のシミュレータ (`--label ios`) | macOS で `scripts/build-ios.sh` を動かす |
+| 配布物 (`--label kit --kit <ファイル>`) | `scripts/package-release.sh` で配布物を作る |
 
-1. `cs-lib/lub_stub.cs` に宣言と日本語 XML doc を追加・変更する
-2. `scripts/gen-api.sh` で C ヘッダ・tcs VM host 関数・.NET facade・API docs を再生成する
-3. `liblub` (`src/`) または `Lubx API` (`cs-lib/`) を実装する
+push すると、GitHub Actions が全部の OS でテストする (`.github/workflows/ci.yml`)。Linux と Web の分は、手元でも `scripts/pre-push.sh` でまとめて動かせる。
 
-lub は build したときの cs-lib を埋め込んで持つ。
-cs-lib を直している間は、repository の root から `lub <Entry>.csproj --mount cs-lib=cs-lib` で起動すると、lub は disk の `cs-lib/` で build し、保存のたびに hot reload する。
+### 動いているゲームを確かめる
+
+`lub <Entry>.csproj --virtual` は、命令を 1 行ずつ受け取ってフレームを進め、キーを押し、画面を撮り、ホットリロードを待つ。ディスプレイも GPU も要らず、同じ命令からはいつも同じ画像ができる ([動かし方と配り方](manual/11-export-and-run.md) の「プログラムから動かす」)。
+AI エージェントが、ゲーム、ホットリロード、lider を利用者と同じ道で確かめる手順は、`.claude/skills/verify-lub/` にある。
+
+## Lub API を足す、直す
+
+宣言は `cs-lib/Lub.ref.cs` の 1 か所にある。宣言の形の決まりは [docs/design.md](design.md) の「API 設計」にある。
+
+1. `cs-lib/Lub.ref.cs` に、宣言と、日本語の `///` の説明を書く。
+2. `scripts/gen-api.sh` を動かす。C のヘッダ (`include/lub/lub_api.h`)、VM と C のつなぎ、.NET のつなぎ、サイトの API リファレンスができる。
+3. ヘッダに増えた関数を、`src/api_*.c` に書く。
+4. `tests/cs/` にテストを足す。
+
+`cs-lib/` を直している間は、リポジトリの一番上から `lub <Entry>.csproj --mount cs-lib=cs-lib` で動かす。ふだんは lub の中に入っているソースの代わりにディスクのものを読むので、保存するとホットリロードされる。
 
 ## lider を直す
 
-lub は build したときの lider を埋め込んで持つ (`lub_editor`)。
-lider を直している間は、repository の root から `lub edit <Game>.csproj --mount lider=lider/src` で起動すると、lub は disk の `lider/src` で lider を build し、lider の C# を保存するたびに lider に hot reload する。
+リポジトリの一番上から `lub edit <Game>.csproj --mount lider=lider/src` で動かす。lub の中に入っている lider の代わりに、ディスクの `lider/src` をビルドして動かすので、lider の C# を保存すると、動いている lider にホットリロードされる。
+
+## C で書いた関数をゲームから呼ぶ
+
+ゲームの `.cs` の隣に、宣言だけの `.ref.cs` と、同じ名前の共有ライブラリを置く。
+
+```csharp
+/// C で書いた関数。
+static partial class Ext
+{
+    /// a と b の和。
+    public static partial int Add(int a, int b);
+}
+```
+
+```c
+#include <lub/lub_extension.h>
+
+LUB_NATIVE(Ext_Add) {
+  *(int32_t *)into = *(int32_t *)arguments[0] + *(int32_t *)arguments[1];
+}
+
+LUB_EXTENSION(Ext, LUB_FUNCTION(Ext_Add))
+```
+
+上を `Ext.ref.cs`、下を `ext.c` とすると、次で `Ext.so` ができ、ゲームは `Ext.Add(1, 2)` と呼べる。C++ のファイルにも、下と同じように書ける。
+
+```sh
+cc -shared -fPIC -I <lub>/include -I <lub>/src/tcs-runtime ext.c -o Ext.so
+```
+
+ゲームが動いている間に、同じ名前で作り直してもよい。次に `.cs` を保存すると、lub は作り直した方を読み込む。C の static な変数は、始めの値に戻る。Windows では、読み込まれている DLL に linker が書けないので、lub を止めてから作り直す。
+
+Linux の `g++` で C++ を作るときは、`-fno-gnu-unique` を付ける。付けないと、作り直したライブラリも、inline 関数や template の中の static には前のライブラリのメモリを使うので、その型を大きくすると落ちる。
+
+値がメモリにどう並ぶかと、C から文字列や `List` を作る関数は、`src/tcs-runtime/tcs.h` の始めにある。この関数を使うゲームは、`dotnet run` では動かない。
+
+## `tcs C` のゲームを作る
+
+`tcs c` に、ライブラリとゲームのソースを全部渡すと、1 つの C のファイルになる。それを `LUB_GAME_C` に渡して CMake でビルドすると、`lub` がそのゲームの実行ファイルになる。
+
+```sh
+libraries=()
+for file in src/tcs-system/*.cs src/tcs-system/tcs/*.cs cs-lib/*.cs cs-lib/lub/*.cs cs-lib/lubx/*.cs; do
+  libraries+=(--lib "$file")
+done
+scripts/tcs.sh c /tmp/game.c "${libraries[@]}" templates/game/Game.cs
+cmake -S . -B build-game -G Ninja -DCMAKE_BUILD_TYPE=Release -DLUB_GAME_C=/tmp/game.c
+cmake --build build-game --target lub
+cd templates/game && ../../build-game/lub
+```
+
+Android のアプリも、同じ C から作る。shader のコンパイラは Android に無いので、`lub export android` が書いたディレクトリをデータとして入れる。
+
+```sh
+build/lub export android templates/game/Game.csproj -o /tmp/game-data
+bash scripts/build-android.sh --game /tmp/game.c --assets /tmp/game-data --package com.example.game --label Game -o /tmp/game.apk
+```
+
+Android の SDK と NDK の場所は `ANDROID_HOME` で渡す。要る版は、`scripts/build-android.sh` の始めに書いてある。

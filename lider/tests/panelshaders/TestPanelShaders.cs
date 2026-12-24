@@ -1,59 +1,41 @@
 // The shaders the windows use are declared before any file window is open.
 // If shader creation starts on the frame that first opens a file, that frame stalls while they are created.
-using System;
+// Declaring a key again with another source in the same frame is an error, so the test declares each of them after lider and looks for that error.
 using Lub;
 using LiderCore;
 
-public static class TestPanelShaders
+class TestPanelShaders : IGame
 {
-    static int frames;
+    const string Vs = "[shader(\"vertex\")] float4 vs_main() : SV_Position { return float4(0, 0, 0, 1); }\n";
+    const string Fs = "[shader(\"fragment\")] float4 fs_main() : SV_Target { return float4(0, 0, 0, 0); }\n";
+    static readonly List<string> Keys = ["lider_panel_clear", "lider_panel_copy"];
 
-    public static void OnInit()
+    LiderTest lider = new LiderTest { };
+    int frames = 0;
+    // The key that the last frame declared again
+    int asked = -1;
+
+    public void Init()
     {
-        TestInit();
-        Lider.OnInit();
+        lider.Init(320, 180);
     }
 
-    public static void OnEvent(EventData e)
+    public void Frame(float dt)
     {
-        Lider.OnEvent(e);
-    }
-
-    public static void OnQuit()
-    {
-        Lider.OnQuit();
-    }
-
-    public static void OnFrame(float dt)
-    {
-        TestFrame(dt);
-        Lider.OnFrame(dt);
-    }
-
-    static void TestInit()
-    {
-        App.Config(new ConfigOpts { Width = 320, Height = 180 });
-    }
-
-    static void TestFrame(float dt)
-    {
+        var error = App.TakeError() ?? "";
+        if (asked < 0)
+            Test.Check(error == "", error);
+        else
+            Test.Check(error.Contains(Keys[asked]) && error.Contains("different sources"), $"{Keys[asked]} is not declared before the first window opens: {error}");
+        lider.Frame(dt);
         frames++;
         if (frames < 3)
             return;
-        var w = Lider.Work;
-        if (w == null || w.Windows.Count != 0)
-        {
-            Console.WriteLine("FAIL the workspace is missing or already has a window");
-            App.Quit(1);
-            return;
-        }
-        if (Gfx.LookupShader("lider_panel_clear") == null || Gfx.LookupShader("lider_panel_copy") == null)
-        {
-            Console.WriteLine("FAIL the window shaders are not declared before the first window opens");
-            App.Quit(1);
-            return;
-        }
-        Console.WriteLine("PASS");
-        App.Quit(0);
+        Test.Check(lider.Work().Windows().Count == 0, "a window is open already");
+        asked++;
+        if (asked < Keys.Count)
+            _ = Gfx.UseShader(Keys[asked], Vs, Fs);
+        else
+            Test.Pass();
     }
 }

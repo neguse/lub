@@ -1,0 +1,2 @@
+/child/More.so is no extension
+PASS

@@ -1,12 +1,10 @@
 // Board that shows image and sound files. Images are pasted as is; sounds are drawn as waveforms and played once when shown.
-using System;
-using System.Collections.Generic;
 using Lub;
 using Lubx;
 
 namespace LiderCore;
 
-public class AssetView
+class AssetView
 {
     const int RowH = 26;
     const int Pad = 8;
@@ -16,21 +14,24 @@ public class AssetView
     public const float H = W * PxH / PxW;
     const float R = Space.R - 0.2f;
     const int Bars = PxW - Pad * 2;
+    // Samples looked at for one bar
+    const int Probes = 8;
     const string TextureKey = "lider_asset_image";
     const string SoundKey = "lider_asset_sound";
 
-    readonly SpriteBatch batch = new SpriteBatch("lider_asset", PxW, PxH);
-    readonly DeclareGap gap = new DeclareGap();
-    TextureRef? board;
-    TextureRef? image;
-    int imageW;
-    int imageH;
+    SpriteBatch batch = new SpriteBatch { Key = "lider_asset", LogicalW = PxW, LogicalH = PxH };
+    TextureRef? board = null;
+    TextureRef? image = null;
+    int imageW = 0;
+    int imageH = 0;
     string path = "";
+    // What is drawn on which texture (lub gives an empty new one after the declaration lapsed)
     string drawn = "";
-    float[]? peaks;
+    TextureRef? drawnOn = null;
+    List<float>? peaks = null;
     // Size or length, or a note that it could not be read
-    public string Info { get; private set; } = "";
-    public bool Played { get; private set; }
+    public string Info = "";
+    public bool Played = false;
 
     public static bool IsAsset(string name)
     {
@@ -66,25 +67,24 @@ public class AssetView
             LoadSound();
         batch.Ensure();
         text.Glyphs.Ensure();
-        board = Assets.RenderTarget("lider_asset", PxW * text.Density, PxH * text.Density, Gfx.PixelFormat.Rgba8);
-        if (gap.Lapsed())
-            drawn = "";
-        var key = path + "\n" + Info + "\n" + text.Version + "\n" + text.Density + "\n" + (peaks != null);
-        if (board == null || key == drawn)
+        board = Assets.RenderTarget("lider_asset", PxW * text.Density, PxH * text.Density, GfxPixelFormat.Rgba8);
+        var key = $"{path}\n{Info}\n{text.Version}\n{text.Density}\n{peaks != null}";
+        if (board == null || (key == drawn && board == drawnOn))
             return;
         drawn = key;
-        Gfx.BeginPass(new PassOpts { Target = board, ClearColor = new float[] { 0, 0, 0, 0 } });
+        drawnOn = board;
+        Gfx.BeginPass(new PassOptions { Target = board, ClearColor = new Color(0, 0, 0, 0) });
         batch.Begin();
         // SpriteBatch draws in the order atlases are first used, so fill before the text
-        batch.Rect(0, 0, 1, 1, Color.Rgb(0, 0, 0, 0));
-        text.Draw(batch, title + "  " + Info, Pad * 2, Pad, Theme.Ink, 0, PxW - Pad);
-        if (peaks != null)
+        batch.Rect(0, 0, 1, 1, new Color(0, 0, 0, 0));
+        text.Draw(batch, $"{title}  {Info}", Pad * 2, Pad, Theme.Ink, 0, PxW - Pad);
+        if (peaks is { } p)
         {
             var mid = RowH + (PxH - RowH) * 0.5f;
             var scale = (PxH - RowH - Pad * 2) * 0.5f;
-            for (var i = 0; i < peaks.Length; i++)
+            for (var i = 0; i < p.Count; i++)
             {
-                var h = Math.Max(1, peaks[i] * scale);
+                var h = Math.Max(1, p[i] * scale);
                 batch.Rect(Pad + i, mid - h, 1, h * 2, Theme.Accent);
             }
         }
@@ -94,49 +94,41 @@ public class AssetView
 
     void LoadImage()
     {
-        Png.Load(path, out var bytes, out var w, out var h, out var format, out _, out var version, out var status, out _);
-        if (status == Io.Status.Error)
+        var loaded = Png.Load(path);
+        if (loaded.Status == IoStatus.Error)
         {
             Info = "読めません";
             return;
         }
-        if (bytes == null && image == null)
+        if (loaded.Pixels is not { } pixels)
             return;
-        imageW = w;
-        imageH = h;
-        Info = w + " x " + h;
-        image = Gfx.UseTextureBytes(TextureKey, w, h, (Gfx.PixelFormat)format, bytes, version,
-            new TextureOpts { Filter = Gfx.Filter.Nearest, Wrap = Gfx.Wrap.Clamp });
+        imageW = loaded.Width;
+        imageH = loaded.Height;
+        Info = $"{imageW} x {imageH}";
+        image = Gfx.UseTexture(TextureKey, imageW, imageH, loaded.Format, pixels, loaded.Version, new TextureOptions { Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp });
     }
 
     void LoadSound()
     {
-        Io.LoadBytes(path, out var bytes, out var version, out var status, out _);
-        if (status == Io.Status.Error)
+        var file = Io.LoadBytes(path);
+        if (file.Status == IoStatus.Error)
             Info = "読めません";
-        if (bytes == null)
+        if (file.Data is not { } bytes)
             return;
-        var snd = Audio.SndBytes(SoundKey, null, 0, 0, version);
-        if (snd == null || peaks == null)
+        var kept = Audio.KeepSound(SoundKey, file.Version);
+        if (kept == null || peaks == null)
         {
-            Bytes? pcm = null;
-            var channels = 0;
-            var rate = 0;
-            if (path.EndsWith(".ogg"))
-                Vorbis.Decode(bytes, out pcm, out channels, out rate);
-            else
-                Audio.Decode(bytes, out pcm, out channels, out rate);
-            if (pcm == null)
+            if ((path.EndsWith(".ogg") ? Vorbis.Decode(bytes) : Audio.Decode(bytes)) is not { } decoded)
             {
                 Info = "読めません";
                 return;
             }
-            peaks = Peaks(pcm);
-            var centi = (int)Math.Round(pcm.Length * 25.0f / channels / rate);
-            Info = centi / 100 + "." + (centi % 100 < 10 ? "0" : "") + centi % 100 + " 秒";
-            snd = Audio.SndBytes(SoundKey, pcm, channels, rate, version);
+            peaks = Peaks(decoded.Samples);
+            var centi = (int)Math.Round(decoded.Samples.Count * 25.0f / decoded.Channels / decoded.Rate);
+            Info = $"{centi / 100}.{(centi % 100 < 10 ? "0" : "")}{centi % 100} 秒";
+            kept = Audio.UseSound(SoundKey, decoded.Samples, decoded.Channels, decoded.Rate, file.Version);
         }
-        if (snd is int sound && !Played)
+        if (kept is { } sound && !Played)
         {
             Played = true;
             Audio.Play(sound);
@@ -144,16 +136,15 @@ public class AssetView
     }
 
     // Per-segment magnitude of an f32 sequence (0 to 1)
-    static float[] Peaks(Bytes pcm)
+    static List<float> Peaks(Bytes pcm)
     {
-        const int Probes = 8;
-        var result = new float[Bars];
-        var samples = pcm.Length / 4;
+        var result = Lists.Repeat(0.0f, Bars);
+        var samples = pcm.Count / 4;
         for (var bar = 0; bar < Bars; bar++)
             for (var probe = 0; probe < Probes; probe++)
             {
                 var at = (int)((bar + (float)probe / Probes) / Bars * samples) * 4;
-                if (at + 3 < pcm.Length)
+                if (at + 3 < pcm.Count)
                     result[bar] = Math.Max(result[bar], Magnitude(pcm, at));
             }
         return result;
@@ -162,29 +153,29 @@ public class AssetView
     // Absolute value of a little endian f32
     static float Magnitude(Bytes b, int at)
     {
-        var exponent = ((b.Get(at + 3) & 0x7F) << 1) | (b.Get(at + 2) >> 7);
+        var exponent = ((b.At(at + 3) & 0x7F) << 1) | (b.At(at + 2) >> 7);
         if (exponent == 0)
             return 0;
-        var mantissa = 1 + (b.Get(at + 2) & 0x7F) / 128.0f;
-        return Math.Min(1, mantissa * (float)Math.Pow(2, exponent - 127));
+        var mantissa = 1 + (b.At(at + 2) & 0x7F) / 128.0f;
+        return Math.Min(1, mantissa * Math.Pow(2, exponent - 127));
     }
 
     // Drawn with the middle of the top edge at cylinder (angle, top)
-    public void Draw(Mat4 vp, float angle, float top, float scale)
+    public void Draw(Canvas on, float angle, float top, float scale)
     {
-        if (path == "" || board == null)
+        if (path == "" || board is not { } b)
             return;
         var k = R / Space.R;
         var h = H * scale;
-        Theme.Plate(vp, Theme.Surface, angle, (top - h * 0.5f) * k, R + 0.003f, W * scale * k, h * k);
-        Quad3d.Curved(vp, board, Color.Rgb(1, 1, 1), angle, (top - h * 0.5f) * k, R, W * scale * k, h * k, 0, 1);
-        if (image == null || imageW == 0 || imageH == 0)
+        Theme.Plate(on, Theme.Surface, angle, (top - h * 0.5f) * k, R + 0.003f, W * scale * k, h * k);
+        Quad3d.Curved(on, b, new Color(1, 1, 1), angle, (top - h * 0.5f) * k, R, W * scale * k, h * k, 0, 1);
+        if (image is not { } picture || imageW == 0 || imageH == 0)
             return;
         // Fit into the area below the text, keeping the aspect ratio
         var areaW = W * scale * (PxW - Pad * 2) / PxW;
         var areaH = h * (PxH - RowH - Pad * 2) / PxH;
         var fit = Math.Min(areaW / imageW, areaH / imageH);
         var center = top - h * (RowH + (PxH - RowH) * 0.5f) / PxH;
-        Quad3d.Curved(vp, image, Color.Rgb(1, 1, 1), angle, center * k, R - 0.01f, imageW * fit * k, imageH * fit * k, 0, 1);
+        Quad3d.Curved(on, picture, new Color(1, 1, 1), angle, center * k, R - 0.01f, imageW * fit * k, imageH * fit * k, 0, 1);
     }
 }

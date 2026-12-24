@@ -1,44 +1,48 @@
-// Even when the shader is replaced, Bindings does not use stale resolution results.
-// Sets a = red, b = green only once, then raises the version of the shader with the same key, changing the uniform layout and the values it uses.
+// Even when the shader is replaced, a list of bindings that is kept is matched with the new one.
+// Puts a = red, b = green in only once, then declares another shader with the same key, which has another uniform layout and uses other values.
 // Version 1 reads a, version 2 reorders the layout and reads a (the offset changes), version 3 reads b.
 // Version 4 reads a texture name that was not used up to version 3.
-using System;
-using System.Collections.Generic;
 using Lub;
 
-public static class TestBindingsShaderSwap
+class TestBindingsShaderSwap : IGame
 {
-    const string FsAB = @"
-struct FsUniforms { float4 a; float4 b; };
-ConstantBuffer<FsUniforms> fu;
-struct FSIn { float4 pos : SV_Position; };
-[shader(""fragment"")] float4 fs_main(FSIn i) : SV_Target { return float4(fu.a.rgb + fu.b.rgb * 0.0, 1.0); }";
-    const string FsBA = @"
-struct FsUniforms { float4 b; float4 a; };
-ConstantBuffer<FsUniforms> fu;
-struct FSIn { float4 pos : SV_Position; };
-[shader(""fragment"")] float4 fs_main(FSIn i) : SV_Target { return float4(fu.a.rgb + fu.b.rgb * 0.0, 1.0); }";
-    const string FsReadB = @"
-struct FsUniforms { float4 a; float4 b; };
-ConstantBuffer<FsUniforms> fu;
-struct FSIn { float4 pos : SV_Position; };
-[shader(""fragment"")] float4 fs_main(FSIn i) : SV_Target { return float4(fu.b.rgb + fu.a.rgb * 0.0, 1.0); }";
-    const string FsTex = @"
-struct FsUniforms { float4 a; float4 b; };
-ConstantBuffer<FsUniforms> fu;
-LUB_TEXTURE2D(tex);
-struct FSIn { float4 pos : SV_Position; };
-[shader(""fragment"")] float4 fs_main(FSIn i) : SV_Target { return LUB_SAMPLE(tex, float2(0.5, 0.5)) + float4((fu.a.rgb + fu.b.rgb) * 0.0, 0.0); }";
+    const string FsAB = """
 
-    static Readback? rb;
-    static Bindings? kept;
-    static int frames;
-    static int version = 1;
-    static int requested;
+        struct FsUniforms { float4 a; float4 b; };
+        ConstantBuffer<FsUniforms> fu;
+        struct FSIn { float4 pos : SV_Position; };
+        [shader("fragment")] float4 fs_main(FSIn i) : SV_Target { return float4(fu.a.rgb + fu.b.rgb * 0.0, 1.0); }
+        """;
+    const string FsBA = """
 
-    public static void OnInit()
+        struct FsUniforms { float4 b; float4 a; };
+        ConstantBuffer<FsUniforms> fu;
+        struct FSIn { float4 pos : SV_Position; };
+        [shader("fragment")] float4 fs_main(FSIn i) : SV_Target { return float4(fu.a.rgb + fu.b.rgb * 0.0, 1.0); }
+        """;
+    const string FsReadB = """
+
+        struct FsUniforms { float4 a; float4 b; };
+        ConstantBuffer<FsUniforms> fu;
+        struct FSIn { float4 pos : SV_Position; };
+        [shader("fragment")] float4 fs_main(FSIn i) : SV_Target { return float4(fu.b.rgb + fu.a.rgb * 0.0, 1.0); }
+        """;
+    const string FsTex = """
+
+        struct FsUniforms { float4 a; float4 b; };
+        ConstantBuffer<FsUniforms> fu;
+        LUB_TEXTURE2D(tex);
+        struct FSIn { float4 pos : SV_Position; };
+        [shader("fragment")] float4 fs_main(FSIn i) : SV_Target { return LUB_SAMPLE(tex, float2(0.5, 0.5)) + float4((fu.a.rgb + fu.b.rgb) * 0.0, 0.0); }
+        """;
+
+    List<Binding> kept = [];
+    int frames = 0;
+    int version = 1;
+    int requested = 0;
+
+    public void Init()
     {
-        rb = Gfx.Readback("bindings_shader_swap");
     }
 
     static string Source(int v)
@@ -49,51 +53,44 @@ struct FSIn { float4 pos : SV_Position; };
         return FsTex;
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
+        if (Check.Over()) return;
         frames++;
         Check.That(frames < 600, "test_bindings_shader_swap: readback never became ready");
-        var sh = Gfx.UseShader("sh", BindingsTestUtil.Vs, Source(version), version);
-        if (sh == null)
-            return;
-        var blue = Gfx.UseTexture("blue", 1, 1, Gfx.PixelFormat.Rgba8, new List<int> { 0, 0, 255, 255 }, 1, new TextureOpts { Filter = Gfx.Filter.Nearest, Wrap = Gfx.Wrap.Clamp })!;
+        var sh = Gfx.UseShader("sh", BindingsTestUtil.Vs, Source(version));
+        List<byte> pixels = [0, 0, 255, 255];
+        var blue = Gfx.UseTexture("blue", 1, 1, GfxPixelFormat.Rgba8, pixels, 1,
+            new TextureOptions { Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp });
         var rt = BindingsTestUtil.Target("rt", 1, 1);
-        if (kept == null)
+        if (kept.Count == 0)
         {
-            kept = new Bindings();
-            kept.Set("cell", new Vec4(0, 0, 1, 1));
-            kept.Set("a", new Vec4(1, 0, 0, 1));
-            kept.Set("b", new Vec4(0, 1, 0, 1));
-            kept.Set("tex", blue);
+            kept.Add(new Binding("cell", new Vec4(0, 0, 1, 1)));
+            kept.Add(new Binding("a", new Vec4(1, 0, 0, 1)));
+            kept.Add(new Binding("b", new Vec4(0, 1, 0, 1)));
+            kept.Add(new Binding("tex", blue));
         }
-        Gfx.BeginPass(new PassOpts { Target = rt, ClearColor = new float[] { 0, 0, 0, 1 } });
-        Gfx.Draw(6, kept, BindingsTestUtil.Opts(sh));
+        Gfx.BeginPass(new PassOptions { Target = rt, ClearColor = new Color(0, 0, 0) });
+        Gfx.Draw(sh, 6, kept, BindingsTestUtil.Flat());
         Gfx.EndPass();
         BindingsTestUtil.EmptyMainPass();
 
-        int? req = requested < version ? version : (int?)null;
+        if (requested < version) Gfx.RequestRead("bindings_shader_swap", rt, version);
         requested = version;
-        Gfx.ReadTexture(rb!, rt, req, out var st, out var bytes, out _, out _, out _, out _, out var id, out _, out var err);
-        Check.That(st != Gfx.ReadbackStatus.Error, "read_texture failed: " + err);
-        if (st != Gfx.ReadbackStatus.Ready || id != version)
+        if (Gfx.TakeRead("bindings_shader_swap") is not { } read || read.Id != version)
             return;
-        var got = $"{bytes!.Get(0)} {bytes.Get(1)} {bytes.Get(2)}";
+        var got = $"{read.Pixels.At(0)} {read.Pixels.At(1)} {read.Pixels.At(2)}";
         if (version <= 2)
-            Check.That(BindingsTestRead.Is(bytes, 0, 255, 0, 0), $"shader version {version} should read a (red): {got}");
+            Check.That(BindingsTestUtil.Is(read.Pixels, 0, 255, 0, 0), $"shader version {version} should read a (red): {got}");
         else if (version == 3)
-            Check.That(BindingsTestRead.Is(bytes, 0, 0, 255, 0), $"shader version 3 should read b (green): {got}");
+            Check.That(BindingsTestUtil.Is(read.Pixels, 0, 0, 255, 0), $"shader version 3 should read b (green): {got}");
         else
-            Check.That(BindingsTestRead.Is(bytes, 0, 0, 0, 255), $"shader version 4 should read tex (blue): {got}");
+            Check.That(BindingsTestUtil.Is(read.Pixels, 0, 0, 0, 255), $"shader version 4 should read tex (blue): {got}");
         if (version == 4)
         {
             Check.Pass();
             return;
         }
         version++;
-    }
-
-    public static ErrorAction OnError(string message)
-    {
-        return Check.OnError(message);
     }
 }

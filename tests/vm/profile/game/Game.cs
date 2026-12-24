@@ -1,123 +1,67 @@
-// Checks the per-line load (Sys.ProfileLines, Sys.TakeProfile, Sys.TakeGcPauses, Sys.TakeKept, Sys.TakeGpuPasses).
-// Opens ../child/Child.cs with App.Use and inspects it.
-// Every frame, the OnFrame of the opened app creates a List at Child.cs:17 and puts it in Child.Keep, repeats additions at Child.cs:19, and creates a large array at Child.cs:20 and puts it in Child.Big (GC runs every few frames).
-// Then at Child.cs:24 it begins a pass to MainTex and issues 2 draws.
-// 4 frames after counting starts, checks that those lines get allocations and time, that GC pauses arrive, that objects created in that frame and put in statics arrive as carried over,
-// that the passes of frames the GPU has finished arrive with the line that began them, the target, the draw count, and the GPU time (measurable on vulkan, where this test runs), and that after stopping, line load and carry-overs no longer arrive.
-using System;
+// Sys.ProfileLines: what the lines of the app that was opened (../child/Child.cs) cost, how long the collector stopped it, what it keeps from one
+// frame to the next, and how long the GPU took for its passes. It ends with ProfileLines(false), and the app that asks is not measured.
 using Lub;
 
-public static class Game
+class Game : IGame
 {
-    static int frame;
-    static bool done;
+    int frame = 0;
+    bool failed = false;
+    bool isTimed = false;
 
-    static string ChildCsproj()
+    public void Init()
     {
-        // GAME_CS is test/game/Game.cs (the mount test is the directory of the test)
-        var game = Environment.GetEnvironmentVariable("GAME_CS") ?? "";
-        return game.Replace("game/Game.cs", "child/Child.csproj");
+        App.Config(new ConfigOptions { Width = 64, Height = 64 });
     }
 
-    static void Finish(string message, int code)
+    public void Frame(float dt)
     {
-        done = true;
-        Console.WriteLine(message);
-        App.Quit(code);
-    }
-
-    public static void OnInit()
-    {
-        App.Config(new ConfigOpts { Width = 64, Height = 64 });
-    }
-
-    public static void OnFrame(float dt)
-    {
-        if (done)
-            return;
-        var rt = Gfx.UseTexture("child", 64, 64, Gfx.PixelFormat.Rgba8, null, 1, new TextureOpts { Target = true });
-        if (rt == null) return;
-        var child = App.Use("child", ChildCsproj());
-        var ok = App.Step(child, rt, dt);
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { 0, 0, 0, 1 } });
+        frame += 1;
+        var target = Gfx.UseTextureEmpty("child", 64, 64, GfxPixelFormat.Rgba8, new TextureOptions { Target = true });
+        var child = App.Use("child", "test/child/Child.csproj", "");
+        if (frame == 2) Sys.ProfileLines(child, true);
+        if (frame == 20) Sys.ProfileLines(child, false);
+        Expect("the step", App.Step(child, target, dt, new StepInput { }), "stopped");
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
         Gfx.EndPass();
-        if (Sys.Seconds() > 120)
+        if (frame == 1) Expect("the start", Sys.TakeProfile(child).Count == 0 && Sys.TakeKept(child).Count == 0, "counted already");
+        if (frame == 10) LookAt(child);
+        foreach (var pass in Sys.TakeGpuPasses(child))
         {
-            Finish("FAIL timeout after " + frame + " frames of the opened app", 1);
-            return;
+            Expect("the pass", pass.Site == "Child.cs:19" && pass.Target == "main" && pass.Draws == 2, $"{pass.Site} {pass.Target} {pass.Draws}");
+            isTimed = isTimed || pass.Seconds is { } seconds && seconds >= 0;
         }
-        // Step is false while waiting for the build
-        if (!ok) return;
-        frame++;
-        if (frame == 2)
-        {
-            Sys.ProfileLines(true, child);
-            return;
-        }
-        if (frame == 6)
-        {
-            bool alloc = false;
-            bool work = false;
-            var sites = "";
-            foreach (var p in Sys.TakeProfile(child))
-            {
-                sites += p.Site + " ";
-                if (p.Site.EndsWith("Child.cs:17") && p.Allocs > 0 && p.Bytes > 0)
-                    alloc = true;
-                if (p.Site.EndsWith("Child.cs:19") && p.Ms > 0)
-                    work = true;
-            }
-            if (!alloc || !work)
-            {
-                Finish("FAIL the profile did not have Child.cs:17 allocations and Child.cs:19 time: " + sites, 1);
-                return;
-            }
-            var pauses = Sys.TakeGcPauses(child);
-            if (pauses.Count == 0 || pauses[0].LiveKb <= 0)
-            {
-                Finish("FAIL no GC pause", 1);
-                return;
-            }
-            bool keepList = false;
-            bool keepBig = false;
-            var kept = "";
-            foreach (var k in Sys.TakeKept(child))
-            {
-                kept += k.Site + " " + k.Holder + " " + k.Count + " ";
-                if (k.Site.EndsWith("Child.cs:17") && k.Holder == "Child.Keep" && k.Count > 0)
-                    keepList = true;
-                if (k.Site.EndsWith("Child.cs:20") && k.Holder == "Child.Big" && k.Count == 1 && k.Bytes >= 400000)
-                    keepBig = true;
-            }
-            if (!keepList || !keepBig)
-            {
-                Finish("FAIL the kept objects were not Child.cs:17 in Child.Keep and Child.cs:20 in Child.Big: " + kept, 1);
-                return;
-            }
-            Sys.ProfileLines(false, child);
-            return;
-        }
-        if (frame == 8)
-        {
-            // The GPU time arrives after the GPU finishes that frame
-            bool timed = false;
-            var gpu = "";
-            foreach (var g in Sys.TakeGpuPasses(child))
-            {
-                gpu += g.Site + " " + g.Target + " " + g.Ms + "ms " + g.Draws + " draws, ";
-                if (g.Site.EndsWith("Child.cs:24") && g.Target == "main" && g.Draws == 2 && g.Ms >= 0)
-                    timed = true;
-            }
-            if (!timed)
-            {
-                Finish("FAIL no timed GPU pass begun at Child.cs:24 into main with 2 draws: " + gpu, 1);
-                return;
-            }
-            Console.WriteLine("gpu passes: " + gpu);
-            if (Sys.TakeProfile(child).Count != 0 || Sys.TakeKept(child).Count != 0)
-                Finish("FAIL the profile was counted after it stopped", 1);
-            else
-                Finish("PASS", 0);
-        }
+        Expect("the passes of this app", Sys.TakeGpuPasses(App.Self).Count == 0, "there are some");
+        if (frame != 24) return;
+        Expect("the end", Sys.TakeProfile(child).Count == 0 && Sys.TakeKept(child).Count == 0, "counted on");
+        // Vulkan can measure a pass
+        Expect("the time of the GPU", isTimed, "no pass has one");
+        if (failed) return;
+        Console.WriteLine("PASS");
+        App.Quit();
+    }
+
+    void LookAt(AppRef child)
+    {
+        var lines = Sys.TakeProfile(child);
+        var all = lines.Select(line => $"{line}").Join(" ");
+        Expect("Child.cs:14 makes a list", lines.Any(line => line.Site == "Child.cs:14" && line.Allocs >= 8 && line.Bytes > 0), all);
+        Expect("Child.cs:16 takes time", lines.Any(line => line.Site == "Child.cs:16" && line.Seconds > 0 && line.Allocs == 0), all);
+        Expect("Child.cs:17 makes much", lines.Any(line => line.Site == "Child.cs:17" && line.Bytes >= 8 * 400_000), all);
+        Expect("this app", lines.All(line => line.Site.StartsWith("Child.cs:")), all);
+        var pauses = Sys.TakeGcPauses(child);
+        Expect("the pauses", pauses.Count > 0 && pauses.All(pause => pause.Seconds >= 0 && pause.LiveBytes > 0), pauses.Select(pause => $"{pause}").Join(" "));
+        var kept = Sys.TakeKept(child);
+        var allKept = kept.Select(one => $"{one}").Join(" ");
+        // Each of the 9 frames left a list and its items to the next one
+        Expect("the few", kept.Any(one => one.Site == "Child.cs:14" && one.Holder == "Child.few" && one.Count == 18), allKept);
+        Expect("the many", kept.Any(one => one.Site == "Child.cs:17" && one.Holder == "Child.many" && one.Bytes >= 9 * 400_000), allKept);
+    }
+
+    void Expect(string what, bool isSo, string got)
+    {
+        if (isSo) return;
+        failed = true;
+        Console.WriteLine($"FAIL {what} in frame {frame}: {got}");
+        App.Quit(1);
     }
 }

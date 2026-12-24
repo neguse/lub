@@ -1,0 +1,32 @@
+==== two functions of one name, and only the second is written in C
+---- Toy.ref.cs
+namespace Toys;
+static partial class Toy
+{
+    public static int Half(int x) => x / 2;
+    public static partial float Half(float x);
+}
+---- Game.cs
+using Toys;
+static class Program { static void Main() => Console.WriteLine($"{Toy.Half(3f)}"); }
+==== the first is gone, so the second is the first of its name now
+---- Toy.ref.cs
+namespace Toys;
+static partial class Toy
+{
+    public static partial float Half(float x);
+}
+==== it has a body
+---- Toy.ref.cs
+namespace Toys;
+static partial class Toy
+{
+    public static float Half(float x) => x / 2;
+}
+==== and none again
+---- Toy.ref.cs
+namespace Toys;
+static partial class Toy
+{
+    public static partial float Half(float x);
+}

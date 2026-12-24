@@ -1,168 +1,101 @@
-// Uses the editor's CommandView (search, go to line) and NagView in lider's window. Keys are fed through Workspace.Key.
+// Uses the editor's bars in lider's window: the one that asks for a text (search, go to line), and the one that asks whether to delete a file. Keys are fed through Workspace.Type.
 //   - Ctrl+F shows the search bar at the bottom of the window, searches for the typed text, and Return selects the match. F3 finds the next one
 //   - Ctrl+G goes to a line
 //   - Escape while the bar is shown closes the bar, not the window
-//   - NagView appears at the top of the window, can be answered with keys, and after answering, typing goes into the text
-//   - Clicking a position (uv) on the board moves the cursor before the character there
-using System;
+//   - The question is at the top of the window, can be answered with keys, and after answering, typing goes into the text
+//   - Clicking a position on the board moves the cursor before the character there
 using Lub;
 using LiderCore;
 using LiderEditor;
 
-public static class TestFind
+class TestFind : IGame
 {
-    const int Return = 40;
-    const int Escape = 41;
-    const int Right = 79;
-    const int F3 = 60;
-    const int F = 9;
-    const int G = 10;
-    static bool ran;
-    static bool failed;
+    LiderTest lider = new LiderTest { };
+    const Key Return = Key.Enter;
+    const Key Escape = Key.Escape;
+    const Key Right = Key.Right;
+    const Key F3 = Key.F3;
+    bool ran = false;
 
-    public static void OnInit()
+    public void Init()
     {
-        TestInit();
-        Lider.OnInit();
+        lider.Init(320, 180);
     }
 
-    public static void OnEvent(EventData e)
+    public void Frame(float dt)
     {
-        Lider.OnEvent(e);
-    }
-
-    public static void OnQuit()
-    {
-        Lider.OnQuit();
-    }
-
-    public static void OnFrame(float dt)
-    {
+        Test.CheckError();
         TestFrame(dt);
-        Lider.OnFrame(dt);
+        lider.Frame(dt);
     }
 
-    static void TestInit()
-    {
-        App.Config(new ConfigOpts { Width = 320, Height = 180 });
-    }
-
-    static void TestFrame(float dt)
+    void TestFrame(float dt)
     {
         if (ran)
             return;
         ran = true;
         var path = Options.TestFile;
-        var w = Lider.Work;
-        Check(path != "" && w != null, "--test-file or the workspace is missing");
-        if (failed)
-            return;
-        w!.FocusOn(path!);
-        var doc = w.Focus!;
+        var w = lider.Work();
+        w.FocusOn(path);
+        var doc = lider.FocusFile();
 
-        Chord(w, Keys.ModCtrl, F);
-        EditorHost.Step();
-        Check(EditorHost.Modal(), "Ctrl+F did not open the find bar");
-        var label = Command(doc, "Find Text: ", 0);
-        Check(label >= 0 && EditorHost.CmdLine(label) == -1 && EditorHost.CmdY(label) > PanelView.BasePxH / 2,
+        lider.PressInCode(Key.F, KeyMods.Ctrl);
+        Ed.Step();
+        Test.Check(Ed.Modal(), "Ctrl+F did not open the find bar");
+        var label = Ed.Command(doc.View, "Find Text: ", w: PanelView.BasePxW, h: PanelView.BasePxH);
+        Test.Check(label >= 0 && Ed.CmdLine(label) == -1 && Ed.CmdY(label) > PanelView.BasePxH / 2,
             "the find bar is not drawn at the bottom of the panel");
-        Type(w, "return");
-        Press(w, Return);
-        Check(!EditorHost.Modal(), "Return did not close the find bar");
-        Check(doc.Line == 5 && EditorHost.Selection(doc.Id) == "return", "found '" + EditorHost.Selection(doc.Id) + "' on line " + doc.Line + ", want 'return' on 5");
-        Press(w, F3);
-        Check(doc.Line == 10 && EditorHost.Selection(doc.Id) == "return", "F3 found '" + EditorHost.Selection(doc.Id) + "' on line " + doc.Line + ", want 'return' on 10");
+        lider.TypeInCode("return");
+        lider.PressInCode(Return);
+        Test.Check(!Ed.Modal(), "Return did not close the find bar");
+        Test.Check(doc.Line() == 5 && Ed.Selection(doc.View) == "return", $"found '{Ed.Selection(doc.View)}' on line {doc.Line()}, want 'return' on 5");
+        lider.PressInCode(F3);
+        Test.Check(doc.Line() == 10 && Ed.Selection(doc.View) == "return", $"F3 found '{Ed.Selection(doc.View)}' on line {doc.Line()}, want 'return' on 10");
 
-        Chord(w, Keys.ModCtrl, G);
-        Type(w, "3");
-        Press(w, Return);
-        Check(doc.Line == 2, "Ctrl+G 3 moved to line " + doc.Line + ", want 2");
+        lider.PressInCode(Key.G, KeyMods.Ctrl);
+        lider.TypeInCode("3");
+        lider.PressInCode(Return);
+        Test.Check(doc.Line() == 2, $"Ctrl+G 3 moved to line {doc.Line()}, want 2");
 
-        Chord(w, Keys.ModCtrl, F);
-        Press(w, Escape);
-        Check(!EditorHost.Modal() && w.Windows.Count == 1 && w.Focus == doc, "Escape on the find bar closed the window or left the bar open");
+        lider.PressInCode(Key.F, KeyMods.Ctrl);
+        lider.PressInCode(Escape);
+        Test.Check(!Ed.Modal() && w.Windows().Count == 1 && lider.FocusFile() == doc, "Escape on the find bar closed the window or left the bar open");
 
-        EditorHost.Ask(doc.Id, "Check", "Answer this?", new System.Collections.Generic.List<string> { "Yes", "No" });
-        EditorHost.Step();
-        Check(EditorHost.Modal(), "the NagView did not take the keys");
-        var message = Command(doc, "Answer this?", 0);
-        Check(message >= 0 && EditorHost.CmdLine(message) == -1 && EditorHost.CmdY(message) < PanelView.BasePxH / 2,
-            "the NagView is not drawn at the top of the panel");
-        Press(w, Right);
-        Press(w, Return);
-        Check(EditorHost.LastAnswer() == "No", "answered '" + EditorHost.LastAnswer() + "', want 'No'");
-        Check(!EditorHost.Modal(), "the NagView kept the keys after the answer");
+        Ed.AskDelete(doc.View);
+        Ed.Step();
+        Test.Check(Ed.Modal(), "the question did not take the keys");
+        var message = Ed.Command(doc.View, $"{Ed.Path(doc.View)} を消しますか", w: PanelView.BasePxW, h: PanelView.BasePxH);
+        Test.Check(message >= 0 && Ed.CmdLine(message) == -1 && Ed.CmdY(message) < PanelView.BasePxH / 2,
+            "the question is not drawn at the top of the panel");
+        lider.PressInCode(Right);
+        lider.PressInCode(Return);
+        Test.Check(Test.Exists(Ed.Path(doc.View)), "the answer to the right of yes deleted the file");
+        Test.Check(!Ed.Modal(), "the question kept the keys after the answer");
         doc.MoveTo(0, 0);
-        Type(w, "x");
-        Check(doc.Text(0).StartsWith("x//"), "typed after the NagView: " + doc.Text(0));
+        lider.TypeInCode("x");
+        Test.Check(doc.Text(0).StartsWith("x//"), $"typed after the question: {doc.Text(0)}");
 
         ClickReturn(doc);
 
-        Press(w, Escape);
-        Check(w.Windows.Count == 1, "Escape closed the window");
-        Lider.Run("window:close");
-        Check(w.Windows.Count == 0, "window:close did not close the window");
-        if (failed)
-            return;
-        Console.WriteLine("PASS");
-        App.Quit(0);
+        lider.PressInCode(Escape);
+        Test.Check(w.Windows().Count == 1, "Escape closed the window");
+        lider.Run("window:close");
+        Test.Check(w.Windows().Count == 0, "window:close did not close the window");
+        Test.Pass();
     }
 
     // Click near the left edge of the r on line 11 `        return 2;`
-    static void ClickReturn(Document doc)
+    void ClickReturn(Document doc)
     {
         // Highlighting makes per-word commands, so look at the command for "        return" on line 11, including the leading indentation
-        var i = Command(doc, "        return", 11);
-        Check(i >= 0, "no text command for line 11");
-        if (failed)
+        var i = Ed.Command(doc.View, "        return", 11, w: PanelView.BasePxW, h: PanelView.BasePxH);
+        Test.Check(i >= 0, "no text command for line 11");
+        if (Test.Failed)
             return;
-        var cell = EditorHost.CmdW(i) / 14;
-        var x = EditorHost.CmdX(i) + cell * 8.25f;
-        var y = EditorHost.CmdY(i) + EditorHost.LineHeight(doc.Id) * 0.5f;
-        PanelView.Click(doc, new Vec2(x / PanelView.BasePxW, y / PanelView.BasePxH));
-        Check(doc.Line == 10 && doc.Col == 8, "clicked at " + doc.Line + ":" + doc.Col + ", want 10:8");
-    }
-
-    // Among the commands drawn at the panel size, the command for the characters of text (-1 if none).
-    // If line is not 0, only the commands of that line (EditorHost.CmdLine) are looked at
-    static int Command(Document doc, string text, int line)
-    {
-        var n = EditorHost.Draw(doc.Id, PanelView.BasePxW, PanelView.BasePxH);
-        for (var i = 0; i < n; i++)
-            if (EditorHost.CmdKind(i) == 2 && EditorHost.CmdText(i) == text && (line == 0 || EditorHost.CmdLine(i) == line))
-                return i;
-        return -1;
-    }
-
-    // Type lowercase letters and digits by pressing keys
-    static void Type(Workspace w, string s)
-    {
-        foreach (var c in Utf8.ByteList(s))
-        {
-            var key = c >= 'a' && c <= 'z' ? 4 + (c - 'a') : (c == '0' ? 39 : 30 + (c - '1'));
-            Press(w, key);
-        }
-    }
-
-    static void Press(Workspace w, int key)
-    {
-        w.Key(key, true);
-        w.Key(key, false);
-    }
-
-    static void Chord(Workspace w, int modifier, int key)
-    {
-        w.SetMods(modifier);
-        Press(w, key);
-        w.SetMods(0);
-    }
-
-    static void Check(bool cond, string message)
-    {
-        if (cond || failed)
-            return;
-        failed = true;
-        Console.WriteLine("FAIL " + message);
-        App.Quit(1);
+        var cell = Ed.CmdW(i) / 14;
+        var x = Ed.CmdX(i) + cell * 8.25f;
+        var y = Ed.CmdY(i) + Ed.LineHeight(doc.View) * 0.5f;
+        Ed.Click(doc.View, x, y);
+        Test.Check(doc.Line() == 10 && doc.Col() == 8, $"clicked at {doc.Line()}:{doc.Col()}, want 10:8");
     }
 }

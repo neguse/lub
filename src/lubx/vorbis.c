@@ -1,6 +1,5 @@
-// lubx.vorbis (namespace Lubx in cs-lib/lub_stub.cs): decodes Ogg Vorbis bytes
-// into f32 PCM. Not a core API; a C implementation used by lubx (Ogg in
-// cs-lib/lubx/Assets.cs).
+// Lubx.Vorbis (cs-lib/lubx/Vorbis.ref.cs): decodes Ogg Vorbis bytes into f32
+// PCM. Not part of the core API.
 #include "api_internal.h"
 #include <stdlib.h>
 
@@ -8,44 +7,37 @@
 #define STB_VORBIS_NO_PUSHDATA_API
 #include "stb_vorbis.c"
 
-LubStatus lubx_vorbis_decode(LubContext *ctx, const uint8_t *data,
-                             int32_t data_len, LubView *pcm, int32_t *channels,
-                             int32_t *rate) {
+LubStatus lubx_vorbis_decode(LubContext *ctx, const LubByteSource *file,
+                             LubDecodedAudio *out) {
   App *app = lub_api_app(ctx);
-  if (!data || data_len <= 0)
-    return lub_api_fail(app, "vorbis.decode: empty data");
+  const uint8_t *data;
+  int32_t count;
+  if (!lub_api_source(app, file, &data, &count))
+    return LUB_ERROR;
   int error = 0;
-  stb_vorbis *v = stb_vorbis_open_memory(data, data_len, &error, NULL);
+  stb_vorbis *v =
+      count > 0 ? stb_vorbis_open_memory(data, count, &error, NULL) : NULL;
   if (!v)
-    return LUB_NOT_FOUND; // Data that is not Ogg Vorbis / is corrupt returns
-                          // nil
+    return LUB_NONE; // Not Ogg Vorbis, or corrupt
   stb_vorbis_info info = stb_vorbis_get_info(v);
   int ch = info.channels;
   // The length is known from the granule of the last page. A stream where it is
   // unknown (corrupt) is treated as unreadable.
-  size_t frames = stb_vorbis_stream_length_in_samples(v);
-  float *out =
-      frames ? (float *)malloc(frames * (size_t)ch * sizeof(float)) : NULL;
-  if (out)
-    frames = (size_t)stb_vorbis_get_samples_float_interleaved(
-        v, ch, out, (int)(frames * (size_t)ch));
+  uint64_t frames = stb_vorbis_stream_length_in_samples(v);
+  uint64_t size = frames * (uint64_t)ch * sizeof(float);
+  if (size > INT32_MAX)
+    frames = 0;
+  float *samples = NULL;
+  if (frames) {
+    samples = (float *)lub_api_frame_memory(app, (size_t)size);
+    frames = (uint64_t)stb_vorbis_get_samples_float_interleaved(
+        v, ch, samples, (int)(size / sizeof(float)));
+  }
   stb_vorbis_close(v);
-  if (!frames) {
-    free(out);
-    return LUB_NOT_FOUND;
-  }
-  if (!out)
-    return lub_api_fail(app, "vorbis.decode: out of memory");
-  app_frame_garbage_push(
-      app, out); // The view's backing data is reclaimed at the end of the frame
-  if (pcm) {
-    pcm->ptr = (const uint8_t *)out;
-    pcm->len = (int32_t)(frames * (size_t)ch * sizeof(float));
-    pcm->frame = (int32_t)app->frame_index;
-  }
-  if (channels)
-    *channels = ch;
-  if (rate)
-    *rate = (int32_t)info.sample_rate;
+  if (!frames)
+    return LUB_NONE;
+  size = frames * (uint64_t)ch * sizeof(float);
+  *out = (LubDecodedAudio){lub_api_bytes(app, samples, (int32_t)size), ch,
+                           (int32_t)info.sample_rate};
   return LUB_OK;
 }

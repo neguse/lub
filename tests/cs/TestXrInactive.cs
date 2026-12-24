@@ -1,58 +1,46 @@
 // The Xr surface on a backend without an XR session.
-// Active / Focused return false, View / Input return null, and an invalid eye is an error.
+// Active / Focused return false, View / Input return null, and a clip distance that is not one is an error.
 // A pass to MainTex can begin as usual.
-using System;
 using Lub;
 
-public static class TestXrInactive
+class TestXrInactive : IGame
 {
-    static int step;
+    int step = 0;
 
-    public static void OnFrame(float dt)
+    public void Init()
     {
-        Check.Frame();
-        // Advance the stage before a call that should fail (when it fails, OnFrame ends there)
+    }
+
+    public void Frame(float dt)
+    {
+        if (Check.Over()) return;
+        // Advance the stage before a call that should fail (the frame ends there)
         var s = step;
         step++;
         if (s == 0)
         {
             Check.That(Xr.Active() == false, "Xr.Active must be false");
             Check.That(Xr.Focused() == false, "Xr.Focused must be false");
-            Check.That(Xr.View(0, 0.05f, 500) == null, "Xr.View(0) must be null");
-            Check.That(Xr.View(1, 0.05f, 500) == null, "Xr.View(1) must be null");
-            Check.That(Xr.Input(0) == null, "Xr.Input(0) must be null");
-            Check.That(Xr.Input(1) == null, "Xr.Input(1) must be null");
-            Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex });
+            Check.That(Xr.View(XrEye.Left, 0.05f, 500) == null, "Xr.View(0) must be null");
+            Check.That(Xr.View(XrEye.Right, 0.05f, 500) == null, "Xr.View(1) must be null");
+            Check.That(Xr.Input(XrHand.Left) == null, "Xr.Input(0) must be null");
+            Check.That(Xr.Input(XrHand.Right) == null, "Xr.Input(1) must be null");
+            Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
             Gfx.EndPass();
         }
         else if (s == 1)
         {
-            Check.Error("Xr.View with eye 2", "xr.view");
-            Xr.View(2, 0.05f, 500);
+            Check.Error("Xr.View with near 0", "xr.view");
+            _ = Xr.View(XrEye.Left, 0, 500);
         }
         else if (s == 2)
         {
-            Check.Error("Xr.View with near 0", "xr.view");
-            Xr.View(0, 0, 500);
-        }
-        else if (s == 3)
-        {
             Check.Error("Xr.View with near > far", "xr.view");
-            Xr.View(0, 500, 0.05f);
-        }
-        else if (s == 4)
-        {
-            Check.Error("Xr.Input with hand 2", "xr.input");
-            Xr.Input(2);
+            _ = Xr.View(XrEye.Left, 500, 0.05f);
         }
         else
         {
             Check.Pass();
         }
-    }
-
-    public static ErrorAction OnError(string message)
-    {
-        return Check.OnError(message);
     }
 }

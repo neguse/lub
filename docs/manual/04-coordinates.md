@@ -1,71 +1,73 @@
 # 座標系と数学
 
-lub には役割の異なる座標系が 5 つある。
+位置を表す空間は 5 つある。どの API がどの空間で話すかを決めておき、空間をまたぐ所だけで変換する。
 
-| 座標系 | 単位 | 原点 / 向き | 主な API |
+| 空間 | 単位 | 原点と向き | 使う所 |
 | --- | --- | --- | --- |
-| 3D ワールド | 任意 (物理はメートル相当) | 左手系。+X 右、+Y 上、+Z 前方 | `Gfx.Draw`、`Phys3d`、`Camera3d` |
-| XR 空間 | メートル | 右手系。+X 右、+Y 上、-Z 前方 | `Xr.View`、`Lubx.XrAnchor` |
-| 2D ワールド | 任意 (物理はメートル相当) | +X 右、+Y 上 | `Phys2d`、`Camera2d` (world 側) |
-| 論理スクリーン | px (論理解像度) | 左上原点、+Y 下 | `SpriteBatch`、`Text`、`MeshText` |
-| ウィンドウ | px (実ドローアブル) | 左上原点、+Y 下 | `Input.MousePos`、`Gfx.Size` |
+| 2D のワールド | ゲームが決める。物理ではメートル | +X が右、+Y が上 | `Phys2d`、`Camera2d` |
+| 2D の画面 | ゲームが決めた大きさ (`LogicalW` × `LogicalH`) のピクセル | 左上が原点、+Y が下 | `SpriteBatch`、`Text`、`MeshText` |
+| ウィンドウ | 実際のピクセル | 左上が原点、+Y が下 | `Input.MousePos`、`Gfx.Size` |
+| 3D のワールド | ゲームが決める。物理ではメートル | 左手系。+X が右、+Y が上、+Z が前 | `Phys3d`、`Camera3d`、`Renderer3d` |
+| XR | メートル | 右手系。+X が右、+Y が上、-Z が前 | `Xr.View`、`XrAnchor` |
 
-## 3D (左手系、+Y 上、+Z 前方)
+## 2D のワールドと画面
 
-通常の 3D (`Mat4` / `Camera3d`) は左手系で統一されている (OpenXR / WebXR の規約に従う `Xr.View` / `XrAnchor` だけ右手系・前方 -Z):
+ゲームの計算は Y が上向きのワールドで行い、描くときに `Camera2d` で画面の位置に直す。Y の向きの違いは `Camera2d` だけが知っていればよい。
 
-- ビュー行列は `Mat4.LookAtLh(eye, target, up)`、投影は `PerspectiveLh` / `OrthoLh`。カメラ前方は +Z (`Vec3.Forward()` = `(0, 0, 1)`)。
-- 深度は `[0, 1]`。クリップ空間 (`SV_Position`) は x 右+ / y 上+ の `[-1, 1]`。
-- `Camera3d.Vp(new Camera3dOpts { Eye = ..., Target = ... })` でビュー・投影行列をまとめて作れる (既定は fov 60 度、up +Y、アスペクト比は `Gfx.Size()` の比)。
-- `Camera3d.Project(vp, x, y, z, w, h)` はワールド座標を画面 px と深度 `[0, 1]` に変換 (カメラの後ろは null)。
-- `Camera3d.ViewportRay(vp, x, y, w, h)` は画面 px からの視線 `Ray` を返す。`Ray.IntersectPlane(point, normal)` と `Ray.At(t)` で床などの平面との交点を求められる。
+```csharp members
+SpriteBatch batch = new SpriteBatch { Key = "game", LogicalW = 1280, LogicalH = 720 };
+// ワールドの 1 が 64 ピクセル。ワールドの原点は、画面の (640, 600) に映る
+Camera2d camera = new Camera2d { LogicalW = 1280, LogicalH = 720, Ppm = 64, OriginX = 640, OriginY = 600 };
+Vec2 ball = new Vec2(2, 3);
 
-### 回転と行列
-
-- 角度は右ねじの向き。+Z 軸回りの +π/2 は +X を +Y に、+Y 軸回りの +π/2 は +Z を +X に回す。
-- `Mat4` は列ベクトルに左から掛ける (`m.MulPoint(v)`)。合成は `projection * view * model` で右から順に適用される (`Quat` の `a * b` も `b` が先)。
-- `ToList()` は行優先の 16 要素を返し、シェーダにそのまま渡せる。
-- `Vec2` / `Vec3` / `Vec4` / `Mat4` は値型 (struct) で、代入や引数渡しはコピーになる。`new Mat4()` は全要素 0 なので、単位行列は `Mat4.Identity()` を使う。
-
-## 2D (ワールドとスクリーン)
-
-2D では「y 上向きの 2D ワールド (`Phys2d` やゲーム論理)」と「y 下向きの論理スクリーン (`SpriteBatch` / `Text`)」を `Camera2d` で変換する:
-
-```csharp
-var cam = new Camera2d(1280, 720, 64, 640, 600); // 論理 1280x720, 64 px/m, 原点 = (640, 600)
-cam.Sx(wx);  // world x → 論理スクリーン x
-cam.Sy(wy);  // world y → 論理スクリーン y (y が反転)
-cam.Wx(sx);  // 論理スクリーン → world の逆変換
+void DrawBall()
+{
+    batch.Disc(camera.Sx(ball.X), camera.Sy(ball.Y), 0.5f * camera.Ppm);
+    if (Input.MousePressed()) ball = camera.MouseWorld();
+}
 ```
 
-y の符号反転を `Camera2d` に閉じ込め、ゲーム論理は y 上向き、描画は論理スクリーン px で書くのが定型。
+- `Sx` と `Sy` はワールドから画面へ、`Wx` と `Wy` は画面からワールドへ直す。
+- `MouseWorld` は、マウスが指しているワールドの位置を返す。
 
-## 論理解像度と実ウィンドウ
+`LogicalW` と `LogicalH` は、ウィンドウの大きさと違ってよい。描いたものは、ウィンドウの大きさに合わせて引き伸ばされる。
+マウスの位置はウィンドウのピクセルで届くので、`Camera2d` を使わずにボタンなどと比べるときは、比を掛けて画面の位置に直す。
 
-`SpriteBatch` などの論理スクリーン px は実ウィンドウ解像度から独立しており、どのウィンドウサイズでもそのままスケール描画される。
-一方 `Input.MousePos()` は実ウィンドウ px を返すため、`Gfx.Size()` との比で論理 px に直す:
-
-```csharp
-Gfx.Size(out var w, out var h);
-Input.MousePos(out var mx, out var my);
-var lx = mx * logicalW / w;
+```csharp statements
+var (width, height) = Gfx.Size();
+var mouse = Input.MousePos() * new Vec2(1280f / width, 720f / height);
 ```
 
-`Camera2d.MouseWorld()` は実ウィンドウ px → 論理 px → 2D ワールドの変換をまとめて行う。
+## 3D のワールドと画面
 
-## テクスチャと UV
+`Camera3d.Vp` は、カメラの位置と見る先から、ワールドの位置を画面に映す行列を作る。縦に見える角度は 60 度、縦横の比は `Gfx.Size` の比で始まり、`Fov` や `Aspect` で変えられる。
+画面のどこに映るかは `Project`、画面のどこかが指すワールドの位置は `ViewportRay` で求める。
 
-- UV は左上原点、v 下向き。`Gfx.UseTexture` に渡すピクセル列も先頭行が画像の上端。
-- `Atlas` から切り出す `Rect` も画像内の左上原点 px。
+```csharp statements
+var (width, height) = Gfx.Size();
+var vp = Camera3d.Vp(new Camera3dOptions { Eye = new Vec3(0, 5, -8), Target = Vec3.Zero });
 
-## 変換の流れまとめ
+// 頭の上の位置が映る、ウィンドウの位置。カメラの後ろにあれば null
+if (Camera3d.Project(vp, new Vec3(0, 2, 0), width, height) is { } head) Console.WriteLine($"{head.X:F0} {head.Y:F0}");
 
+// マウスが指している床の位置
+var mouse = Input.MousePos();
+var ray = Camera3d.ViewportRay(vp, mouse.X, mouse.Y, width, height);
+if (ray.IntersectPlane(Vec3.Zero, Vec3.Up) is { } distance) Console.WriteLine($"{ray.At(distance)}");
 ```
-Input.MousePos()       ウィンドウ px (左上原点, y 下)
-  × logicalW / Gfx.Size().w
-論理スクリーン px       SpriteBatch / Text の空間
-  Camera2d.Wx / Wy     (y が反転)
-2D ワールド             Phys2d / ゲーム論理 (y 上)
-```
 
-3D は `モデル → ワールド (y 上) → LookAtLh → PerspectiveLh → クリップ空間 (depth 0..1)` を `Mat4` の積で表す。
+シェーダが返す `SV_Position` は、x と y が -1 から 1 で、右と上が正である。深度は近い所が 0、遠い所が 1 である。
+
+## 回転と行列
+
+- 角度はどれもラジアンで、`MathUtil.Radians(90)` で度から直せる。
+- `Mat4.RotateZ(angle)` は +X を +Y の向きへ、`RotateX` は +Y を +Z の向きへ、`RotateY` は +Z を +X の向きへ回す。
+- `SpriteBatch.Sprite` と `MeshText.Char` の角度も +X を +Y の向きへ回す。2D の画面は +Y が下なので、右回りになる。+Y が上のワールドの角度は、符号を変えて渡す。
+- 行列は、先に効かせるものほど右に書く。`vp * Mat4.Translate(at) * Mat4.RotateY(angle)` は、回してから動かし、画面に映す。`Quat` の `a * b` も、`b` で回してから `a` で回す。
+- 位置に掛けるときは `m.MulPoint(v)`、向きに掛けるときは `m.MulDir(v)` を使う。
+- `Vec2`、`Vec3`、`Color`、`Mat4` などは `record struct` である。部品を変えるには `at = at with { X = 3 };` と書く。
+
+## テクスチャ
+
+テクスチャの位置 (uv) は左上が (0, 0)、右下が (1, 1) である。`Gfx.UseTexture` に渡す画素も、上の行から並べる。
+`SpriteBatch` に渡す `Rect` は、画像の左上から数えたピクセルである。

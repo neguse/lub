@@ -30,7 +30,7 @@ void pass_state_label(PassState *p, const char *label);
 // both owned by the XR runtime. load == SGL_LOAD_LOAD keeps the previous
 // attachment contents (0 behaves as SGL_LOAD_CLEAR).
 void pass_state_begin_xr(PassState *p, int xr_eye, const float clear[4],
-                         SglLoadAction load);
+                         float clear_depth, SglLoadAction load);
 
 // A pass to images. n_targets may be 0 for a depth-only pass; depth_target is
 // optional for color passes.

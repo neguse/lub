@@ -1,128 +1,99 @@
-// When the initializer of a game static (game/Target.cs) is removed and saved, lub recreates the game's VM and starts from OnInit (restart). lider's windows, tabs, focus, and cursors are kept across the recreation.
-// lider's VM is not recreated, so the windows stay as they were placed.
-// The recreation is checked by the game's count (incremented every frame by game/Game.cs) going back to its initial value, and the static whose initializer was removed becoming 0. Values are read through the same path lider uses to look at the game (GameApp.Inspect).
-using System;
-using System.Collections.Generic;
+// When a required field is added to a class of the game (game/Target.cs) that has a living object, lub can not go on with that object and starts the game again from Init (restart).
+// lider's windows, tabs, focus, and cursors are kept across the restart.
+// The restart is seen in the game's count (incremented every frame by game/Game.cs), which goes back to its initial value, and in the new field.
 using Lub;
 using LiderCore;
 
-public static class TestRelayout
+class TestRelayout : IGame
 {
-    static bool changed;
-    static bool failed;
-    static int before;
-    static int reloads;
-    static float waited;
+    LiderTest lider = new LiderTest { };
+    const string Seen = $"{LiderTest.Game}.Seen";
+    bool changed = false;
+    int before = 0;
+    int reloads = 0;
+    float waited = 0;
 
-    public static void OnInit()
+    public void Init()
     {
-        TestInit();
-        Lider.OnInit();
+        lider.Init(640, 360);
     }
 
-    public static void OnEvent(EventData e)
+    public void Frame(float dt)
     {
-        Lider.OnEvent(e);
-    }
-
-    public static void OnQuit()
-    {
-        Lider.OnQuit();
-    }
-
-    public static void OnFrame(float dt)
-    {
+        Test.CheckError();
         TestFrame(dt);
-        Lider.OnFrame(dt);
+        lider.Frame(dt);
     }
 
-    static void TestInit()
+    void TestFrame(float dt)
     {
-        App.Config(new ConfigOpts { Width = 640, Height = 360 });
-    }
-
-    static void TestFrame(float dt)
-    {
-        if (failed)
+        if (Test.Failed)
             return;
         waited += dt;
-        var w = Lider.Work!;
+        var w = lider.Work();
         var target = Options.TestFile;
         var root = Options.Root;
         if (!changed)
         {
             // Wait until the game starts running and the count is far enough from its initial value
-            Check(waited < 60, "the game did not start in 60 seconds");
-            if (Value("Game", "Count") < 30)
+            Test.Check(waited < 60, "the game did not start in 60 seconds");
+            if (lider.NumberOf(LiderTest.Game, "Count") < 30)
                 return;
             w.FocusOn(target);
-            w.FocusOn(root + "/Second.cs");
+            w.FocusOn($"{root}/Second.cs");
             w.MoveTab(1);
             w.FocusOn(target);
-            w.FocusOn(root + "/Third.cs");
-            Lider.ShowTab(w.Windows[0], 0);
-            w.Focus!.MoveTo(3, 8);
+            w.FocusOn($"{root}/Third.cs");
+            lider.ShowTab(w.Windows()[0], 0);
+            lider.FocusFile().MoveTo(3, 8);
             w.FocusNth(1);
-            w.Focus!.MoveTo(3, 4);
-            Check(Shape(w) == "[*Target.cs Third.cs] [*Second.cs] focus 1", "the layout before the restart is " + Shape(w));
-            Check(Value("Target", "Value") == 1, "the game has the initializer " + Value("Target", "Value") + " before the change, want 1");
-            before = Value("Game", "Count");
-            reloads = Lider.Reloads;
-            // Remove the static's initializer (this recreates the game's VM)
-            Io.SaveText(target, "// TestRelayout が開き、static の初期化子を消す file (ゲームの build に入る)。\npublic static class Target\n{\n    public static int Value;\n}\n");
+            lider.FocusFile().MoveTo(3, 4);
+            Test.Check(Shape(w) == "[*Target.cs Third.cs] [*Second.cs] focus 1", $"the layout before the restart is {Shape(w)}");
+            Test.Check(lider.NumberOf(Seen, "Value") == 1 && lider.NumberOf(Seen, "Size") == -1, "the game has another Target before the change");
+            before = lider.NumberOf(LiderTest.Game, "Count");
+            reloads = lider.Reloads();
+            _ = Io.SaveText(target, """
+                // TestRelayout.cs opens this file and adds a required field to Target (part of the game build).
+                class Target
+                {
+                    public int Value = 1;
+                    public required int Size;
+
+                    public static Target Make() => new Target { Size = 2 };
+                }
+
+                """);
             changed = true;
             waited = 0;
             return;
         }
-        var count = Value("Game", "Count");
-        if (Lider.Reloads == reloads || count < 0 || count >= before)
+        var count = lider.NumberOf(LiderTest.Game, "Count");
+        if (lider.Reloads() == reloads || count < 0 || count >= before)
         {
-            Check(waited < 60, "removing the static initializer did not restart the game: count " + count + " after " + before + ", " + (Lider.Reloads - reloads) + " reloads");
+            Test.Check(waited < 60, $"adding a required field did not restart the game: count {count} after {before}, {lider.Reloads() - reloads} reloads");
             return;
         }
-        Check(Value("Target", "Value") == 0, "the restarted game has the removed initializer: " + Value("Target", "Value"));
-        Check(Shape(w) == "[*Target.cs Third.cs] [*Second.cs] focus 1", "after the restart the layout is " + Shape(w));
-        var first = w.Windows.Count > 0 ? w.Windows[0].Code.Doc : null;
-        Check(first != null && first.Line == 3 && first.Col == 8, "the cursor of Target.cs is not kept");
-        Check(w.Focus != null && w.Focus.Line == 3 && w.Focus.Col == 4, "the cursor of Second.cs is not kept");
-        if (failed)
-            return;
-        Console.WriteLine("PASS");
-        App.Quit(0);
-    }
-
-    // Current value of a static of a game class (-1 if it cannot be read)
-    static int Value(string type, string name)
-    {
-        foreach (var n in GameApp.Inspect(type, 0, 100))
-            if (n.Name == name && int.TryParse(n.Text, out var value))
-                return value;
-        return -1;
+        Test.Check(lider.NumberOf(Seen, "Size") == 2, $"the restarted game has the Size {lider.NumberOf(Seen, "Size")}, want 2");
+        Test.Check(Shape(w) == "[*Target.cs Third.cs] [*Second.cs] focus 1", $"after the restart the layout is {Shape(w)}");
+        Test.Check(w.Windows()[0].Code().Doc().Line() == 3 && w.Windows()[0].Code().Doc().Col() == 8, "the cursor of Target.cs is not kept");
+        Test.Check(w.Focus() is { } f && f.Line() == 3 && f.Col() == 4, "the cursor of Second.cs is not kept");
+        Test.Pass();
     }
 
     // Tab names per window (* on the current tab), and the index of the focused window
     static string Shape(Workspace w)
     {
         var s = "";
-        foreach (var window in w.Windows)
+        foreach (var window in w.Windows())
         {
-            var tabs = new List<string>();
-            for (var i = 0; i < window.Code.Tabs.Count; i++)
+            List<string> tabs = [];
+            for (var i = 0; i < window.Code().Tabs.Count; i++)
             {
-                var p = window.Code.Tabs[i].Path;
-                tabs.Add((i == window.Code.Tab ? "*" : "") + Utf8.Sub(p, Utf8.LastIndexOf(p, "/") + 1));
+                var p = window.Code().Tabs[i].Path();
+                tabs.Add($"{(i == window.Code().Tab ? "*" : "")}{p.Slice((p.LastIndexOrNull("/") ?? -1) + 1)}");
             }
-            s += "[" + string.Join(" ", tabs) + "] ";
+            s = $"{s}[{tabs.Join(" ")}] ";
         }
-        return s + "focus " + (w.FocusWindow != null ? w.Windows.IndexOf(w.FocusWindow) : -1);
-    }
-
-    static void Check(bool ok, string message)
-    {
-        if (ok || failed)
-            return;
-        failed = true;
-        Console.WriteLine("FAIL " + message);
-        App.Quit(1);
+        return $"{s}focus {w.Windows().IndexOrNull(window => window == w.FocusWindow) ?? -1}";
     }
 }

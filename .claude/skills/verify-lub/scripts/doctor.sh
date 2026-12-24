@@ -16,7 +16,7 @@ if [ -x "$lub" ]; then
   # and lider (embedded in lub for lub edit; --mount lider=lider/src reads it from disk) make lub stale
   stale="$(find "$repo/src" "$repo/include" "$repo/CMakeLists.txt" "$repo/cmake" "$repo/cs-lib" "$repo/lider/src" -type f -newer "$lub" \
     \( -name '*.c' -o -name '*.h' -o -name '*.cpp' -o -name 'CMakeLists.txt' -o -name '*.cmake' -o -path "$repo/src/tcs/*.cs" -o -path "$repo/cs-lib/*.cs" \
-    -o -path "$repo/lider/src/*.cs" \) -not -path '*/bin/*' -not -path '*/obj/*' -not -path '*/.lub/*' -print -quit 2>/dev/null)"
+    -o -path "$repo/lider/src/*.cs" \) -not -path '*/bin/*' -not -path '*/obj/*' -print -quit 2>/dev/null)"
   if [ -n "$stale" ]; then ng "lub is older than $stale (run scripts/build-release.sh)"; else ok "lub is newer than its sources"; fi
   if "$lub" --help 2>&1 | grep -- '--virtual' >/dev/null; then ok "lub has --virtual"; else ng "lub --help has no --virtual"; fi
 else

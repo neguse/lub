@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Every part of cs-lib/lubx, used once -->
+  <Import Project="$(LubRoot)/dotnet/Lub/Game.props" />
+</Project>

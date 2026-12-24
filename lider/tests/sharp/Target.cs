@@ -1,6 +1,6 @@
 // 日本語の行も細かく描く
 // TestRedraw が窓に描いて、1 文字打つ file。
-public static class RedrawTarget
+static class RedrawTarget
 {
     public static int Value0() { return 0; } // コメント 0
     public static int Value1() { return 1; } // コメント 1

@@ -2,87 +2,59 @@
 //   - Only the changed lines are copied, and the file does not become unsaved. The cursor stays on the same character. The difference from the game's version is handled the same as on save
 //   - Not copied into a window that is being edited
 //   - Not copied without --follow-disk
-using System;
 using Lub;
 using LiderCore;
 using LiderEditor;
 
-public static class TestFollow
+class TestFollow : IGame
 {
-    const string Formatted = "public static class Target\n{\n    static int One(int a, int b)\n    {\n        return a + b;\n    }\n}\n";
-    static bool ran;
-    static bool failed;
+    LiderTest lider = new LiderTest { };
+    const string Formatted = "static class Target\n{\n    static int One(int a, int b)\n    {\n        return a + b;\n    }\n}\n";
+    bool ran = false;
 
-    public static void OnInit()
+    public void Init()
     {
-        TestInit();
-        Lider.OnInit();
+        lider.Init(640, 360);
     }
 
-    public static void OnEvent(EventData e)
+    public void Frame(float dt)
     {
-        Lider.OnEvent(e);
-    }
-
-    public static void OnQuit()
-    {
-        Lider.OnQuit();
-    }
-
-    public static void OnFrame(float dt)
-    {
+        Test.CheckError();
         TestFrame(dt);
-        Lider.OnFrame(dt);
+        lider.Frame(dt);
     }
 
-    static void TestInit()
-    {
-        App.Config(new ConfigOpts { Width = 640, Height = 360 });
-    }
-
-    static void TestFrame(float dt)
+    void TestFrame(float dt)
     {
         if (ran)
             return;
         ran = true;
-        var w = Lider.Work!;
+        var w = lider.Work();
         var path = Options.TestFile;
-        Check(!w.FollowDisk, "following without --follow-disk");
+        Test.Check(!w.FollowDisk, "following without --follow-disk");
         w.FocusOn(path);
-        var doc = w.Focus!;
+        var doc = lider.FocusFile();
         w.FollowDisk = true;
         w.Tick(0);
 
         // Put the cursor on the character b of a line where only whitespace changes
-        Check(doc.Find("b)"), "no 'b)'");
+        Test.Check(Ed.GoTo(doc, "b)"), "no 'b)'");
         var saved = doc.Saved;
-        Io.SaveText(path, Formatted);
+        _ = Io.SaveText(path, Formatted);
         w.Tick(0);
-        doc.Sync();
-        Check(doc.Text(2) == "    static int One(int a, int b)", "line 3: " + doc.Text(2));
-        Check(doc.Text(4) == "        return a + b;", "line 5: " + doc.Text(4));
-        Check(!EditorHost.Dirty(doc.Id), "the formatted file is dirty");
-        Check(doc.Saved > saved, "not treated as a save");
-        Check(Utf8.At(doc.Text(2), doc.Col) == 'b', "the cursor moved to column " + doc.Col);
+        _ = doc.Sync();
+        Test.Check(doc.Text(2) == "    static int One(int a, int b)", $"line 3: {doc.Text(2)}");
+        Test.Check(doc.Text(4) == "        return a + b;", $"line 5: {doc.Text(4)}");
+        Test.Check(!Ed.Dirty(doc.View), "the formatted file is dirty");
+        Test.Check(doc.Saved > saved, "not treated as a save");
+        Test.Check(doc.Text(2).ByteAt(doc.Col()) == 'b', $"the cursor moved to column {doc.Col()}");
 
         // Not copied into a window that is being edited
-        doc.Type("// typing\n");
+        Ed.Put(doc, "// typing\n");
         var typed = doc.Lines().Count;
-        Io.SaveText(path, "public static class Target\n{\n}\n");
+        _ = Io.SaveText(path, "static class Target\n{\n}\n");
         w.Tick(0);
-        Check(doc.Lines().Count == typed, "overwrote a dirty window");
-        if (failed)
-            return;
-        Console.WriteLine("PASS");
-        App.Quit(0);
-    }
-
-    static void Check(bool ok, string message)
-    {
-        if (ok || failed)
-            return;
-        failed = true;
-        Console.WriteLine("FAIL " + message);
-        App.Quit(1);
+        Test.Check(doc.Lines().Count == typed, "overwrote a dirty window");
+        Test.Pass();
     }
 }
