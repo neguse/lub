@@ -281,6 +281,29 @@ static class Tools
     static int A(Bat bat) => bat.Twice(); //! Twice
     static int B(List<List<int>?> all) => all.Take(1); //! List<List<int>?>
 }
+//---- an extension method for an interface with a ?, or with a ? inside, extends each class that has it
+interface IActor { int Act(); }
+interface IHolds<T> { T Get(); }
+class Bat : IActor { public int Act() => 3; }
+class Slime { }
+class Shelf : IHolds<string?> { public string? Get() => null; }
+static class One
+{
+    public static int Near(this IActor? actor) => 3;
+    public static int Size(this IHolds<string>? holds) => 3;
+    public static T Got<T>(this IHolds<T>? holds, T other) => other;
+}
+static class Two { public static int Near(this Bat bat) => 4; }
+static class Three { public static int Far(this IActor? actor) => 5; }
+static class Tools
+{
+    static int A(Bat bat) => bat.Near(); //! Near is one of One or of Two
+    static int B(Bat? bat) => bat.Far(); //! may be null
+    static int C(Bat? bat) => bat is { } there ? there.Far() : 0;
+    static int D(Shelf shelf) => shelf.Size(); //! Shelf, not
+    static int E(Slime slime) => slime.Far(); //! Slime has no method Far
+    static int F(Slime slime) => slime.Got(3); //! Slime has no method Got
+}
 //---- names of extension methods that .NET has
 enum Kind { Bat }
 static class More
