@@ -6,7 +6,7 @@ namespace LubTest.Tests;
 /// <summary>The entry page of the site (index.html, the page that runs lider), driven in headless chromium with WebGPU on swiftshader.
 /// The tcs inside lub (the editor wasm, lub_edit) builds the game, and lub writes to the console what came of it; the checks read those lines.
 /// It does not check that lider shows compile errors in its window.
-///   L1. Startup: the page shows `ready`, the canvas is not black, and the page takes no command from outside.
+///   L1. Startup: the page shows `ready`, the canvas is not black, the page takes no command from outside, and lub measures the GPU passes.
 ///   L2. lider and the game: at startup the lider window is drawn over the game, and the command screen:hide leaves only the game (the picture changes).
 ///   L3. A save: when a project file (Render.cs) is rewritten in MEMFS, the running game is reloaded, not started again, and draws the change.
 ///   L4. A compile error: for a file that does not compile lub says what is wrong, and the running game does not change.
@@ -111,6 +111,9 @@ public static class WebSite
 
         var refused = await page.EvaluateAsync<string>("() => window.lubControl.send('{\"cmd\":\"quit\"}').then(() => 'answered', (e) => e.message)");
         entry.Check("L1 a page opened without ?control takes no command", refused == "the page was not opened with ?control", refused);
+        var measures = await page.EvaluateAsync<bool>("async () => (await navigator.gpu.requestAdapter()).features.has('timestamp-query')");
+        var made = entry.Lines().FirstOrDefault(l => l.StartsWith("[webgpu] backend init OK", StringComparison.Ordinal)) ?? "";
+        entry.Check("L1 lub measures the time of the GPU passes if the browser can", made != "" && made.EndsWith("(GPU pass times)", StringComparison.Ordinal) == measures, made);
 
         // L2
         await page.Locator("#canvas").FocusAsync();

@@ -11,6 +11,7 @@
 // Opening with ?control starts lub with --control: no frame runs but by window.lubControl.send (../lib/control.ts).
 import { unzipSync, zipSync } from "fflate";
 import { controlRefuse } from "../lib/control";
+import { makeDevice } from "../lib/device.mjs";
 import { initSlang } from "../lib/slang-bridge";
 import { startLub } from "../lib/start";
 import { formatCs } from "../lib/format";
@@ -666,9 +667,9 @@ async function main() {
   bindTools(() => m, keys, gist, sample);
   say("読み込み中...");
   const paths = await fetchList();
-  const [all, adapter, saved, drafts] = await Promise.all([
+  const [all, device, saved, drafts] = await Promise.all([
     fetchTree(paths),
-    (navigator as any).gpu.requestAdapter(),
+    makeDevice().catch((e) => fail(`WebGPU を使えません: ${e.message}`)),
     // For gists and samples, start from the original if there is no copy
     loadFiles(keys.project).then(
       (p) =>
@@ -678,12 +679,6 @@ async function main() {
     loadFiles(keys.drafts),
     initSlang(),
   ]);
-  if (!adapter) fail("WebGPU の adapter を取れません");
-  const device = await adapter.requestDevice({
-    requiredFeatures: ["depth32float-stencil8", "float32-filterable"].filter(
-      (f) => adapter.features.has(f),
-    ),
-  });
   device.addEventListener("uncapturederror", (e: any) => {
     console.error("[webgpu]", e.error?.message ?? e.error);
   });

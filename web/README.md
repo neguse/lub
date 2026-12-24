@@ -12,6 +12,8 @@
 - `docs.html` (`docs/main.ts`): ガイド (`docs/manual/*.md`) と API reference (`cs-lib/Lub.ref.cs` の説明)。
 - `lider.html`: 前の lider の page の URL。query と hash を付けたまま入口へ移る。
 
+lub が描く WebGPU の device は、どの page でも `lib/device.mjs` が作る。`lub export web` が書く page にも、同じファイルがそのまま入る (`src/export_web.c`)。
+
 ## 前提アセット(ローカルビルド由来・gitignore)
 
 `npm run dev` / `build` の前に用意する:

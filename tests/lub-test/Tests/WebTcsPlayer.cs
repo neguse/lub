@@ -18,16 +18,14 @@ public static class WebTcsPlayer
         yield return new Test("web-tcs.shutdown", ["web-tcs"], Shutdown) { Timeout = TimeSpan.FromMinutes(5) };
     }
 
-    // The player gets the WebGPU device through Module.preinitializedWebGPUDevice (as web/player/main.ts gives it)
     private const string Page = """
         <!doctype html>
         <canvas id="canvas" width="64" height="64"></canvas>
         <script type="module">
-        const adapter = await navigator.gpu.requestAdapter();
-        const features = ["depth32float-stencil8", "float32-filterable", "timestamp-query"].filter((f) => adapter.features.has(f));
+        import { makeDevice } from "./device.mjs";
         window.Module = {
           canvas: document.getElementById("canvas"),
-          preinitializedWebGPUDevice: await adapter.requestDevice({ requiredFeatures: features }),
+          preinitializedWebGPUDevice: await makeDevice(),
           print: (t) => {
             console.log(t);
             if (t.startsWith("quit after ")) Module._lub_player_shutdown();
@@ -47,6 +45,7 @@ public static class WebTcsPlayer
         using var server = Serve(run, path =>
         {
             if (path == "/") return (Encoding.UTF8.GetBytes(Page), "text/html");
+            if (path == "/device.mjs") return (File.ReadAllBytes(run.Site.Path_("web", "lib", "device.mjs")), "text/javascript");
             var file = Path.Combine(dir, Path.GetFileName(path));
             if (!File.Exists(file)) return null;
             var type = Path.GetExtension(file) switch { ".js" => "text/javascript", ".wasm" => "application/wasm", _ => "application/octet-stream" };
