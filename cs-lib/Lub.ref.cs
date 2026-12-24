@@ -70,13 +70,14 @@ record struct ReloadNote(string Path, int More, string Declared, string Text);
 
 /// 開いた app の今の様子。
 /// Running は、プログラムがあって動いているか。
-/// 最初の build が通らない間と、.tcsb を読めなかったときは false。
+/// 最初の build が通らない間と、.tcsb を読めなかったときと、`App.Quit` で終わった後は false。
 /// Reloads と Restarts は増えていく数で、前に見た値と比べて、その間に起きたことを知る。
 /// Reloads は hot reload を当てた回数、Restarts は `Init` からやり直した回数 (状態を引き継げない変更と `App.Restart`)。
 /// BuildErrors は最後の build の error で、build が通ると空に戻る。
 /// ReloadNotes は、最後の hot reload かやり直しで値を引き継げなかったこと。
 /// 状態を引き継げない変更でやり直したときは、その理由だけが 1 つ入る (Path と Declared は "")。`App.Restart` でやり直したときは空になる。
-record struct AppStatus(bool Running, int Reloads, int Restarts, List<BuildError> BuildErrors, List<ReloadNote> ReloadNotes);
+/// ExitCode は、終わった app が `App.Quit` に渡した code。終わっていなければ null で、`Frame` が途中で止まっても null のまま。
+record struct AppStatus(bool Running, int Reloads, int Restarts, List<BuildError> BuildErrors, List<ReloadNote> ReloadNotes, int? ExitCode);
 
 /// 開いた app に見せる XR の片眼。
 /// Target は描き先で、`Target = true` で宣言した color の texture。
@@ -130,7 +131,7 @@ static partial class App
     public static partial void Config(ConfigOptions options);
 
     /// 終わるよう求める。
-    /// code は process の終了コード (0 が成功)。
+    /// code は process の終了コード (0 が成功)。`App.Use` で開いた app なら、`AppStatus` の ExitCode として開いた側に届く。
     /// 環境変数 LUB_EXIT_FILE があれば、終わるときにその file へ終了コードを書く (終了コードを受け取れない iOS simulator と web 用)。
     public static partial void Quit(int code = 0);
 

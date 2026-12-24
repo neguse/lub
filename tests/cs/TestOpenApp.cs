@@ -1,7 +1,7 @@
 // App.Use / App.Step: opens another app in the same process and receives its image as a texture.
 // TestOpenApp opens TestOpenAppChild from the same bytecode, advances it every frame, and reads back the texture it drew.
 // The opened app has a heap of its own, so its statics are separate from those of the opener.
-// A module that cannot be read is an error in the Status of the opened app, and the opener goes on. So it does when the opened app stops in the middle of a frame.
+// A module that cannot be read is an error in the Status of the opened app, and the opener goes on. So it does when the opened app stops in the middle of a frame, and when it ends: only then the Status has an exit code.
 using Lub;
 
 static class TestOpenAppShared
@@ -50,6 +50,22 @@ class TestOpenAppStops : IGame
         frame++;
         List<int> one = [1];
         if (frame == 2) frame += one[frame];
+    }
+}
+
+// Asks for its end in its second frame, so the third is its last one
+class TestOpenAppEnds : IGame
+{
+    int frame = 0;
+
+    public void Init()
+    {
+    }
+
+    public void Frame(float dt)
+    {
+        frame++;
+        if (frame == 2) App.Quit(3);
     }
 }
 
@@ -102,7 +118,14 @@ class TestOpenApp : IGame
         {
             var stops = App.Use("stops", "all.tcsb", "TestOpenAppStops");
             Check.That(App.Step(stops, rt, dt, new StepInput { }) == (frame != 5), $"frame {frame}: Step of an app that stops in its second frame");
-            Check.That(App.Status(stops).Running, "an app goes on after a frame that it stopped in");
+            var stopped = App.Status(stops);
+            Check.That(stopped.Running && stopped.ExitCode == null, "an app goes on after a frame that it stopped in");
+            var ends = App.Use("ends", "all.tcsb", "TestOpenAppEnds");
+            Check.That(App.Step(ends, rt, dt, new StepInput { }), $"frame {frame}: Step of an app that ends with its third frame");
+            var status = App.Status(ends);
+            var code = status.ExitCode ?? -1;
+            Check.That(frame < 6 ? status.Running && code == -1 : !status.Running && code == 3, $"frame {frame}: {status.Running} {code} of an app that ends with its third frame");
+            if (frame == 6) Check.That(!App.Step(ends, rt, dt, new StepInput { }), "an app that has ended runs no more");
         }
         frame++;
         if (frame == frames)

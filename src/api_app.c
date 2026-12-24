@@ -469,6 +469,9 @@ LubStatus lub_app_status(LubContext *ctx, LubAppRef ref, LubAppStatus *out) {
   if (!o)
     return closed(app, "app_status");
   app->host.apps->status(o->player, app, out);
+  out->running = out->running && !o->app->ended;
+  out->has_exit_code = o->app->ended;
+  out->exit_code = o->app->exit_code;
   return LUB_OK;
 }
 

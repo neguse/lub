@@ -87,7 +87,7 @@ class GameVersion
         input.Eyes = [new StepEye(picture, view), new StepEye(spare, view)];
     }
 
-    public AppStatus Status() => Ref is { } app ? App.Status(app) : new AppStatus(false, 0, 0, [], []);
+    public AppStatus Status() => Ref is { } app ? App.Status(app) : new AppStatus(false, 0, 0, [], [], null);
 
     // What happened to it since the last call (after a Step)
     public Change Changed()

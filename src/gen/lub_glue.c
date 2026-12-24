@@ -49,7 +49,7 @@ typedef struct { int32_t has; LubVec2 value; } G_Maybe_Vec2;
 typedef struct { int32_t has; int32_t value; } G_Maybe_int;
 typedef struct { bool keyboard; bool mouse; bool gamepad; G_Maybe_Vec2 mouse_at; TcsList * events; bool xr; TcsList * eyes; G_Maybe_int keep; G_Maybe_int replay; } G_StepInput;
 typedef struct { int32_t which; union { LubKeyDownEvent key_down_event; LubKeyUpEvent key_up_event; LubMouseDownEvent mouse_down_event; LubMouseUpEvent mouse_up_event; LubMouseMoveEvent mouse_move_event; LubMouseWheelEvent mouse_wheel_event; LubWindowResizeEvent window_resize_event; } of; } G_InputEvent;
-typedef struct { bool running; int32_t reloads; int32_t restarts; TcsList * build_errors; TcsList * reload_notes; } G_AppStatus;
+typedef struct { bool running; int32_t reloads; int32_t restarts; TcsList * build_errors; TcsList * reload_notes; G_Maybe_int exit_code; } G_AppStatus;
 typedef struct { TcsString * path; int32_t line; int32_t column; TcsString * text; } G_BuildError;
 typedef struct { TcsString * path; int32_t more; TcsString * declared; TcsString * text; } G_ReloadNote;
 typedef struct { int32_t has; LubXrView value; } G_Maybe_XrView;
@@ -292,6 +292,10 @@ static void out_AppStatus(TcsHeap *heap, const TcsType *type, const LubAppStatus
   to->reload_notes = tcs_list(heap, type->members[4].type, from->reload_notes_count);
   for (int32_t i4 = 0; i4 < from->reload_notes_count; i4++) {
     out_ReloadNote(heap, &from->reload_notes[i4], &((G_ReloadNote *)to->reload_notes->items)[i4]);
+  }
+  if (from->has_exit_code) {
+    to->exit_code.has = 1;
+    to->exit_code.value = from->exit_code;
   }
 }
 
