@@ -10,8 +10,37 @@ record struct Corner<V>(Vec4 At, V Passed);
 /// A pixel that does not lie on its triangle. Depth goes from 0 (near) to 1 (far): Z / W of the place on the screen.
 record struct Pixel(Color Color, float Depth);
 
+/// A list that the GPU calculates and keeps. Only a function that runs on the GPU reads it.
+record struct GpuList<T>(BufferRef Buffer, int Most, List<T> Items)
+{
+    /// The item at i.
+    public T At(int i) => Items[i];
+
+    /// How many there are.
+    public int Count() => Items.Count;
+}
+
 static class Gpu
 {
+    /// The GPU calculates an item for every number below `count`. `key` names the list among the resources of the game. Outside of a pass.
+    public static GpuList<T> Fill<T>(string key, int count, Func<int, T> item)
+    {
+        Split.KeepFill();
+        List<T> items = [];
+        for (var i = 0; i < count; i++) items.Add(item(i));
+        return new GpuList<T>(new BufferRef(0, 0), count, items);
+    }
+
+    /// The same, but only the items that are there go into the list, in no order. It has room for `most`.
+    public static GpuList<T> Collect<T>(string key, int count, int most, Func<int, T?> item) where T : struct
+    {
+        Split.KeepFill();
+        List<T> items = [];
+        for (var i = 0; i < count; i++)
+            if (items.Count < most && item(i) is { } one) items.Add(one);
+        return new GpuList<T>(new BufferRef(0, 0), most, items);
+    }
+
     /// Draws triangles. A pixel for which `pixel` gives null stays as it is.
     public static void Draw<V>(int corners, Func<int, Corner<V>> corner, Func<V, Color?> pixel, DrawOptions options)
     {
@@ -153,7 +182,7 @@ static class Picture
 /// What the compiler calls in the place of Gpu.Draw.
 static class Split
 {
-    public static void Draw(string key, string vertex, string fragment, int corners, int many, List<Vec4> cornerWords, List<Vec4> pixelWords, List<TextureRef> cornerTextures, List<TextureRef> pixelTextures, DrawOptions options)
+    public static void Draw(string key, string vertex, string fragment, int corners, int many, List<Vec4> cornerWords, List<Vec4> pixelWords, List<TextureRef> cornerTextures, List<TextureRef> pixelTextures, List<BufferRef> cornerLists, List<BufferRef> pixelLists, DrawOptions options)
     {
         if (corners <= 0 || many <= 0) return;
         List<Binding> bindings = [];
@@ -161,9 +190,36 @@ static class Split
         if (pixelWords.Count > 0) bindings.Add(new Binding("pixel words", Gfx.FrameData(pixelWords)));
         for (var i = 0; i < cornerTextures.Count; i++) bindings.Add(new Binding($"corner texture {i}", cornerTextures[i]));
         for (var i = 0; i < pixelTextures.Count; i++) bindings.Add(new Binding($"pixel texture {i}", pixelTextures[i]));
+        for (var i = 0; i < cornerLists.Count; i++) bindings.Add(new Binding($"corner list {i}", cornerLists[i]));
+        for (var i = 0; i < pixelLists.Count; i++) bindings.Add(new Binding($"pixel list {i}", pixelLists[i]));
         Gfx.Draw(Gfx.UseShader(key, vertex, fragment), corners, bindings, options, many);
     }
 
     // So that the compiler finds the functions above in every program that draws this way.
-    public static void Keep(DrawOptions options) => Draw("", "", "", 0, 0, [new Vec4(Bits.ToFloat(Math.Max(Math.Min(Bits.OfFloat(0), 1), 0)), 0, 0, 0)], [], [], [], options);
+    public static void Keep(DrawOptions options) => Draw("", "", "", 0, 0, [new Vec4(Bits.ToFloat(Math.Max(Math.Min(Bits.OfFloat(0), 1), 0)), 0, 0, 0)], [], [], [], [], [], options);
+
+    // How many items there are stands in the first 16 bytes, before the items
+    const string Zero = """
+        RWStructuredBuffer<int4> items;
+        [shader("compute")][numthreads(1, 1, 1)] void cs_main() { items[0] = int4(0, 0, 0, 0); }
+        """;
+
+    /// What the compiler calls in the place of Gpu.Fill and Gpu.Collect. An item has `size` numbers.
+    public static BufferRef Fill(string key, string shader, string text, int count, int most, int size, bool isSome, List<Vec4> words, List<TextureRef> textures, List<BufferRef> lists)
+    {
+        var buffer = Gfx.UseBufferEmpty(key, 16 + Math.Max(most, 1) * size * 4);
+        List<Binding> bindings = [new Binding("items", buffer)];
+        if (words.Count > 0) bindings.Add(new Binding("item words", Gfx.FrameData(words)));
+        for (var i = 0; i < textures.Count; i++) bindings.Add(new Binding($"item texture {i}", textures[i]));
+        for (var i = 0; i < lists.Count; i++) bindings.Add(new Binding($"item list {i}", lists[i]));
+        if (isSome) Gfx.Dispatch(Gfx.UseComputeShader("lub zero", Zero), 1, 1, 1, [new Binding("items", buffer)]);
+        Gfx.Dispatch(Gfx.UseComputeShader(shader, text), (Math.Max(count, 0) + 63) / 64, 1, 1, bindings);
+        return buffer;
+    }
+
+    // So that the compiler finds it in every program that has a list of the GPU.
+    public static void KeepFill()
+    {
+        _ = Fill("", "", "", 0, 0, 0, false, [], [], []);
+    }
 }

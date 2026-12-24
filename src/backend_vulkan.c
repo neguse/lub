@@ -1818,6 +1818,16 @@ static void vkb_timestamps_resolve(int slot) {
         (r == VK_SUCCESS || r == VK_NOT_READY) && f->ts_written[i] && raw[i][1]
             ? (uint64_t)((double)(raw[i][0] & g.ts_mask) * g.ts_period)
             : GPU_TIME_NONE;
+  if (SDL_getenv("LUB_SPAN")) { // throwaway: from the first command to the last one, with the dispatches
+    uint64_t low = UINT64_MAX, high = 0;
+    for (uint32_t i = 0; i < f->ts_count; i++)
+      if (ns[i] != GPU_TIME_NONE) {
+        low = ns[i] < low ? ns[i] : low;
+        high = ns[i] > high ? ns[i] : high;
+      }
+    if (high > low)
+      SDL_Log("times: gpu span %.4f ms", (double)(high - low) / 1e6);
+  }
   gpu_time_resolved(f->ts_frame, ns, f->ts_count);
   memset(f->ts_written, 0, f->ts_count);
   f->ts_count = 0;

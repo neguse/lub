@@ -54,20 +54,23 @@ class Cutter
     public List<ReadFunction> ReadFunctions = [];
     public List<ReadType> ReadTypes = [];
     public List<Turnable> Turnables = [];
-    public Stage Corners = new Stage { IsForCorners = true };
-    public Stage Pixels = new Stage { IsForCorners = false };
+    public Stage Corners = new Stage { Kind = StageKind.Corners };
+    public Stage Pixels = new Stage { Kind = StageKind.Pixels };
+    public Stage Items = new Stage { Kind = StageKind.Items };
 
     HashSet<int> readFunctions = [];
     HashSet<TypeId> readTypes = [];
     Dictionary<int, int> lets = [];
     Dictionary<int, bool> changing = []; // of each function, with all that it calls
     Dictionary<int, bool> stopping = [];
+    Dictionary<int, bool> staying = [];
 
-    Stage stage = new Stage { IsForCorners = true };
+    Stage stage = new Stage { Kind = StageKind.Corners };
     // Of the stage: which slot, which list and which texture a node is, the local with four words, and the local with the rows of an item
     Dictionary<int, int> slots = [];
     Dictionary<int, int> lists = [];
     Dictionary<int, int> textures = [];
+    Dictionary<int, int> buffers = [];
     Dictionary<int, int> wordLocals = [];
     Dictionary<int, int> strides = [];
     List<Statement> code = [];
@@ -699,11 +702,24 @@ class Cutter
         return can;
     }
 
+    // Whether it, or what it calls, reads what only the GPU has.
+    bool IsStaying(int number)
+    {
+        if (staying.GetOrNull(number) is { } known) return known;
+        staying[number] = false;
+        var does = number == Found.Sample || Found.Items.Contains(number) || Found.Counts.Contains(number) || FactsOf(number).Calls.Any(call => IsStaying(call));
+        staying[number] = does;
+        return does;
+    }
+
     Held CallOf(int number, List<Held> arguments, TypeId type)
     {
         if (number == Found.Sample) return Sample(arguments, type);
+        if (Found.Items.Contains(number)) return ItemOnGpu(arguments[0], arguments[1], type);
+        // It has counted on when there was no room left
+        if (Found.Counts.Contains(number)) return new Later(new CallExternal(Found.Least, [new Call(Found.ReadCount, [new IntLiteral(BufferOf(arguments[0]))], Types.Int), Number(PartOf(arguments[0], 1, Types.Int))], Types.Int));
         if (IsChanging(number)) return Refuse($"{Program.Functions[number].Name} changes something");
-        if (arguments.All(argument => argument is Once))
+        if (arguments.All(argument => argument is Once) && !IsStaying(number))
         {
             var stops = CanStop(number);
             if (!stops || !isMaybe) return Let(Host.Call(number, NodesOf(arguments), type), Host.Both(WhenOf(arguments), stops ? guard : HostCode.None));
@@ -791,6 +807,102 @@ class Cutter
         List<Held> parts = [];
         for (var i = 0; i < 4; i++) parts.Add(new Later(new LoadPart(new LoadLocal(local, Found.Four), i, Types.Float)));
         return new Parts(parts, type);
+    }
+
+    // ---- Lists that the GPU calculated
+
+    int BufferOf(Held list)
+    {
+        if (list is not Once known || known.When != HostCode.None || ShapeOf(TypeOf(list)) is not ValueShape shape)
+        {
+            _ = Refuse("which list this reads has to be known before the draw");
+            return 0;
+        }
+        var node = Host.Part(known.Node, 0, shape.Parts[0].Type);
+        if (buffers.GetOrNull(node) == null)
+        {
+            buffers[node] = stage.Lists.Count;
+            stage.Lists.Add(node);
+        }
+        return buffers[node];
+    }
+
+    static Expression Calculate(ArithmeticOperator operation, Expression a, Expression b) => new Arithmetic(operation, NumberKind.Int, a, b);
+
+    // Reads only what is in the list, whatever the place is.
+    Held ItemOnGpu(Held list, Held at, TypeId type)
+    {
+        var buffer = BufferOf(list);
+        if (Wrong != null) return Plain(Host.Nothing());
+        var last = Calculate(ArithmeticOperator.Subtract, Number(PartOf(list, 1, Types.Int)), new IntLiteral(1));
+        var place = new CallExternal(Found.Most, [new CallExternal(Found.Least, [Number(at), last], Types.Int), new IntLiteral(0)], Types.Int);
+        var start = KeptNumber(Calculate(ArithmeticOperator.Multiply, place, new IntLiteral(SizeOf(type))));
+        return NumbersAt(type, buffer, start, 0);
+    }
+
+    // How many numbers an item has.
+    public int SizeOf(TypeId type)
+    {
+        if (IsNumber(type)) return 1;
+        if (type == Types.None) return 0;
+        if (ShapeOf(type) is ValueShape shape)
+        {
+            var all = 0;
+            foreach (var part in shape.Parts) all += SizeOf(part.Type);
+            return all;
+        }
+        var cases = CasesOf(type);
+        if (cases.Count == 0) _ = Refuse($"a {NameOf(type)} can not be in a list of the GPU");
+        var size = 1;
+        foreach (var one in cases) size += SizeOf(one);
+        return size;
+    }
+
+    Held NumbersAt(TypeId type, int buffer, Expression start, int from)
+    {
+        if (type == Types.None) return Plain(Host.Nothing());
+        if (IsNumber(type)) return new Later(FromFloat(new Call(Found.ReadNumber, [new IntLiteral(buffer), from == 0 ? start : Calculate(ArithmeticOperator.Add, start, new IntLiteral(from))], Types.Float), type));
+        List<Held> parts = [];
+        if (ShapeOf(type) is ValueShape shape)
+        {
+            foreach (var part in shape.Parts)
+            {
+                parts.Add(NumbersAt(part.Type, buffer, start, from));
+                from += SizeOf(part.Type);
+            }
+            return new Parts(parts, type);
+        }
+        var number = NumbersAt(Types.Int, buffer, start, from);
+        from++;
+        List<Held?> of = [];
+        foreach (var one in CasesOf(type))
+        {
+            if (one == Types.None) of.Add(null);
+            else of.Add(NumbersAt(one, buffer, start, from));
+            from += SizeOf(one);
+        }
+        return new OneOf(number, of, type);
+    }
+
+    // The same numbers in the same order, to be put into the list.
+    void AddNumbers(Held value, List<Expression> all)
+    {
+        switch (value)
+        {
+            case Parts x:
+                foreach (var part in x.Of) AddNumbers(part, all);
+                return;
+            case OneOf x:
+                AddNumbers(x.Case, all);
+                foreach (var one in x.Of)
+                    if (one is { } there) AddNumbers(there, all);
+                return;
+            default: break;
+        }
+        var type = TypeOf(value);
+        if (type == Types.None) return;
+        var number = Number(value);
+        all.Add(KeptNumber(type == Types.Float ? number : type == Types.Bool ? new Conditional(number, new FloatLiteral(1), new FloatLiteral(0)) : new CallExternal(Found.FloatOf, [number], Types.Float)));
     }
 
     // ---- Expressions, in the order in which they run
@@ -1032,6 +1144,7 @@ class Cutter
         slots = [];
         lists = [];
         textures = [];
+        buffers = [];
         wordLocals = [];
         strides = [];
         frames = [];
@@ -1100,6 +1213,26 @@ class Cutter
     }
 
     List<Expression> Numbers(Held value) => value is Parts x ? x.Of.Select(part => KeptNumber(Number(part))) : [];
+
+    // A list of the GPU: one function, for every item. `count` and `most` are locals of the host; without `most` every item is there.
+    public void CutItems(int drawing, Span at, Fun item, int count, int? most)
+    {
+        BeginStage(Items);
+        frames.Add(new Frame { Number = drawing, Function = Program.Functions[drawing], Facts = FactsOf(item.Function), Values = [], Exit = -1, At = at });
+        var number = NewLocal(Types.Int, true);
+        Items.Count = Number(Plain(Host.Local(count, Types.Int)));
+        if (most is { } room) Items.Most = Number(Plain(Host.Local(room, Types.Int)));
+        var made = Opened(Inlined(item.Function, [.. item.Keeps, new Later(new LoadLocal(number, Types.Int))]));
+        if (Wrong != null) return;
+        if (most != null)
+        {
+            if (made is not OneOf either || either.Of[1] is not { } there) return;
+            if (KnownBool(IsCaseOf(made, 1)) != true) Items.IsDrawn = KeptNumber(Number(IsCaseOf(made, 1)));
+            made = there;
+        }
+        AddNumbers(made, Items.Result);
+        EndStage(Items);
+    }
 
     // `drawing` is the function that draws, for the place of what is wrong.
     public void Cut(int drawing, Span at, Fun corner, Fun pixel, bool isMany)

@@ -73,7 +73,9 @@ class Splitter
     // Whether it stands in the source of the game.
     static bool IsOwn(Program program, List<Parsed> files, int function) => program.Homes[function] is { } home && !files[home.File].IsLibrary;
 
-    static bool IsDraw(Program program, int function) => program.Functions[function].Name.StartsWith("Lub.Gpu.Draw");
+    public static bool IsDraw(Program program, int function) => program.Functions[function].Name.StartsWith("Lub.Gpu.Draw");
+    public static bool IsList(Program program, int function) => program.Functions[function].Name.StartsWith("Lub.Gpu.Fill") || program.Functions[function].Name.StartsWith("Lub.Gpu.Collect");
+    static bool IsForGpu(Program program, int function) => IsDraw(program, function) || IsList(program, function);
 
     // Looks only at what is new.
     bool Draws(Program program, int number, bool isOwn)
@@ -81,7 +83,7 @@ class Splitter
         var function = program.Functions[number];
         if (number < seen.Count && seen[number] == function) return draws[number];
         var about = Facts.About(function, isOwn && AreNumbersSent, number < facts.Count ? facts[number] : null);
-        var does = !IsDraw(program, number) && about.Calls.Any(call => IsDraw(program, call));
+        var does = !IsForGpu(program, number) && about.Calls.Any(call => IsForGpu(program, call));
         if (number == seen.Count)
         {
             seen.Add(function);
@@ -131,7 +133,10 @@ class DrawWriter
         switch (statement.Form)
         {
             case Evaluate x:
-                if (x.Value is Call call && Program.Functions[call.Function].Name.StartsWith("Lub.Gpu.Draw")) return new Evaluate(Draw(call, statement.At));
+                if (x.Value is Call call && Splitter.IsDraw(Program, call.Function)) return new Evaluate(Draw(call, statement.At));
+                return x;
+            case StoreLocal x:
+                if (x.Value is Call made && Splitter.IsList(Program, made.Function)) return x with { Value = Items(made, statement.At) };
                 return x;
             case If x: return x with { Then = All(x.Then), Else = All(x.Else) };
             case Loop x: return x with { Body = All(x.Body) };
@@ -166,7 +171,7 @@ class DrawWriter
             Taken.Remove(key);
             return call;
         }
-        var values = made.Cut.Turnables.Select(one => Facts[one.Function] is { } facts ? facts.Values[one.Which] : 0);
+        var values = ValuesOf(made.Cut);
         if (made.Host is not { } host || made.At != at || !IsSame(made.Values, values))
         {
             host = new HostWriter { Program = Program, Found = Found, Cut = made.Cut, Values = values, Texts = pixel.Function, At = at }.Write(Program.Functions[corner.Function].Name, $"{Program.Functions[Number].Name}#{key.Number}", given.Count);
@@ -179,6 +184,54 @@ class DrawWriter
         return new Call(corner.Function, given, Types.None);
     }
 
+    // The call of the host function that has the GPU calculate a list: its key, how many items, how many have room, what the function keeps.
+    Expression Items(Call call, Span at)
+    {
+        var isSome = Program.Functions[call.Function].Name.StartsWith("Lub.Gpu.Collect");
+        var key = new DrawKey(Number, count);
+        count++;
+        List<Expression> given = [call.Arguments[0], call.Arguments[1], isSome ? call.Arguments[2] : call.Arguments[1]];
+        if (call.Arguments[isSome ? 3 : 2] is not NewFunc item)
+        {
+            if (Program.Homes[Number] is { } home) Wrong.Add(new Error(new Place(home.File, home.Start + at.Start, home.Start + at.End), "a list of the GPU takes its function where it is written"));
+            return call;
+        }
+        List<int> signature = [item.Function, isSome ? 1 : 0];
+        foreach (var keep in item.Keeps) signature.Add(Give(given, keep, 3));
+        foreach (var one in given) signature.Add(Types.Of(one).Number);
+        var made = Taken.GetOrNull(key) is { } known && IsFresh(known, signature) ? known : TakeItems(key, signature, given, item, isSome, at);
+        if (made.Cut.Wrong is { } wrong)
+        {
+            Wrong.Add(wrong);
+            Taken.Remove(key);
+            return call;
+        }
+        var values = ValuesOf(made.Cut);
+        if (made.Host is not { } host || made.At != at || !IsSame(made.Values, values))
+        {
+            host = new HostWriter { Program = Program, Found = Found, Cut = made.Cut, Values = values, Texts = -1, At = at }.WriteItems(Program.Functions[item.Function].Name, $"{Program.Functions[Number].Name}#{key.Number}", given.Count, made.Corners, call.Type, isSome);
+            made.At = at;
+            made.Values = values;
+            made.Host = host;
+        }
+        Functions[item.Function] = host;
+        return new Call(item.Function, given, call.Type);
+    }
+
+    Taken TakeItems(DrawKey key, List<int> signature, List<Expression> given, NewFunc item, bool isSome, Span at)
+    {
+        var cut = new Cutter { Program = Program, Found = Found, Known = Facts, IsLibrary = IsLibrary };
+        foreach (var one in given) _ = cut.NewHostLocal(Types.Of(one));
+        List<Held> keeps = [];
+        for (var i = 0; i < item.Keeps.Count; i++) keeps.Add(Given(cut, signature[2 + i], item.Keeps[i]));
+        cut.CutItems(Number, at, new Fun(item.Function, keeps), 1, isSome ? 2 : null);
+        var made = new Taken { Signature = signature, Cut = cut, Corners = cut.Wrong == null ? new SpirvWriter { Stage = cut.Items, Found = Found }.Write() : "", Pixels = "", Texts = Program.Functions[item.Function] };
+        Taken[key] = made;
+        return made;
+    }
+
+    List<float> ValuesOf(Cutter cut) => cut.Turnables.Select(one => Facts[one.Function] is { } facts ? facts.Values[one.Which] : 0);
+
     static bool IsSame(List<float> ones, List<float> others)
     {
         if (ones.Count != others.Count) return false;
@@ -188,9 +241,9 @@ class DrawWriter
     }
 
     // The place among what is given. The same expression is given once.
-    static int Give(List<Expression> given, Expression keep)
+    static int Give(List<Expression> given, Expression keep, int from = 2)
     {
-        for (var i = 2; i < given.Count; i++)
+        for (var i = from; i < given.Count; i++)
             if (SameIl.IsSame(given[i], keep)) return i;
         given.Add(keep);
         return given.Count - 1;
@@ -252,18 +305,34 @@ class HostWriter
 
     public Function Write(string name, string key, int given)
     {
-        // A copy: what the cutter found is used again when the draw only moves
         locals = [.. Cut.Locals];
         var nothing = new Return(new NewValue([], Types.None));
         Do(new If(new Or(IsNone(0), IsNone(1)), [new Statement(At, nothing)], []));
-        for (var i = 0; i < Values.Count; i++) Do(new StoreLocal(Cut.Turnables[i].Local, new FloatLiteral(Values[i])));
-        for (var i = 0; i < Cut.Lets.Count; i++) Do(new StoreLocal(Cut.LetLocals[i], Cut.Host.Nodes[Cut.Lets[i]]));
+        Begin();
         var corners = Words(Cut.Corners);
         var pixels = Words(Cut.Pixels);
-        List<Expression> arguments = [new StringLiteral(key), Text(0), Text(1), Get(0), Get(1), Get(corners), Get(pixels), Textures(Cut.Corners), Textures(Cut.Pixels), Get(given - 1)];
+        List<Expression> arguments = [new StringLiteral(key), Text(0), Text(1), Get(0), Get(1), Get(corners), Get(pixels), Textures(Cut.Corners), Textures(Cut.Pixels), Buffers(Cut.Corners), Buffers(Cut.Pixels), Get(given - 1)];
         Do(new Evaluate(new Call(Found.Draw, arguments, Types.None)));
         Do(nothing);
         return new Function { Name = name, Locals = locals, ParameterCount = given, Result = Types.None, Body = body };
+    }
+
+    // Gives the list: its buffer, how many items have room, and none for the CPU.
+    public Function WriteItems(string name, string key, int given, string text, TypeId list, bool isSome)
+    {
+        locals = [.. Cut.Locals];
+        Begin();
+        var words = Words(Cut.Items);
+        List<Expression> arguments = [Get(0), new StringLiteral(key), new StringLiteral(text), Get(1), Get(2), new IntLiteral(Cut.Items.Result.Count), new BoolLiteral(isSome), Get(words), Textures(Cut.Items), Buffers(Cut.Items)];
+        if (Program.Types[list.Number].Shape is ValueShape shape) Do(new Return(new NewValue([new Call(Found.Fill, arguments, shape.Parts[0].Type), Get(2), new NewList([], shape.Parts[2].Type)], list)));
+        return new Function { Name = name, Locals = locals, ParameterCount = given, Result = list, Body = body };
+    }
+
+    // What is calculated before anything is sent. The locals are a copy, because what the cutter found is used again when the draw only moves.
+    void Begin()
+    {
+        for (var i = 0; i < Values.Count; i++) Do(new StoreLocal(Cut.Turnables[i].Local, new FloatLiteral(Values[i])));
+        for (var i = 0; i < Cut.Lets.Count; i++) Do(new StoreLocal(Cut.LetLocals[i], Cut.Host.Nodes[Cut.Lets[i]]));
     }
 
     Expression Text(int which) => new Call(Texts, [new IntLiteral(which)], Types.String);
@@ -275,6 +344,8 @@ class HostWriter
     }
 
     Expression Textures(Stage stage) => new NewList(stage.Textures.Select(node => Cut.Host.Nodes[node]), Found.Textures);
+
+    Expression Buffers(Stage stage) => new NewList(stage.Lists.Select(node => Cut.Host.Nodes[node]), Found.Buffers);
 
     // The local with all that the stage reads.
     int Words(Stage stage)

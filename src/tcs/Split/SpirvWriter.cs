@@ -3,7 +3,7 @@ using Shapes;
 
 namespace Split;
 
-enum Known { Void, Bool, Int, Float, Two, Four, Image, Sampled, Pointer, Array, Struct, Function, IntValue, FloatValue, True, False, Uint, Word, Picture }
+enum Known { Void, Bool, Int, Float, Two, Four, Image, Sampled, Pointer, Array, Struct, Function, IntValue, FloatValue, True, False, Uint, Word, Picture, Three, Floats, Numbers, List, Made }
 record struct KnownKey(Known Kind, int A, int B);
 
 // Where a Break and a Continue go. A construct can only be left for the one around it, so one that goes further sets a flag and leaves the inner
@@ -20,6 +20,8 @@ record struct Onward(int Loop, bool IsBreak, int Flag);
 // Writes one stage as SPIR-V, straight from its statements.
 class SpirvWriter
 {
+    public const int Group = 64; // how many items run together; the library divides by it
+
     const int Uniform = 0;
     const int Input = 1;
     const int Output = 3;
@@ -159,6 +161,23 @@ class SpirvWriter
                 Put(decorations, 72, [Of(Known.Struct), 0, 35, 0]);
                 return Keep(key, Resource("words", Storage, Of(Known.Struct), Stage.Textures.Count));
             case Known.Picture: return Keep(key, Resource($"texture {a}", Uniform, Of(Known.Sampled), a));
+            case Known.Three: return Keep(key, Global(23, [Of(Known.Uint), 3]));
+            case Known.Floats:
+                var floats = Global(29, [Of(Known.Float)]);
+                Put(decorations, 71, [floats, 6, 4]);
+                return Keep(key, floats);
+            // A list of the GPU: how many items there are, and from the 16th byte on their numbers
+            case Known.Numbers:
+                var numbers = Global(30, [Of(Known.Four, 1), Of(Known.Floats)]);
+                Put(decorations, 71, [numbers, 2]);
+                Put(decorations, 72, [numbers, 0, 35, 0]);
+                Put(decorations, 72, [numbers, 1, 35, 16]);
+                return Keep(key, numbers);
+            // They stand behind the words, which are always there then
+            case Known.List:
+                _ = Of(Known.Word);
+                return Keep(key, Resource($"list {a}", Storage, Of(Known.Numbers), Stage.Textures.Count + 1 + a));
+            case Known.Made: return Keep(key, Resource("items", Storage, Of(Known.Numbers), 0, true));
         }
         throw new Exception("not known");
     }
@@ -194,13 +213,14 @@ class SpirvWriter
     }
 
     // The set and the binding are those of a stage of SDL_GPU: first the textures, then the buffers.
-    int Resource(string name, int storage, int type, int binding)
+    int Resource(string name, int storage, int type, int binding, bool isWritten = false)
     {
         var id = Variable(storage, type);
-        Put(names, 5, [id, .. Text($"{(Stage.IsForCorners ? "corner" : "pixel")} {name}")]);
-        Put(decorations, 71, [id, 34, Stage.IsForCorners ? 0 : 2]);
+        var (whose, set) = Stage.Kind switch { StageKind.Corners => ("corner ", 0), StageKind.Pixels => ("pixel ", 2), StageKind.Items => (isWritten ? "" : "item ", isWritten ? 1 : 0) };
+        Put(names, 5, [id, .. Text($"{whose}{name}")]);
+        Put(decorations, 71, [id, 34, set]);
         Put(decorations, 71, [id, 33, binding]);
-        if (storage == Storage) Put(decorations, 71, [id, 24]);
+        if (storage == Storage && !isWritten) Put(decorations, 71, [id, 24]);
         return id;
     }
 
@@ -254,7 +274,12 @@ class SpirvWriter
                 return Make(TypeOf(Types.Of(x.Then)), 169, [condition, then, Id(x.Else)]);
             case EnumNumber x: return Id(x.Of);
             case CallExternal x: return Called(x);
-            case Call x: return Sample(x);
+            case Call x: return x.Function switch
+            {
+                Found.ReadNumber => Make1(Of(Known.Float), 61, NumberAt(Of(Known.List, WhichOf(x)), Id(x.Arguments[1]))),
+                Found.ReadCount => Make1(Of(Known.Int), 61, CountOf(Of(Known.List, WhichOf(x)))),
+                _ => Sample(x),
+            };
             default: throw new Exception("this is not in a stage");
         }
     }
@@ -267,6 +292,12 @@ class SpirvWriter
         var row = Id(at);
         return part < 0 ? Make(pointer, 65, [words, Int(0), row]) : Make(pointer, 65, [words, Int(0), row, Int(part)]);
     }
+
+    static int WhichOf(Call form) => form.Arguments[0] is IntLiteral x ? x.Value : 0;
+
+    // The pointers into a list of the GPU.
+    int NumberAt(int list, int at) => Make(Of(Known.Pointer, Storage, Of(Known.Float)), 65, [list, Int(1), at]);
+    int CountOf(int list) => Make(Of(Known.Pointer, Storage, Of(Known.Int)), 65, [list, Int(0), Int(0)]);
 
     int Part(LoadPart form)
     {
@@ -372,7 +403,7 @@ class SpirvWriter
     // The textures of lub have one level, so the level is always the first.
     int Sample(Call form)
     {
-        var picture = form.Arguments[0] is IntLiteral x ? x.Value : 0;
+        var picture = WhichOf(form);
         var u = Id(form.Arguments[1]);
         var at = Make2(Of(Known.Two), 80, u, Id(form.Arguments[2]));
         var variable = Of(Known.Picture, picture);
@@ -521,22 +552,25 @@ class SpirvWriter
         Put1(all, 17, 1);
         Put(all, 11, [extended, .. Text("GLSL.std.450")]);
         Put2(all, 14, 0, 1);
-        Put(all, 15, [Stage.IsForCorners ? 0 : 4, main, .. Text("main"), .. interfaces]);
-        if (!Stage.IsForCorners) Put2(all, 16, main, 7);
+        Put(all, 15, [Stage.Kind switch { StageKind.Corners => 0, StageKind.Pixels => 4, StageKind.Items => 5 }, main, .. Text("main"), .. interfaces]);
+        if (Stage.Kind == StageKind.Pixels) Put2(all, 16, main, 7);
+        if (Stage.IsForItems()) Put(all, 16, [main, 17, Group, 1, 1]);
         if (Stage.Depth != null) Put2(all, 16, main, 12);
         List<int> start = [];
         Put4(start, 54, Of(Known.Void), main, 0, Of(Known.Function));
         Put1(start, 248, New());
         all[3] = next;
         List<int> module = [.. all, .. names, .. decorations, .. globals, .. start, .. variables, .. code];
-        return $"//spirv {(known.ContainsKey(new KnownKey(Known.Word, 0, 0)) ? 1 : 0)} {Stage.Textures.Count} {Digits(module)}";
+        return $"//spirv {(known.ContainsKey(new KnownKey(Known.Word, 0, 0)) ? 1 : 0)} {Stage.Textures.Count} {Stage.Lists.Count} {Digits(module)}";
     }
 
     void Prepare()
     {
-        var inputs = Stage.IsForCorners ? 3 : 1 + Stage.Mixed.Count + Stage.Whole.Count;
+        var inputs = Stage.Kind switch { StageKind.Corners => 3, StageKind.Pixels => 1 + Stage.Mixed.Count + Stage.Whole.Count, StageKind.Items => 2 };
         for (var i = 0; i < Stage.Locals.Count; i++) values.Add(0);
-        if (Stage.IsForCorners)
+        for (var i = 0; i < Stage.Lists.Count; i++) _ = Of(Known.List, i);
+        if (Stage.IsForItems()) values[1] = Make1(Of(Known.Int), 124, Make2(Of(Known.Uint), 81, Make1(Of(Known.Three), 61, Between(Input, Of(Known.Three), 11, 28)), 0));
+        else if (Stage.IsForCorners())
         {
             values[1] = Make1(Of(Known.Int), 61, Between(Input, Of(Known.Int), 11, 42));
             values[2] = Make1(Of(Known.Int), 61, Between(Input, Of(Known.Int), 11, 43));
@@ -577,8 +611,59 @@ class SpirvWriter
         }
     }
 
+    // What follows runs only under the condition, up to the label that comes out.
+    int BeginOnly(int condition)
+    {
+        var then = New();
+        var end = New();
+        Put2(code, 247, end, 0);
+        Put3(code, 250, condition, then, end);
+        Label(then);
+        return end;
+    }
+
+    void EndOnly(int end)
+    {
+        Go(end);
+        Label(end);
+    }
+
+    // Puts the item into the list: at its own place, or behind those that are already there.
+    void AddItem()
+    {
+        var condition = Of(Known.Bool);
+        var isThere = Make2(condition, 177, values[1], Id(Stage.Count ?? new IntLiteral(0)));
+        if (Stage.IsDrawn is { } isDrawn) isThere = Make2(condition, 167, isThere, Id(isDrawn));
+        List<int> numbers = [];
+        foreach (var number in Stage.Result) numbers.Add(Id(number));
+        var list = Of(Known.Made);
+        var end = BeginOnly(isThere);
+        if (Stage.Most is { } most)
+        {
+            var at = Make(Of(Known.Int), 234, [CountOf(list), Int(1), Int(0), Int(1)]);
+            var full = BeginOnly(Make2(condition, 177, at, Id(most)));
+            Store(numbers, list, at);
+            EndOnly(full);
+        }
+        else Store(numbers, list, values[1]);
+        EndOnly(end);
+    }
+
+    void Store(List<int> numbers, int list, int at)
+    {
+        var start = Make2(Of(Known.Int), 132, at, Int(numbers.Count));
+        for (var i = 0; i < numbers.Count; i++) Put2(code, 62, NumberAt(list, i == 0 ? start : Make2(Of(Known.Int), 128, start, Int(i))), numbers[i]);
+    }
+
     void Finish()
     {
+        if (Stage.IsForItems())
+        {
+            AddItem();
+            code.Add(1 << 16 | 253);
+            code.Add(1 << 16 | 56);
+            return;
+        }
         if (Stage.IsDrawn is { } isDrawn)
         {
             var then = New();
@@ -592,12 +677,12 @@ class SpirvWriter
         }
         List<int> result = [];
         foreach (var number in Stage.Result) result.Add(Id(number));
-        if (Stage.IsForCorners)
+        if (Stage.IsForCorners())
         {
             Give(Stage.Mixed, Of(Known.Four), Float(0), 0, false);
             Give(Stage.Whole, Of(Known.Four, 1), Int(0), (Stage.Mixed.Count + 3) / 4, true);
         }
-        var at = Stage.IsForCorners ? Between(Output, Of(Known.Four), 11, 0) : Between(Output, Of(Known.Four), 30, 0);
+        var at = Stage.IsForCorners() ? Between(Output, Of(Known.Four), 11, 0) : Between(Output, Of(Known.Four), 30, 0);
         Put2(code, 62, at, Make(Of(Known.Four), 80, result));
         if (Stage.Depth is { } depth) Put2(code, 62, Between(Output, Of(Known.Float), 11, 22), Id(depth));
         code.Add(1 << 16 | 253);

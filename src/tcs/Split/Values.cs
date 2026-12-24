@@ -18,24 +18,32 @@ record struct OneOf(Held Case, List<Held?> Of, TypeId Type);
 record struct Row(int List, Expression At, int Path, int When, TypeId Type);
 record struct Fun(int Function, List<Held> Keeps);
 
-// What the GPU runs for each corner or for each pixel. The first local is the words that the CPU sent. For corners the number of the corner and the
-// number of the one of many follow, for pixels the numbers that come mixed and those that come as they are.
+enum StageKind { Corners, Pixels, Items }
+
+// What the GPU runs for each corner, for each pixel, or for each item of a list that it calculates. The first local is the words that the CPU sent.
+// For corners the number of the corner and the number of the one of many follow, for pixels the numbers that come mixed and those that come as they
+// are, for items the number of the item.
 // A local holds one number, or the four of a Vec4. One that IsOnce gets its value once, before all that read it.
 // Each stage has words, lists and textures of its own. So what changes in one of them leaves the other one as it is, and two draws whose pixels do
 // the same have the same shader for them.
 class Stage
 {
-    public required bool IsForCorners;
+    public required StageKind Kind;
+    public bool IsForCorners() => Kind == StageKind.Corners;
+    public bool IsForItems() => Kind == StageKind.Items;
     public List<int> Slots = []; // the nodes that go over, in their order in the words
     public List<Listed> Sent = [];
     public List<int> Textures = [];
+    public List<int> Lists = []; // the nodes with the buffers of the lists of the GPU that it reads
     public List<StageLocal> Locals = [];
     public List<Statement> Body = [];
     public List<Expression> Mixed = []; // of a corner, for the pixels
     public List<Expression> Whole = [];
-    public List<Expression> Result = []; // where the corner is, or the color
-    public Expression? IsDrawn = null; // of a pixel; null: always
+    public List<Expression> Result = []; // where the corner is, the color, or the numbers of an item
+    public Expression? IsDrawn = null; // of a pixel, or whether an item is there; null: always
     public Expression? Depth = null; // of a pixel that does not lie on its triangle
+    public Expression? Count = null; // of items: how many there are to calculate
+    public Expression? Most = null; // of items that are not all there: how many have room
 }
 record struct StageLocal(TypeId Type, bool IsOnce);
 

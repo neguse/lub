@@ -10,12 +10,20 @@ record struct Operation(Native Native, int Number);
 // The numbers of what the pass knows by its name. A name keeps its number while the program is being edited.
 class Found
 {
+    // In a stage, a call of these reads a number of a list of the GPU, or how many items it has
+    public const int ReadNumber = -2;
+    public const int ReadCount = -3;
+
     public required TypeId Four; // Lub.Vec4
     public required TypeId Fours;
     public required TypeId Textures;
     public required TypeId? Deep; // Lub.Pixel, only in a program that uses it
     public required int Draw; // what a draw calls in the end
+    public required TypeId Buffers;
+    public required int Fill; // what a list of the GPU calls in the end
     public required int Sample;
+    public required HashSet<int> Items; // the functions that read an item of a list of the GPU
+    public required HashSet<int> Counts; // and those that tell how many there are
     public required int BitsOf; // externals
     public required int FloatOf;
     public required int Least;
@@ -37,6 +45,15 @@ class Found
             if (name == "Lub_Gfx_Size") asking.Add(i);
             operations.Add(OperationOf(name));
         }
+        HashSet<int> items = [];
+        HashSet<int> counts = [];
+        for (var i = 0; i < program.Functions.Count; i++)
+        {
+            var name = program.Functions[i].Name;
+            if (!name.StartsWith("Lub.GpuList<")) continue;
+            if (name.EndsWith(">.At")) items.Add(i);
+            if (name.EndsWith(">.Count")) counts.Add(i);
+        }
         return new Found
         {
             Four = TypeOf(program, "Lub.Vec4"),
@@ -44,7 +61,11 @@ class Found
             Textures = TypeOf(program, "TinySystem.List<Lub.TextureRef>"),
             Deep = TypeOrNull(program, "Lub.Pixel"),
             Draw = draw,
-            Sample = FunctionOf(program, "Lub.Gpu.Sample") ?? -1, // only in a program that calls it
+            Buffers = TypeOf(program, "TinySystem.List<Lub.BufferRef>"),
+            Fill = FunctionOf(program, "Lub.Split.Fill") ?? -1, // only in a program that calls it
+            Sample = FunctionOf(program, "Lub.Gpu.Sample") ?? -1,
+            Items = items,
+            Counts = counts,
             BitsOf = ExternalOf(program, "TinySystem_Bits_OfFloat"),
             FloatOf = ExternalOf(program, "TinySystem_Bits_ToFloat"),
             Least = ExternalOf(program, "TinySystem_Math_Min_int"),

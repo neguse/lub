@@ -1705,8 +1705,11 @@ LubStatus lub_gfx_dispatch(LubContext *ctx, LubShaderRef shader, int32_t x,
       dd.uniform_count++;
     }
   }
-  if (x && y && z)
+  if (x && y && z) {
+    gpu_time_pass_begin(app, "dispatch"); // throwaway: so that its time is counted
     g_backend->dispatch(app->proc, &dd);
+    gpu_time_pass_end(app);
+  }
   return LUB_OK;
 }
 
