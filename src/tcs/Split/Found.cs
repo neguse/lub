@@ -29,8 +29,7 @@ class Found
     public required int Most;
     public required List<Operation> Operations; // by external
     public required HashSet<int> Asking; // externals of the engine that change nothing
-    public required int Types;
-    public required int Functions;
+    public required List<string> Names; // of everything that it was looked for in
 
     // null when nothing in the program draws with functions.
     public static Found? In(Program program)
@@ -73,12 +72,22 @@ class Found
             Most = ExternalOf(program, "TinySystem_Math_Max_int"),
             Operations = operations,
             Asking = asking,
-            Types = program.Types.Count,
-            Functions = program.Functions.Count,
+            Names = NamesIn(program),
         };
     }
 
-    public bool IsStillIn(Program program) => program.Functions.Count == Functions && program.Types.Count == Types && Operations.Count == program.Externals.Count && (Draw < 0 || program.Functions[Draw].Name == "Lub.Split.Draw") && (Fill < 0 || program.Functions[Fill].Name == "Lub.Split.Fill");
+    // A name keeps its number, but nothing stands at the number while the program does not use it.
+    public bool IsStillIn(Program program) => IsAll(Names, NamesIn(program));
+
+    static List<string> NamesIn(Program program) => [.. program.Functions.Select(one => one.Name), "", .. program.Types.Select(one => one.Name), "", .. program.Externals.Select(one => one.Name)];
+
+    static bool IsAll(List<string> ones, List<string> others)
+    {
+        if (ones.Count != others.Count) return false;
+        for (var i = 0; i < ones.Count; i++)
+            if (ones[i] != others[i]) return false;
+        return true;
+    }
 
     static int? FunctionOf(Program program, string name)
     {

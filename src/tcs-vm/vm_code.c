@@ -2810,6 +2810,7 @@ static void forget_function(Function *function) {
   forget_code_of(function);
   free(function->offsets);
   function->offsets = NULL;
+  function->is_settled = false;
 }
 
 void vm_forget_code(Vm *vm) {

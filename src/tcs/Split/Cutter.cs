@@ -201,6 +201,7 @@ class Cutter
 
     Held PartOf(Held value, int part, TypeId type)
     {
+        if (Wrong != null) return Plain(Host.Nothing());
         switch (value)
         {
             case Once x: return new Once(Host.Part(x.Node, part, type), x.When);

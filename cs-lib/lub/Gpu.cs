@@ -222,7 +222,8 @@ static class Split
         for (var i = 0; i < textures.Count; i++) bindings.Add(new Binding($"item texture {i}", textures[i]));
         for (var i = 0; i < lists.Count; i++) bindings.Add(new Binding($"item list {i}", lists[i]));
         if (isSome) Gfx.Dispatch(Gfx.UseComputeShader("lub zero", Zero), 1, 1, 1, [new Binding("items", buffer), new Binding("at", Bits.ToFloat(end))]);
-        Gfx.Dispatch(Gfx.UseComputeShader(shader, text), (Math.Max(count, 0) + 63) / 64, 1, 1, bindings);
+        var groups = (Math.Max(count, 0) + 63) / 64;
+        Gfx.Dispatch(Gfx.UseComputeShader(shader, text), Math.Min(groups, 65535), (groups + 65534) / 65535, 1, bindings);
         return buffer;
     }
 
