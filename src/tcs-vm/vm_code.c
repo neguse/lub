@@ -2958,7 +2958,6 @@ static void forget_changed(Vm *vm, const Program *was, const Program *now,
   for (int32_t i = 0; i < was->routine_count; i++) {
     const Routine *one = was->routines[i];
     Function *function = function_at(vm, i);
-    function->is_settled = false;
     if (i >= now->routine_count || one != now->routines[i] ||
         (!all_same && names_other(one, one->register_count, is_other)))
       forget_function(function);
@@ -3006,6 +3005,10 @@ bool vm_run_program(Vm *vm, const Program *now) {
   const Program *was = vm->program;
   if (!more_functions(vm, now->routine_count) || !more_methods(vm, now))
     return false;
+  // No code of this program counts yet on how many values a lambda keeps. In
+  // the program before it can have been another number
+  for (int32_t i = 0; i < vm->function_count; i++)
+    function_at(vm, i)->is_settled = false;
   // Only programs that Patches have made of the same one have the same numbers.
   bool *is_other =
       was && was->family == now->family ? other_types(was, now) : NULL;

@@ -56,6 +56,8 @@ static class Own
 {
     public static int Count<T>(this List<T>? all, Func<T, bool> test) => 77;
     public static List<int> Take<T>(this List<List<T>?> all, int count) => [7, 7, 7];
+    public static string Shown(this IShown? shown) => shown is { } one ? one.Show() : "nothing";
+    public static T Got<T>(this IHolds<T>? holds, T other) => holds is { } one ? one.Get() : other;
 }
 
 // Values that come back to themselves behind something else.
@@ -164,6 +166,10 @@ static class Program
         // What a lambda gives counts before its T is fixed, so these are of the type int.
         var small = (byte)1;
         Console.WriteLine($"{Beside(small, [300, 2])} {Beside(small, null)} {Of(new Numbered { })} {Of(new Numbered { }) + 1}");
+        var numbered = new Numbered { };
+        IShown? unshown = null;
+        IHolds<int>? empty = null;
+        Console.WriteLine($"{numbered.Shown()} {unshown.Shown()} {Own.Shown(numbered)} {numbered.Got(5)} {empty.Got(5)}");
         List<int> some = [1, 2, 3];
         List<List<int>?> pile = [some, [4]];
         Console.WriteLine($"{some.Count(x => x > 1)} {pile.Take(1).Count} {pile.Skip(1).Count}");

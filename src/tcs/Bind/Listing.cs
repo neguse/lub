@@ -59,7 +59,7 @@ static class Listing
         foreach (var part in list.Parts)
         {
             if (!part.IsSpread) continue;
-            if (Conversions.Settle(body, part.Value) is not { } spread) isRight = false;
+            if (Conversions.Settle(body, Operands.NumberOf(part.Value)) is not { } spread) isRight = false;
             else if (body.Table().InList(spread.Type) is not { } from)
             {
                 body.Wrong(part.Value.At, $".. takes a List, not {body.A(spread.Type)}{HintFor(body, spread.Type)}");

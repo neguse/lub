@@ -1,7 +1,8 @@
 // lub audio: raw-PCM snd registry + voice pool, mixed by our own sampler.
 // miniaudio is used only for device output (and pure decode utilities).
-// The core resource contract is raw PCM only: only audio_snd_from_pcm creates a
-// snd, and it knows nothing about file formats.
+// The core resource contract is raw PCM only: a snd is made from all of its
+// samples (audio_snd_from_pcm), or from a source that gives them part by part
+// (audio_snd_from_source). It knows nothing about file formats.
 //
 // Voice has two lifetime policies:
 //   - oneshot (audio_play): released automatically at the end of the sample.
@@ -16,6 +17,8 @@
 // Threading: the game thread writes the snd registry and voice target values,
 // and the audio callback advances the playback position and current values.
 // Only the SDL atomic state / target cross the boundary, and no locks are used.
+// The samples of a source are written on the game thread too, and the audio
+// thread reads none that lies behind the atomic count of those that are there.
 //
 // Without a device (--headless, or a machine that has none) nothing is heard,
 // and each frame moves the voices on by its dt, on the game thread. So a run
@@ -41,9 +44,9 @@ typedef struct AudioInfo {
 AudioState *audio_state_create(bool silent);
 void audio_state_destroy(AudioState *st);
 
-// Call at the end of the frame, which took dt seconds: moves declared voices
-// that were not declared this frame to fade out and reclaims the PCM of freed
-// snds.
+// Call at the end of the frame, which took dt seconds: takes the next part of
+// each source, moves declared voices that were not declared this frame to fade
+// out and reclaims the PCM of freed snds.
 void audio_state_frame_end(AudioState *st, double dt);
 
 // Create a snd from interleaved f32 PCM.
@@ -53,6 +56,38 @@ void audio_state_frame_end(AudioState *st, double dt);
 // (full / invalid arguments).
 int audio_snd_from_pcm(AudioState *st, const float *interleaved,
                        uint32_t frames, uint32_t channels, uint32_t rate);
+
+// Where the samples come from of a snd that begins without them.
+typedef struct AudioSource {
+  void *self;
+  // Writes the next frames, interleaved, and returns how many. Fewer than
+  // asked for: there are no more.
+  uint32_t (*read)(void *self, float *to, uint32_t frames);
+  void (*close)(void *self);
+} AudioSource;
+
+// What is known of the samples of a source before any is there.
+typedef struct AudioForm {
+  uint64_t contents; // content_hash of what they are made from
+  uint32_t frames, channels, rate;
+} AudioForm;
+
+// How many frames of a snd one audio_state_frame_end takes from its source. It
+// is a count and not a time, so that a run is the same every time. It is far
+// more than a frame plays, and little enough that decoding it is no hitch.
+#define AUDIO_PART 16384
+
+// Create a snd whose samples come from source, from the first to the last.
+// A voice that comes to a sample that is not there yet waits for it, silent. So
+// one that starts at the beginning is heard at once, and one that starts at the
+// end (a pitch below 0) when everything is there. Where source gives less than
+// form says, the rest is silent.
+// It dedupes by form, as audio_snd_from_pcm does by contents.
+// source is closed in any case: when it has given everything, when the snd is
+// reclaimed, or right here when the snd is there already or on failure (0, as
+// for audio_snd_from_pcm).
+int audio_snd_from_source(AudioState *st, const AudioForm *form,
+                          AudioSource source);
 
 // Retire a snd.
 // Later lookups (play / voice) fail, but playing voices play to the end, and
@@ -86,6 +121,10 @@ void audio_master_volume(AudioState *st, float volume);
 void audio_listener_volume(AudioState *st, float volume);
 
 void audio_state_info(AudioState *st, AudioInfo *out);
+
+// The next nframes stereo frames of all voices, at rate. The device calls it on
+// its thread, and without one audio_state_frame_end does.
+void audio_mix(AudioState *st, float *out, uint32_t nframes, double rate);
 
 // file format bytes → malloc'ed interleaved f32 PCM.
 // A pure-function utility (on par with png_load) that does not create a snd

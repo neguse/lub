@@ -168,7 +168,9 @@ static partial class App
     /// ゲームが動きながら作ったものは始めに戻る。変数は初期値に、物理の world と `App.Use` で開いた app は無くなり、`App.Config` の設定と `Audio.MasterVolume` も既定に戻る。
     /// 残るのは、shader と、`Io` か `Png` の Version で宣言した GPU の資源と音だけ。ほかの資源と音は、次に宣言したときに中身を渡し直す。
     /// .NET で動かしているときは何もしない。
-    /// `App.Use` で開いた app なら、次の `Step` が `Quitting` の frame になり、その後に作り直す。閉じた app では何もしない。
+    /// `App.Use` で開いた app なら、次の `Step` が `Quitting` の frame になり、その後に作り直す。
+    /// 開いた app が `App.Quit` で終わっていれば、最後の frame はもう済んでいるので、次の `Step` が `Init` と最初の frame を動かす。
+    /// 閉じた app では何もしない。
     public static partial void Restart(AppRef app);
 
     /// 別の app を key で宣言する。
@@ -203,7 +205,8 @@ static partial class App
     /// target は `Target = true` で宣言した color の texture。
     /// `Frame` の中で、pass の外から呼ぶ。
     /// 進めた frame が最後まで動いたら true。
-    /// 動くプログラムが無いか、`Frame` が途中で止まったか、app が `App.Quit` を呼んだ後なら false。
+    /// 動くプログラムが無いか、`Frame` が途中で止まったか、app が `App.Quit` で終わっていれば false。
+    /// 終わった app は、`Restart` で作り直すまで動かない。
     /// 開いた app の中では、`Ui` は何もせず、`App.Use` は error になる。
     public static partial bool Step(AppRef app, TextureRef target, float dt, StepInput input);
 

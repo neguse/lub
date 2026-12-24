@@ -144,7 +144,7 @@ static class Calls
         {
             if (member is not MethodMember methods) return Wrong(body, name.At, WhyValue(name.Text), arguments);
             var method = methods.Methods[0];
-            if (method.Kind != MethodKind.Instance) return Wrong(body, name.At, $"{name.Text} belongs to the type; write {Words.Name(declared.Type)}.{name.Text}(...)", arguments);
+            if (method.Kind != MethodKind.Instance) return Wrong(body, name.At, $"{name.Text} belongs to the type; write {body.Show(type)}.{name.Text}(...)", arguments);
             if (!Lookup.CanSee(body, method.Access, declared.Type)) return Wrong(body, name.At, Lookup.WhyHidden(name.Text, declared.Type), arguments);
             return Finish(body, at, new Callee(name.Text, name.At, methods.Methods, declared.Arguments, receiver, false), syntax.TypeArguments, arguments);
         }
