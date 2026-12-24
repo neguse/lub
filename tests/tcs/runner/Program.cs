@@ -411,7 +411,7 @@ static class Program
             var own = $"{name}: {edit.Of(files[number])}, as the error says";
             var behind = edit.At.Start + edit.Instead.Length;
             if (Tcs.Read(edited.Text, edited.IsLibrary) is { Errors.Count: > 0 } parsed) Fail(own, Show(Tcs.Misread(parsed)));
-            else if (!CSharp.IsCastOrNumber(edited.Text, new(edit.At.Start, behind))) Fail(own, "that is only a part of what then stands there");
+            else if (!CSharp.IsCastOrNumber(edited.Text, edit.At.Start, behind)) Fail(own, "that is only a part of what then stands there");
             else if (tcs.Look(tcs.With([.. files[..number], edited, .. files[(number + 1)..]]), _ => { }) is { Count: > 0 } after
                 && after.Where(other => other.Path == mistake.Path && other.At.Start >= edit.At.Start && other.At.Start < behind && Advice.IsUseless(mistake, other)
                     && !mistakes.Any(one => one != mistake && one.Text == other.Text && one.At.Start >= edit.At.Start && one.At.End <= edit.At.End)).ToArray() is { Length: > 0 } still)

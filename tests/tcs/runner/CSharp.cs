@@ -43,12 +43,12 @@ sealed class CSharp
     public static bool CastsToNoName(SyntaxTree tree) =>
         tree.GetRoot().DescendantNodes().OfType<CastExpressionSyntax>().Any(cast => cast.Type is TupleTypeSyntax or ArrayTypeSyntax or PointerTypeSyntax);
 
-    // Whether these bytes, all of them and no more, are a cast, one in ( ), or a literal.
-    public static bool IsCastOrNumber(string text, Span at)
+    // Whether the bytes from start to end, all of them and no more, are a cast, one in ( ), or a literal.
+    public static bool IsCastOrNumber(string text, int start, int end)
     {
         var bytes = Encoding.UTF8.GetBytes(text);
-        int Characters(int end) => Encoding.UTF8.GetCharCount(bytes, 0, end);
-        var span = Microsoft.CodeAnalysis.Text.TextSpan.FromBounds(Characters(at.Start), Characters(at.End));
+        int Characters(int count) => Encoding.UTF8.GetCharCount(bytes, 0, count);
+        var span = Microsoft.CodeAnalysis.Text.TextSpan.FromBounds(Characters(start), Characters(end));
         return Read(text).GetRoot().FindToken(span.Start).Parent!.AncestorsAndSelf()
             .Any(node => node.Span == span && node is CastExpressionSyntax or ParenthesizedExpressionSyntax or LiteralExpressionSyntax or PrefixUnaryExpressionSyntax);
     }
