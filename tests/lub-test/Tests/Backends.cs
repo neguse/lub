@@ -88,7 +88,7 @@ public static class Backends
             var noDisplay = new Dictionary<string, string?> { ["DISPLAY"] = null, ["WAYLAND_DISPLAY"] = null };
             await run.Must(site.Lub, ["export", site.Os, Prepare.AllTcsb(site), "--entry", "TestIndexedDraw", "-o", snapshot], noDisplay);
             var png = Path.Combine(run.Temp, "capture.png");
-            var player = CopyPlayer(site, snapshot);
+            var player = await CopyPlayer(run, snapshot);
             var output = await run.Exec(player, ["--backend", site.Backend, "--headless", "--capture", png, "--capture-frame", "3", "--fixed-dt", CsRuntime.FixedDt],
                 noDisplay, run.Temp, TimeSpan.FromMinutes(10));
             DrewWith(run, output, site.Backend, png);
@@ -108,7 +108,7 @@ public static class Backends
                 await run.Must(site.Lub, ["export", site.Os, Prepare.AllTcsb(site), "--entry", entry, "-o", snapshot]);
                 foreach (var file in new[] { entry + ".tcsb", entry + ".csproj" })
                     run.Check(File.Exists(Path.Combine(snapshot, file)) == file.EndsWith(".tcsb", StringComparison.Ordinal), $"--entry {entry}: {file}");
-                await Runs(run, CopyPlayer(site, snapshot), [], game);
+                await Runs(run, await CopyPlayer(run, snapshot), [], game);
             }
             var both = Path.Combine(run.Temp, "both");
             var output = await run.Exec(site.Lub, ["export", site.Os, Prepare.AllTcsb(site), "--entry", "TestNamed", "-o", both]);
@@ -189,10 +189,11 @@ public static class Backends
     }
 
     /// <summary>Copies lub into dir with the libraries it loads from next to itself (on Windows), as a player shipped with an export snapshot, and returns the copy.</summary>
-    private static string CopyPlayer(Site site, string dir)
+    private static async Task<string> CopyPlayer(Run run, string dir)
     {
+        var site = run.Site;
         var player = Path.Combine(dir, Path.GetFileName(site.Lub));
-        File.Copy(site.Lub, player);
+        await run.CopyProgram(site.Lub, player);
         if (site.Windows)
         {
             foreach (var dll in Directory.GetFiles(site.Build, "*.dll")) File.Copy(dll, Path.Combine(dir, Path.GetFileName(dll)));
