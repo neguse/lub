@@ -521,7 +521,6 @@ static bool vkb_add_block(MemoryPool *pool, uint32_t type, VkDeviceSize size) {
   b->mem = mem;
   if (!memory_block_init(&b->parts, bytes) ||
       !memory_pool_add(pool, &b->parts)) {
-    b->parts.size = bytes;
     vkb_free_block(b);
     return false;
   }
