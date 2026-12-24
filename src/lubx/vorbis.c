@@ -2,6 +2,7 @@
 // PCM, all at once, or as the source of a sound (src/audio.h). Not part of the
 // core API.
 #include "api_internal.h"
+#include "content_hash.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -101,7 +102,7 @@ LubStatus lubx_vorbis_use_sound(LubContext *ctx, LubStr key,
     free(source);
     return LUB_NONE;
   }
-  AudioForm form = {audio_contents(data, (size_t)count), source->song.frames,
+  AudioForm form = {content_hash(data, (size_t)count), source->song.frames,
                     (uint32_t)source->song.channels,
                     (uint32_t)source->song.rate};
   return api_audio_use_source(app, key, &form,

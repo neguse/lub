@@ -66,12 +66,9 @@ typedef struct AudioSource {
   void (*close)(void *self);
 } AudioSource;
 
-// A hash that tells contents apart.
-uint64_t audio_contents(const void *data, size_t len);
-
 // What is known of the samples of a source before any is there.
 typedef struct AudioForm {
-  uint64_t contents; // audio_contents of what they are made from
+  uint64_t contents; // content_hash of what they are made from
   uint32_t frames, channels, rate;
 } AudioForm;
 
