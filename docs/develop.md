@@ -119,6 +119,7 @@ scripts/tcs-test.sh                                              # 名前の一�
 | `tests/tcs/` | tcs、標準ライブラリ、VM (`--label tcs`) |
 | `samples/`、`templates/` | 同じ入力で遊び、3 つの実行モードの画像、ログ、エンジンの呼び方が同じこと (`--label samples`) |
 | `tests/cs/` | Lub API と Lubx API。ゲームと同じ形で書き、3 つの実行モードで動かして、終了コードで判定する。一覧は `tests/cs/tests.json`、判定の関数は `tests/cs/Check.cs` |
+| `tests/apps/` | `App.Use` で 2 つのゲームを開くゲームと、開かれるゲーム |
 | `tests/golden/` | `tests/cs/` のうち、描いたものを比べるテストの正解の画像 |
 | `tests/c/` | C の部品 (CMake の `lub_*_smoke`) |
 | `tests/vm/` | ホットリロード、拡張、デバッガなど、プレイヤーの動きを調べるゲーム |
@@ -213,6 +214,18 @@ scripts/tcs.sh c /tmp/game.c "${libraries[@]}" templates/game/Game.cs
 cmake -S . -B build-game -G Ninja -DCMAKE_BUILD_TYPE=Release -DLUB_GAME_C=/tmp/game.c
 cmake --build build-game --target lub
 cd templates/game && ../../build-game/lub
+```
+
+`App.Use` で別のゲームを開くゲームには、開かれるゲームの C も `LUB_GAME_APPS` で渡す。`<module>=<C のファイル>` を `;` でつなぐ。module は、ゲームが `App.Use` に渡す文字列と同じに書く。C のファイルは絶対パスで書く。
+
+```sh
+scripts/tcs.sh c /tmp/launcher.c "${libraries[@]}" tests/apps/launcher/Launcher.cs
+scripts/tcs.sh c /tmp/one.c "${libraries[@]}" tests/apps/one/Game.cs
+scripts/tcs.sh c /tmp/two.c "${libraries[@]}" tests/apps/two/Game.cs
+cmake -S . -B build-game -G Ninja -DCMAKE_BUILD_TYPE=Release -DLUB_GAME_C=/tmp/launcher.c \
+  "-DLUB_GAME_APPS=apps/one/Game.csproj=/tmp/one.c;apps/two/Game.csproj=/tmp/two.c"
+cmake --build build-game --target lub
+cd tests && ../build-game/lub
 ```
 
 Android のアプリも、同じ C から作る。shader のコンパイラは Android に無いので、`lub export android` が書いたディレクトリをデータとして入れる。

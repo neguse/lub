@@ -135,19 +135,26 @@
   "webSkip": {
   },
   "dotnetSkip": {
-    "TestOpenApp": "App.Use is available only on the tcs VM player",
-    "TestAppState": "App.Use is available only on the tcs VM player",
-    "TestAppVersions": "App.Use is available only on the tcs VM player",
-    "TestAppInput": "App.Use is available only on the tcs VM player",
-    "TestAppXr": "App.Use is available only on the tcs VM player",
-    "TestAppObserve": "App.Use is available only on the tcs VM player",
-    "TestInspectSet": "App.Use is available only on the tcs VM player",
-    "TestAppTimeline": "App.Use is available only on the tcs VM player",
-    "TestAppPick": "App.Use is available only on the tcs VM player",
-    "TestClearDepth": "App.Use is available only on the tcs VM player",
+    "TestOpenApp": "App.Use is not available on .NET",
+    "TestAppState": "App.Use is not available on .NET",
+    "TestAppVersions": "App.Use is not available on .NET",
+    "TestAppInput": "App.Use is not available on .NET",
+    "TestAppXr": "App.Use is not available on .NET",
+    "TestAppObserve": "App.Use is not available on .NET",
+    "TestInspectSet": "App.Use is not available on .NET",
+    "TestAppTimeline": "App.Use is not available on .NET",
+    "TestAppPick": "App.Use is not available on .NET",
+    "TestClearDepth": "App.Use is not available on .NET",
     "TestPick": "checks the Site of Gfx.Pick. Only the tcs VM player creates Site"
   },
   "_dotnetSkip": "Runtime tests not run on .NET execution, with the reason",
+  "cSkip": {
+    "TestAppObserve": "Sys.Inspect is available only on the tcs VM player",
+    "TestInspectSet": "Sys.InspectSet is available only on the tcs VM player",
+    "TestAppPick": "checks the Site of Gfx.Pick. Only the tcs VM player creates Site",
+    "TestPick": "checks the Site of Gfx.Pick. Only the tcs VM player creates Site"
+  },
+  "_cSkip": "Runtime tests not run as the C of `tcs c`, with the reason",
   "ios": {
     "capture": [
       "TestIndexedDraw",
