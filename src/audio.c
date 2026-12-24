@@ -1,4 +1,5 @@
 #include "audio.h"
+#include "log.h"
 
 #include <SDL3/SDL.h>
 #include <math.h>
@@ -314,7 +315,7 @@ int audio_snd_from_pcm(AudioState *st, const float *interleaved,
     }
   }
   if (!free_slot) {
-    SDL_Log("audio: snd registry full (%d)", AUDIO_MAX_SNDS);
+    log_error("audio: snd registry full (%d)", AUDIO_MAX_SNDS);
     return 0;
   }
   float *copy = (float *)malloc(bytes);
@@ -362,7 +363,7 @@ static bool voice_spawn(AudioState *st, Snd *snd, bool loop, float volume,
   int idx = 0;
   Voice *v = voice_claim(st, &idx);
   if (!v) {
-    SDL_Log("audio: voice pool full (%d)", AUDIO_MAX_VOICES);
+    log_error("audio: voice pool full (%d)", AUDIO_MAX_VOICES);
     return false;
   }
   v->snd_idx = (int)(snd - st->snds);

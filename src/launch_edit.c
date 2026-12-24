@@ -15,6 +15,7 @@
 #include "api_internal.h"
 #include "debug.h"
 #include "files.h"
+#include "log.h"
 #include "opened.h"
 #include "path_util.h"
 #include "player_launch.h"
@@ -60,7 +61,7 @@ static bool give_game(LubHostOpts *host, const char *word) {
   char game[FILES_PATH_MAX], work[FILES_PATH_MAX], given[FILES_PATH_MAX];
   files_from_cwd(word, game, sizeof game);
   if (!path_ends_with(game, ".csproj") || !launch_is_file(game)) {
-    SDL_Log("lub edit: %s is not a .csproj", word);
+    log_error("lub edit: %s is not a .csproj", word);
     return false;
   }
   host->game = lub_str_c(SDL_strdup(game));
@@ -73,8 +74,8 @@ static bool give_game(LubHostOpts *host, const char *word) {
   }
   size_t size = strlen(work);
   if (strncmp(game, work, size) != 0 || game[size] != '/') {
-    SDL_Log("lub edit: %s is not under the directory given to work/ (%s)", word,
-            work);
+    log_error("lub edit: %s is not under the directory given to work/ (%s)",
+              word, work);
     return false;
   }
   // Each argument ends with a NUL
@@ -126,8 +127,9 @@ static bool find_app(const FileSource *source, const char *where, char *out,
   if (find_only(source, ".tcsb", out, size) ||
       find_only(source, ".csproj", out, size))
     return true;
-  SDL_Log("lub edit: %s has no app to run: one .tcsb or one .csproj at its top",
-          where);
+  log_error(
+      "lub edit: %s has no app to run: one .tcsb or one .csproj at its top",
+      where);
   return false;
 }
 
@@ -140,7 +142,7 @@ static Origin *open_editor(const RunOptions *options, const char **module) {
   char *bytes = pack.ops->read(&pack, *module, &size, &error);
   if (bytes)
     return module_of_bytes(bytes, size, *module);
-  SDL_Log("lub edit: %s", error.text);
+  log_error("lub edit: %s", error.text);
   return NULL;
 }
 
@@ -149,14 +151,16 @@ SDL_AppResult launch_edit(RunOptions *options, const LubPlayer *player) {
   static char app[FILES_PATH_MAX * 2];
   LubHostOpts *host = &options->host;
   if (options->word_count > 1) {
-    SDL_Log("lub edit: unknown argument %s (give one game)", options->words[1]);
+    log_error("lub edit: unknown argument %s (give one game)",
+              options->words[1]);
     return SDL_APP_FAILURE;
   }
   char given[FILES_PATH_MAX], dir[FILES_PATH_MAX], name[FILES_PATH_MAX];
   bool is_given = find_mount(host, "lider", true, given, sizeof given);
   if (!is_given && !player->editor) {
-    SDL_Log("lub edit: this lub has no editor in it (--mount lider=<dir> gives "
-            "it one)");
+    log_error(
+        "lub edit: this lub has no editor in it (--mount lider=<dir> gives "
+        "it one)");
     return SDL_APP_FAILURE;
   }
   if (options->word_count && !give_game(host, options->words[0]))
@@ -173,7 +177,7 @@ SDL_AppResult launch_edit(RunOptions *options, const LubPlayer *player) {
   } else {
     FileError error;
     if (!files_pack(&pack, player->editor, *player->editor_size, &error)) {
-      SDL_Log("lub edit: the editor in lub: %s", error.text);
+      log_error("lub edit: the editor in lub: %s", error.text);
       return SDL_APP_FAILURE;
     }
     if (!find_app(&pack, "the editor in lub", app, sizeof app))

@@ -8,6 +8,7 @@
 // writes the snapshot to MEMFS, and starts the player with the argument passed
 // to it (<Entry>.tcsb).
 #include "backend.h"
+#include "log.h"
 #include <SDL3/SDL.h>
 #include <stdlib.h>
 #include <string.h>
@@ -75,13 +76,14 @@ static int compare_paths(const void *a, const void *b) {
 static bool add_file(Buf *data, Buf *index, const char *name,
                      const char *path) {
   if (strpbrk(name, "\"\\<")) {
-    SDL_Log("export: %s: the page cannot carry a path with \", \\ or <", name);
+    log_error("export: %s: the page cannot carry a path with \", \\ or <",
+              name);
     return false;
   }
   size_t len = 0;
   void *bytes = SDL_LoadFile(path, &len);
   if (!bytes) {
-    SDL_Log("export: read failed: %s: %s", path, SDL_GetError());
+    log_error("export: read failed: %s: %s", path, SDL_GetError());
     return false;
   }
   char entry[1400];
@@ -173,12 +175,14 @@ bool export_write_web_page(const char *out_dir, const char *title,
                            const char *start) {
   char player[1100];
   if (!find_player(player, sizeof(player))) {
-    SDL_Log("export: the web player (lub.js, lub.wasm) is neither in wasm/vm/ "
-            "next to lub nor in build/wasm/vm/ of the lub checkout");
+    log_error(
+        "export: the web player (lub.js, lub.wasm) is neither in wasm/vm/ "
+        "next to lub nor in build/wasm/vm/ of the lub checkout");
     return false;
   }
   if (strpbrk(start, "\"\\<")) {
-    SDL_Log("export: %s: the page cannot start a path with \", \\ or <", start);
+    log_error("export: %s: the page cannot start a path with \", \\ or <",
+              start);
     return false;
   }
   Buf data = {0}, index = {0}, page = {0};
@@ -192,7 +196,7 @@ bool export_write_web_page(const char *out_dir, const char *title,
   int count = 0;
   char **paths = ok ? SDL_GlobDirectory(out_dir, NULL, 0, &count) : NULL;
   if (ok && !paths) {
-    SDL_Log("export: %s: %s", out_dir, SDL_GetError());
+    log_error("export: %s: %s", out_dir, SDL_GetError());
     ok = false;
   }
 #ifdef _WIN32
@@ -259,9 +263,9 @@ bool export_write_web_page(const char *out_dir, const char *title,
     SDL_snprintf(path, sizeof(path), "%s/index.html", out_dir);
     ok = SDL_SaveFile(path, page.p, page.len);
     if (!ok)
-      SDL_Log("export: write failed: %s: %s", path, SDL_GetError());
+      log_error("export: write failed: %s: %s", path, SDL_GetError());
   } else {
-    SDL_Log("export: could not build the web page");
+    log_error("export: could not build the web page");
   }
   SDL_free(data.p);
   SDL_free(index.p);

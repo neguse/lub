@@ -2,6 +2,7 @@
 #include "pick.h"
 #include "api_internal.h"
 #include "app.h"
+#include "log.h"
 #include "pass.h"
 #include "pipeline.h"
 #include "resources.h"
@@ -295,7 +296,8 @@ static bool ensure_pick_shader(ResEntry *sh) {
   ShaderReflection refl;
   if (!shader_compile_for_backend(sh->u.sh.vs_src, PICK_FS, &vsb, &fsb, &refl,
                                   err, sizeof(err))) {
-    SDL_Log("pick: cannot compile the pick shader for '%s': %s", sh->key, err);
+    log_error("pick: cannot compile the pick shader for '%s': %s", sh->key,
+              err);
     shader_blob_free(&vsb);
     shader_blob_free(&fsb);
     return false;

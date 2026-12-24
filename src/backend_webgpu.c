@@ -12,6 +12,7 @@
 #include "backend.h"
 #include "gpu_stats.h"
 #include "gpu_time.h"
+#include "log.h"
 #include "shader.h"
 #include "webxr.h"
 
@@ -750,7 +751,7 @@ static void wg_ts_init(void) {
     ok = g_ts[r].read != NULL;
   }
   if (!ok) {
-    SDL_Log("[webgpu] timestamp query create failed; no GPU pass times");
+    log_error("[webgpu] timestamp query create failed; no GPU pass times");
     wg_ts_shutdown();
   }
 }
@@ -850,13 +851,13 @@ static bool wg_timestamp(Process *proc, uint32_t index) {
 static bool wg_init(Process *proc) {
   g_dev = emscripten_webgpu_get_device();
   if (!g_dev) {
-    SDL_Log("[webgpu] emscripten_webgpu_get_device returned NULL");
+    log_error("[webgpu] emscripten_webgpu_get_device returned NULL");
     return false;
   }
 
   g_instance = wgpuCreateInstance(NULL);
   if (!g_instance) {
-    SDL_Log("[webgpu] wgpuCreateInstance failed");
+    log_error("[webgpu] wgpuCreateInstance failed");
     return false;
   }
 
@@ -869,7 +870,7 @@ static bool wg_init(Process *proc) {
   };
   g_surface = wgpuInstanceCreateSurface(g_instance, &surf_desc);
   if (!g_surface) {
-    SDL_Log("[webgpu] surface create failed");
+    log_error("[webgpu] surface create failed");
     return false;
   }
 
@@ -883,7 +884,7 @@ static bool wg_init(Process *proc) {
     r->cpu = (uint8_t *)calloc(1, WG_UB_RING_SIZE);
     r->buf = wg_make_uniform_buffer(WG_UB_RING_SIZE);
     if (!r->cpu || !r->buf) {
-      SDL_Log("[webgpu] uniform ring create failed");
+      log_error("[webgpu] uniform ring create failed");
       return false;
     }
     r->cap = WG_UB_RING_SIZE;
@@ -902,7 +903,7 @@ static bool wg_init(Process *proc) {
   g_dummy_sbuf =
       (WgBuffer *)wg_make_buffer(SGL_BUFFER_STORAGE, zeros, sizeof(zeros));
   if (!g_dummy_tex || !g_dummy_sbuf) {
-    SDL_Log("[webgpu] placeholder resource create failed");
+    log_error("[webgpu] placeholder resource create failed");
     return false;
   }
 
@@ -1031,8 +1032,8 @@ static void wg_begin_frame(Process *proc, int *out_w, int *out_h) {
   } else {
     if (surf_tex.texture)
       wgpuTextureRelease(surf_tex.texture);
-    SDL_Log("[webgpu] surface acquire failed (status=%d)",
-            (int)surf_tex.status);
+    log_error("[webgpu] surface acquire failed (status=%d)",
+              (int)surf_tex.status);
   }
 
   // Create the per-frame command encoder.
@@ -1040,7 +1041,7 @@ static void wg_begin_frame(Process *proc, int *out_w, int *out_h) {
   g_enc = wgpuDeviceCreateCommandEncoder(g_dev, &enc_desc);
   if (xr) {
     if (!wg_prepare_xr(proc, cw / 2, ch))
-      SDL_Log("[webgpu] XR targets unavailable");
+      log_error("[webgpu] XR targets unavailable");
   } else if (g_xr_width)
     wg_release_xr();
 
@@ -1623,7 +1624,7 @@ static BackendPipeline wg_make_pipeline(const PipelineDesc *d) {
 
   wp->render = wgpuDeviceCreateRenderPipeline(dev, &rpd);
   if (!wp->render) {
-    SDL_Log("[webgpu] render pipeline create failed");
+    log_error("[webgpu] render pipeline create failed");
     wgpuPipelineLayoutRelease(wp->layout);
     wgpuBindGroupLayoutRelease(wp->bgl0);
     wgpuBindGroupLayoutRelease(wp->bgl1);
@@ -1666,7 +1667,7 @@ static void wg_update_buffer(BackendBuffer h, const void *data, size_t bytes) {
     bd.size = wgpuBufferGetSize(wb->buf);
     WGPUBuffer buf = wgpuDeviceCreateBuffer(g_dev, &bd);
     if (!buf) {
-      SDL_Log("[webgpu] update_buffer: buffer recreate failed");
+      log_error("[webgpu] update_buffer: buffer recreate failed");
       return;
     }
     wg_retire((WgRetired){.buf = wb->buf});
@@ -1701,7 +1702,7 @@ static void wg_update_image(BackendImage h, const void *data, size_t bytes) {
     WGPUTexture tex = wgpuDeviceCreateTexture(g_dev, &td);
     WGPUTextureView view = tex ? wgpuTextureCreateView(tex, NULL) : NULL;
     if (!view) {
-      SDL_Log("[webgpu] update_image: texture recreate failed");
+      log_error("[webgpu] update_image: texture recreate failed");
       if (tex)
         wgpuTextureRelease(tex);
       return;
@@ -2023,9 +2024,9 @@ static void wg_apply_bindings(const BindingsDesc *b) {
   }
   WGPUBindGroup bg = wg_bg_get(g_cur_pipeline->bgl1, &build);
   if (!bg) {
-    SDL_Log("[webgpu] WARN: createBindGroup(group1) failed, count=%d "
-            "tex_count=%d bgl1=%p",
-            build.count, b->texture_count, (void *)g_cur_pipeline->bgl1);
+    log_error("[webgpu] WARN: createBindGroup(group1) failed, count=%d "
+              "tex_count=%d bgl1=%p",
+              build.count, b->texture_count, (void *)g_cur_pipeline->bgl1);
     return;
   }
   if (bg == g_bound.groups[1])
@@ -2044,7 +2045,7 @@ static void wg_write_uniform(int slot, const void *data, size_t bytes) {
   if (r->cur_bytes == n && memcmp(r->cpu + r->cur_off, data, n) == 0)
     return;
   if (r->head + WG_UB_SIZE > r->cap && !wg_grow_uniform_ring(r)) {
-    SDL_Log("[webgpu] uniform ring grow failed");
+    log_error("[webgpu] uniform ring grow failed");
     return;
   }
   memcpy(r->cpu + r->head, data, n);

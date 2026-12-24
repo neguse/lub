@@ -1,4 +1,5 @@
 #include "api_internal.h"
+#include "log.h"
 #include <SDL3/SDL.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -40,7 +41,7 @@ void *lub_api_frame_memory(App *app, size_t size) {
     size_t room = size > 65536 ? size : 65536;
     m = (struct FrameMemory *)malloc(sizeof(*m) + room);
     if (!m) {
-      SDL_Log("out of memory (%zu bytes)", room);
+      log_error("out of memory (%zu bytes)", room);
       abort();
     }
     m->next = app->frame_memory;

@@ -1,6 +1,7 @@
 // A project that is built once (build_once.h).
 #include "build_once.h"
 #include "files.h"
+#include "log.h"
 #include <SDL3/SDL.h>
 #include <string.h>
 
@@ -23,7 +24,7 @@ static void print_errors(const char *csproj, const BuildError *errors,
     if (e->line > 0)
       SDL_snprintf(place + used, sizeof place - used, "(%d,%d)", (int)e->line,
                    (int)e->column);
-    SDL_Log("%s%serror: %s", place, place[0] ? ": " : "", e->text);
+    log_error("%s%serror: %s", place, place[0] ? ": " : "", e->text);
   }
 }
 

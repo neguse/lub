@@ -45,6 +45,7 @@
 #include "backend.h"
 #include "gpu_stats.h"
 #include "gpu_time.h"
+#include "log.h"
 #include "spirv_layout.h"
 #if defined(LUB_HAS_OPENXR)
 #include "xr.h"
@@ -543,7 +544,7 @@ static uint64_t vkb_submit_cmd(VkCommandBuffer cmd, bool signal_present) {
       .pSignalSemaphoreInfos = signals,
   };
   if (vkQueueSubmit2(g.queue, 1, &si, VK_NULL_HANDLE) != VK_SUCCESS)
-    SDL_Log("vk: vkQueueSubmit2 failed");
+    log_error("vk: vkQueueSubmit2 failed");
   g.last_submit_value = value;
   if (cmd == g.frames[g.slot].cmd)
     vkb_readbacks_submitted(value);
@@ -671,7 +672,7 @@ static bool vkb_upload_alloc(size_t bytes, size_t align, UploadAlloc *out) {
     }
   }
   if (a->count == KARENA_CHUNK_CAP) {
-    SDL_Log("vk: upload arena chunk cap exceeded");
+    log_error("vk: upload arena chunk cap exceeded");
     return false;
   }
   // The count is limited, so later chunks are made larger.
@@ -687,12 +688,12 @@ static bool vkb_upload_alloc(size_t bytes, size_t align, UploadAlloc *out) {
                         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                             VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                         &c.buf, &c.mem)) {
-    SDL_Log("vk: upload chunk alloc failed (%zu bytes)", cap);
+    log_error("vk: upload chunk alloc failed (%zu bytes)", cap);
     return false;
   }
   if (vkMapMemory(g.device, c.mem, 0, VK_WHOLE_SIZE, 0, (void **)&c.map) !=
       VK_SUCCESS) {
-    SDL_Log("vk: upload chunk map failed");
+    log_error("vk: upload chunk map failed");
     vkDestroyBuffer(g.device, c.buf, NULL);
     vkFreeMemory(g.device, c.mem, NULL);
     return false;
@@ -744,7 +745,7 @@ static VkRenderPass vkb_render_pass(int n_colors, const VkFormat *colors,
       return e->pass;
   }
   if (g.n_render_passes == KMAX_RENDER_PASSES) {
-    SDL_Log("vk: more than %d render passes", KMAX_RENDER_PASSES);
+    log_error("vk: more than %d render passes", KMAX_RENDER_PASSES);
     return VK_NULL_HANDLE;
   }
   VkAttachmentDescription atts[SGL_MAX_COLOR_TARGETS + 1];
@@ -795,7 +796,7 @@ static VkRenderPass vkb_render_pass(int n_colors, const VkFormat *colors,
   };
   RenderPassEntry *e = &g.render_passes[g.n_render_passes];
   if (vkCreateRenderPass(g.device, &ci, NULL, &e->pass) != VK_SUCCESS) {
-    SDL_Log("vk: vkCreateRenderPass failed");
+    log_error("vk: vkCreateRenderPass failed");
     return VK_NULL_HANDLE;
   }
   e->n_colors = n_colors;
@@ -842,7 +843,7 @@ static bool vkb_begin_render_pass(bool resume) {
   };
   Zombie z = {0};
   if (vkCreateFramebuffer(g.device, &fci, NULL, &z.framebuffer) != VK_SUCCESS) {
-    SDL_Log("vk: vkCreateFramebuffer failed");
+    log_error("vk: vkCreateFramebuffer failed");
     return false;
   }
   vkb_zombie_push(&z);
@@ -1050,7 +1051,7 @@ static bool vkb_create_swapchain(void) {
   VkSurfaceCapabilitiesKHR caps;
   if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g.phys, g.surface, &caps) !=
       VK_SUCCESS) {
-    SDL_Log("vk: surface caps query failed");
+    log_error("vk: surface caps query failed");
     return false;
   }
   VkExtent2D extent = caps.currentExtent;
@@ -1116,7 +1117,7 @@ static bool vkb_create_swapchain(void) {
   };
   VkSwapchainKHR sc;
   if (vkCreateSwapchainKHR(g.device, &sci, NULL, &sc) != VK_SUCCESS) {
-    SDL_Log("vk: vkCreateSwapchainKHR failed");
+    log_error("vk: vkCreateSwapchainKHR failed");
     return false;
   }
   vkb_destroy_swapchain_sems();
@@ -1127,7 +1128,7 @@ static bool vkb_create_swapchain(void) {
   uint32_t n = 0;
   vkGetSwapchainImagesKHR(g.device, g.swapchain, &n, NULL);
   if (n > KMAX_SWAPCHAIN_IMAGES) {
-    SDL_Log("vk: too many swapchain images (%u)", n);
+    log_error("vk: too many swapchain images (%u)", n);
     return false;
   }
   vkGetSwapchainImagesKHR(g.device, g.swapchain, &n, g.sc_images);
@@ -1137,7 +1138,7 @@ static bool vkb_create_swapchain(void) {
                                     VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
     if (vkCreateSemaphore(g.device, &si, NULL, &g.render_done_sems[i]) !=
         VK_SUCCESS) {
-      SDL_Log("vk: render-done semaphore create failed");
+      log_error("vk: render-done semaphore create failed");
       return false;
     }
   }
@@ -1161,7 +1162,7 @@ vkb_debug_cb(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
   (void)severity;
   (void)types;
   (void)user;
-  SDL_Log("vk[validation]: %s", data->pMessage);
+  log_error("vk[validation]: %s", data->pMessage);
   return VK_FALSE;
 }
 
@@ -1271,7 +1272,7 @@ static bool vkb_load_device_commands(void) {
                  g.api >= commands[i].core ? "" : "KHR");
     *commands[i].fn = vkGetDeviceProcAddr(g.device, name);
     if (!*commands[i].fn) {
-      SDL_Log("vk: %s is missing", name);
+      log_error("vk: %s is missing", name);
       return false;
     }
   }
@@ -1282,7 +1283,7 @@ static bool vkb_pick_device(void) {
   uint32_t n = 0;
   vkEnumeratePhysicalDevices(g.instance, &n, NULL);
   if (n == 0) {
-    SDL_Log("vk: no physical devices");
+    log_error("vk: no physical devices");
     return false;
   }
   VkPhysicalDevice devs[16];
@@ -1352,8 +1353,8 @@ static bool vkb_pick_device(void) {
     }
   }
   if (best_score < 0) {
-    SDL_Log("vk: no device with Vulkan 1.1 + synchronization2 + "
-            "timelineSemaphore + present support");
+    log_error("vk: no device with Vulkan 1.1 + synchronization2 + "
+              "timelineSemaphore + present support");
     return false;
   }
   VkPhysicalDeviceProperties props;
@@ -1394,7 +1395,7 @@ static bool vkb_init(Process *proc) {
     return false;
 #else
   if (g.xr) {
-    SDL_Log("OpenXR is unavailable in this build");
+    log_error("OpenXR is unavailable in this build");
     return false;
   }
 #endif
@@ -1424,7 +1425,8 @@ static bool vkb_init(Process *proc) {
   const char *const *sdl_exts =
       window ? SDL_Vulkan_GetInstanceExtensions(&n_sdl_ext) : NULL;
   if (window && !sdl_exts) {
-    SDL_Log("vk: SDL_Vulkan_GetInstanceExtensions failed: %s", SDL_GetError());
+    log_error("vk: SDL_Vulkan_GetInstanceExtensions failed: %s",
+              SDL_GetError());
     return false;
   }
   const char *exts[16];
@@ -1455,7 +1457,7 @@ static bool vkb_init(Process *proc) {
   } else
 #endif
       if (vkCreateInstance(&ici, NULL, &g.instance) != VK_SUCCESS) {
-    SDL_Log("vk: vkCreateInstance failed");
+    log_error("vk: vkCreateInstance failed");
     return false;
   }
   if (have_validation) {
@@ -1478,7 +1480,7 @@ static bool vkb_init(Process *proc) {
 
   if (window &&
       !SDL_Vulkan_CreateSurface(proc->window, g.instance, NULL, &g.surface)) {
-    SDL_Log("vk: SDL_Vulkan_CreateSurface failed: %s", SDL_GetError());
+    log_error("vk: SDL_Vulkan_CreateSurface failed: %s", SDL_GetError());
     return false;
   }
 
@@ -1542,7 +1544,7 @@ static bool vkb_init(Process *proc) {
   } else
 #endif
       if (vkCreateDevice(g.phys, &dci, NULL, &g.device) != VK_SUCCESS) {
-    SDL_Log("vk: vkCreateDevice failed");
+    log_error("vk: vkCreateDevice failed");
     return false;
   }
   if (!vkb_load_device_commands())
@@ -1568,7 +1570,7 @@ static bool vkb_init(Process *proc) {
   VkSemaphoreCreateInfo sci = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
                                .pNext = &tci};
   if (vkCreateSemaphore(g.device, &sci, NULL, &g.timeline) != VK_SUCCESS) {
-    SDL_Log("vk: timeline semaphore create failed");
+    log_error("vk: timeline semaphore create failed");
     return false;
   }
   g.fence_next = 1;
@@ -1581,7 +1583,7 @@ static bool vkb_init(Process *proc) {
         .queueFamilyIndex = g.qfam,
     };
     if (vkCreateCommandPool(g.device, &pci, NULL, &f->pool) != VK_SUCCESS) {
-      SDL_Log("vk: command pool create failed");
+      log_error("vk: command pool create failed");
       return false;
     }
     VkCommandBufferAllocateInfo cai = {
@@ -1591,14 +1593,14 @@ static bool vkb_init(Process *proc) {
         .commandBufferCount = 1,
     };
     if (vkAllocateCommandBuffers(g.device, &cai, &f->cmd) != VK_SUCCESS) {
-      SDL_Log("vk: command buffer alloc failed");
+      log_error("vk: command buffer alloc failed");
       return false;
     }
     VkSemaphoreCreateInfo asi = {.sType =
                                      VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
     if (vkCreateSemaphore(g.device, &asi, NULL, &f->acquire_sem) !=
         VK_SUCCESS) {
-      SDL_Log("vk: acquire semaphore create failed");
+      log_error("vk: acquire semaphore create failed");
       return false;
     }
   }
@@ -1609,7 +1611,7 @@ static bool vkb_init(Process *proc) {
         .queryCount = KFRAMES_IN_FLIGHT * GPU_TIME_STAMPS,
     };
     if (vkCreateQueryPool(g.device, &qci, NULL, &g.ts_pool) != VK_SUCCESS) {
-      SDL_Log("vk: timestamp query pool create failed; no GPU pass times");
+      log_error("vk: timestamp query pool create failed; no GPU pass times");
       g.ts_pool = VK_NULL_HANDLE;
     }
   }
@@ -1621,7 +1623,7 @@ static bool vkb_init(Process *proc) {
     };
     if (vkCreateCommandPool(g.device, &pci, NULL, &g.oneshot_pool) !=
         VK_SUCCESS) {
-      SDL_Log("vk: one-shot command pool create failed");
+      log_error("vk: one-shot command pool create failed");
       return false;
     }
   }
@@ -1697,7 +1699,7 @@ static bool vkb_make_dummies(void) {
   // Every Vulkan device can use rgba8 as storage
   if (!g.dummy_tex || !g.dummy_storage[SGL_PF_RGBA8] || !g.dummy_ubuf ||
       !g.dummy_sbuf) {
-    SDL_Log("vk: dummy resource creation failed");
+    log_error("vk: dummy resource creation failed");
     return false;
   }
   return true;
@@ -1881,7 +1883,7 @@ static bool vkb_blit_to_swapchain(VkCommandBuffer cmd, VkbImage *main) {
     g.need_recreate = true;
   if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) {
     if (r != VK_TIMEOUT && r != VK_NOT_READY && r != VK_ERROR_OUT_OF_DATE_KHR)
-      SDL_Log("vk: vkAcquireNextImageKHR failed (%d)", (int)r);
+      log_error("vk: vkAcquireNextImageKHR failed (%d)", (int)r);
     return false;
   }
   VkImage sc = g.sc_images[g.bb_index];
@@ -1918,9 +1920,9 @@ static void vkb_end_frame(Process *proc) {
   vkb_submit_cmd(cmd, /*signal_present=*/g.have_acquired);
   g.recording = false;
   if (g_skipped_draws || g_skipped_dispatches) {
-    SDL_Log("vk: skipped %d draws and %d dispatches this frame: descriptor "
-            "sets or uniforms could not be allocated (last error %d)",
-            g_skipped_draws, g_skipped_dispatches, (int)g_desc_error);
+    log_error("vk: skipped %d draws and %d dispatches this frame: descriptor "
+              "sets or uniforms could not be allocated (last error %d)",
+              g_skipped_draws, g_skipped_dispatches, (int)g_desc_error);
     g_skipped_draws = g_skipped_dispatches = 0;
     g_desc_error = VK_SUCCESS;
   }
@@ -1938,7 +1940,7 @@ static void vkb_end_frame(Process *proc) {
     if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR)
       g.need_recreate = true;
     else if (r != VK_SUCCESS)
-      SDL_Log("vk: vkQueuePresentKHR failed (%d)", (int)r);
+      log_error("vk: vkQueuePresentKHR failed (%d)", (int)r);
   }
 
 #if defined(LUB_HAS_OPENXR)
@@ -2181,7 +2183,7 @@ static BackendBuffer vkb_make_buffer(SglBufferType type, const void *data,
   if (!vkb_alloc_buffer(bytes, vkb_buffer_usage(type),
                         VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &buf->buf,
                         &buf->mem)) {
-    SDL_Log("vk: make_buffer: create failed (%zu bytes)", bytes);
+    log_error("vk: make_buffer: create failed (%zu bytes)", bytes);
     free(buf);
     return 0;
   }
@@ -2260,7 +2262,7 @@ static bool vkb_upload_image_bytes(VkbImage *im, const void *data,
   int bpp = vkb_bytes_per_pixel(im->fmt);
   size_t need = (size_t)im->w * bpp * (size_t)im->h;
   if (bytes < need) {
-    SDL_Log("vk: image upload: %zu bytes < expected %zu", bytes, need);
+    log_error("vk: image upload: %zu bytes < expected %zu", bytes, need);
     return false;
   }
   UploadAlloc ua;
@@ -2329,8 +2331,8 @@ static BackendImage vkb_make_image(const ImageDesc *d) {
       .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
   };
   if (vkCreateImage(g.device, &ii, NULL, &im->img) != VK_SUCCESS) {
-    SDL_Log("vk: make_image: create failed (%dx%d fmt=%d)", d->w, d->h,
-            (int)d->fmt);
+    log_error("vk: make_image: create failed (%dx%d fmt=%d)", d->w, d->h,
+              (int)d->fmt);
     free(im);
     return 0;
   }
@@ -2350,7 +2352,7 @@ static BackendImage vkb_make_image(const ImageDesc *d) {
   };
   if (vkAllocateMemory(g.device, &mai, NULL, &im->mem) != VK_SUCCESS ||
       vkBindImageMemory(g.device, im->img, im->mem, 0) != VK_SUCCESS) {
-    SDL_Log("vk: make_image: memory alloc/bind failed");
+    log_error("vk: make_image: memory alloc/bind failed");
     vkDestroyImage(g.device, im->img, NULL);
     if (im->mem)
       vkFreeMemory(g.device, im->mem, NULL);
@@ -2368,7 +2370,7 @@ static BackendImage vkb_make_image(const ImageDesc *d) {
       .subresourceRange = {vkb_aspect(im->vkfmt, true), 0, 1, 0, 1},
   };
   if (vkCreateImageView(g.device, &vi, NULL, &im->view) != VK_SUCCESS) {
-    SDL_Log("vk: make_image: view create failed");
+    log_error("vk: make_image: view create failed");
     vkDestroyImage(g.device, im->img, NULL);
     vkFreeMemory(g.device, im->mem, NULL);
     free(im);
@@ -2378,7 +2380,7 @@ static BackendImage vkb_make_image(const ImageDesc *d) {
     vi.subresourceRange.aspectMask = vkb_aspect(im->vkfmt, false);
     if (vkCreateImageView(g.device, &vi, NULL, &im->attach_view) !=
         VK_SUCCESS) {
-      SDL_Log("vk: make_image: attach view create failed");
+      log_error("vk: make_image: attach view create failed");
       vkDestroyImageView(g.device, im->view, NULL);
       vkDestroyImage(g.device, im->img, NULL);
       vkFreeMemory(g.device, im->mem, NULL);
@@ -2407,7 +2409,7 @@ static BackendImage vkb_make_image(const ImageDesc *d) {
                           : VK_SAMPLER_ADDRESS_MODE_REPEAT,
   };
   if (vkCreateSampler(g.device, &si, NULL, &im->sampler) != VK_SUCCESS) {
-    SDL_Log("vk: make_image: sampler create failed");
+    log_error("vk: make_image: sampler create failed");
     if (im->attach_view != im->view)
       vkDestroyImageView(g.device, im->attach_view, NULL);
     vkDestroyImageView(g.device, im->view, NULL);
@@ -2467,13 +2469,13 @@ static void vkb_set_info_add(SetInfo *sets, int n_sets, SpirvBinding at,
                              VkDescriptorType type,
                              SglPixelFormat storage_fmt) {
   if (at.set < 0 || at.set >= n_sets || at.binding < 0) {
-    SDL_Log("vk: resource outside the layout (set %d binding %d)", at.set,
-            at.binding);
+    log_error("vk: resource outside the layout (set %d binding %d)", at.set,
+              at.binding);
     return;
   }
   SetInfo *s = &sets[at.set];
   if (s->count >= KSET_MAX_BINDINGS) {
-    SDL_Log("vk: set binding cap exceeded");
+    log_error("vk: set binding cap exceeded");
     return;
   }
   for (int i = 0; i < s->count; ++i)
@@ -2570,7 +2572,7 @@ static VkShaderModule vkb_make_module(const uint32_t *code, size_t bytes) {
   };
   VkShaderModule mod = VK_NULL_HANDLE;
   if (vkCreateShaderModule(g.device, &ci, NULL, &mod) != VK_SUCCESS)
-    SDL_Log("vk: vkCreateShaderModule failed (%zu bytes)", bytes);
+    log_error("vk: vkCreateShaderModule failed (%zu bytes)", bytes);
   return mod;
 }
 
@@ -2591,7 +2593,7 @@ static BackendShader vkb_make_shader(const ShaderDesc *d) {
                                  &sh->dsl[i]);
   } else {
     if (!d->vs_spirv || !d->fs_spirv) {
-      SDL_Log("vk: make_shader: missing vs/fs blob");
+      log_error("vk: make_shader: missing vs/fs blob");
       free(sh);
       return 0;
     }
@@ -2599,9 +2601,9 @@ static BackendShader vkb_make_shader(const ShaderDesc *d) {
          !g.vertex_stores) ||
         (vkb_stage_writes_storage(&sh->refl, SGL_STAGE_FRAGMENT) &&
          !g.fragment_stores)) {
-      SDL_Log("vk: make_shader: the device can't write storage from a vertex "
-              "or fragment shader (vertexPipelineStoresAndAtomics / "
-              "fragmentStoresAndAtomics)");
+      log_error("vk: make_shader: the device can't write storage from a vertex "
+                "or fragment shader (vertexPipelineStoresAndAtomics / "
+                "fragmentStoresAndAtomics)");
       free(sh);
       return 0;
     }
@@ -2622,7 +2624,7 @@ static BackendShader vkb_make_shader(const ShaderDesc *d) {
                                &sh->dsl[SPIRV_SET_FRAGMENT_UNIFORMS]);
   }
   if (!ok) {
-    SDL_Log("vk: descriptor set layout create failed");
+    log_error("vk: descriptor set layout create failed");
     vkb_free_shader_objects(sh);
     free(sh);
     return 0;
@@ -2634,7 +2636,7 @@ static BackendShader vkb_make_shader(const ShaderDesc *d) {
       .pSetLayouts = sh->dsl,
   };
   if (vkCreatePipelineLayout(g.device, &pli, NULL, &sh->layout) != VK_SUCCESS) {
-    SDL_Log("vk: vkCreatePipelineLayout failed");
+    log_error("vk: vkCreatePipelineLayout failed");
     vkb_free_shader_objects(sh);
     free(sh);
     return 0;
@@ -2657,7 +2659,7 @@ static BackendShader vkb_make_shader(const ShaderDesc *d) {
     };
     if (vkCreateComputePipelines(g.device, VK_NULL_HANDLE, 1, &ci, NULL,
                                  &sh->compute_pipe) != VK_SUCCESS) {
-      SDL_Log("vk: vkCreateComputePipelines failed");
+      log_error("vk: vkCreateComputePipelines failed");
       vkb_free_shader_objects(sh);
       free(sh);
       return 0;
@@ -2741,7 +2743,7 @@ static void vkb_blend_state(SglBlend b,
 static BackendPipeline vkb_make_pipeline(const PipelineDesc *d) {
   VkbShader *sh = (VkbShader *)d->shader;
   if (!sh) {
-    SDL_Log("vk: make_pipeline: null shader");
+    log_error("vk: make_pipeline: null shader");
     return 0;
   }
   VkbPipeline *p = (VkbPipeline *)calloc(1, sizeof(VkbPipeline));
@@ -2754,7 +2756,7 @@ static BackendPipeline vkb_make_pipeline(const PipelineDesc *d) {
 
   if (d->is_compute) {
     if (!sh->compute_pipe) {
-      SDL_Log("vk: make_pipeline: shader is not compute");
+      log_error("vk: make_pipeline: shader is not compute");
       free(p);
       return 0;
     }
@@ -2898,7 +2900,7 @@ static BackendPipeline vkb_make_pipeline(const PipelineDesc *d) {
   };
   if (vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &ci, NULL,
                                 &p->pipe) != VK_SUCCESS) {
-    SDL_Log("vk: vkCreateGraphicsPipelines failed");
+    log_error("vk: vkCreateGraphicsPipelines failed");
     free(p);
     return 0;
   }
@@ -3390,16 +3392,16 @@ static void vkb_draw(int base, int count, int instance_count) {
 static void vkb_dispatch(Process *proc, const ComputeDispatchDesc *d) {
   (void)proc;
   if (!g.recording) {
-    SDL_Log("vk: dispatch: no open frame");
+    log_error("vk: dispatch: no open frame");
     return;
   }
   if (g.in_pass) {
-    SDL_Log("vk: dispatch: called inside a render pass");
+    log_error("vk: dispatch: called inside a render pass");
     return;
   }
   VkbPipeline *p = (VkbPipeline *)d->pipeline;
   if (!p || !p->is_compute || !p->compute_pipe) {
-    SDL_Log("vk: dispatch: not a compute pipeline");
+    log_error("vk: dispatch: not a compute pipeline");
     return;
   }
   VkCommandBuffer cmd = g.frames[g.slot].cmd;
@@ -3597,7 +3599,7 @@ static bool vkb_request_readback_image(Process *proc, BackendImage image, int w,
     return false;
   int bpp = vkb_readback_src_bpp(src_fmt);
   if (bpp == 0) {
-    SDL_Log("vk: readback: unsupported format %d", (int)src_fmt);
+    log_error("vk: readback: unsupported format %d", (int)src_fmt);
     return false;
   }
   VkbReadbackRequest *req =
@@ -3612,7 +3614,7 @@ static bool vkb_request_readback_image(Process *proc, BackendImage image, int w,
                         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                             VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                         &req->buf, &req->mem)) {
-    SDL_Log("vk: readback: alloc failed");
+    log_error("vk: readback: alloc failed");
     free(req);
     return false;
   }
@@ -3713,7 +3715,7 @@ static ReadbackPollStatus vkb_poll_readback(BackendReadback h, bool wait,
     }
     vkUnmapMemory(g.device, req->mem);
   } else {
-    SDL_Log("vk: readback: map failed");
+    log_error("vk: readback: map failed");
     free(rgba);
   }
   vkDestroyBuffer(g.device, req->buf, NULL);
@@ -3777,7 +3779,7 @@ static XrCapture vkb_request_xr_capture(Process *proc, BackendReadback *out) {
                         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                             VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                         &req->buf, &req->mem)) {
-    SDL_Log("vk: XR capture: readback alloc failed");
+    log_error("vk: XR capture: readback alloc failed");
     free(req);
     return XR_CAPTURE_LATER;
   }

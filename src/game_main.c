@@ -1,6 +1,7 @@
 // A game made with `tcs c`: its program is linked in, and neither the VM nor
 // the compiler is there.
 #include "linked.h"
+#include "log.h"
 #include "opened.h"
 #include "run.h"
 #include <SDL3/SDL.h>
@@ -10,8 +11,8 @@
 static Origin *open_game(const RunOptions *options, const char **module) {
   (void)module;
   if (options->word_count || options->out || options->extension_count) {
-    SDL_Log("lub: this is one game: it takes neither a project nor -o and "
-            "--extension");
+    log_error("lub: this is one game: it takes neither a project nor -o and "
+              "--extension");
     return NULL;
   }
   return linked_open(&tcs_program, "the game");
@@ -19,6 +20,7 @@ static Origin *open_game(const RunOptions *options, const char **module) {
 
 SDL_AppResult SDL_AppInit(void **state, int argc, char **argv) {
   (void)state;
+  log_start();
   static const RunKind kind = {open_game, &opened_apps, NULL, NULL};
   RunOptions options;
   if (!run_options(&options, argc, argv, 1))

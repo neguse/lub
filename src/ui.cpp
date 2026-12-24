@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "log.h"
 
 extern "C" {
 #include "api_internal.h"
@@ -90,7 +91,7 @@ static bool ui_gpu_init() {
   ShaderBlob vsb = {}, fsb = {};
   if (!shader_compile_for_backend(UI_VS, UI_FS, &vsb, &fsb, &g_refl, err,
                                   sizeof(err))) {
-    SDL_Log("ui: shader compile failed: %s", err);
+    log_error("ui: shader compile failed: %s", err);
     shader_blob_free(&vsb);
     shader_blob_free(&fsb);
     return false;
@@ -105,7 +106,7 @@ static bool ui_gpu_init() {
   shader_blob_free(&vsb);
   shader_blob_free(&fsb);
   if (!g_shader) {
-    SDL_Log("ui: make_shader failed");
+    log_error("ui: make_shader failed");
     return false;
   }
 
@@ -123,7 +124,7 @@ static bool ui_gpu_init() {
   id.wrap = SGL_WRAP_CLAMP;
   g_font_tex = g_backend->make_image(&id);
   if (!g_font_tex) {
-    SDL_Log("ui: font atlas make_image failed");
+    log_error("ui: font atlas make_image failed");
     return false;
   }
   io.Fonts->SetTexID((ImTextureID)(intptr_t)g_font_tex);

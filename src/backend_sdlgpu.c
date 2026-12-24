@@ -9,6 +9,7 @@
 #include "app.h"
 #include "backend.h"
 #include "gpu_stats.h"
+#include "log.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_gpu.h>
 #include <stdint.h>
@@ -95,8 +96,8 @@ static bool sg_acquire_command_buffer(const char *context) {
     return true;
   g_cmd = SDL_AcquireGPUCommandBuffer(g_device);
   if (!g_cmd) {
-    SDL_Log("%s: SDL_AcquireGPUCommandBuffer failed: %s", context,
-            SDL_GetError());
+    log_error("%s: SDL_AcquireGPUCommandBuffer failed: %s", context,
+              SDL_GetError());
     return false;
   }
   return true;
@@ -183,7 +184,7 @@ static bool sg_init(Process *proc) {
       SDL_GPU_SHADERFORMAT_SPIRV, true,
       proc->backend.device == BACKEND_DEVICE_VK_ICD ? "vulkan" : NULL);
   if (!g_device) {
-    SDL_Log("SDL_CreateGPUDevice failed: %s", SDL_GetError());
+    log_error("SDL_CreateGPUDevice failed: %s", SDL_GetError());
     return false;
   }
   SDL_Log("sdlgpu: adapter: %s (%s)",
@@ -192,13 +193,13 @@ static bool sg_init(Process *proc) {
           SDL_GetGPUDeviceDriver(g_device));
   g_depth_fmt = sg_choose_depth_format(g_device);
   if (proc->window && !SDL_ClaimWindowForGPUDevice(g_device, proc->window)) {
-    SDL_Log("SDL_ClaimWindowForGPUDevice failed: %s", SDL_GetError());
+    log_error("SDL_ClaimWindowForGPUDevice failed: %s", SDL_GetError());
     SDL_DestroyGPUDevice(g_device);
     g_device = NULL;
     return false;
   }
   if (!sg_make_dummies()) {
-    SDL_Log("sdlgpu: dummy resource creation failed");
+    log_error("sdlgpu: dummy resource creation failed");
     sg_destroy_dummies();
     if (proc->window)
       SDL_ReleaseWindowFromGPUDevice(g_device, proc->window);
@@ -279,7 +280,7 @@ static void sg_end_frame(Process *proc) {
   Uint32 sw = 0, sh = 0;
   if (proc->window && g_cmd && main &&
       !SDL_AcquireGPUSwapchainTexture(g_cmd, proc->window, &sc, &sw, &sh))
-    SDL_Log("SDL_AcquireGPUSwapchainTexture failed: %s", SDL_GetError());
+    log_error("SDL_AcquireGPUSwapchainTexture failed: %s", SDL_GetError());
   if (sc)
     SDL_BlitGPUTexture(g_cmd,
                        &(SDL_GPUBlitInfo){
@@ -362,14 +363,14 @@ static bool sg_upload_to_buffer(SDL_GPUBuffer *dst, const void *data,
                .size = (Uint32)bytes,
            });
   if (!tbuf) {
-    SDL_Log("sg_upload_to_buffer: tbuf: %s", SDL_GetError());
+    log_error("sg_upload_to_buffer: tbuf: %s", SDL_GetError());
     return false;
   }
   gpu_stats_create(GPU_STAT_TRANSFER_BUFFER, bytes);
 
   void *map = SDL_MapGPUTransferBuffer(dev, tbuf, false);
   if (!map) {
-    SDL_Log("sg_upload_to_buffer: map: %s", SDL_GetError());
+    log_error("sg_upload_to_buffer: map: %s", SDL_GetError());
     SDL_ReleaseGPUTransferBuffer(dev, tbuf);
     gpu_stats_destroy(GPU_STAT_TRANSFER_BUFFER, bytes);
     return false;
@@ -379,7 +380,7 @@ static bool sg_upload_to_buffer(SDL_GPUBuffer *dst, const void *data,
 
   SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(dev);
   if (!cmd) {
-    SDL_Log("sg_upload_to_buffer: cmd: %s", SDL_GetError());
+    log_error("sg_upload_to_buffer: cmd: %s", SDL_GetError());
     SDL_ReleaseGPUTransferBuffer(dev, tbuf);
     gpu_stats_destroy(GPU_STAT_TRANSFER_BUFFER, bytes);
     return false;
@@ -408,13 +409,13 @@ static bool sg_upload_to_image(SDL_GPUTexture *dst, int w, int h,
                .size = (Uint32)bytes,
            });
   if (!tbuf) {
-    SDL_Log("sg_upload_to_image: tbuf: %s", SDL_GetError());
+    log_error("sg_upload_to_image: tbuf: %s", SDL_GetError());
     return false;
   }
   gpu_stats_create(GPU_STAT_TRANSFER_BUFFER, bytes);
   void *map = SDL_MapGPUTransferBuffer(dev, tbuf, false);
   if (!map) {
-    SDL_Log("sg_upload_to_image: map: %s", SDL_GetError());
+    log_error("sg_upload_to_image: map: %s", SDL_GetError());
     SDL_ReleaseGPUTransferBuffer(dev, tbuf);
     gpu_stats_destroy(GPU_STAT_TRANSFER_BUFFER, bytes);
     return false;
@@ -424,7 +425,7 @@ static bool sg_upload_to_image(SDL_GPUTexture *dst, int w, int h,
 
   SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(dev);
   if (!cmd) {
-    SDL_Log("sg_upload_to_image: cmd: %s", SDL_GetError());
+    log_error("sg_upload_to_image: cmd: %s", SDL_GetError());
     SDL_ReleaseGPUTransferBuffer(dev, tbuf);
     gpu_stats_destroy(GPU_STAT_TRANSFER_BUFFER, bytes);
     return false;
@@ -449,7 +450,7 @@ static bool sg_upload_to_image(SDL_GPUTexture *dst, int w, int h,
 static BackendBuffer sg_make_buffer(SglBufferType type, const void *data,
                                     size_t bytes) {
   if (!g_device) {
-    SDL_Log("sg_make_buffer: no GPU device");
+    log_error("sg_make_buffer: no GPU device");
     return 0;
   }
   SgBuffer *b = (SgBuffer *)calloc(1, sizeof(SgBuffer));
@@ -471,7 +472,7 @@ static BackendBuffer sg_make_buffer(SglBufferType type, const void *data,
             SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ;
     break;
   default:
-    SDL_Log("sg_make_buffer: unsupported buffer type %d", (int)type);
+    log_error("sg_make_buffer: unsupported buffer type %d", (int)type);
     free(b);
     return 0;
   }
@@ -480,7 +481,7 @@ static BackendBuffer sg_make_buffer(SglBufferType type, const void *data,
                                              .size = (Uint32)bytes,
                                          });
   if (!b->gpu) {
-    SDL_Log("SDL_CreateGPUBuffer failed: %s", SDL_GetError());
+    log_error("SDL_CreateGPUBuffer failed: %s", SDL_GetError());
     free(b);
     return 0;
   }
@@ -574,7 +575,7 @@ static bool sg_clear_image(const SgImage *im) {
   }
   SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(g_device);
   if (!cmd) {
-    SDL_Log("sg_clear_image: cmd: %s", SDL_GetError());
+    log_error("sg_clear_image: cmd: %s", SDL_GetError());
     return false;
   }
   SDL_EndGPURenderPass(
@@ -591,7 +592,7 @@ static bool sg_clear_image(const SgImage *im) {
 
 static BackendImage sg_make_image(const ImageDesc *d) {
   if (!g_device) {
-    SDL_Log("sg_make_image: no GPU device");
+    log_error("sg_make_image: no GPU device");
     return 0;
   }
   SgImage *im = (SgImage *)calloc(1, sizeof(SgImage));
@@ -623,7 +624,7 @@ static BackendImage sg_make_image(const ImageDesc *d) {
                                                .num_levels = 1,
                                            });
   if (!im->tex) {
-    SDL_Log("sg_make_image: SDL_CreateGPUTexture failed: %s", SDL_GetError());
+    log_error("sg_make_image: SDL_CreateGPUTexture failed: %s", SDL_GetError());
     free(im);
     return 0;
   }
@@ -652,7 +653,7 @@ static BackendImage sg_make_image(const ImageDesc *d) {
                                                .address_mode_w = sw,
                                            });
   if (!im->smp) {
-    SDL_Log("sg_make_image: SDL_CreateGPUSampler failed: %s", SDL_GetError());
+    log_error("sg_make_image: SDL_CreateGPUSampler failed: %s", SDL_GetError());
     SDL_ReleaseGPUTexture(g_device, im->tex);
     gpu_stats_destroy(GPU_STAT_TEXTURE,
                       gpu_stats_image_bytes(d->fmt, d->w, d->h));
@@ -665,7 +666,7 @@ static BackendImage sg_make_image(const ImageDesc *d) {
 
 static BackendShader sg_make_shader(const ShaderDesc *d) {
   if (!g_device) {
-    SDL_Log("sg_make_shader: no GPU device");
+    log_error("sg_make_shader: no GPU device");
     return 0;
   }
   SgShader *s = (SgShader *)calloc(1, sizeof(SgShader));
@@ -698,8 +699,8 @@ static BackendShader sg_make_shader(const ShaderDesc *d) {
             .threadcount_z = (Uint32)s->refl.workgroup[2],
         });
     if (!s->compute_pip) {
-      SDL_Log("sg_make_shader: SDL_CreateGPUComputePipeline failed: %s",
-              SDL_GetError());
+      log_error("sg_make_shader: SDL_CreateGPUComputePipeline failed: %s",
+                SDL_GetError());
       free(s);
       return 0;
     }
@@ -740,8 +741,8 @@ static BackendShader sg_make_shader(const ShaderDesc *d) {
           .num_samplers = refl_sampler_count(d->refl, SGL_STAGE_FRAGMENT),
       });
   if (!s->vs || !s->fs) {
-    SDL_Log("sg_make_shader: shader create failed (vs=%p fs=%p): %s",
-            (void *)s->vs, (void *)s->fs, SDL_GetError());
+    log_error("sg_make_shader: shader create failed (vs=%p fs=%p): %s",
+              (void *)s->vs, (void *)s->fs, SDL_GetError());
     if (s->vs)
       SDL_ReleaseGPUShader(g_device, s->vs);
     if (s->fs)
@@ -821,17 +822,17 @@ static SDL_GPUColorTargetBlendState to_sdl_blend(SglBlend b) {
 
 static BackendPipeline sg_make_pipeline(const PipelineDesc *d) {
   if (!g_device) {
-    SDL_Log("sg_make_pipeline: no GPU device");
+    log_error("sg_make_pipeline: no GPU device");
     return 0;
   }
   SgShader *sh = (SgShader *)d->shader;
   if (!sh) {
-    SDL_Log("sg_make_pipeline: null shader");
+    log_error("sg_make_pipeline: null shader");
     return 0;
   }
   if (d->is_compute) {
     if (!sh->compute_pip) {
-      SDL_Log("sg_make_pipeline: shader is not compute");
+      log_error("sg_make_pipeline: shader is not compute");
       return 0;
     }
     SgPipeline *p = (SgPipeline *)calloc(1, sizeof(SgPipeline));
@@ -844,7 +845,7 @@ static BackendPipeline sg_make_pipeline(const PipelineDesc *d) {
     return (uintptr_t)p;
   }
   if (!sh->vs || !sh->fs) {
-    SDL_Log("sg_make_pipeline: invalid shader");
+    log_error("sg_make_pipeline: invalid shader");
     return 0;
   }
   SgPipeline *p = (SgPipeline *)calloc(1, sizeof(SgPipeline));
@@ -892,7 +893,7 @@ static BackendPipeline sg_make_pipeline(const PipelineDesc *d) {
   if (d->has_depth) {
     depth_fmt = sgl_to_sdl_texture_format(d->depth_fmt);
     if (depth_fmt == SDL_GPU_TEXTUREFORMAT_INVALID) {
-      SDL_Log("sg_make_pipeline: no supported depth format");
+      log_error("sg_make_pipeline: no supported depth format");
       free(p);
       return 0;
     }
@@ -933,8 +934,8 @@ static BackendPipeline sg_make_pipeline(const PipelineDesc *d) {
               },
       });
   if (!p->gpu) {
-    SDL_Log("sg_make_pipeline: SDL_CreateGPUGraphicsPipeline failed: %s",
-            SDL_GetError());
+    log_error("sg_make_pipeline: SDL_CreateGPUGraphicsPipeline failed: %s",
+              SDL_GetError());
     free(p);
     return 0;
   }
@@ -1121,7 +1122,7 @@ static void sg_dispatch(Process *proc, const ComputeDispatchDesc *d) {
     return;
   SgPipeline *p = (SgPipeline *)d->pipeline;
   if (!p->is_compute || !p->compute_gpu) {
-    SDL_Log("sg_dispatch: not a compute pipeline");
+    log_error("sg_dispatch: not a compute pipeline");
     return;
   }
   // Resolve storage buffers into ordered RW / RO arrays per the SDL_GPU
@@ -1193,7 +1194,8 @@ static void sg_dispatch(Process *proc, const ComputeDispatchDesc *d) {
   SDL_GPUComputePass *cp = SDL_BeginGPUComputePass(
       g_cmd, rw_tex, (Uint32)n_rw_tex, rw, (Uint32)n_rw);
   if (!cp) {
-    SDL_Log("sg_dispatch: SDL_BeginGPUComputePass failed: %s", SDL_GetError());
+    log_error("sg_dispatch: SDL_BeginGPUComputePass failed: %s",
+              SDL_GetError());
     return;
   }
   SDL_BindGPUComputePipeline(cp, p->compute_gpu);
@@ -1339,7 +1341,8 @@ static void sg_wait_frames_in_flight(void) {
   if (!f)
     return;
   if (!SDL_WaitForGPUFences(g_device, true, &f->fence, 1))
-    SDL_Log("sg_begin_frame: SDL_WaitForGPUFences failed: %s", SDL_GetError());
+    log_error("sg_begin_frame: SDL_WaitForGPUFences failed: %s",
+              SDL_GetError());
   sg_frame_fence_unref(f);
   g_frame_fences[g_frame_fence_slot] = NULL;
 }
@@ -1363,12 +1366,13 @@ static bool sg_readback_resolve(SgReadbackRequest *req) {
   Uint32 dst_bytes = dst_stride * (Uint32)req->h;
   void *src = SDL_MapGPUTransferBuffer(dev, req->tb, false);
   if (!src) {
-    SDL_Log("sg_readback: SDL_MapGPUTransferBuffer failed: %s", SDL_GetError());
+    log_error("sg_readback: SDL_MapGPUTransferBuffer failed: %s",
+              SDL_GetError());
     return false;
   }
   uint8_t *rgba = (uint8_t *)malloc(dst_bytes);
   if (!rgba) {
-    SDL_Log("sg_readback: out of memory (%u bytes)", dst_bytes);
+    log_error("sg_readback: out of memory (%u bytes)", dst_bytes);
     SDL_UnmapGPUTransferBuffer(dev, req->tb);
     return false;
   }
@@ -1405,8 +1409,8 @@ static bool sg_submit_frame(bool wait, bool end_of_frame) {
   if (cmd && (wait || end_of_frame || g_frame_readbacks)) {
     SDL_GPUFence *fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
     if (!fence) {
-      SDL_Log("sg_submit_frame: SubmitAndAcquireFence failed: %s",
-              SDL_GetError());
+      log_error("sg_submit_frame: SubmitAndAcquireFence failed: %s",
+                SDL_GetError());
       ok = false;
     } else {
       gpu_stats_create(GPU_STAT_FENCE, 0);
@@ -1422,12 +1426,12 @@ static bool sg_submit_frame(bool wait, bool end_of_frame) {
     }
     if (ok && wait &&
         !SDL_WaitForGPUFences(g_device, true, &frame_fence->fence, 1)) {
-      SDL_Log("sg_submit_frame: SDL_WaitForGPUFences failed: %s",
-              SDL_GetError());
+      log_error("sg_submit_frame: SDL_WaitForGPUFences failed: %s",
+                SDL_GetError());
       ok = false;
     }
   } else if (cmd && !SDL_SubmitGPUCommandBuffer(cmd)) {
-    SDL_Log("SDL_SubmitGPUCommandBuffer failed: %s", SDL_GetError());
+    log_error("SDL_SubmitGPUCommandBuffer failed: %s", SDL_GetError());
     ok = false;
   }
   if (ok && frame_fence && end_of_frame && !wait) {
@@ -1462,7 +1466,7 @@ static bool sg_request_readback_image(Process *proc, BackendImage image, int w,
     return false;
   int bpp = sg_readback_src_bpp(src_fmt);
   if (bpp == 0) {
-    SDL_Log("sg_request_readback_image: unsupported format %d", (int)src_fmt);
+    log_error("sg_request_readback_image: unsupported format %d", (int)src_fmt);
     return false;
   }
   SgReadbackRequest *req =
@@ -1479,9 +1483,9 @@ static bool sg_request_readback_image(Process *proc, BackendImage image, int w,
                     .size = req->tb_bytes,
                 });
   if (!req->tb) {
-    SDL_Log("sg_request_readback_image: SDL_CreateGPUTransferBuffer failed: "
-            "%s",
-            SDL_GetError());
+    log_error("sg_request_readback_image: SDL_CreateGPUTransferBuffer failed: "
+              "%s",
+              SDL_GetError());
     free(req);
     return false;
   }
@@ -1496,8 +1500,8 @@ static bool sg_request_readback_image(Process *proc, BackendImage image, int w,
   }
   SDL_GPUCopyPass *cp = SDL_BeginGPUCopyPass(g_cmd);
   if (!cp) {
-    SDL_Log("sg_request_readback_image: SDL_BeginGPUCopyPass failed: %s",
-            SDL_GetError());
+    log_error("sg_request_readback_image: SDL_BeginGPUCopyPass failed: %s",
+              SDL_GetError());
     if (outside_frame)
       (void)sg_submit_frame(false, false);
     sg_readback_release_tb(req);
@@ -1538,8 +1542,8 @@ static ReadbackPollStatus sg_poll_readback(BackendReadback h, bool wait,
       if (!wait)
         return READBACK_POLL_PENDING;
       if (!SDL_WaitForGPUFences(dev, true, &req->fence->fence, 1)) {
-        SDL_Log("sg_poll_readback: SDL_WaitForGPUFences failed: %s",
-                SDL_GetError());
+        log_error("sg_poll_readback: SDL_WaitForGPUFences failed: %s",
+                  SDL_GetError());
         sg_readback_finish(req, false);
         return READBACK_POLL_ERROR;
       }

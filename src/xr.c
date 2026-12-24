@@ -1,4 +1,5 @@
 #include "xr.h"
+#include "log.h"
 #define XR_USE_GRAPHICS_API_VULKAN
 #include <SDL3/SDL.h>
 #ifdef SDL_PLATFORM_ANDROID
@@ -57,7 +58,7 @@ static bool ok(XrResult result, const char *name) {
   char message[XR_MAX_RESULT_STRING_SIZE] = {0};
   if (x.instance)
     xrResultToString(x.instance, result, message);
-  SDL_Log("openxr: %s failed: %d %s", name, result, message);
+  log_error("openxr: %s failed: %d %s", name, result, message);
   return false;
 }
 
@@ -72,7 +73,7 @@ static bool init_android_loader(void) {
   JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
   jobject activity = (jobject)SDL_GetAndroidActivity();
   if (!env || !activity) {
-    SDL_Log("openxr: no Android activity: %s", SDL_GetError());
+    log_error("openxr: no Android activity: %s", SDL_GetError());
     return false;
   }
   if ((*env)->GetJavaVM(env, &x.vm) != JNI_OK) {
@@ -118,7 +119,7 @@ bool lubxr_init(void) {
   }
   free(extensions);
   if (!ok(result, "enumerate extensions") || !vulkan) {
-    SDL_Log("openxr: XR_KHR_vulkan_enable2 is required");
+    log_error("openxr: XR_KHR_vulkan_enable2 is required");
     return false;
   }
   const char *names[3] = {XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME};
@@ -156,7 +157,7 @@ bool lubxr_init(void) {
   XR_CHECK(requirements_fn(x.instance, x.system, &requirements));
   XrVersion version = XR_MAKE_VERSION(1, 3, 0);
   if (version < requirements.minApiVersionSupported) {
-    SDL_Log("openxr: runtime requires a Vulkan version newer than 1.3");
+    log_error("openxr: runtime requires a Vulkan version newer than 1.3");
     return false;
   }
   if (version > requirements.maxApiVersionSupported)
@@ -182,7 +183,7 @@ bool lubxr_create_instance(const VkInstanceCreateInfo *info,
   VkResult result;
   XR_CHECK(x.create_instance(x.instance, &xr, instance, &result));
   if (result != VK_SUCCESS)
-    SDL_Log("openxr: Vulkan instance failed: %d", result);
+    log_error("openxr: Vulkan instance failed: %d", result);
   return result == VK_SUCCESS;
 }
 
@@ -206,7 +207,7 @@ bool lubxr_create_device(const VkDeviceCreateInfo *info,
   VkResult result;
   XR_CHECK(x.create_device(x.instance, &xr, device, &result));
   if (result != VK_SUCCESS)
-    SDL_Log("openxr: Vulkan device failed: %d", result);
+    log_error("openxr: Vulkan device failed: %d", result);
   return result == VK_SUCCESS;
 }
 
@@ -359,7 +360,7 @@ bool lubxr_start(VkInstance instance, VkPhysicalDevice physical,
       rgba = true;
   free(formats);
   if (!ok(result, "swapchain formats") || !rgba) {
-    SDL_Log("openxr: RGBA8 sRGB swapchain is required");
+    log_error("openxr: RGBA8 sRGB swapchain is required");
     return false;
   }
   XR_CHECK(xrEnumerateEnvironmentBlendModes(

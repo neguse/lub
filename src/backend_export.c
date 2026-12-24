@@ -9,6 +9,7 @@
 // and captures do nothing, and what a readback asks for does not come.
 #include "app.h"
 #include "backend.h"
+#include "log.h"
 #include "shader_cache.h"
 #include <SDL3/SDL.h>
 #include <string.h>
@@ -40,16 +41,16 @@ bool export_begin(const char *os, const char *out_dir) {
       g_os = &k_export_os[i];
   }
   if (!g_os) {
-    SDL_Log("export: unknown OS '%s' (expected 'web', 'linux', 'windows', "
-            "'macos', 'ios' or 'android')",
-            os);
+    log_error("export: unknown OS '%s' (expected 'web', 'linux', 'windows', "
+              "'macos', 'ios' or 'android')",
+              os);
     return false;
   }
 #ifndef _WIN32
   // dxcompiler, which produces DXIL, exists only in the Windows build
   if (strcmp(os, "windows") == 0) {
-    SDL_Log("export: 'windows' needs dxcompiler, which only the Windows "
-            "build of lub has");
+    log_error("export: 'windows' needs dxcompiler, which only the Windows "
+              "build of lub has");
     g_os = NULL;
     return false;
   }
@@ -86,7 +87,8 @@ void export_record(const char *path, const uint8_t *bytes, size_t len) {
     seg += n + (seg[n] ? 1 : 0);
   }
   if (!inside) {
-    SDL_Log("export: %s is outside the game directory and is not packed", path);
+    log_error("export: %s is outside the game directory and is not packed",
+              path);
     return;
   }
   char out[2048], parent[2048];
@@ -94,7 +96,7 @@ void export_record(const char *path, const uint8_t *bytes, size_t len) {
   SDL_strlcpy(parent, out, sizeof(parent));
   *strrchr(parent, '/') = 0;
   if (!SDL_CreateDirectory(parent) || !SDL_SaveFile(out, bytes, len)) {
-    SDL_Log("export: write failed: %s: %s", out, SDL_GetError());
+    log_error("export: write failed: %s: %s", out, SDL_GetError());
     g_failed = true;
   }
 }
@@ -105,7 +107,7 @@ void export_copy(const char *src, const char *path) {
   size_t len = 0;
   void *bytes = SDL_LoadFile(src, &len);
   if (!bytes) {
-    SDL_Log("export: read failed: %s: %s", src, SDL_GetError());
+    log_error("export: read failed: %s: %s", src, SDL_GetError());
     g_failed = true;
     return;
   }

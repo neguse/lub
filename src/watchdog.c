@@ -1,5 +1,6 @@
 // The watchdog of the game's calls (src/watchdog.h).
 #include "watchdog.h"
+#include "log.h"
 #include <SDL3/SDL.h>
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
 #include <pthread.h>
@@ -68,8 +69,8 @@ void watchdog_start(WatchdogHang hang) {
   g.lock = SDL_CreateMutex();
   g.wake = SDL_CreateCondition();
   if (!g.lock || !g.wake) {
-    SDL_Log("lub: the watchdog of the game's calls cannot start: %s",
-            SDL_GetError());
+    log_error("lub: the watchdog of the game's calls cannot start: %s",
+              SDL_GetError());
     watchdog_stop();
     return;
   }
@@ -95,8 +96,8 @@ void watchdog_enter(const char *call) {
   if (!g.thread) {
     g.thread = SDL_CreateThread(watch, "lub_watchdog", NULL);
     if (!g.thread) {
-      SDL_Log("lub: the watchdog of the game's calls cannot start: %s",
-              SDL_GetError());
+      log_error("lub: the watchdog of the game's calls cannot start: %s",
+                SDL_GetError());
       watchdog_stop();
       return;
     }

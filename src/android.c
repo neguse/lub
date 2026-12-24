@@ -14,6 +14,7 @@
 // (SDL_GetPrefPath, directly under internal storage), so copying again does not
 // erase saves.
 #include "android.h"
+#include "log.h"
 #include <SDL3/SDL.h>
 #include <errno.h>
 #include <string.h>
@@ -30,7 +31,7 @@ static bool make_parents(char *path) {
     bool ok = mkdir(path, 0755) == 0 || errno == EEXIST;
     *p = '/';
     if (!ok) {
-      SDL_Log("android: mkdir %s failed: %s", path, strerror(errno));
+      log_error("android: mkdir %s failed: %s", path, strerror(errno));
       return false;
     }
   }
@@ -41,7 +42,7 @@ static bool write_file(char *path, const void *data, size_t size) {
   if (!make_parents(path))
     return false;
   if (!SDL_SaveFile(path, data, size)) {
-    SDL_Log("android: writing %s failed: %s", path, SDL_GetError());
+    log_error("android: writing %s failed: %s", path, SDL_GetError());
     return false;
   }
   return true;
@@ -77,7 +78,7 @@ static bool copy_assets(const char *dir, char *manifest, size_t size) {
   for (char *line = SDL_strtok_r(NULL, "\r\n", &save); line && ok;
        line = SDL_strtok_r(NULL, "\r\n", &save)) {
     if (!path_ok(line)) {
-      SDL_Log("android: bad path in %s: %s", MANIFEST, line);
+      log_error("android: bad path in %s: %s", MANIFEST, line);
       ok = false;
       break;
     }
@@ -88,7 +89,7 @@ static bool copy_assets(const char *dir, char *manifest, size_t size) {
     // data.
     void *bytes = SDL_LoadFile(line, &len);
     if (!bytes) {
-      SDL_Log("android: reading asset %s failed: %s", line, SDL_GetError());
+      log_error("android: reading asset %s failed: %s", line, SDL_GetError());
       ok = false;
       break;
     }
@@ -127,7 +128,7 @@ bool android_prepare(void) {
   SDL_SetHint(SDL_HINT_ANDROID_BLOCK_ON_PAUSE, "0");
   const char *internal = SDL_GetAndroidInternalStoragePath();
   if (!internal) {
-    SDL_Log("android: no internal storage: %s", SDL_GetError());
+    log_error("android: no internal storage: %s", SDL_GetError());
     return false;
   }
   char *dir = NULL;
@@ -156,7 +157,7 @@ bool android_prepare(void) {
     SDL_free(marker);
   }
   if (ok && chdir(dir) != 0) {
-    SDL_Log("android: chdir %s failed: %s", dir, strerror(errno));
+    log_error("android: chdir %s failed: %s", dir, strerror(errno));
     ok = false;
   }
   SDL_free(dir);
