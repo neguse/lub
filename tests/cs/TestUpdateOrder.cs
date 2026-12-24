@@ -28,9 +28,9 @@ class TestUpdateOrderChild : IGame
         struct FSIn { float late : LATE; float4 pos : SV_Position; };
         StructuredBuffer<float4> given;
         StructuredBuffer<float4> mixed;
-        Sampler2D tex;
+        LUB_TEXTURE2D(tex);
         [shader("fragment")] float4 fs_main(FSIn i) : SV_Target {
-          return float4(given[0].x, tex.Sample(float2(0.5, 0.5)).x, lerp(64.0, 191.0, i.late) / 255.0, mixed[0].x);
+          return float4(given[0].x, LUB_SAMPLE(tex, float2(0.5, 0.5)).x, lerp(64.0, 191.0, i.late) / 255.0, mixed[0].x);
         }
 
         """;
