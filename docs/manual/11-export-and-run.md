@@ -223,6 +223,9 @@ lub は `Init` と、`App.Exporting()` が `true` の `Frame` を 1 回だけ動
 
 `--entry` を付けて書き出すと、`.tcsb` と `.csproj` は、`--entry` に書いた名前になる (`--entry Cave.Game` なら `Cave.Game.tcsb`)。その `.tcsb` を起動すると、そのクラスが動く。
 
+`.csproj` で宣言したマウント ([ファイルとアセット](09-io.md)) の下のファイルは、遊ぶ人のものなので入らない。
+宣言せずに `--mount` だけで渡した名前は、書き出したゲームには無い。その下のファイルを読むと、`lub export` はファイルの名前を出して失敗する。
+
 この 1 フレームで使わなかったファイルとシェーダは入らない。先の場面で使うものがあれば、`App.Exporting()` のときにまとめて読む。
 
 ```csharp members

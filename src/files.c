@@ -629,6 +629,7 @@ static bool mount_app(FileMounts *out, const FileProject *project,
                       const char *state, FileError *err) {
   FileMount *lib = &out->items[out->count++];
   SDL_strlcpy(lib->prefix, "cs-lib", sizeof(lib->prefix));
+  lib->declared = true;
   FileError pack_err;
   if (!files_pack(&lib->source, lub_cs_lib_pack, lub_cs_lib_pack_size,
                   &pack_err)) {
@@ -649,6 +650,7 @@ static bool mount_app(FileMounts *out, const FileProject *project,
     FileMount *m = mount_put(out, d->prefix, err);
     if (!m)
       return false;
+    m->declared = true;
     bool overridden = false;
     for (int k = 0; k < ngiven; k++)
       overridden = overridden || SDL_strcmp(given[k].prefix, d->prefix) == 0;
@@ -776,11 +778,12 @@ bool files_names(const FileView *view, const char *path, FileError *err) {
   return resolve(view, path, rest, sizeof(rest), err) != NULL;
 }
 
-bool files_mounted(const FileView *view, const char *path) {
+const FileMount *files_mounted(const FileView *view, const char *path) {
   char norm[FILES_PATH_MAX];
   files_normalize(path, norm, sizeof(norm));
-  return !path_is_absolute(path) &&
-         mount_of(view ? view->mounts : &g_mounts, norm) != NULL;
+  return path_is_absolute(path)
+             ? NULL
+             : mount_of(view ? view->mounts : &g_mounts, norm);
 }
 
 bool files_stat(const FileView *view, const char *path, FileStat *out) {

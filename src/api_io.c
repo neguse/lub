@@ -280,14 +280,26 @@ static IoEntry *io_entry_get(App *app, const char *path, IoKind kind,
 
 // On export, copy the files the game read to the same relative paths in the
 // snapshot (the player uses the snapshot as the root and reads the same
-// paths).
-static void export_read(const char *path, const uint8_t *bytes, size_t len) {
+// paths). What is under a mount that the game has there too is left out:
+// cs-lib is in the player, and the rest is the user's. A prefix that only this
+// run was given is not there, so a game that needs it cannot be shipped.
+static void export_read(const FileView *view, const char *path,
+                        const uint8_t *bytes, size_t len) {
 #ifdef __EMSCRIPTEN__
+  (void)view;
   (void)path;
   (void)bytes;
   (void)len;
 #else
-  export_record(path, bytes, len);
+  const FileMount *mount = files_mounted(view, path);
+  if (!mount) {
+    export_record(path, bytes, len);
+  } else if (!mount->declared && export_active()) {
+    SDL_Log("export: %s was read through --mount %s, which the exported game "
+            "does not have: put the file in the game's directory",
+            path, mount->prefix);
+    export_fail();
+  }
 #endif
 }
 
@@ -357,11 +369,11 @@ static bool gltf_deps_ready(const FileView *view, const char *path,
         SDL_strlcpy(missing, dep_buf, missing_cap);
         return false;
       }
-      if (exporting() && !files_mounted(view, dep_buf)) {
+      if (exporting()) {
         size_t dep_len = 0;
         char *dep = files_read(view, dep_buf, &dep_len, NULL);
         if (dep)
-          export_read(dep_buf, (const uint8_t *)dep, dep_len);
+          export_read(view, dep_buf, (const uint8_t *)dep, dep_len);
         SDL_free(dep);
       }
     }
@@ -454,10 +466,8 @@ static void io_look(App *app, IoEntry *e, const FileView *view,
     io_keep(e, "missing");
     return;
   }
-  // The snapshot holds the game's own files: not the saves, and not what a
-  // mount gives (cs-lib is in the player, the rest is the user's)
-  if (!save && !files_mounted(view, e->path))
-    export_read(e->path, bytes, len);
+  if (!save)
+    export_read(view, e->path, bytes, len);
   uint64_t hash = lub_io_fnv1a64(bytes, len);
   if (e->parsed_ok && e->hash == hash) {
     e->read = st;
