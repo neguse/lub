@@ -168,7 +168,8 @@ public static class Files
     /// <summary>A save made of two writes (the file is emptied or put aside, then its text is written, as most editors and File.WriteAllText do)
     /// reloads as the saved text every time: lub says nothing of the empty file, or of none, that it could find between the two.
     /// Only when nothing changes for 100 ms (SETTLED_MS in src/live.c) it says what is wrong, and a busy machine can take that long between the two writes.
-    /// The saves come at random moments, so that they do not line up with the moments lub looks at the file.</summary>
+    /// The saves come at random moments, so that they do not line up with the moments lub looks at the file.
+    /// The last ones are of a game so big that lub compiles the empty file for longer than those 100 ms: the text is there when it is done.</summary>
     private static async Task TwoWrites(Run run)
     {
         await Prepare.Lub(run);
@@ -177,12 +178,21 @@ public static class Files
         var original = File.ReadAllText(source);
         var random = new Random(1);
         string[] ways = ["emptied", "emptied and closed", "put aside"];
+        const int small = 30;
         var lub = run.Control(run.Site.Lub, [Path.Combine(game, "Game.csproj")]);
         try
         {
             await lub.Must("""{"cmd":"run","frames":2}""", TimeSpan.FromMinutes(5));
-            for (var save = 0; save < 30; save++)
+            for (var save = 0; save < small + ways.Length; save++)
             {
+                if (save == small)
+                {
+                    // Every method takes a type of Game.cs, so all of them are compiled again when it is empty
+                    var big = new System.Text.StringBuilder("static class Big\n{\n");
+                    for (var i = 0; i < 20000; i++) big.Append($"    public static float Step{i}(Vertex v, float dt) => dt * {i}f + v.Pad;\n");
+                    File.WriteAllText(Path.Combine(game, "Big.cs"), big.Append("}\n").ToString());
+                    await lub.Must("""{"cmd":"wait","for":"reload","timeout":120}""", TimeSpan.FromMinutes(3));
+                }
                 var text = original + "\n// save " + save + "\n";
                 var way = ways[save % ways.Length];
                 // It looks at the files only while it does a command
