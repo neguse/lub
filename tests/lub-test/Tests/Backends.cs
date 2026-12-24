@@ -237,7 +237,8 @@ public static class Backends
             var output = await run.Exec(exe, bad, env, run.Temp, TimeSpan.FromMinutes(10));
             var shown = string.Join(" ", bad.Select(a => a.Length == 0 ? "''" : a));
             run.Check(output.ExitCode == 1, $"{shown}: exited with {output.ExitCode}, not 1");
-            run.Check(output.Text.Split('\n').Any(line => line.TrimEnd('\r') == error), $"{shown}: expected the line `{error}`");
+            // On macOS the time and the process are in front of what lub logs
+            run.Check(output.Text.Split('\n').Any(line => line.TrimEnd('\r').EndsWith(error, StringComparison.Ordinal)), $"{shown}: expected the line `{error}`");
         }
     }
 
