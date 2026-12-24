@@ -13,6 +13,7 @@ class Found
     public required TypeId Four; // Lub.Vec4
     public required TypeId Fours;
     public required TypeId Textures;
+    public required TypeId? Deep; // Lub.Pixel, only in a program that uses it
     public required int Draw; // what a draw calls in the end
     public required int Sample;
     public required int BitsOf; // externals
@@ -41,6 +42,7 @@ class Found
             Four = TypeOf(program, "Lub.Vec4"),
             Fours = TypeOf(program, "TinySystem.List<Lub.Vec4>"),
             Textures = TypeOf(program, "TinySystem.List<Lub.TextureRef>"),
+            Deep = TypeOrNull(program, "Lub.Pixel"),
             Draw = draw,
             Sample = FunctionOf(program, "Lub.Gpu.Sample") ?? -1, // only in a program that calls it
             BitsOf = ExternalOf(program, "TinySystem_Bits_OfFloat"),
@@ -63,12 +65,14 @@ class Found
         return null;
     }
 
-    static TypeId TypeOf(Program program, string name)
+    static TypeId? TypeOrNull(Program program, string name)
     {
         for (var i = 0; i < program.Types.Count; i++)
             if (program.Types[i].Name == name) return new TypeId(i);
-        throw new Exception($"the program has no {name}");
+        return null;
     }
+
+    static TypeId TypeOf(Program program, string name) => TypeOrNull(program, name) ?? throw new Exception($"the program has no {name}");
 
     static int ExternalOf(Program program, string name)
     {

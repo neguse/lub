@@ -1122,7 +1122,12 @@ class Cutter
         if (Wrong != null) return;
         if (color is not OneOf either || either.Of[1] is not { } drawn) return;
         if (KnownBool(IsCaseOf(color, 1)) != true) Pixels.IsDrawn = KeptNumber(Number(IsCaseOf(color, 1)));
-        Pixels.Result = Numbers(drawn);
+        if (drawn is Parts deep && deep.Type == Found.Deep)
+        {
+            Pixels.Result = Numbers(deep.Of[0]);
+            Pixels.Depth = KeptNumber(Number(deep.Of[1]));
+        }
+        else Pixels.Result = Numbers(drawn);
         Pixels.Mixed = Corners.Mixed;
         Pixels.Whole = Corners.Whole;
         EndStage(Pixels);

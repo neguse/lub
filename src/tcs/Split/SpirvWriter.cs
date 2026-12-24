@@ -523,6 +523,7 @@ class SpirvWriter
         Put2(all, 14, 0, 1);
         Put(all, 15, [Stage.IsForCorners ? 0 : 4, main, .. Text("main"), .. interfaces]);
         if (!Stage.IsForCorners) Put2(all, 16, main, 7);
+        if (Stage.Depth != null) Put2(all, 16, main, 12);
         List<int> start = [];
         Put4(start, 54, Of(Known.Void), main, 0, Of(Known.Function));
         Put1(start, 248, New());
@@ -598,6 +599,7 @@ class SpirvWriter
         }
         var at = Stage.IsForCorners ? Between(Output, Of(Known.Four), 11, 0) : Between(Output, Of(Known.Four), 30, 0);
         Put2(code, 62, at, Make(Of(Known.Four), 80, result));
+        if (Stage.Depth is { } depth) Put2(code, 62, Between(Output, Of(Known.Float), 11, 22), Id(depth));
         code.Add(1 << 16 | 253);
         code.Add(1 << 16 | 56);
     }

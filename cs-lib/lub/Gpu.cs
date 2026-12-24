@@ -7,13 +7,23 @@ using TinySystem;
 /// Where a corner lies on the screen, and what it passes on.
 record struct Corner<V>(Vec4 At, V Passed);
 
+/// A pixel that does not lie on its triangle. Depth goes from 0 (near) to 1 (far): Z / W of the place on the screen.
+record struct Pixel(Color Color, float Depth);
+
 static class Gpu
 {
     /// Draws triangles. A pixel for which `pixel` gives null stays as it is.
     public static void Draw<V>(int corners, Func<int, Corner<V>> corner, Func<V, Color?> pixel, DrawOptions options)
     {
         Split.Keep(options);
-        for (var i = 0; i + 2 < corners; i += 3) Picture.Triangle(corner(i), corner(i + 1), corner(i + 2), pixel);
+        for (var i = 0; i + 2 < corners; i += 3) Picture.Triangle(corner(i), corner(i + 1), corner(i + 2), passed => Dot.Flat(pixel(passed)));
+    }
+
+    /// The same, but `pixel` also tells how far away the pixel is. So something else than the triangle can be there.
+    public static void DrawDeep<V>(int corners, Func<int, Corner<V>> corner, Func<V, Pixel?> pixel, DrawOptions options)
+    {
+        Split.Keep(options);
+        for (var i = 0; i + 2 < corners; i += 3) Picture.Triangle(corner(i), corner(i + 1), corner(i + 2), passed => Dot.Deep(pixel(passed)));
     }
 
     /// The same, `many` times. `corner` also gets which one it is.
@@ -22,7 +32,7 @@ static class Gpu
         Split.Keep(options);
         for (var k = 0; k < many; k++)
         {
-            for (var i = 0; i + 2 < corners; i += 3) Picture.Triangle(corner(i, k), corner(i + 1, k), corner(i + 2, k), pixel);
+            for (var i = 0; i + 2 < corners; i += 3) Picture.Triangle(corner(i, k), corner(i + 1, k), corner(i + 2, k), passed => Dot.Flat(pixel(passed)));
         }
     }
 
@@ -30,6 +40,13 @@ static class Gpu
     public static V Mix<V>(V a, V b, V c, float ofA, float ofB, float ofC) => a;
 
     public static Color Sample(TextureRef texture, Vec2 uv) => throw new Exception("only in a function that runs on the GPU");
+}
+
+// What a pixel becomes. Without a Depth it lies on its triangle.
+record struct Dot(Color Color, float? Depth)
+{
+    public static Dot? Flat(Color? color) => color is { } there ? new Dot(there, null) : null;
+    public static Dot? Deep(Pixel? pixel) => pixel is { } there ? new Dot(there.Color, there.Depth) : null;
 }
 
 /// The picture that Gpu.Draw fills when no GPU does it.
@@ -58,7 +75,7 @@ static class Picture
     // To the 256th part of a pixel, as a GPU does.
     static float Snap(float x) => Math.Floor(x * 256 + 0.5f) / 256;
 
-    public static void Triangle<V>(Corner<V> a, Corner<V> b, Corner<V> c, Func<V, Color?> pixel)
+    public static void Triangle<V>(Corner<V> a, Corner<V> b, Corner<V> c, Func<V, Dot?> pixel)
     {
         if (a.At.W <= 0 || b.At.W <= 0 || c.At.W <= 0) return;
         var (ax, ay) = (Snap((a.At.X / a.At.W + 1) * 0.5f * width), Snap((1 - a.At.Y / a.At.W) * 0.5f * height));
@@ -81,13 +98,15 @@ static class Picture
                 var toC = ((ax - px) * (by - py) - (ay - py) * (bx - px)) / area;
                 if (toA < 0 || toB < 0 || toC < 0) continue;
                 var depth = toA * a.At.Z / a.At.W + toB * b.At.Z / b.At.W + toC * c.At.Z / c.At.W;
-                if (depth < 0 || depth > 1 || depth >= depths[y * width + x]) continue;
+                if (depth < 0 || depth > 1) continue;
                 // What is far away takes less of the screen, so the shares follow the depth.
                 var (wa, wb, wc) = (toA / a.At.W, toB / b.At.W, toC / c.At.W);
                 var all = wa + wb + wc;
-                if (pixel(Gpu.Mix(a.Passed, b.Passed, c.Passed, wa / all, wb / all, wc / all)) is not { } color) continue;
+                if (pixel(Gpu.Mix(a.Passed, b.Passed, c.Passed, wa / all, wb / all, wc / all)) is not { } dot) continue;
+                depth = dot.Depth ?? depth;
+                if (depth < 0 || depth > 1 || depth >= depths[y * width + x]) continue;
                 depths[y * width + x] = depth;
-                colors[y * width + x] = color;
+                colors[y * width + x] = dot.Color;
             }
         }
     }

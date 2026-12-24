@@ -35,6 +35,7 @@ class Stage
     public List<Expression> Whole = [];
     public List<Expression> Result = []; // where the corner is, or the color
     public Expression? IsDrawn = null; // of a pixel; null: always
+    public Expression? Depth = null; // of a pixel that does not lie on its triangle
 }
 record struct StageLocal(TypeId Type, bool IsOnce);
 
