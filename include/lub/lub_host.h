@@ -90,6 +90,16 @@ typedef struct LubHostOpts {
   LubStr game;
 } LubHostOpts;
 
+// Reads the command line (argv without the name of the program) of a program
+// that is one game: what tcs c makes, and the .NET side. It takes the options
+// of the player (docs/manual/11-export-and-run.md) but those that name or make
+// another program. entry is the class of the game that --entry names, or NULL,
+// and with controlled (--control) the host calls lub_host_control.
+// What it points to is in argv, or stays good until the process ends. false
+// after a line that says why, and the run ends with exit code 1.
+LUB_API bool lub_host_args(int32_t argc, char **argv, LubHostOpts *opts,
+                           const char **entry, bool *controlled);
+
 // Initializes SDL and the runtime and creates a context.
 // NULL on failure (already logged).
 LUB_API LubContext *lub_host_create(const LubHostOpts *opts);
