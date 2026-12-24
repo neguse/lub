@@ -15,8 +15,8 @@ class TestManyResources : IGame
 
         """;
     const string TextureFs = """
-        Sampler2D tex;
-        [shader("fragment")] float4 fs_main() : SV_Target { return float4(tex.Sample(float2(0.0, 0.0)).x, tex.Sample(float2(1.0, 1.0)).y, 1.0, 1.0); }
+        LUB_TEXTURE2D(tex);
+        [shader("fragment")] float4 fs_main() : SV_Target { return float4(LUB_SAMPLE(tex, float2(0.0, 0.0)).x, LUB_SAMPLE(tex, float2(1.0, 1.0)).y, 1.0, 1.0); }
 
         """;
     const int Buffers = 4200;
