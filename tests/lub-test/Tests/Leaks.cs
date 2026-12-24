@@ -1,6 +1,6 @@
 namespace LubTest.Tests;
 
-/// <summary>Leaks: a sample runs for many frames, and what it holds must not grow.
+/// <summary>Leaks: a sample or a game of tests/leak runs for many frames, and what it holds must not grow.
 /// - It exits with 0.
 /// - At shutdown no GPU resource is left: every `*_live` of the `LUB_GPU_STATS label=shutdown` line is 0.
 /// - The counts of live GPU resources are the same halfway and at the end (these counts are the same on every run).
@@ -8,11 +8,15 @@ namespace LubTest.Tests;
 ///   A run of a sample first grows while it warms up, then stays flat.
 ///   lub runs the frames under --control, a tenth of them per command, and the memory is read while lub waits for the next command,
 ///   so a reading belongs to a frame, not to a share of the wall time (the build of the sample before the first frame and the warm-up take a share that changes with the load of the machine).
+/// - The memory regions of the process (the lines of /proc/&lt;pid&gt;/maps), read at the same frames, do not grow either.
+///   Descriptor sets of the CPU rasterizer are regions of their own, and at the limit of Linux (vm.max_map_count) the driver gets no more memory and crashes.
 /// The run is on the CPU rasterizer without a display, so it is the same everywhere. Linux only: the memory is read from /proc.</summary>
 public static class Leaks
 {
     // Growth allowed from the middle frame to the last
     private const long RssLimitKb = 1024;
+    // A frame more that waits for the rasterizer adds the descriptor sets of its draws, also late in a run
+    private const int RegionLimit = 1024;
 
     // Too slow on the CPU rasterizer to run by default (300 frames took from 18 seconds to more than 2 minutes). They have the label leak-slow, and run only when a person selects them
     private static readonly string[] Slow =
@@ -27,11 +31,14 @@ public static class Leaks
             if (project == null) continue;
             var name = Path.GetFileName(dir);
             bool slow = Slow.Contains(name);
-            yield return new Test("leak." + name, [slow ? "leak-slow" : "leak"], run => One(run, project)) { Timeout = TimeSpan.FromHours(3), OnRequest = slow };
+            yield return new Test("leak." + name, [slow ? "leak-slow" : "leak"], run => One(run, project, "vulkan:lavapipe")) { Timeout = TimeSpan.FromHours(3), OnRequest = slow };
         }
+        // The backends differ in how they send the contents of buffers to the GPU, so this one runs on each of them
+        foreach (var pair in site.Backends)
+            yield return new Test("leak.uploads." + Site.BackendOf(pair), ["leak"], run => One(run, site.Path_("tests", "leak", "uploads", "Uploads.csproj"), pair)) { Timeout = TimeSpan.FromHours(3) };
     }
 
-    private static async Task One(Run run, string project)
+    private static async Task One(Run run, string project, string pair)
     {
         var site = run.Site;
         await Prepare.Lub(run);
@@ -41,9 +48,9 @@ public static class Leaks
         env["SDL_ASSERT"] = "abort";
         // Ten lines of statistics over the run
         env["LUB_GPU_STATS_EVERY"] = tenth.ToString();
-        // The resident memory after each tenth of the frames (the frame, kB)
-        var rss = new List<(int Frame, long Kb)>();
-        var lub = run.Drive(site.Lub, run.GameArgs([project, "--headless", "--control", "--fixed-dt", CsRuntime.FixedDt], "vulkan:lavapipe"), env);
+        // The resident memory and the regions after each tenth of the frames
+        var held = new List<(int Frame, long Kb, int Regions)>();
+        var lub = run.Drive(site.Lub, run.GameArgs([project, "--headless", "--control", "--fixed-dt", CsRuntime.FixedDt], pair), env);
         try
         {
             // The first frame waits for the first build of the sample. The test's timeout bounds the frames
@@ -58,7 +65,8 @@ public static class Leaks
                     done = to;
                 }
                 // statm: total and resident size, in pages
-                rss.Add((done, long.Parse(File.ReadAllText($"/proc/{lub.Id}/statm").Split(' ')[1]) * Environment.SystemPageSize / 1024));
+                long kb = long.Parse(File.ReadAllText($"/proc/{lub.Id}/statm").Split(' ')[1]) * Environment.SystemPageSize / 1024;
+                held.Add((done, kb, File.ReadLines($"/proc/{lub.Id}/maps").Count()));
             }
             await lub.Must("""{"cmd":"quit"}""");
             var code = await lub.Exit(TimeSpan.FromMinutes(1));
@@ -83,9 +91,12 @@ public static class Leaks
         var grown = end.Where(kv => half.GetValueOrDefault(kv.Key) != kv.Value).Select(kv => $"{kv.Key} {half.GetValueOrDefault(kv.Key)} -> {kv.Value}").ToList();
         run.Check(grown.Count == 0, "the counts of live GPU resources changed between half way and the end: " + string.Join(", ", grown));
 
-        run.Log("resident memory by frame: " + string.Join(" ", rss.Select(r => $"{r.Frame}:{r.Kb}kB")));
-        var middle = rss[4];
-        var last = rss[^1];
+        run.Log("resident memory by frame: " + string.Join(" ", held.Select(h => $"{h.Frame}:{h.Kb}kB")));
+        run.Log("memory regions by frame: " + string.Join(" ", held.Select(h => $"{h.Frame}:{h.Regions}")));
+        var middle = held[4];
+        var last = held[^1];
         run.Check(last.Kb - middle.Kb <= RssLimitKb, $"resident memory grew by {last.Kb - middle.Kb} kB from frame {middle.Frame} to frame {last.Frame} (limit {RssLimitKb} kB)");
+        run.Check(last.Regions - middle.Regions <= RegionLimit,
+            $"the memory regions grew from {middle.Regions} at frame {middle.Frame} to {last.Regions} at frame {last.Frame} (limit {RegionLimit} more)");
     }
 }
