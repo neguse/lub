@@ -163,6 +163,16 @@ class Walk
 
     static bool IsWrong(Entry entry) => Entries.PieceOf(entry) is { } piece && (piece.Reading is not { } reading || reading.Errors != null);
 
+    // Those of which nobody knows all that runs there.
+    HashSet<Entry> Unclear()
+    {
+        HashSet<Entry> unclear = [];
+        if (bad.Count == 0 && Declared.Backlog.WrongPieces == 0) return unclear;
+        foreach (var entry in Visited)
+            if (IsOfBadType(entry) || IsWrong(entry)) unclear.Add(entry);
+        return unclear;
+    }
+
     void Run()
     {
         while (queue.Count > 0)
@@ -201,7 +211,7 @@ class Walk
             GoAhead(Nowhere);
         }
         Run();
-        if (errors.Count > 0 || hasLost || Standing.IsOld && Standing.Find(Visited).Count > 0) return false;
+        if (errors.Count > 0 || hasLost || Standing.IsOld && Standing.Find(Visited, Unclear()).Count > 0) return false;
         return !HasOtherStatics() || Order.Find(Visited, 0) == null && Order.Wrong.Count == 0;
     }
 
@@ -245,13 +255,13 @@ class Walk
         foreach (var game in games) Ask(Entries.EntryOfGame(game), Names.HeadingOf(Declared.Names.DeclarationOf(game.Sources[0])).Name.At, null);
         Run();
         if (wrong.Count > before) new Elsewhere { Walk = this, Entries = Entries, Bodies = Bodies }.Say(wrong);
-        if (wrong.Count > before || said.Count > 0) return;
+        var isLed = wrong.Count == before && said.Count == 0;
+        // Where something is wrong nobody knows what a static reads.
+        var isWhole = isLed && wrong.Count == 0;
+        foreach (var error in Standing.Find(Visited, Unclear())) wrong.Add(error);
+        if (!isLed) return;
         errors = [];
         var rooted = Visited.Count;
-        // With a body left out nobody knows all that may run, nor what a static reads.
-        var isWhole = wrong.Count == 0;
-        if (isWhole)
-            foreach (var error in Standing.Find(Visited)) wrong.Add(error);
         foreach (var entry in kept) Keep(entry);
         if (isWhole)
         {
@@ -269,7 +279,7 @@ class Walk
                 _ = Order.Find(Visited, rooted);
             }
             // The program may come to use again what is only kept.
-            if (wrong.Count == 0 && Visited.Count > rooted) _ = Standing.Find(Visited);
+            if (wrong.Count == 0 && Visited.Count > rooted) _ = Standing.Find(Visited, []);
         }
         // What was in the last program and can not stay now may come back before there is another one.
         isSettled = wrong.Count == 0 || kept.All(entry => HasBeenTo(entry));
