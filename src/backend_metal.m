@@ -40,6 +40,7 @@
 #include "backend.h"
 #include "gpu_stats.h"
 #include "gpu_time.h"
+#include "pixel_format.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_metal.h>
 #include <stdint.h>
@@ -229,23 +230,6 @@ static MTLPixelFormat mt_pixel_format(SglPixelFormat fmt) {
   case SGL_PF_RGBA8:
   default:
     return MTLPixelFormatRGBA8Unorm;
-  }
-}
-
-static int mt_bytes_per_pixel(SglPixelFormat fmt) {
-  switch (fmt) {
-  case SGL_PF_R8:
-    return 1;
-  case SGL_PF_RG8:
-  case SGL_PF_R16F:
-  case SGL_PF_DEPTH16:
-    return 2;
-  case SGL_PF_RGBA16F:
-    return 8;
-  case SGL_PF_RGBA32F:
-    return 16;
-  default:
-    return 4;
   }
 }
 
@@ -845,7 +829,7 @@ static id<MTLTexture> mt_new_texture(MtImage *im, const void *data,
   if (!tex)
     return nil;
   if (upload) {
-    size_t row = (size_t)im->w * (size_t)mt_bytes_per_pixel(im->fmt);
+    size_t row = (size_t)im->w * (size_t)pixel_format_bytes(im->fmt);
     if (bytes < row * (size_t)im->h) {
       SDL_Log("metal: texture data too small (%zu < %zu bytes)", bytes,
               row * (size_t)im->h);
@@ -879,7 +863,7 @@ static id<MTLSamplerState> mt_sampler(SglFilter filter, SglWrap wrap) {
 // before the open frame, whose command buffer is committed later.
 static bool mt_clear_image(MtImage *im) {
   if (!im->render_target) {
-    size_t row = (size_t)im->w * (size_t)mt_bytes_per_pixel(im->fmt);
+    size_t row = (size_t)im->w * (size_t)pixel_format_bytes(im->fmt);
     void *zeros = calloc((size_t)im->h, row);
     if (!zeros)
       return false;
@@ -1440,23 +1424,11 @@ static void mt_dispatch(Process *proc, const ComputeDispatchDesc *d) {
 
 // --- readback / capture ---------------------------------------------------
 
-static int mt_readback_src_bpp(SglPixelFormat fmt) {
-  switch (fmt) {
-  case SGL_PF_RGBA8:
-  case SGL_PF_BGRA8:
-    return 4;
-  case SGL_PF_R8:
-    return 1;
-  default:
-    return 0;
-  }
-}
-
 // Records a blit of the texture into a new shared buffer on the current
 // command buffer.
 static id<MTLBuffer> mt_encode_read(id<MTLTexture> tex, int w, int h,
                                     SglPixelFormat src_fmt) {
-  int bpp = mt_readback_src_bpp(src_fmt);
+  int bpp = pixel_format_readback_bytes(src_fmt);
   if (bpp == 0) {
     SDL_Log("metal: unsupported readback format %d", (int)src_fmt);
     return nil;
@@ -1504,22 +1476,9 @@ static bool mt_convert(id<MTLBuffer> buf, int w, int h, SglPixelFormat src_fmt,
   uint8_t *rgba = (uint8_t *)malloc(pixels * 4);
   if (!rgba)
     return false;
-  const uint8_t *src = (const uint8_t *)buf.contents;
-  if (src_fmt == SGL_PF_RGBA8) {
-    memcpy(rgba, src, pixels * 4);
-  } else if (src_fmt == SGL_PF_BGRA8) {
-    for (size_t i = 0; i < pixels; ++i) {
-      rgba[i * 4 + 0] = src[i * 4 + 2];
-      rgba[i * 4 + 1] = src[i * 4 + 1];
-      rgba[i * 4 + 2] = src[i * 4 + 0];
-      rgba[i * 4 + 3] = src[i * 4 + 3];
-    }
-  } else {
-    for (size_t i = 0; i < pixels; ++i) {
-      rgba[i * 4 + 0] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = src[i];
-      rgba[i * 4 + 3] = 255;
-    }
-  }
+  pixel_format_to_rgba8(src_fmt, (const uint8_t *)buf.contents,
+                        (size_t)w * pixel_format_readback_bytes(src_fmt), w, h,
+                        rgba);
   out->w = w;
   out->h = h;
   out->stride = w * 4;

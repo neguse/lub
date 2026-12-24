@@ -6,6 +6,7 @@
 #include "pass.h"
 #include "pick.h"
 #include "pipeline.h"
+#include "pixel_format.h"
 #include "resources.h"
 #include "shader.h"
 #include <SDL3/SDL.h>
@@ -42,19 +43,9 @@ static const char *pixel_format_name(SglPixelFormat fmt) {
   }
 }
 
-// Bytes per pixel for formats that can be initialized from a byte array.
-// 0 = cannot be initialized.
-static int bytes_per_pixel(SglPixelFormat fmt) {
-  switch (fmt) {
-  case SGL_PF_RGBA8:
-    return 4;
-  case SGL_PF_R8:
-    return 1;
-  case SGL_PF_RG8:
-    return 2;
-  default:
-    return 0;
-  }
+// Whether a texture of the format gets its pixels from a byte array.
+static bool takes_bytes(SglPixelFormat fmt) {
+  return fmt == SGL_PF_RGBA8 || fmt == SGL_PF_R8 || fmt == SGL_PF_RG8;
 }
 
 static bool is_known_format(int fmt) {
@@ -579,10 +570,10 @@ static LubStatus use_texture(App *app, const char *fn, LubStr key, int32_t w,
 
   size_t bytes = 0;
   if (pixels) {
-    int bpp = bytes_per_pixel(fmt);
-    if (bpp == 0)
+    if (!takes_bytes(fmt))
       return lub_api_fail(app, "%s: %s cannot be given as bytes", fn,
                           pixel_format_name(fmt));
+    int bpp = pixel_format_bytes(fmt);
     int64_t area = (int64_t)w * h;
     if (area > INT32_MAX || pixels_len != area * bpp)
       return lub_api_fail(app,

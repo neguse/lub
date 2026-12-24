@@ -9,6 +9,7 @@
 #include "app.h"
 #include "backend.h"
 #include "gpu_stats.h"
+#include "pixel_format.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_gpu.h>
 #include <stdint.h>
@@ -1240,45 +1241,6 @@ static void sg_dispatch(Process *proc, const ComputeDispatchDesc *d) {
   SDL_EndGPUComputePass(cp);
 }
 
-static int sg_readback_src_bpp(SglPixelFormat fmt) {
-  switch (fmt) {
-  case SGL_PF_RGBA8:
-  case SGL_PF_BGRA8:
-    return 4;
-  case SGL_PF_R8:
-    return 1;
-  default:
-    return 0;
-  }
-}
-
-static void sg_convert_readback_to_rgba8(SglPixelFormat fmt, const uint8_t *src,
-                                         uint8_t *dst, int w, int h) {
-  size_t pixels = (size_t)w * (size_t)h;
-  if (fmt == SGL_PF_RGBA8) {
-    memcpy(dst, src, pixels * 4);
-    return;
-  }
-  if (fmt == SGL_PF_BGRA8) {
-    for (size_t i = 0; i < pixels; ++i) {
-      dst[i * 4 + 0] = src[i * 4 + 2];
-      dst[i * 4 + 1] = src[i * 4 + 1];
-      dst[i * 4 + 2] = src[i * 4 + 0];
-      dst[i * 4 + 3] = src[i * 4 + 3];
-    }
-    return;
-  }
-  if (fmt == SGL_PF_R8) {
-    for (size_t i = 0; i < pixels; ++i) {
-      uint8_t v = src[i];
-      dst[i * 4 + 0] = v;
-      dst[i * 4 + 1] = v;
-      dst[i * 4 + 2] = v;
-      dst[i * 4 + 3] = 255;
-    }
-  }
-}
-
 // A readback is a download recorded into the frame command buffer when it is
 // requested, so it sees exactly the work recorded before it. That command
 // buffer holds the swapchain texture and submitting it presents, so it is
@@ -1372,8 +1334,10 @@ static bool sg_readback_resolve(SgReadbackRequest *req) {
     SDL_UnmapGPUTransferBuffer(dev, req->tb);
     return false;
   }
-  sg_convert_readback_to_rgba8(req->src_fmt, (const uint8_t *)src, rgba, req->w,
-                               req->h);
+  pixel_format_to_rgba8(req->src_fmt, (const uint8_t *)src,
+                        (size_t)req->w *
+                            pixel_format_readback_bytes(req->src_fmt),
+                        req->w, req->h, rgba);
   SDL_UnmapGPUTransferBuffer(dev, req->tb);
   req->rb = (ReadbackResult){
       .w = req->w,
@@ -1460,7 +1424,7 @@ static bool sg_request_readback_image(Process *proc, BackendImage image, int w,
   SgImage *im = (SgImage *)image;
   if (!proc || !g_device || !im || !im->tex || w <= 0 || h <= 0)
     return false;
-  int bpp = sg_readback_src_bpp(src_fmt);
+  int bpp = pixel_format_readback_bytes(src_fmt);
   if (bpp == 0) {
     SDL_Log("sg_request_readback_image: unsupported format %d", (int)src_fmt);
     return false;

@@ -297,6 +297,7 @@ set(LUB_SOURCES
   src/pick.c
   src/profile.c
   src/gpu_stats.c
+  src/pixel_format.c
   src/gpu_time.c
   src/resources.c
   src/versions.c
@@ -800,6 +801,12 @@ if(NOT LUB_WASM)
     "${CS_LIB_PACK_C}"
   )
   target_link_libraries(lub_files_smoke PRIVATE SDL3::SDL3)
+
+  add_executable(lub_pixel_format_smoke
+    tests/c/pixel_format_smoke.c
+    src/pixel_format.c
+  )
+  target_include_directories(lub_pixel_format_smoke PRIVATE src include)
 
   add_executable(lub_physics_box2d_smoke
     tests/c/physics_box2d_smoke.c
