@@ -405,6 +405,7 @@ public static class Files
     }
 
     /// <summary>What `lub export` does with the files that a game reads under a mount. Those of a mount that the project declares are the user's, and are left out.
+    /// Those of cs-lib are put in as the game's own are, since the player of the target may carry none.
     /// A prefix that only --mount gives is not there when the exported game runs, so the export fails and names each file that the game read under it,
     /// also where the prefix hides a directory of the game.</summary>
     private static async Task ExportMounts(Run run)
@@ -443,10 +444,10 @@ public static class Files
             var args = mounts.SelectMany(mount => new[] { "--mount", mount });
             return await run.Exec(run.Site.Lub, ["export", run.Site.Os, Path.Combine(game, "Mounts.csproj"), "-o", Path.Combine(run.Temp, name), .. args, "--", .. reads], env, run.Temp);
         }
-        var declared = await Export("declared", ["settings=user"], ["data/near.txt", "settings/key.txt", "levels/1.txt"]);
+        var declared = await Export("declared", ["settings=user"], ["data/near.txt", "settings/key.txt", "levels/1.txt", "cs-lib/Lub.ref.cs"]);
         run.Check(declared.Ok && declared.Text.Contains("settings/key.txt: key", StringComparison.Ordinal), $"a declared mount: exited with {declared.ExitCode}");
-        var packed = Directory.GetFiles(Path.Combine(run.Temp, "declared"), "*.txt", SearchOption.AllDirectories).Select(file => Path.GetRelativePath(Path.Combine(run.Temp, "declared"), file).Replace('\\', '/'));
-        run.Check(packed.Order(StringComparer.Ordinal).SequenceEqual(["data/near.txt", "levels/1.txt"]), "a declared mount: packed " + string.Join(", ", packed));
+        var packed = Directory.GetFiles(Path.Combine(run.Temp, "declared"), "*.*", SearchOption.AllDirectories).Select(file => Path.GetRelativePath(Path.Combine(run.Temp, "declared"), file).Replace('\\', '/'));
+        run.Check(packed.Order(StringComparer.Ordinal).SequenceEqual(["Mounts.csproj", "Mounts.tcsb", "cs-lib/Lub.ref.cs", "data/near.txt", "levels/1.txt"]), "a declared mount: packed " + string.Join(", ", packed));
 
         var given = await Export("given", ["extra=shared", "levels=shared"], ["data/near.txt", "extra/hello.txt", "extra/none.txt", "levels/1.txt"]);
         run.Check(given.ExitCode == 1 && given.Text.Contains("export: failed", StringComparison.Ordinal), $"--mount extra=: the export exited with {given.ExitCode}");

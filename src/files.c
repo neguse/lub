@@ -618,8 +618,8 @@ static FileMount *mount_put(FileMounts *mounts, const char *prefix,
   return m;
 }
 
-// One app's mounts: cs-lib on the pack embedded in lub, then the mounts
-// project declares at the targets lub chooses for their kinds, then the
+// One app's mounts: cs-lib on the pack embedded in lub (if any), then the
+// mounts project declares at the targets lub chooses for their kinds, then the
 // overrides: every one when all, else those of cs-lib and of the prefixes
 // project declares. A declared mount an override gives is not looked up, so
 // its default directory is not made
@@ -627,14 +627,15 @@ static bool mount_app(FileMounts *out, const FileProject *project,
                       const Override *defaults, int ndefaults,
                       const Override *given, int ngiven, bool all,
                       const char *state, FileError *err) {
-  FileMount *lib = &out->items[out->count++];
-  SDL_strlcpy(lib->prefix, "cs-lib", sizeof(lib->prefix));
-  lib->declared = true;
-  FileError pack_err;
-  if (!files_pack(&lib->source, lub_cs_lib_pack, lub_cs_lib_pack_size,
-                  &pack_err)) {
-    SDL_snprintf(err->text, sizeof(err->text), "cs-lib: %s", pack_err.text);
-    return false;
+  if (lub_cs_lib_pack_size > 0) {
+    FileMount *lib = mount_put(out, "cs-lib", err);
+    lib->declared = true;
+    FileError pack_err;
+    if (!files_pack(&lib->source, lub_cs_lib_pack, lub_cs_lib_pack_size,
+                    &pack_err)) {
+      SDL_snprintf(err->text, sizeof(err->text), "cs-lib: %s", pack_err.text);
+      return false;
+    }
   }
   for (int i = 0; project && i < project->count; i++) {
     const FileMountDecl *d = &project->mounts[i];
@@ -692,8 +693,9 @@ bool files_mount(const FileMounting *m, FileError *err) {
       !mount_app(&g_mounts, m->project, defaults, ndefaults, given, ngiven,
                  true, m->state, err))
     return false;
-  g_opened.items[0] = g_mounts.items[0];
-  g_opened.count = 1;
+  const FileMount *lib = mount_find(&g_mounts, "cs-lib");
+  if (lib)
+    g_opened.items[g_opened.count++] = *lib;
   if (!m->game_dir)
     return true;
   files_normalize(m->game_dir, g_game_dir, sizeof(g_game_dir));

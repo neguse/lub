@@ -280,9 +280,10 @@ static IoEntry *io_entry_get(App *app, const char *path, IoKind kind,
 
 // On export, copy the files the game read to the same relative paths in the
 // snapshot (the player uses the snapshot as the root and reads the same
-// paths). What is under a mount that the game has there too is left out:
-// cs-lib is in the player, and the rest is the user's. A prefix that only this
-// run was given is not there, so a game that needs it cannot be shipped.
+// paths), also those of cs-lib, which that player may not carry. What is under
+// a mount that the project declares is the user's, and left out. A prefix that
+// only this run was given is not there, so a game that needs it cannot be
+// shipped.
 static void export_read(const FileView *view, const char *path,
                         const uint8_t *bytes, size_t len) {
 #ifdef __EMSCRIPTEN__
@@ -292,7 +293,7 @@ static void export_read(const FileView *view, const char *path,
   (void)len;
 #else
   const FileMount *mount = files_mounted(view, path);
-  if (!mount) {
+  if (!mount || !strcmp(mount->prefix, "cs-lib")) {
     export_record(path, bytes, len);
   } else if (!mount->declared && export_active()) {
     SDL_Log("export: %s was read through --mount %s, which the exported game "
