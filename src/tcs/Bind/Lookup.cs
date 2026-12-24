@@ -84,9 +84,9 @@ static class Lookup
 
     public static bool IsVariable(BodyReader body, string name) => body.Where().Variables.Any(variable => body.Show(variable) == name);
 
-    // `Kind Kind`: the name is that of the type which it means at this place.
+    // `Kind Kind`: the name is that of the type which it means at this place. A name alone never means a type with arguments.
     static bool IsNamed(BodyReader body, TypeId type, string name) =>
-        body.Table().Of(type) is Declared x && TypeNamed(body, name) is TypeNumber found && found == x.Type;
+        body.Table().Of(type) is Declared x && x.Arguments.Count == 0 && TypeNamed(body, name) is TypeNumber found && found == x.Type;
 
     static TypeId? TypeOfMember(Member member) => member switch
     {
