@@ -23,7 +23,7 @@ class CostSample
 
 class TestCosts : IGame
 {
-    // Long enough for a clock that steps by 1 ms, as it does on the web
+    // Long enough for a clock that steps by 1 ms, as that of a browser may
     const float LeastBatch = 0.01f;
     const int Batches = 9;
     const float Tick = 1.0f / 60;
