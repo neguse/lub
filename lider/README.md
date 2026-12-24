@@ -75,6 +75,9 @@ key はどれも XR でも使える。加えて、頭の向きと 2 つのコン
 lub は build したときの lider を中に持つ。
 `lub edit <Game>.csproj --mount lider=lider/src` で起動すると、lub は disk の `src/` の lider を動かし、lider の C# を保存するたびに lider に hot reload する。
 
+C# の IDE は `src/Lider.csproj` を開いて、.NET の C# として検査する。`dotnet build lider/src/Lider.csproj` でも同じに検査できる。
+.NET の lider に、かな漢字変換は無い。
+
 ### かな漢字変換の辞書
 
 辞書 (`mozc.dict`) はリポジトリに無く、lub にも入らない (jamo は辞書を file として map し、辞書は mozc を取ってきて作る)。
@@ -128,6 +131,7 @@ XR (OpenXR) で動かすには `--backend openxr` を渡す。
 | `tests/` | runtime テスト。`tests/<name>/` は lider を動かす test、`tests/editor/` はエディタの core だけの test |
 | `samples/` | lider で開くゲームの例 |
 | `scripts/` | かな漢字変換の辞書を作る script |
+| `dotnet/` | .NET で build するときだけ使う C#。tcs は読まない |
 
 ### `src/` の中
 

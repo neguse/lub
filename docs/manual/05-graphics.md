@@ -233,7 +233,7 @@ void ReadCenter(TextureRef picture)
 - 入り口の名前は `vs_main`、`fs_main`、`cs_main` にする。頂点の番号は `LUB_VERTEX_ID`、何個目かは `LUB_INSTANCE_ID` で受ける。
 - `struct` の中で、`float3` と `float4` は 16 バイト、`float2` は 8 バイトの倍数の位置から始まる。`float3` の後が空くので、`float` を 1 つ置いて埋め、C# の `record struct` にも同じ所に `float` を置く。全体の大きさも、`float3` か `float4` があれば 16 の倍数、`float2` までなら 8 の倍数に揃える。
 - 頂点シェーダが返す `struct` では、`SV_Position` を最後に置く。フラグメントシェーダが受ける `struct` は、返す方の始めから同じ順に並べる。
-- テクスチャは `LUB_TEXTURE2D(picture);` で宣言し、`LUB_SAMPLE(picture, uv)` で読む。`if` やループの中では `LUB_SAMPLE_LOD(picture, uv)` で読む。テクスチャの配列は使えない。
+- テクスチャは `LUB_TEXTURE2D(picture);` で宣言し、`LUB_SAMPLE(picture, uv)` で読む。`if` やループの中では `LUB_SAMPLE_LOD(picture, uv)` で読む。使えるテクスチャは 2D だけで、テクスチャの配列、`TextureCube`、`Texture3D`、整数を読む `Texture2D<uint4>`、比べながら読む `SamplerComparisonState` は、コンパイルのエラーになる。
 - uniform とテクスチャの名前は 31 文字までにする。
 - 頂点とフラグメントを合わせて、テクスチャは 8 枚、`StructuredBuffer` は 4 つ、`RWTexture2D` は 4 枚まで使える。
 

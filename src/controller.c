@@ -22,6 +22,7 @@
 #elif defined(__EMSCRIPTEN__)
 #include <emscripten.h>
 #else
+#include <signal.h>
 #include <unistd.h>
 #endif
 
@@ -117,7 +118,7 @@ static bool control_write_line(const ControlLine *l) {
 #endif
 
 // Writes the line. If stdout cannot be written, no program reads the answers,
-// so lub ends.
+// so lub ends with exit code 1, but keeps that of an end that has begun.
 static void control_send(void) {
   ControlLine *l = &g_ctl.line;
 #ifdef __EMSCRIPTEN__
@@ -134,7 +135,8 @@ static void control_send(void) {
   if (!control_write_line(l) && g_ctl.out >= 0) {
     SDL_Log("lub: --control cannot write to stdout: %s", strerror(errno));
     g_ctl.out = -1;
-    lub_app_quit(g_ctl.ctx, 1);
+    if (!game_host_quits(lub_api_app(g_ctl.ctx)))
+      lub_app_quit(g_ctl.ctx, 1);
   }
   SDL_UnlockMutex(g_ctl.writing);
   watchdog_wait_end();
@@ -348,6 +350,10 @@ static bool control_open_stdio(void) {
     _setmode(g_ctl.out, _O_BINARY);
   bool moved = g_ctl.out >= 0 && _dup2(_fileno(stderr), _fileno(stdout)) == 0;
 #else
+  // Once nobody reads the lines, a write fails, and lub ends as control_send
+  // says. SIGPIPE would end it first, but only where the program that starts
+  // lub does not ignore it
+  signal(SIGPIPE, SIG_IGN);
   g_ctl.out = dup(fileno(stdout));
   bool moved = g_ctl.out >= 0 && dup2(fileno(stderr), fileno(stdout)) >= 0;
 #endif

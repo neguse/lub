@@ -22,7 +22,7 @@ namespace TcsTests;
 //                 reads, the C# compiler reads as the same tree. The cases of refuse/, standard/ and programs/ with such an edit, with a word
 //                 exchanged for another of its kind, with a value, a type, a statement or a member put into something else, or with a name that
 //                 C# or .NET knows instead of one of theirs, in one place and everywhere: what tcs still takes, the C# compiler takes too, with
-//                 the same meaning
+//                 the same meaning. Where it refuses one, and says exactly what to write there (Advice), that is right there
 //   one name      accept/*.cs, run/*.cs and the right ones of standard/ and programs/, in which one thing gets the name of another that stands beside it in some
 //                 member: what tcs still takes, the C# compiler takes too, with the same meaning
 //   cut short     accept/parse-*.cs and the cases of refuse/parse-*.cs, up to each of their characters, as a file that is still being written: what tcs reads
@@ -397,6 +397,26 @@ static class Program
         TcsOutline.Of(Tcs.Read(one.Text, one.IsLibrary).Syntax);
         if (one.Expected.Count == 0) Fail(name, "no line says //!");
         else Judge(name, mistakes, one.Expected);
+        Follow(name, [new SourceText("", one.Text, one.IsLibrary)], mistakes, tcs);
+    }
+
+    // Whoever writes what an error says to write there has not that wrong there any more.
+    static void Follow(string name, SourceText[] files, IReadOnlyList<Mistake> mistakes, Tcs tcs)
+    {
+        foreach (var mistake in mistakes)
+        {
+            var number = Array.FindIndex(files, file => mistake.Line > 0 && file.Path == mistake.Path);
+            if (number < 0 || Advice.In(mistake, files[number]) is not { } edit) continue;
+            var edited = edit.In(files[number]);
+            var own = $"{name}: {edit.Of(files[number])}, as the error says";
+            var behind = edit.At.Start + edit.Instead.Length;
+            if (Tcs.Read(edited.Text, edited.IsLibrary) is { Errors.Count: > 0 } parsed) Fail(own, Show(Tcs.Misread(parsed)));
+            else if (!CSharp.IsCastOrNumber(edited.Text, edit.At.Start, behind)) Fail(own, "that is only a part of what then stands there");
+            else if (tcs.Look(tcs.With([.. files[..number], edited, .. files[(number + 1)..]]), _ => { }) is { Count: > 0 } after
+                && after.Where(other => other.Path == mistake.Path && other.At.Start >= edit.At.Start && other.At.Start < behind && Advice.IsUseless(mistake, other)
+                    && !mistakes.Any(one => one != mistake && one.Text == other.Text && one.At.Start >= edit.At.Start && one.At.End <= edit.At.End)).ToArray() is { Length: > 0 } still)
+                Fail(own, TextsOf(still));
+        }
     }
 
     // Each line gives as many errors as it has to, with the texts it has to have, in this order.
@@ -424,8 +444,9 @@ static class Program
         var edited = edit.In(files[number]);
         if (Tcs.Read(edited.Text, edited.IsLibrary).Errors.Count > 0) return;
         var own = $"{name}: {edit.Of(files[number])}";
-        if (Compare(own, [.. files[..number], edited, .. files[(number + 1)..]], [], tcs, csharp).Count > 0) return;
-        if (grammar.Strange(edited) is { } strange) Fail(own, strange);
+        SourceText[] all = [.. files[..number], edited, .. files[(number + 1)..]];
+        if (Compare(own, all, [], tcs, csharp) is { Count: > 0 } mistakes) Follow(own, all, mistakes, tcs);
+        else if (grammar.Strange(edited) is { } strange) Fail(own, strange);
     }
 
     // One in so many of them, always the same ones, but not in step with a list that comes again and again in them.

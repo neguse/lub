@@ -102,7 +102,7 @@ dotnet run --project tests/lub-test --                           # 全部
 dotnet run --project tests/lub-test -- --label cs                # ラベルで選ぶ
 dotnet run --project tests/lub-test -- --name TestFixedDt        # 名前の正規表現で選ぶ
 dotnet run --project tests/lub-test -- --label golden --update-goldens   # 正解の画像を作り直す
-dotnet run --project tests/lub-test -- --label leak --leak-frames 60000  # サンプルを長く動かし、メモリと GPU の資源が増えないことを見る
+dotnet run --project tests/lub-test -- --label leak --leak-frames 60000  # 長く動かし、メモリと GPU の資源が増えないことを見る
 dotnet run --project tests/lub-test -- costs                     # マニュアルの「速さの目安」の表を、この機械で測り直す
 ./build/lub tests/cs/<Entry>.csproj                              # tests/cs の 1 つを手で動かす
 ```
@@ -121,6 +121,7 @@ scripts/tcs-test.sh                                              # 名前の一�
 | `samples/`、`templates/` | 同じ入力で遊び、3 つの実行モードの画像、ログ、エンジンの呼び方が同じこと (`--label samples`) |
 | `tests/cs/` | Lub API と Lubx API。ゲームと同じ形で書き、3 つの実行モードで動かして、終了コードで判定する。一覧は `tests/cs/tests.json`、判定の関数は `tests/cs/Check.cs` |
 | `tests/apps/` | `App.Use` で 2 つのゲームを開くゲームと、開かれるゲーム |
+| `tests/leak/` | 長く動かして、メモリと GPU の資源が増えないことを見るゲーム (`--label leak`。サンプルも同じように動かす) |
 | `tests/golden/` | `tests/cs/` のうち、描いたものを比べるテストの正解の画像 |
 | `tests/c/` | C の部品 (CMake の `lub_*_smoke`) |
 | `tests/vm/` | ホットリロード、拡張、デバッガなど、プレイヤーの動きを調べるゲーム |
