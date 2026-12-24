@@ -55,6 +55,7 @@ static class Lookup
     // The whole, with the point, begins at `start`. When that is in front of the name, the name stands in ( ), where C# takes no type.
     public static Owner ReadOwner(BodyReader body, int start, ExpressionSyntax syntax)
     {
+        if (syntax.Form is CharacterSyntax) return body.Fail(syntax.At, "a character has no type by itself; write (int) in front, and ( ) around both");
         if (syntax.Form is not NameSyntax name) return Expressions.Read(body, syntax);
         var isBare = syntax.At.Start == start;
         if (name.TypeArguments.Count == 0 && body.TypeOfLocal(name.Name) is { } type)
@@ -108,14 +109,14 @@ static class Lookup
         if (OwnMember(body, name) is not { } member)
         {
             if (TypeReader.PlainNamed(name) == null && !IsVariable(body, name) && TypeNamed(body, name) is NoType)
-                return body.Fail(at, body.Where().IsHead && body.Contents.MemberOf(body.Where().In, name) != null ? $"write {body.Show(OwnType(body))}.{name} between the ( )" : NoName(name));
+                return body.Fail(at, body.Where().IsHead && body.Contents.MemberOf(body.Where().In, name) is { } own ? WhyNotInHead(body, name, own) : NoName(name));
             body.UseElsewhere(name);
             return body.Fail(at, $"{name} is a type, not a value");
         }
         body.UseElsewhere(name);
         switch (member)
         {
-            case MethodMember: return body.Fail(at, $"{name} is a method; it is called with ( ), and a lambda hands it over: x => {name}(x)");
+            case MethodMember x: return body.Fail(at, $"{name} is a method; it is called with ( ), and a lambda hands it over: {HandedOver(name, x.Methods[0].Parameters.Count)}");
             case StaticMember x: return ReadStatic(body, at, name, body.Where().In, x);
             case ConstMember x: return ReadConst(body, at, name, x);
             case EnumNameMember: return Operands.Fail(at);
@@ -125,6 +126,22 @@ static class Lookup
         }
         throw new Exception("a member that nobody reads");
     }
+
+    static string HandedOver(string name, int count)
+    {
+        if (count == 1) return $"x => {name}(x)";
+        List<string> names = [];
+        for (var i = 1; i <= count; i++) names.Add($"x{i}");
+        return $"({names.Join(", ")}) => {name}({names.Join(", ")})";
+    }
+
+    // Between the ( ) of a record struct, behind a =.
+    static string WhyNotInHead(BodyReader body, string name, Member member) => member switch
+    {
+        ConstMember => $"write {body.Show(OwnType(body))}.{name} between the ( )",
+        PartMember => $"{name} is a part, and the value behind a = reads none; write a literal, a const, or a calculation with them",
+        FieldMember or StaticMember or MethodMember or EnumNameMember => Constants.OnlyKnown,
+    };
 
     static Operand ReadConst(BodyReader body, Place at, string name, ConstMember member)
     {
