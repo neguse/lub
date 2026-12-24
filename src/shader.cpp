@@ -97,6 +97,19 @@ prelude_for_target(ShaderTargetBackend target) {
     "RWStructuredBuffer / RWTexture2D, and cbuffer blocks; a global outside a "
     "cbuffer is not bound";
 
+// For a stage that uses something that lub binds nothing to: the reason in err,
+// and false.
+[[maybe_unused]] static bool nothing_to_bind(const char *what,
+                                             SglShaderStage stage, char *err,
+                                             size_t errsz) {
+  if (err && errsz)
+    snprintf(err, errsz,
+             "descriptor layout: lub has no place for `%s` of the %s shader. "
+             "%s",
+             what, stage_label(stage), kWhatLubBinds);
+  return false;
+}
+
 // draw and dispatch match uniforms by field name, so a name that does not fit
 // in the reflection fails the compile instead of being truncated.
 [[maybe_unused]] static bool check_uniform_field_name(const char *name,
@@ -902,15 +915,27 @@ static bool param_used(slang::IMetadata *md, VariableLayoutReflection *p) {
   return used;
 }
 
+// The number of a parameter among those of its kind. A Sampler2D has two where
+// the target counts textures and samplers apart, and one where it doesn't.
+static int slot_among(VariableLayoutReflection *p,
+                      SlangParameterCategory kind) {
+  for (unsigned i = 0; i < p->getCategoryCount(); ++i)
+    if ((SlangParameterCategory)p->getCategoryByIndex(i) == kind)
+      return (int)p->getOffset(kind);
+  return (int)p->getBindingIndex();
+}
+
 // Record one global (module-scope) shader parameter into the reflection,
 // attributed to `stage`. Separate sampler states and unused textures go to
 // `ss` for pair_samplers, so callers must feed a stage's parameters in
 // declaration order. `md` is the stage's entry-point metadata (may be null).
+// What lub binds nothing to is an error in a stage that uses it. For what is
+// left out here (a global outside a cbuffer, a struct with textures, a
+// ParameterBlock) the code that comes out tells whether it does.
 bool fill_global_param(VariableLayoutReflection *p, ShaderReflection *out,
                        SglShaderStage stage, StageSamplers *ss,
                        slang::IMetadata *md, char *err, size_t errsz) {
   {
-    SlangParameterCategory cat = (SlangParameterCategory)p->getCategory();
     TypeReflection *t =
         p->getTypeLayout() ? p->getTypeLayout()->getType() : nullptr;
 
@@ -919,6 +944,7 @@ bool fill_global_param(VariableLayoutReflection *p, ShaderReflection *out,
     if (t && t->getKind() == TypeReflection::Kind::Array) {
       TypeReflection *el = t->getElementType();
       if (el && (el->getKind() == TypeReflection::Kind::Resource ||
+                 el->getKind() == TypeReflection::Kind::ConstantBuffer ||
                  el->getKind() == TypeReflection::Kind::SamplerState)) {
         if (err && errsz)
           snprintf(err, errsz,
@@ -934,8 +960,6 @@ bool fill_global_param(VariableLayoutReflection *p, ShaderReflection *out,
     // under SHADER_RESOURCE (resource shape == STRUCTURED_BUFFER) and
     // RWStructuredBuffer<T> under UNORDERED_ACCESS. Both feed the same
     // storage-buffer plumbing on our backends, distinguished by `readonly`.
-    // Checked before constant buffers: Metal has one [[buffer]] index space,
-    // so there a structured buffer's category is CONSTANT_BUFFER too.
     bool is_structured_buf = false;
     bool readonly = true;
     if (t && t->getKind() == TypeReflection::Kind::Resource) {
@@ -973,8 +997,7 @@ bool fill_global_param(VariableLayoutReflection *p, ShaderReflection *out,
     }
 
     // Constant buffers / uniform blocks
-    if (cat == SLANG_PARAMETER_CATEGORY_CONSTANT_BUFFER ||
-        (t && t->getKind() == TypeReflection::Kind::ConstantBuffer)) {
+    if (t && t->getKind() == TypeReflection::Kind::ConstantBuffer) {
       bool known_ub =
           refl_ub_exists(out, stage, (int)p->getBindingIndex(), p->getName());
       if (!known_ub && out->ub_count >= SGL_MAX_UNIFORM_BLOCKS)
@@ -990,26 +1013,24 @@ bool fill_global_param(VariableLayoutReflection *p, ShaderReflection *out,
 
     // Texture resources. Read-write textures become storage textures;
     // sampled textures keep the existing texture+sampler reflection path.
-    if (cat == SLANG_PARAMETER_CATEGORY_SHADER_RESOURCE ||
-        cat == SLANG_PARAMETER_CATEGORY_UNORDERED_ACCESS ||
-        (t && t->getKind() == TypeReflection::Kind::Resource)) {
-      SlangResourceAccess acc =
-          t ? t->getResourceAccess() : SLANG_RESOURCE_ACCESS_READ;
-      bool storage_tex = false;
-      if (t && t->getKind() == TypeReflection::Kind::Resource) {
-        SlangResourceShape shape =
-            (SlangResourceShape)(t->getResourceShape() &
-                                 SLANG_RESOURCE_BASE_SHAPE_MASK);
-        storage_tex =
-            (shape == SLANG_TEXTURE_1D || shape == SLANG_TEXTURE_2D ||
-             shape == SLANG_TEXTURE_3D || shape == SLANG_TEXTURE_CUBE) &&
-            acc != SLANG_RESOURCE_ACCESS_READ;
-      }
+    if (t && t->getKind() == TypeReflection::Kind::Resource) {
+      unsigned shape = (unsigned)t->getResourceShape();
+      bool combined = shape & SLANG_TEXTURE_COMBINED_FLAG;
+      bool storage_tex = t->getResourceAccess() != SLANG_RESOURCE_ACCESS_READ;
+      // lub makes no cubes, arrays or volumes, and no textures with several
+      // samples in a pixel or with numbers that a shader reads as integers
+      TypeReflection::ScalarType number =
+          t->getResourceResultType()->getScalarType();
+      if ((shape & ~SLANG_TEXTURE_COMBINED_FLAG) != SLANG_TEXTURE_2D ||
+          (!storage_tex && number != TypeReflection::Float32 &&
+           number != TypeReflection::Float16))
+        return !param_used(md, p) ||
+               nothing_to_bind(p->getName(), stage, err, errsz);
+      int img_slot = slot_among(p, SLANG_PARAMETER_CATEGORY_SHADER_RESOURCE);
       bool seen = storage_tex
                       ? refl_stex_exists(out, stage, (int)p->getBindingIndex(),
                                          p->getName())
-                      : refl_tex_exists(out, stage, (int)p->getBindingIndex(),
-                                        p->getName());
+                      : refl_tex_exists(out, stage, img_slot, p->getName());
       if (!seen && storage_tex &&
           out->storage_tex_count >= SGL_MAX_STORAGE_TEXTURES)
         return resource_limit_error(kLimitStorageTextures,
@@ -1047,18 +1068,14 @@ bool fill_global_param(VariableLayoutReflection *p, ShaderReflection *out,
       } else if (!seen) {
         ShaderTexture *tx = &out->texs[out->tex_count++];
         copy_name(tx->name, sizeof(tx->name), p->getName());
-        tx->img_slot = (int)p->getBindingIndex();
+        tx->img_slot = img_slot;
         tx->stage = stage;
-        // Combined `Sampler2D<>` puts the sampler at the same binding
-        // as the image (single descriptor); separate `Texture2D` waits
+        // A `Sampler2D<>` has its sampler with it; a separate `Texture2D` waits
         // for pair_samplers.
         tx->smp_name[0] = '\0';
-        bool combined = false;
-        if (t && t->getKind() == TypeReflection::Kind::Resource) {
-          unsigned shape = (unsigned)t->getResourceShape();
-          combined = (shape & SLANG_TEXTURE_COMBINED_FLAG) != 0;
-        }
-        tx->smp_slot = combined ? tx->img_slot : -1;
+        tx->smp_slot =
+            combined ? slot_among(p, SLANG_PARAMETER_CATEGORY_SAMPLER_STATE)
+                     : -1;
         if (!param_used(md, p))
           ss->unused_textures.push_back(tx->name);
       }
@@ -1067,8 +1084,10 @@ bool fill_global_param(VariableLayoutReflection *p, ShaderReflection *out,
 
     // Sampler states are paired once all of the stage's textures are known
     // (pair_samplers).
-    if (cat == SLANG_PARAMETER_CATEGORY_SAMPLER_STATE ||
-        (t && t->getKind() == TypeReflection::Kind::SamplerState)) {
+    if (t && t->getKind() == TypeReflection::Kind::SamplerState) {
+      if (strcmp(t->getName(), "SamplerComparisonState") == 0)
+        return !param_used(md, p) ||
+               nothing_to_bind(p->getName(), stage, err, errsz);
       ss->samplers.push_back({p->getName() ? p->getName() : "",
                               (int)p->getBindingIndex(), param_used(md, p)});
       return true;
@@ -1092,6 +1111,43 @@ bool fill_global_reflection(ProgramLayout *layout, ShaderReflection *out,
       return false;
   }
   return pair_samplers(out, stage, ss, err, errsz);
+}
+
+// Whether the metal backend binds something at an index of a stage. `space` is
+// what the attribute of the MSL calls it.
+static bool metal_binds(const ShaderReflection *refl, SglShaderStage stage,
+                        const std::string &space, int index) {
+  if (space == "buffer")
+    return refl_ub_exists(refl, stage, index, nullptr) ||
+           refl_sbuf_exists(refl, stage, index, nullptr);
+  if (space == "texture")
+    return refl_tex_exists(refl, stage, index, nullptr) ||
+           refl_stex_exists(refl, stage, index, nullptr);
+  for (int i = 0; i < refl->tex_count; ++i)
+    if (refl->texs[i].stage == stage && refl->texs[i].smp_slot == index)
+      return true;
+  return false;
+}
+
+// Every buffer, texture and sampler that the MSL of a stage takes must be where
+// the metal backend binds one. Metal reads the rest from nothing, and says so
+// only with its validation layer.
+static bool check_msl_layout(const std::string &msl, SglShaderStage stage,
+                             const ShaderReflection *refl, char *err,
+                             size_t errsz) {
+  for (const char *space : {"buffer", "texture", "sampler"}) {
+    std::string attribute = std::string(" [[") + space + "(";
+    for (size_t at = msl.find(attribute); at != std::string::npos;
+         at = msl.find(attribute, at + 1)) {
+      int index = atoi(msl.c_str() + at + attribute.size());
+      if (metal_binds(refl, stage, space, index))
+        continue;
+      size_t name = msl.find_last_of(" *&", at - 1) + 1;
+      return nothing_to_bind(msl.substr(name, at - name).c_str(), stage, err,
+                             errsz);
+    }
+  }
+  return true;
 }
 
 // A texture and its paired sampler share one combined image-sampler binding:
@@ -1825,7 +1881,8 @@ static bool compile_native_stage(ShaderTargetBackend target,
 
   out->code.assign((const char *)made.code->getBufferPointer(),
                    made.code->getBufferSize());
-  return true;
+  return target != SHADER_TARGET_METAL ||
+         check_msl_layout(out->code, stage, &out->refl, err_buf, err_buf_size);
 }
 
 static bool compile_stage(ShaderTargetBackend target, SglShaderStage stage,
@@ -2266,7 +2323,7 @@ bool process_global_parameter(const json &p, ShaderReflection *out,
       p["type"].contains("elementType") &&
       p["type"]["elementType"].is_object()) {
     std::string ek = p["type"]["elementType"].value("kind", std::string(""));
-    if (ek == "resource" || ek == "samplerState") {
+    if (ek == "resource" || ek == "constantBuffer" || ek == "samplerState") {
       if (err && errsz)
         snprintf(err, errsz,
                  "texture arrays are not supported: %s '%s' is an array of "
@@ -2689,7 +2746,9 @@ static std::string wgsl_extract_var_name(const std::string &line) {
 // backend binds it from. Slang numbers all of them in @group(0), and writes
 // each on a line `@binding(B) @group(G) var<...> name : type`.
 // Nothing would be bound to a declaration that this doesn't find in the
-// reflection, or in a form it doesn't know, so that fails the compile.
+// reflection, or in a form it doesn't know, so that fails the compile. So does
+// a texture or sampler of a kind that lub doesn't make, such as
+// texture_cube<f32>.
 static bool wgsl_place_resources(std::string *code, SglShaderStage stage,
                                  const ShaderReflection *refl, char *err_buf,
                                  size_t err_buf_size) {
@@ -2706,15 +2765,14 @@ static bool wgsl_place_resources(std::string *code, SglShaderStage stage,
       WgslPlace place;
       int rest = 0;
       sscanf(line.c_str(), "@binding(%*d) @group(%*d) %n", &rest);
-      if (rest == 0 || !wgsl_place_for_name(
-                           refl, stage, wgsl_extract_var_name(line), &place)) {
-        if (err_buf && err_buf_size)
-          snprintf(err_buf, err_buf_size,
-                   "descriptor layout: lub has no place for `%s` of the %s "
-                   "shader. %s",
-                   line.c_str(), stage_label(stage), kWhatLubBinds);
-        return false;
-      }
+      bool made = false;
+      for (const char *type : {"var<", " : texture_2d<f32>;", " : sampler;",
+                               " : texture_storage_2d<"})
+        made |= line.find(type) != std::string::npos;
+      if (rest == 0 || !made ||
+          !wgsl_place_for_name(refl, stage, wgsl_extract_var_name(line),
+                               &place))
+        return nothing_to_bind(line.c_str(), stage, err_buf, err_buf_size);
       line = "@binding(" + std::to_string(place.binding) + ") @group(" +
              std::to_string(place.group) + ") " + line.substr(rest);
     }
