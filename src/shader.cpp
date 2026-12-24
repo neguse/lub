@@ -91,6 +91,12 @@ prelude_for_target(ShaderTargetBackend target) {
   }
 }
 
+// The end of the message for a resource that has no place in the layout.
+[[maybe_unused]] static const char kWhatLubBinds[] =
+    "lub binds textures declared with LUB_TEXTURE2D(name), StructuredBuffer / "
+    "RWStructuredBuffer / RWTexture2D, and cbuffer blocks; a global outside a "
+    "cbuffer is not bound";
+
 // draw and dispatch match uniforms by field name, so a name that does not fit
 // in the reflection fails the compile instead of being truncated.
 [[maybe_unused]] static bool check_uniform_field_name(const char *name,
@@ -1272,12 +1278,9 @@ bool check_spirv_layout(const void *spv, size_t size_bytes,
     if (err && errsz)
       snprintf(err, errsz,
                "descriptor layout: %s shader variable '%s' sits at set %d "
-               "binding %d, outside the layout lub builds for this shader. "
-               "lub binds textures declared with LUB_TEXTURE2D(name), "
-               "StructuredBuffer / RWStructuredBuffer / RWTexture2D, and "
-               "cbuffer blocks; a global outside a cbuffer is not bound",
+               "binding %d, outside the layout lub builds for this shader. %s",
                stage_label(stage), v.name.empty() ? "?" : v.name.c_str(), v.set,
-               v.binding);
+               v.binding, kWhatLubBinds);
     return false;
   }
   return true;
@@ -2379,9 +2382,9 @@ bool process_global_parameter(const json &p, ShaderReflection *out,
 //
 // Slang WGSL emit puts UBs / textures / samplers / storage in @group(0).
 // The webgpu backend expects UBs in @group(0) and the rest in @group(1).
-// remap_wgsl_groups patches the WGSL group indices. The slots here start
-// from Slang's descriptorTableSlot index and are compacted per group at the
-// end; wgsl_with_bindings rewrites the @binding numbers to match.
+// The slots here start from Slang's descriptorTableSlot index and are
+// compacted per group at the end; wgsl_place_resources rewrites the @group
+// and @binding numbers of the WGSL to match.
 bool reflect_from_slang_json(const char *json_text, const std::string &wgsl,
                              ShaderReflection *out,
                              SglShaderStage reflect_stage, char *err,
@@ -2448,10 +2451,10 @@ bool reflect_from_slang_json(const char *json_text, const std::string &wgsl,
     }
   }
   // Slang assigns a single contiguous binding index across ALL resource types
-  // (textures, samplers, UBs share one counter). After remap_wgsl_groups
-  // splits UBs to @group(0) and textures/samplers/storage to @group(1), the
-  // binding indices within each group must be compacted to 0, 1, 2, ...
-  // Otherwise a shader with 4 textures and 1 UB ends up with UB @binding(4).
+  // (textures, samplers, UBs share one counter). UBs go to @group(0) and
+  // textures/samplers/storage to @group(1), so the binding indices within each
+  // group must be compacted to 0, 1, 2, ... Otherwise a shader with 4 textures
+  // and 1 UB ends up with UB @binding(4).
   for (int i = 0; i < out->ub_count; ++i)
     out->ubs[i].slot = i;
   {
@@ -2522,7 +2525,7 @@ static int wgsl_next_free_binding(const ShaderReflection *dst,
 
 // WGSL bind-slot remap: keep module-wide ub/texture/sampler bindings unique
 // across the merged VS+FS reflection. The convention originates from
-// sokol-gfx's WGPU backend and is mirrored by remap_wgsl_groups and
+// sokol-gfx's WGPU backend and is mirrored by wgsl_place_for_name and
 // backend_webgpu.c's bind group layout.
 static void wgsl_remap_stage(const ShaderReflection *dst,
                              ShaderReflection *stage) {
@@ -2607,14 +2610,19 @@ static bool wgsl_name_matches(const std::string &wgsl_name,
   return all_digits && wgsl_name.substr(0, last_us) == refl_name;
 }
 
-static bool wgsl_reflected_binding_for_name(const ShaderReflection *refl,
-                                            SglShaderStage stage,
-                                            const std::string &name,
-                                            int *out_binding) {
+// Where the webgpu backend binds a resource from: a uniform block from
+// @group(0), the rest from @group(1).
+struct WgslPlace {
+  int group, binding;
+};
+
+static bool wgsl_place_for_name(const ShaderReflection *refl,
+                                SglShaderStage stage, const std::string &name,
+                                WgslPlace *out) {
   for (int i = 0; i < refl->ub_count; ++i) {
     const ShaderUniformBlock *u = &refl->ubs[i];
     if (u->stage == stage && wgsl_name_matches(name, u->name)) {
-      *out_binding = u->slot;
+      *out = {0, u->slot};
       return true;
     }
   }
@@ -2622,26 +2630,32 @@ static bool wgsl_reflected_binding_for_name(const ShaderReflection *refl,
     const ShaderTexture *t = &refl->texs[i];
     if (t->stage != stage)
       continue;
-    if (wgsl_name_matches(name, t->name)) {
-      *out_binding = t->img_slot;
+    std::string img = t->name, smp = t->smp_name;
+    // A Sampler2D has no sampler of its own to name: Slang makes two of it
+    if (t->smp_slot >= 0 && smp.empty()) {
+      smp = img + "_sampler";
+      img += "_texture";
+    }
+    if (wgsl_name_matches(name, img.c_str())) {
+      *out = {1, t->img_slot};
       return true;
     }
-    if (t->smp_name[0] && wgsl_name_matches(name, t->smp_name)) {
-      *out_binding = t->smp_slot;
+    if (!smp.empty() && wgsl_name_matches(name, smp.c_str())) {
+      *out = {1, t->smp_slot};
       return true;
     }
   }
   for (int i = 0; i < refl->storage_buf_count; ++i) {
     const ShaderStorageBuf *b = &refl->storage_bufs[i];
     if (b->stage == stage && wgsl_name_matches(name, b->name)) {
-      *out_binding = b->slot;
+      *out = {1, b->slot};
       return true;
     }
   }
   for (int i = 0; i < refl->storage_tex_count; ++i) {
     const ShaderStorageTexture *t = &refl->storage_texs[i];
     if (t->stage == stage && wgsl_name_matches(name, t->name)) {
-      *out_binding = t->slot;
+      *out = {1, t->slot};
       return true;
     }
   }
@@ -2671,147 +2685,46 @@ static std::string wgsl_extract_var_name(const std::string &line) {
   return p > start ? line.substr(start, p - start) : "";
 }
 
-// The code of a stage with the slots that the shader gives its declarations.
-static std::string wgsl_with_bindings(const std::string &src,
-                                      SglShaderStage stage,
-                                      const ShaderReflection *refl) {
+// Puts every resource that the code of a stage declares where the webgpu
+// backend binds it from. Slang numbers all of them in @group(0), and writes
+// each on a line `@binding(B) @group(G) var<...> name : type`.
+// Nothing would be bound to a declaration that this doesn't find in the
+// reflection, or in a form it doesn't know, so that fails the compile.
+static bool wgsl_place_resources(std::string *code, SglShaderStage stage,
+                                 const ShaderReflection *refl, char *err_buf,
+                                 size_t err_buf_size) {
   std::string out;
-  out.reserve(src.size());
+  out.reserve(code->size());
   size_t pos = 0;
-  while (pos < src.size()) {
-    size_t end = src.find('\n', pos);
+  while (pos < code->size()) {
+    size_t end = code->find('\n', pos);
     if (end == std::string::npos)
-      end = src.size();
-    std::string line = src.substr(pos, end - pos);
-    size_t b0 = line.find("@binding(");
-    if (b0 != std::string::npos) {
-      size_t n0 = b0 + strlen("@binding(");
-      size_t n1 = line.find(')', n0);
-      std::string name = wgsl_extract_var_name(line);
-      int binding = -1;
-      if (n1 != std::string::npos &&
-          wgsl_reflected_binding_for_name(refl, stage, name, &binding) &&
-          binding >= 0) {
-        line.replace(n0, n1 - n0, std::to_string(binding));
+      end = code->size();
+    std::string line = code->substr(pos, end - pos);
+    if (line.find("@binding(") != std::string::npos ||
+        line.find("@group(") != std::string::npos) {
+      WgslPlace place;
+      int rest = 0;
+      sscanf(line.c_str(), "@binding(%*d) @group(%*d) %n", &rest);
+      if (rest == 0 || !wgsl_place_for_name(
+                           refl, stage, wgsl_extract_var_name(line), &place)) {
+        if (err_buf && err_buf_size)
+          snprintf(err_buf, err_buf_size,
+                   "descriptor layout: lub has no place for `%s` of the %s "
+                   "shader. %s",
+                   line.c_str(), stage_label(stage), kWhatLubBinds);
+        return false;
       }
+      line = "@binding(" + std::to_string(place.binding) + ") @group(" +
+             std::to_string(place.group) + ") " + line.substr(rest);
     }
     out.append(line);
-    if (end < src.size())
+    if (end < code->size())
       out.push_back('\n');
     pos = end + 1;
   }
-  return out;
-}
-
-static bool wgsl_is_space(char c) {
-  return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' ||
-         c == '\v';
-}
-static bool wgsl_is_word(char c) {
-  return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
-         (c >= '0' && c <= '9') || c == '_';
-}
-static size_t wgsl_skip_space(const std::string &s, size_t p) {
-  while (p < s.size() && wgsl_is_space(s[p]))
-    p++;
-  return p;
-}
-static size_t wgsl_skip_digits(const std::string &s, size_t p) {
-  while (p < s.size() && s[p] >= '0' && s[p] <= '9')
-    p++;
-  return p;
-}
-static size_t wgsl_skip_ident(const std::string &s, size_t p) {
-  if (p >= s.size() || !wgsl_is_word(s[p]) || (s[p] >= '0' && s[p] <= '9'))
-    return p;
-  while (p < s.size() && wgsl_is_word(s[p]))
-    p++;
-  return p;
-}
-static std::string wgsl_lower(std::string s) {
-  for (char &c : s)
-    if (c >= 'A' && c <= 'Z')
-      c = (char)(c - 'A' + 'a');
-  return s;
-}
-
-// Move each resource declaration to the group the webgpu backend binds it
-// from: uniform blocks stay in @group(0); storage buffers, textures, storage
-// textures and samplers go to @group(1). Slang emits every global as one
-// `@binding(B) @group(G) var<...> name : type` line in @group(0). Only the
-// group literal changes, so line and column numbers stay aligned. Returns
-// how many declarations matched.
-static int remap_wgsl_groups(std::string &s) {
-  int count = 0;
-  size_t pos = 0;
-  while ((pos = s.find("@binding(", pos)) != std::string::npos) {
-    size_t start = pos++;
-    size_t p = wgsl_skip_digits(s, start + strlen("@binding("));
-    if (p == start + strlen("@binding(") || p >= s.size() || s[p] != ')')
-      continue;
-    size_t q = wgsl_skip_space(s, p + 1);
-    if (q == p + 1 || s.compare(q, strlen("@group("), "@group(") != 0)
-      continue;
-    size_t g0 = q + strlen("@group(");
-    size_t g1 = wgsl_skip_digits(s, g0);
-    if (g1 == g0 || g1 >= s.size() || s[g1] != ')')
-      continue;
-    p = wgsl_skip_space(s, g1 + 1);
-    if (p == g1 + 1 || s.compare(p, 3, "var") != 0)
-      continue;
-    p += 3;
-    std::string tpl;
-    if (p < s.size() && s[p] == '<') {
-      size_t e = s.find('>', p);
-      if (e == std::string::npos)
-        continue;
-      tpl = wgsl_lower(s.substr(p, e - p + 1));
-      p = e + 1;
-    }
-    q = wgsl_skip_space(s, p);
-    if (q == p)
-      continue;
-    p = wgsl_skip_ident(s, q);
-    if (p == q)
-      continue;
-    p = wgsl_skip_space(s, p);
-    if (p >= s.size() || s[p] != ':')
-      continue;
-    q = wgsl_skip_space(s, p + 1);
-    p = wgsl_skip_ident(s, q);
-    if (p == q)
-      continue;
-    std::string type = wgsl_lower(s.substr(q, p - q));
-    std::string group = s.substr(g0, g1 - g0);
-    if (tpl.compare(0, 8, "<uniform") == 0)
-      group = "0";
-    else if (tpl.compare(0, 8, "<storage") == 0)
-      group = "1";
-    else if (type.compare(0, 8, "texture_") == 0 || type == "sampler" ||
-             type == "sampler_comparison")
-      group = "1";
-    s.replace(g0, g1 - g0, group);
-    pos = p + group.size() - (g1 - g0);
-    count++;
-  }
-  return count;
-}
-
-// Bind groups the backend expects, from Slang's raw WGSL.
-static void finish_raw_wgsl(std::string &wgsl, const std::string &refl_json) {
-  int remapped = remap_wgsl_groups(wgsl);
-  json j = json::parse(refl_json, nullptr, false);
-  int expected = !j.is_discarded() && j.contains("parameters") &&
-                         j["parameters"].is_array()
-                     ? (int)j["parameters"].size()
-                     : -1;
-  // A Slang release that emits a declaration form remap_wgsl_groups doesn't
-  // recognise would leave resources in the wrong group.
-  if (expected > 0 && remapped < expected)
-    fprintf(stderr,
-            "shader: WGSL group remap matched %d declarations but reflection "
-            "reports %d parameters; group rewrite may have missed a form\n",
-            remapped, expected);
+  *code = out;
+  return true;
 }
 
 // WebGPU core only has write-only storage textures, and the webgpu backend
@@ -2843,7 +2756,6 @@ bool wgsl_compile_stage(WgslStageCompiler cc, const char *src,
   if (!cc(source.c_str(), entry_name(stage), stage, out->code, refl_json,
           err_buf, err_buf_size))
     return false;
-  finish_raw_wgsl(out->code, refl_json);
   if (stage == SGL_STAGE_COMPUTE) {
     out->refl.is_compute = true;
     out->refl.workgroup[0] = out->refl.workgroup[1] = out->refl.workgroup[2] =
@@ -2862,9 +2774,10 @@ bool wgsl_join_stages(const CompiledStage *const *stages, int count,
     wgsl_merge_stage_reflection(out_refl, &stages[i]->refl);
   }
   for (int i = 0; i < count; ++i) {
-    if (!copy_code(
-            wgsl_with_bindings(stages[i]->code, stage_at(count, i), out_refl),
-            blobs[i], err_buf, err_buf_size))
+    std::string code = stages[i]->code;
+    if (!wgsl_place_resources(&code, stage_at(count, i), out_refl, err_buf,
+                              err_buf_size) ||
+        !copy_code(code, blobs[i], err_buf, err_buf_size))
       return false;
   }
   return true;
