@@ -134,10 +134,10 @@ class Renderer3d
     public void Draw(Mesh3d mesh, Mat4 model, Draw3dOptions? options = null)
     {
         mesh.Ensure();
-        if (mesh.Vb is not { } vb || mesh.Ib is not { } ib) return;
+        if (mesh.Vb is not { } vb || !mesh.Ready()) return;
         var o = options ?? new Draw3dOptions { };
         draws.Add(new Renderer3dDraw(
-            vb, ib, mesh.IndexCount, mesh.Skinned, model, o.Tint, o.Blend, o.Bones, o.Shader, o.Textures));
+            vb, mesh.Ib, mesh.IndexCount, mesh.Skinned, model, o.Tint, o.Blend, o.Bones, o.Shader, o.Textures));
     }
 
     /// 集めたものを画面に描く。
@@ -250,10 +250,10 @@ class Renderer3d
             if (d.Blend != null) continue;
             List<Binding> bindings = [
                 new Binding("verts", d.Vb),
-                new Binding("indices", d.Ib),
                 new Binding("light_mvp", toLight),
                 new Binding("model", d.Model),
             ];
+            if (d.Ib is { } indices) bindings.Add(new Binding("indices", indices));
             if (d.Skinned) bindings.Add(new Binding("bones", d.Bones ?? RestingBones()));
             Gfx.Draw(d.Skinned ? forSkinned : forStatic, d.Count, bindings, new DrawOptions { Cull = GfxCull.None });
         }
@@ -265,7 +265,6 @@ class Renderer3d
         var dir = LightDir();
         List<Binding> bindings = [
             new Binding("verts", d.Vb),
-            new Binding("indices", d.Ib),
             new Binding("shadow_map", shadowMap),
             new Binding("mvp", v.ViewProj * d.Model),
             new Binding("model", d.Model),
@@ -279,6 +278,7 @@ class Renderer3d
             new Binding("cam_pos", new Vec4(v.Eye.X, v.Eye.Y, v.Eye.Z, 0)),
             new Binding("shadow_p", new Vec4(1f / Shadow.Size, Shadow.Bias, Shadow.Enabled ? 1 : 0, 0)),
         ];
+        if (d.Ib is { } indices) bindings.Add(new Binding("indices", indices));
         if (d.Skinned) bindings.Add(new Binding("bones", d.Bones ?? RestingBones()));
         foreach (var (name, texture) in d.Textures.Pairs()) bindings.Add(new Binding(name, texture));
         Gfx.Draw(d.Shader ?? lit, d.Count, bindings,
@@ -462,5 +462,5 @@ record struct Renderer3dView(Vec3 Eye, Mat4 Proj, Mat4 ViewProj, Rect Area, int 
 
 /// `Renderer3d.Draw` が覚えた 1 つ。
 record struct Renderer3dDraw(
-    BufferRef Vb, BufferRef Ib, int Count, bool Skinned, Mat4 Model, Color Tint, Blend? Blend,
+    BufferRef Vb, BufferRef? Ib, int Count, bool Skinned, Mat4 Model, Color Tint, Blend? Blend,
     List<float>? Bones, ShaderRef? Shader, Dictionary<string, TextureRef> Textures);

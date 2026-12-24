@@ -3,7 +3,7 @@ using Shapes;
 
 namespace Split;
 
-enum Known { Void, Bool, Int, Float, Two, Four, Image, Sampled, Pointer, Array, Struct, Function, IntValue, FloatValue, True, False, Uint, Word, Picture, Three, Floats, Numbers, List, Made }
+enum Known { Void, Bool, Int, Float, Two, Four, Image, Sampled, Pointer, Array, Struct, Function, IntValue, FloatValue, True, False, Uint, Word, Picture, Three, Ints, Numbers, List, Made }
 record struct KnownKey(Known Kind, int A, int B);
 
 // Where a Break and a Continue go. A construct can only be left for the one around it, so one that goes further sets a flag and leaves the inner
@@ -162,16 +162,15 @@ class SpirvWriter
                 return Keep(key, Resource("words", Storage, Of(Known.Struct), Stage.Textures.Count));
             case Known.Picture: return Keep(key, Resource($"texture {a}", Uniform, Of(Known.Sampled), a));
             case Known.Three: return Keep(key, Global(23, [Of(Known.Uint), 3]));
-            case Known.Floats:
-                var floats = Global(29, [Of(Known.Float)]);
-                Put(decorations, 71, [floats, 6, 4]);
-                return Keep(key, floats);
-            // A list of the GPU: how many items there are, and from the 16th byte on their numbers
+            case Known.Ints:
+                var ints = Global(29, [Of(Known.Int)]);
+                Put(decorations, 71, [ints, 6, 4]);
+                return Keep(key, ints);
+            // A list of the GPU: the numbers of its items, and behind the last item that has room how many there are
             case Known.Numbers:
-                var numbers = Global(30, [Of(Known.Four, 1), Of(Known.Floats)]);
+                var numbers = Global(30, [Of(Known.Ints)]);
                 Put(decorations, 71, [numbers, 2]);
                 Put(decorations, 72, [numbers, 0, 35, 0]);
-                Put(decorations, 72, [numbers, 1, 35, 16]);
                 return Keep(key, numbers);
             // They stand behind the words, which are always there then
             case Known.List:
@@ -276,8 +275,7 @@ class SpirvWriter
             case CallExternal x: return Called(x);
             case Call x: return x.Function switch
             {
-                Found.ReadNumber => Make1(Of(Known.Float), 61, NumberAt(Of(Known.List, WhichOf(x)), Id(x.Arguments[1]))),
-                Found.ReadCount => Make1(Of(Known.Int), 61, CountOf(Of(Known.List, WhichOf(x)))),
+                Found.ReadNumber => Make1(Of(Known.Int), 61, NumberAt(Of(Known.List, WhichOf(x)), Id(x.Arguments[1]))),
                 _ => Sample(x),
             };
             default: throw new Exception("this is not in a stage");
@@ -295,9 +293,8 @@ class SpirvWriter
 
     static int WhichOf(Call form) => form.Arguments[0] is IntLiteral x ? x.Value : 0;
 
-    // The pointers into a list of the GPU.
-    int NumberAt(int list, int at) => Make(Of(Known.Pointer, Storage, Of(Known.Float)), 65, [list, Int(1), at]);
-    int CountOf(int list) => Make(Of(Known.Pointer, Storage, Of(Known.Int)), 65, [list, Int(0), Int(0)]);
+    // The pointer into a list of the GPU.
+    int NumberAt(int list, int at) => Make(Of(Known.Pointer, Storage, Of(Known.Int)), 65, [list, Int(0), at]);
 
     int Part(LoadPart form)
     {
@@ -640,8 +637,9 @@ class SpirvWriter
         var end = BeginOnly(isThere);
         if (Stage.Most is { } most)
         {
-            var at = Make(Of(Known.Int), 234, [CountOf(list), Int(1), Int(0), Int(1)]);
-            var full = BeginOnly(Make2(condition, 177, at, Id(most)));
+            var room = Id(most);
+            var at = Make(Of(Known.Int), 234, [NumberAt(list, Make2(Of(Known.Int), 132, room, Int(numbers.Count))), Int(1), Int(0), Int(1)]);
+            var full = BeginOnly(Make2(condition, 177, at, room));
             Store(numbers, list, at);
             EndOnly(full);
         }

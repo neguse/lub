@@ -10,9 +10,8 @@ record struct Operation(Native Native, int Number);
 // The numbers of what the pass knows by its name. A name keeps its number while the program is being edited.
 class Found
 {
-    // In a stage, a call of these reads a number of a list of the GPU, or how many items it has
+    // In a stage, a call of this reads a number of a list of the GPU, as an int
     public const int ReadNumber = -2;
-    public const int ReadCount = -3;
 
     public required TypeId Four; // Lub.Vec4
     public required TypeId Fours;
@@ -36,7 +35,9 @@ class Found
     // null when nothing in the program draws with functions.
     public static Found? In(Program program)
     {
-        if (FunctionOf(program, "Lub.Split.Draw") is not { } draw) return null;
+        var draw = FunctionOf(program, "Lub.Split.Draw") ?? -1;
+        var fill = FunctionOf(program, "Lub.Split.Fill") ?? -1;
+        if (draw < 0 && fill < 0) return null;
         HashSet<int> asking = [];
         List<Operation> operations = [];
         for (var i = 0; i < program.Externals.Count; i++)
@@ -62,8 +63,8 @@ class Found
             Deep = TypeOrNull(program, "Lub.Pixel"),
             Draw = draw,
             Buffers = TypeOf(program, "TinySystem.List<Lub.BufferRef>"),
-            Fill = FunctionOf(program, "Lub.Split.Fill") ?? -1, // only in a program that calls it
-            Sample = FunctionOf(program, "Lub.Gpu.Sample") ?? -1,
+            Fill = fill,
+            Sample = FunctionOf(program, "Lub.Gpu.Sample") ?? -1, // only in a program that calls it
             Items = items,
             Counts = counts,
             BitsOf = ExternalOf(program, "TinySystem_Bits_OfFloat"),
@@ -77,7 +78,7 @@ class Found
         };
     }
 
-    public bool IsStillIn(Program program) => program.Functions.Count == Functions && program.Types.Count == Types && Operations.Count == program.Externals.Count && program.Functions[Draw].Name == "Lub.Split.Draw";
+    public bool IsStillIn(Program program) => program.Functions.Count == Functions && program.Types.Count == Types && Operations.Count == program.Externals.Count && (Draw < 0 || program.Functions[Draw].Name == "Lub.Split.Draw") && (Fill < 0 || program.Functions[Fill].Name == "Lub.Split.Fill");
 
     static int? FunctionOf(Program program, string name)
     {

@@ -76,6 +76,18 @@ class Mesh3d
         ibKey = $"{Key}/ib";
     }
 
+    /// GPU が計算した頂点を、3 つで三角 1 つとして入れる。
+    /// 列はその frame のものなので、毎 frame 入れる。
+    public void SetList(GpuList<MeshCorner> corners)
+    {
+        Data = null;
+        source = null;
+        Skinned = false;
+        IndexCount = corners.Most;
+        Vb = corners.Buffer;
+        Ib = null;
+    }
+
     /// 描く mesh があるか。
     public bool Ready() => IndexCount > 0;
 
@@ -88,6 +100,12 @@ class Mesh3d
         Vb = Gfx.UseBuffer(vbKey, verts, version);
         Ib = Gfx.UseIndices(ibKey, data.Indices, version);
     }
+}
+
+/// GPU が計算する頂点。`MeshLayout.PositionNormalColor` と同じ並び。
+record struct MeshCorner(Vec3 At, float Pad0, Vec3 Normal, float Pad1, Vec3 Color, float Pad2, Vec2 MetalRough, Vec2 Pad3)
+{
+    public static MeshCorner Of(Vec3 at, Vec3 normal, Vec3 color, float metallic, float roughness) => new MeshCorner(at, 0, normal, 0, color, 0, new Vec2(metallic, roughness), Vec2.Zero);
 }
 
 /// `Mesh3d` が、前と同じ形かを比べるために覚えるもの。

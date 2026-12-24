@@ -11,7 +11,8 @@ record struct Corner<V>(Vec4 At, V Passed);
 record struct Pixel(Color Color, float Depth);
 
 /// A list that the GPU calculates and keeps. Only a function that runs on the GPU reads it.
-record struct GpuList<T>(BufferRef Buffer, int Most, List<T> Items)
+/// Buffer has the numbers of the items, one behind the other, so a shader of the game can read it as well. There is room for Most items.
+record struct GpuList<T>(BufferRef Buffer, int Most, bool IsCounted, List<T> Items)
 {
     /// The item at i.
     public T At(int i) => Items[i];
@@ -28,7 +29,7 @@ static class Gpu
         Split.KeepFill();
         List<T> items = [];
         for (var i = 0; i < count; i++) items.Add(item(i));
-        return new GpuList<T>(new BufferRef(0, 0), count, items);
+        return new GpuList<T>(new BufferRef(0, 0), count, false, items);
     }
 
     /// The same, but only the items that are there go into the list, in no order. It has room for `most`.
@@ -38,7 +39,7 @@ static class Gpu
         List<T> items = [];
         for (var i = 0; i < count; i++)
             if (items.Count < most && item(i) is { } one) items.Add(one);
-        return new GpuList<T>(new BufferRef(0, 0), most, items);
+        return new GpuList<T>(new BufferRef(0, 0), most, true, items);
     }
 
     /// Draws triangles. A pixel for which `pixel` gives null stays as it is.
@@ -196,23 +197,29 @@ static class Split
     }
 
     // So that the compiler finds the functions above in every program that draws this way.
-    public static void Keep(DrawOptions options) => Draw("", "", "", 0, 0, [new Vec4(Bits.ToFloat(Math.Max(Math.Min(Bits.OfFloat(0), 1), 0)), 0, 0, 0)], [], [], [], [], [], options);
+    public static void Keep(DrawOptions options) => Draw("", "", "", 0, 0, Words(), [], [], [], [], [], options);
 
-    // How many items there are stands in the first 16 bytes, before the items
+    // With what the compiler calls to bring a number into the words and to stay inside of a list.
+    static List<Vec4> Words() => [new Vec4(Bits.ToFloat(Math.Max(Math.Min(Bits.OfFloat(0), 1), 0)), 0, 0, 0)];
+
+    // How many items there are stands behind the last one that has room
     const string Zero = """
-        RWStructuredBuffer<int4> items;
-        [shader("compute")][numthreads(1, 1, 1)] void cs_main() { items[0] = int4(0, 0, 0, 0); }
+        RWStructuredBuffer<int> items;
+        struct Uniforms { int at; };
+        ConstantBuffer<Uniforms> u;
+        [shader("compute")][numthreads(1, 1, 1)] void cs_main() { items[u.at] = 0; }
         """;
 
     /// What the compiler calls in the place of Gpu.Fill and Gpu.Collect. An item has `size` numbers.
     public static BufferRef Fill(string key, string shader, string text, int count, int most, int size, bool isSome, List<Vec4> words, List<TextureRef> textures, List<BufferRef> lists)
     {
-        var buffer = Gfx.UseBufferEmpty(key, 16 + Math.Max(most, 1) * size * 4);
+        var end = Math.Max(most, 1) * size;
+        var buffer = Gfx.UseBufferEmpty(key, end * 4 + (isSome ? 4 : 0));
         List<Binding> bindings = [new Binding("items", buffer)];
         if (words.Count > 0) bindings.Add(new Binding("item words", Gfx.FrameData(words)));
         for (var i = 0; i < textures.Count; i++) bindings.Add(new Binding($"item texture {i}", textures[i]));
         for (var i = 0; i < lists.Count; i++) bindings.Add(new Binding($"item list {i}", lists[i]));
-        if (isSome) Gfx.Dispatch(Gfx.UseComputeShader("lub zero", Zero), 1, 1, 1, [new Binding("items", buffer)]);
+        if (isSome) Gfx.Dispatch(Gfx.UseComputeShader("lub zero", Zero), 1, 1, 1, [new Binding("items", buffer), new Binding("at", Bits.ToFloat(end))]);
         Gfx.Dispatch(Gfx.UseComputeShader(shader, text), (Math.Max(count, 0) + 63) / 64, 1, 1, bindings);
         return buffer;
     }
@@ -220,6 +227,6 @@ static class Split
     // So that the compiler finds it in every program that has a list of the GPU.
     public static void KeepFill()
     {
-        _ = Fill("", "", "", 0, 0, 0, false, [], [], []);
+        _ = Fill("", "", "", 0, 0, 0, false, Words(), [], []);
     }
 }

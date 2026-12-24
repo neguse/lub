@@ -324,7 +324,7 @@ class HostWriter
         Begin();
         var words = Words(Cut.Items);
         List<Expression> arguments = [Get(0), new StringLiteral(key), new StringLiteral(text), Get(1), Get(2), new IntLiteral(Cut.Items.Result.Count), new BoolLiteral(isSome), Get(words), Textures(Cut.Items), Buffers(Cut.Items)];
-        if (Program.Types[list.Number].Shape is ValueShape shape) Do(new Return(new NewValue([new Call(Found.Fill, arguments, shape.Parts[0].Type), Get(2), new NewList([], shape.Parts[2].Type)], list)));
+        if (Program.Types[list.Number].Shape is ValueShape shape) Do(new Return(new NewValue([new Call(Found.Fill, arguments, shape.Parts[0].Type), Get(2), new BoolLiteral(isSome), new NewList([], shape.Parts[3].Type)], list)));
         return new Function { Name = name, Locals = locals, ParameterCount = given, Result = list, Body = body };
     }
 

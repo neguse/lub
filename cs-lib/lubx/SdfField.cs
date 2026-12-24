@@ -51,6 +51,15 @@ record struct SdfField(Vec3 Low, float Cell, int X, int Y, int Z)
         return Middle(far, cell % X + (axis == 1 ? v : axis == 2 ? u : 0), cell / X % Y + (axis == 0 ? u : axis == 2 ? v : 0), cell / (X * Y) + (axis == 0 ? v : axis == 1 ? u : 0));
     }
 
+    /// 張った面の i 番目の頂点。面の向きと色は、形の関数に聞く。四角の無い所は、つぶれた三角になる。
+    public MeshCorner Dressed(Func<SdfPoint, SdfSurface> shape, GpuList<float> far, GpuList<SdfSquare> squares, int i)
+    {
+        if (i / 6 >= squares.Count()) return MeshCorner.Of(Vec3.Zero, Vec3.Zero, Vec3.Zero, 0, 0);
+        var at = Corner(far, squares.At(i / 6), i % 6);
+        var here = shape(new SdfPoint(at)).Paint(new Color(0.8f, 0.8f, 0.8f));
+        return MeshCorner.Of(at, SdfMarch.Normal(shape, at, Cell * 0.05f), here.Rgb, here.Metallic, here.Roughness);
+    }
+
     // Where the surface is in a cell: the middle of the places at which it goes through the edges
     Vec3 Middle(GpuList<float> far, int x, int y, int z)
     {

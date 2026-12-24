@@ -716,8 +716,7 @@ class Cutter
     {
         if (number == Found.Sample) return Sample(arguments, type);
         if (Found.Items.Contains(number)) return ItemOnGpu(arguments[0], arguments[1], type);
-        // It has counted on when there was no room left
-        if (Found.Counts.Contains(number)) return new Later(new CallExternal(Found.Least, [new Call(Found.ReadCount, [new IntLiteral(BufferOf(arguments[0]))], Types.Int), Number(PartOf(arguments[0], 1, Types.Int))], Types.Int));
+        if (Found.Counts.Contains(number)) return CountOnGpu(arguments[0], Program.Functions[number]);
         if (IsChanging(number)) return Refuse($"{Program.Functions[number].Name} changes something");
         if (arguments.All(argument => argument is Once) && !IsStaying(number))
         {
@@ -840,6 +839,16 @@ class Cutter
         return NumbersAt(type, buffer, start, 0);
     }
 
+    // The number stands behind the last item that has room. It has counted on when there was no room left.
+    Held CountOnGpu(Held list, Function count)
+    {
+        var buffer = BufferOf(list);
+        if (Wrong != null || ShapeOf(count.Locals[0].Type) is not ValueShape shape || ShapeOf(shape.Parts[3].Type) is not ListShape items) return Plain(Host.Nothing());
+        var most = PartOf(list, 1, Types.Int);
+        var there = new Later(new CallExternal(Found.Least, [new Call(Found.ReadNumber, [new IntLiteral(buffer), Calculate(ArithmeticOperator.Multiply, Number(most), new IntLiteral(SizeOf(items.Item)))], Types.Int), Number(most)], Types.Int));
+        return Select(PartOf(list, 2, Types.Bool), there, most);
+    }
+
     // How many numbers an item has.
     public int SizeOf(TypeId type)
     {
@@ -861,7 +870,11 @@ class Cutter
     Held NumbersAt(TypeId type, int buffer, Expression start, int from)
     {
         if (type == Types.None) return Plain(Host.Nothing());
-        if (IsNumber(type)) return new Later(FromFloat(new Call(Found.ReadNumber, [new IntLiteral(buffer), from == 0 ? start : Calculate(ArithmeticOperator.Add, start, new IntLiteral(from))], Types.Float), type));
+        if (IsNumber(type))
+        {
+            var number = new Call(Found.ReadNumber, [new IntLiteral(buffer), from == 0 ? start : Calculate(ArithmeticOperator.Add, start, new IntLiteral(from))], Types.Int);
+            return new Later(type == Types.Float ? new CallExternal(Found.FloatOf, [number], Types.Float) : type == Types.Bool ? new Compare(Relation.Unequal, NumberKind.Int, number, new IntLiteral(0)) : number);
+        }
         List<Held> parts = [];
         if (ShapeOf(type) is ValueShape shape)
         {
@@ -872,7 +885,7 @@ class Cutter
             }
             return new Parts(parts, type);
         }
-        var number = NumbersAt(Types.Int, buffer, start, from);
+        var which = NumbersAt(Types.Int, buffer, start, from);
         from++;
         List<Held?> of = [];
         foreach (var one in CasesOf(type))
@@ -881,7 +894,7 @@ class Cutter
             else of.Add(NumbersAt(one, buffer, start, from));
             from += SizeOf(one);
         }
-        return new OneOf(number, of, type);
+        return new OneOf(which, of, type);
     }
 
     // The same numbers in the same order, to be put into the list.
@@ -902,7 +915,7 @@ class Cutter
         var type = TypeOf(value);
         if (type == Types.None) return;
         var number = Number(value);
-        all.Add(KeptNumber(type == Types.Float ? number : type == Types.Bool ? new Conditional(number, new FloatLiteral(1), new FloatLiteral(0)) : new CallExternal(Found.FloatOf, [number], Types.Float)));
+        all.Add(KeptNumber(type == Types.Float ? new CallExternal(Found.BitsOf, [number], Types.Int) : type == Types.Bool ? new Conditional(number, new IntLiteral(1), new IntLiteral(0)) : number));
     }
 
     // ---- Expressions, in the order in which they run
