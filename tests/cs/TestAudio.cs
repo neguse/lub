@@ -6,13 +6,13 @@ using Lub;
 
 class TestAudio : IGame
 {
-    const int sweepFrames = 10;
+    const int SweepFrames = 10;
     // Audio advances by wall-clock time, so wait deadlines are kept in seconds, not frames (with fast frames, a frame-count deadline runs out in a short time).
-    const float phaseTimeoutSeconds = 20;
+    const float PhaseTimeoutSeconds = 20;
     // The wav used as decode input (330 Hz, 22050 Hz, mono, 2205 frames) and a file that is not audio.
     // iOS apps cannot write to their own bundle, so the wav is placed in data instead of being created at runtime.
-    const string wavPath = "data/test_audio_decode.wav";
-    const string bogusPath = "data/test_indexed_draw.vs.slang";
+    const string WavPath = "data/test_audio_decode.wav";
+    const string BogusPath = "data/test_indexed_draw.vs.slang";
 
     static readonly SoundRef none = new SoundRef(0);
 
@@ -40,7 +40,7 @@ class TestAudio : IGame
         {
             Width = 320,
             Height = 180,
-            ResourceSweepAfterFrames = sweepFrames,
+            ResourceSweepAfterFrames = SweepFrames,
         });
         pcmLong = Sine(220, 48000, 96000);
         pcmShort = Sine(440, 48000, 100);
@@ -60,7 +60,7 @@ class TestAudio : IGame
 
     bool TimedOut()
     {
-        return phaseSeconds > phaseTimeoutSeconds;
+        return phaseSeconds > PhaseTimeoutSeconds;
     }
 
     public void Frame(float dt)
@@ -70,7 +70,7 @@ class TestAudio : IGame
         Gfx.EndPass();
 
         // The wav is read from a file, so wait until it is ready (Bytes is a view valid for the frame)
-        if (Io.LoadBytes(wavPath).Data is not { } wav)
+        if (Io.LoadBytes(WavPath).Data is not { } wav)
             return;
         phaseFrame++;
         phaseSeconds += dt;
@@ -96,7 +96,7 @@ class TestAudio : IGame
             // Pure decode function: wav bytes -> pcm (view valid for the frame) -> snd
             Check.That(decoded.Channels == 1 && decoded.Rate == 22050, $"decode meta mismatch: ch={decoded.Channels} rate={decoded.Rate}");
             Check.That(sndDecoded != none, "snd from decoded bytes failed");
-            if (Io.LoadBytes(bogusPath).Data is not { } bogus)
+            if (Io.LoadBytes(BogusPath).Data is not { } bogus)
             {
                 phaseFrame--;
                 return;
@@ -225,7 +225,7 @@ class TestAudio : IGame
                 Check.That(Audio.Info().Sounds == 4, $"expected 4 snds, got {Audio.Info().Sounds}");
                 return;
             }
-            if (phaseFrame <= sweepFrames)
+            if (phaseFrame <= SweepFrames)
             {
                 // Still declared as long as the sweep has not come
                 Audio.Play(sndSwept, volume: 0);

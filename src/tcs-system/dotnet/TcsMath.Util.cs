@@ -19,8 +19,8 @@ internal static partial class TcsMath
     // Rounds x with |x| < 2^51 to an integer, rounding to even
     static double RoundevenSmall(double x)
     {
-        const double shift = 6755399441055744.0; // 1.5 * 2^52
-        return (x + shift) - shift;
+        const double Shift = 6755399441055744.0; // 1.5 * 2^52
+        return (x + Shift) - Shift;
     }
 
     static ulong Mul64(ulong a, ulong b, out ulong hi)

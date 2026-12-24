@@ -71,7 +71,7 @@ class TestOpenAppEnds : IGame
 
 class TestOpenApp : IGame
 {
-    const int frames = 8;
+    const int Frames = 8;
     int frame = 0;
 
     public void Init()
@@ -128,23 +128,23 @@ class TestOpenApp : IGame
             if (frame == 6) Check.That(!App.Step(ends, rt, dt, new StepInput { }), "an app that has ended runs no more");
         }
         frame++;
-        if (frame == frames)
+        if (frame == Frames)
         {
             Check.Error("Step inside a pass", "outside a pass");
             Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
             _ = App.Step(child, rt, dt, new StepInput { });
         }
-        if (frame == frames + 1)
+        if (frame == Frames + 1)
         {
             Check.Error("a text for a file that is no source", "app_edit: path must be that of a .cs file");
             App.Edit(child, "notes.txt", "");
         }
-        if (frame == frames + 2)
+        if (frame == Frames + 2)
         {
             Check.Error("a text for a path of the machine", "app_edit: path must be that of a .cs file");
             App.Edit(child, "/Child.cs", "");
         }
-        if (frame == frames + 3)
+        if (frame == Frames + 3)
             Check.Pass();
     }
 }

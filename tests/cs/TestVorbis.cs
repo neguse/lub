@@ -8,9 +8,9 @@ using Lubx;
 
 class TestVorbis : IGame
 {
-    const string oggPath = "data/test_vorbis_decode.ogg";
-    const string notOggPath = "data/test_audio_decode.wav";
-    const string lengthPath = "data/test_vorbis_length.ogg";
+    const string OggPath = "data/test_vorbis_decode.ogg";
+    const string NotOggPath = "data/test_audio_decode.wav";
+    const string LengthPath = "data/test_vorbis_length.ogg";
 
     // Assembles a little endian f32 from its bits
     static float F32(Bytes bytes, int index)
@@ -31,9 +31,9 @@ class TestVorbis : IGame
     public void Frame(float dt)
     {
         if (Check.Over()) return;
-        var oggOrNull = Io.LoadBytes(oggPath).Data;
-        var notOggOrNull = Io.LoadBytes(notOggPath).Data;
-        var lengthOrNull = Io.LoadBytes(lengthPath).Data;
+        var oggOrNull = Io.LoadBytes(OggPath).Data;
+        var notOggOrNull = Io.LoadBytes(NotOggPath).Data;
+        var lengthOrNull = Io.LoadBytes(LengthPath).Data;
         if (oggOrNull is not { } ogg || notOggOrNull is not { } notOgg || lengthOrNull is not { } length)
             return;
 
@@ -62,7 +62,7 @@ class TestVorbis : IGame
         Check.That(Vorbis.Decode(notOgg) == null, "a wav must not decode as ogg");
         Check.That(Vorbis.Decode(length) == null, "an ogg with an impossible length must not decode");
 
-        Check.That(Assets.Ogg("vorbis-test", oggPath) != null, "Assets.Ogg did not declare a snd");
+        Check.That(Assets.Ogg("vorbis-test", OggPath) != null, "Assets.Ogg did not declare a snd");
         Check.Pass();
     }
 }

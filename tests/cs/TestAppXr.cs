@@ -49,7 +49,7 @@ class TestAppXrInitChild : IGame
 class TestAppXr : IGame
 {
     // 0..3: no eyes passed, 4..7: eyes passed, 8..11: eyes passed but Xr = false, 12..15: eyes passed while advancing with AppTimeline
-    const int frames = 18;
+    const int Frames = 18;
     AppTimeline timeline = new AppTimeline { Capacity = 4, FirstSlot = 200 };
     int frame = 0;
 
@@ -99,21 +99,21 @@ class TestAppXr : IGame
             }
         }
         frame++;
-        if (frame > frames)
+        if (frame > Frames)
             WrongEyes(rt, left, dt);
     }
 
     void WrongEyes(TextureRef rt, TextureRef left, float dt)
     {
         var other = App.Use("other", "all.tcsb", "TestAppXrInitChild");
-        if (frame == frames + 1)
+        if (frame == Frames + 1)
         {
             Check.Error("a single eye", "Eyes must have 2 items");
             _ = App.Step(other, rt, dt, new StepInput { Eyes = [new StepEye(left, Mat4.Identity)] });
             return;
         }
         // Init runs here, before a Step that is right
-        if (frame == frames + 2)
+        if (frame == Frames + 2)
             Check.That(App.Save(other, 300) == null, "Save failed");
         Check.That(App.Step(other, rt, dt, new StepInput { }), "Step failed after one that was an error");
         Gfx.RequestRead("app_xr_init", rt, frame);

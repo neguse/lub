@@ -6,16 +6,16 @@ using Lubx;
 
 class TestLubxMeshReassert : IGame
 {
-    const int sweepFrames = 2;
-    const int frames = 8;
+    const int SweepFrames = 2;
+    const int Frames = 8;
     // Number of frames in which the cube is not drawn (longer than the sweep period)
-    const int idleFrames = sweepFrames + 2;
-    const string fontPath = "data/fonts/MPLUS1p-subset.ttf";
+    const int IdleFrames = SweepFrames + 2;
+    const string FontPath = "data/fonts/MPLUS1p-subset.ttf";
 
     int frame = 0;
     Renderer3d ren = new Renderer3d { Key = "mesh_reassert" };
     Mesh3d cube = new Mesh3d { Key = "mesh_reassert_cube" };
-    MeshText text = new MeshText { Key = "mesh_reassert_text", Path = fontPath, LogicalW = 320, LogicalH = 180 };
+    MeshText text = new MeshText { Key = "mesh_reassert_text", Path = FontPath, LogicalW = 320, LogicalH = 180 };
     Camera cam = new Camera { Eye = new Vec3(0, 1.5f, -4), Target = new Vec3(0, 0, 0) };
     int cubeVersion = 0;
 
@@ -25,7 +25,7 @@ class TestLubxMeshReassert : IGame
         {
             Width = 320,
             Height = 180,
-            ResourceSweepAfterFrames = sweepFrames,
+            ResourceSweepAfterFrames = SweepFrames,
         });
         cube.SetParts([Shapes.Box(Vec3.Zero, Vec3.One, Color.White)]);
     }
@@ -52,14 +52,14 @@ class TestLubxMeshReassert : IGame
             var vb = cube.Vb ?? throw new Exception("no vb");
             cubeVersion = vb.Version;
         }
-        else if (frame == frames)
+        else if (frame == Frames)
         {
             // If it was not reasserted, the draw after the sweep would use a stale handle.
             // To ask with KeepBuffer keeps a buffer, too, so the question comes only once, long after the first sweep.
             Check.That(Gfx.KeepBuffer("mesh_reassert_cube/vb", cubeVersion) != null, "cube vb was swept");
-            Check.That(Gfx.KeepBuffer("mesh_reassert_text/v:65", Io.LoadBytes(fontPath).Version) != null, "glyph vb was swept");
+            Check.That(Gfx.KeepBuffer("mesh_reassert_text/v:65", Io.LoadBytes(FontPath).Version) != null, "glyph vb was swept");
         }
-        else if (frame == frames + idleFrames + 1)
+        else if (frame == Frames + IdleFrames + 1)
         {
             // KeepTexture would be an error if the buffer was still there
             Check.That(Gfx.KeepTexture("mesh_reassert_cube/vb", 0) == null, "cube vb was not swept while the cube was not drawn");
@@ -68,8 +68,8 @@ class TestLubxMeshReassert : IGame
             Check.That(Gfx.KeepBuffer("mesh_reassert_cube/vb", cubeVersion) != null, "cube vb was not made again");
             Check.That(Gfx.KeepBuffer("mesh_reassert_cube/ib", cubeVersion) != null, "cube ib was not made again");
         }
-        Draw(frame <= frames || frame > frames + idleFrames);
-        if (frame == frames + idleFrames + 1)
+        Draw(frame <= Frames || frame > Frames + IdleFrames);
+        if (frame == Frames + IdleFrames + 1)
             Check.Pass();
     }
 }

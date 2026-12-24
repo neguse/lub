@@ -16,8 +16,8 @@ using Lub;
 
 class TestDrawStateReuse : IGame
 {
-    const int w = 16;
-    const int readFrame = 3;
+    const int W = 16;
+    const int ReadFrame = 3;
 
     int frames = 0;
     bool omitted = false;
@@ -30,7 +30,7 @@ class TestDrawStateReuse : IGame
     {
         List<Binding> bindings =
         [
-            new Binding("cell", new Vec4(x, 0, w, 1)),
+            new Binding("cell", new Vec4(x, 0, W, 1)),
             new Binding("tint", new Vec4(g / 255.0f, b / 255.0f, 0, 0)),
         ];
         return bindings;
@@ -45,7 +45,7 @@ class TestDrawStateReuse : IGame
 
     static List<Binding> One(TextureRef tex, int x)
     {
-        List<Binding> bindings = [new Binding("tex", tex), new Binding("cell", new Vec4(x, 0, w, 1))];
+        List<Binding> bindings = [new Binding("tex", tex), new Binding("cell", new Vec4(x, 0, W, 1))];
         return bindings;
     }
 
@@ -96,7 +96,7 @@ class TestDrawStateReuse : IGame
         var a = Gfx.UseTexture("a", 1, 1, GfxPixelFormat.Rgba8, pixels, 1, texOpts);
         List<byte> pixels2 = [80, 0, 0, 255];
         var c = Gfx.UseTexture("c", 1, 1, GfxPixelFormat.Rgba8, pixels2, 1, texOpts);
-        var rt = Gfx.UseTextureEmpty("rt", w, 1, GfxPixelFormat.Rgba8,
+        var rt = Gfx.UseTextureEmpty("rt", W, 1, GfxPixelFormat.Rgba8,
             new TextureOptions { Target = true, Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp });
 
         Gfx.BeginPass(new PassOptions { Target = rt, ClearColor = new Color(0, 0, 0) });
@@ -117,7 +117,7 @@ class TestDrawStateReuse : IGame
         Gfx.Draw(one, 6, One(c, 8), oneOpts);
         Gfx.Draw(sh, 6, UWithTexture(a, 9, 16, 17), opts);
         Gfx.Draw(one, 6, One(c, 10), oneOpts);
-        if (frames == readFrame)
+        if (frames == ReadFrame)
         {
             Gfx.Draw(sh, 6, UWithTexture(c, 12, 20, 21), opts);
             Gfx.Draw(sh, 6, UWithTexture(a, 13, 22, 23), opts);
@@ -131,12 +131,12 @@ class TestDrawStateReuse : IGame
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();
 
-        if (frames < readFrame)
+        if (frames < ReadFrame)
             return;
-        if (frames == readFrame) Gfx.RequestRead("draw_state_reuse", rt, 1);
+        if (frames == ReadFrame) Gfx.RequestRead("draw_state_reuse", rt, 1);
         if (Gfx.TakeRead("draw_state_reuse") is not { } read)
             return;
-        Check.That(read.Id == 1 && read.Width == w && read.Height == 1, "unexpected readback result");
+        Check.That(read.Id == 1 && read.Width == W && read.Height == 1, "unexpected readback result");
         Expect(read.Pixels, 0, 40, 1, 2);
         Expect(read.Pixels, 1, 80, 3, 4);
         Expect(read.Pixels, 2, 40, 5, 6);

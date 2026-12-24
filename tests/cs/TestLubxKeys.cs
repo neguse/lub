@@ -86,14 +86,14 @@ class TestLubxKeysGame
 
 class TestLubxKeys : IGame
 {
-    const int sweepFrames = 2;
-    const int allResources = 5;
+    const int SweepFrames = 2;
+    const int AllResources = 5;
     // Game_b is declared for the last time in frame 2. That frame ends with an error, so the sweep does not count it
-    const int goneFrame = 3 + 1 + sweepFrames + 1;
-    const string fontPath = "data/fonts/MPLUS1p-subset.ttf";
-    const string vsPath = "data/test_dup_binding.vs.slang";
-    const string fsPathA = "data/test_dup_binding.fs.slang";
-    const string fsPathB = "data/test_buffer_capacity.fs.slang";
+    const int GoneFrame = 3 + 1 + SweepFrames + 1;
+    const string FontPath = "data/fonts/MPLUS1p-subset.ttf";
+    const string VsPath = "data/test_dup_binding.vs.slang";
+    const string FsPathA = "data/test_dup_binding.fs.slang";
+    const string FsPathB = "data/test_buffer_capacity.fs.slang";
 
     int frame = 0;
     TestLubxKeysGame? a = null;
@@ -107,28 +107,28 @@ class TestLubxKeys : IGame
         {
             Width = 320,
             Height = 180,
-            ResourceSweepAfterFrames = sweepFrames,
+            ResourceSweepAfterFrames = SweepFrames,
         });
     }
 
     public void Frame(float dt)
     {
         if (Check.Over()) return;
-        if (Assets.Shader("game_a/shader", vsPath, fsPathA) == null || Assets.Shader("game_b/shader", vsPath, fsPathB) == null)
+        if (Assets.Shader("game_a/shader", VsPath, FsPathA) == null || Assets.Shader("game_b/shader", VsPath, FsPathB) == null)
             return;
         frame++;
 
         if (frame == 1)
         {
-            var aNow = TestLubxKeysGame.Make("game_a", fsPathA, fontPath, 0.25f);
+            var aNow = TestLubxKeysGame.Make("game_a", FsPathA, FontPath, 0.25f);
             a = aNow;
-            var bNow = TestLubxKeysGame.Make("game_b", fsPathB, fontPath, 0.5f);
+            var bNow = TestLubxKeysGame.Make("game_b", FsPathB, FontPath, 0.5f);
             b = bNow;
             Check.That(aNow.Snd != bNow.Snd, "two paths must not share a snd");
-            aNow.Declare(vsPath);
-            bNow.Declare(vsPath);
-            Check.That(aNow.Live() == allResources, $"game_a declares everything under its path: {aNow.Live()}");
-            Check.That(bNow.Live() == allResources, $"game_b declares everything under its path: {bNow.Live()}");
+            aNow.Declare(VsPath);
+            bNow.Declare(VsPath);
+            Check.That(aNow.Live() == AllResources, $"game_a declares everything under its path: {aNow.Live()}");
+            Check.That(bNow.Live() == AllResources, $"game_b declares everything under its path: {bNow.Live()}");
             otherMesh = bNow.Mesh.Vb;
             otherAtlas = bNow.Atlas.Texture;
             Check.That(aNow.Target != bNow.Target, "two paths must not share a render target");
@@ -141,10 +141,10 @@ class TestLubxKeys : IGame
             // Recreating the components of the same path updates the same resources, and other paths do not change
             var aOld = a ?? throw new Exception("no a");
             var bNow = b ?? throw new Exception("no b");
-            var aNew = TestLubxKeysGame.Make("game_a", fsPathA, fontPath, 0.25f);
+            var aNew = TestLubxKeysGame.Make("game_a", FsPathA, FontPath, 0.25f);
             a = aNew;
-            bNow.Declare(vsPath);
-            aNew.Declare(vsPath);
+            bNow.Declare(VsPath);
+            aNew.Declare(VsPath);
             Check.That(aNew.Snd == aOld.Snd, "the same path must return the same snd");
             Check.That(aNew.Mesh.Vb is { } vb && aOld.Mesh.Vb is { } oldVb && vb.Id == oldVb.Id && vb.Version != oldVb.Version,
                 "the same path must update the same mesh");
@@ -156,29 +156,29 @@ class TestLubxKeys : IGame
             Check.Error("Renderer3d must declare its textures under its path", "is a texture");
             _ = Gfx.KeepBuffer("game_b/ren/hdr", 0);
         }
-        else if (frame < goneFrame)
+        else if (frame < GoneFrame)
         {
             // Stop declaring only game_b
             var aNow = a ?? throw new Exception("no a");
-            aNow.Declare(vsPath);
+            aNow.Declare(VsPath);
         }
-        else if (frame == goneFrame)
+        else if (frame == GoneFrame)
         {
             var aNow = a ?? throw new Exception("no a");
-            aNow.Declare(vsPath);
-            Check.That(aNow.Live() == allResources, $"the path still declared must stay live: {aNow.Live()}");
+            aNow.Declare(VsPath);
+            Check.That(aNow.Live() == AllResources, $"the path still declared must stay live: {aNow.Live()}");
             var bNow = b ?? throw new Exception("no b");
             bNow.CheckGone();
         }
-        else if (frame == goneFrame + 1)
+        else if (frame == GoneFrame + 1)
         {
             Check.Error("the textures of Renderer3d under the path still declared must stay live", "is a texture");
             _ = Gfx.KeepBuffer("game_a/ren/hdr", 0);
         }
-        else if (frame == goneFrame + 2)
+        else if (frame == GoneFrame + 2)
         {
             Check.Error("two shaders on the same path must conflict", "different sources");
-            _ = Assets.Shader("game_a/shader", vsPath, fsPathB);
+            _ = Assets.Shader("game_a/shader", VsPath, FsPathB);
         }
         else
         {

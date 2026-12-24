@@ -4,7 +4,7 @@ using Lubx;
 
 class TestAtlas : IGame
 {
-    const int sweepFrames = 2;
+    const int SweepFrames = 2;
 
     int frame = 0;
     Atlas atlas = new Atlas { Key = "atlas" };
@@ -24,7 +24,7 @@ class TestAtlas : IGame
         {
             Width = 320,
             Height = 180,
-            ResourceSweepAfterFrames = sweepFrames,
+            ResourceSweepAfterFrames = SweepFrames,
         });
     }
 
@@ -47,14 +47,14 @@ class TestAtlas : IGame
         {
             Check.That(Declared() == firstVersion, "reassertion must keep the version");
         }
-        else if (frame == 3 + sweepFrames + 1)
+        else if (frame == 3 + SweepFrames + 1)
         {
             // KeepBuffer would be an error if the texture was still there
             Check.That(Gfx.KeepBuffer("atlas", 0) == null, "unused atlas must be swept");
             Check.That(Declared() == firstVersion, "swept atlas must be recreated");
             Check.That(Gfx.KeepTexture("atlas", firstVersion) != null, "swept atlas must be declared");
         }
-        else if (frame == 3 + sweepFrames + 2)
+        else if (frame == 3 + SweepFrames + 2)
         {
             atlas.SetPixels(2, 2, Pixels());
             Check.That(Declared() != firstVersion, "new pixels must have a new version");

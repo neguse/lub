@@ -212,12 +212,12 @@ public static class Backends
     /// args are what the host needs to start a game that ends by itself, without --backend. values are the options with a value that the host takes.</summary>
     internal static async Task BadArgs(Run run, string exe, string[] args, (string Option, string Needs)[] values, IDictionary<string, string?>? env = null)
     {
-        const string needs = "lub: --backend needs <backend>[:<device>]";
+        const string Needs = "lub: --backend needs <backend>[:<device>]";
         var cases = new List<(string[] Args, string Error)>
         {
-            ([.. args, "--backend"], needs),
-            ([.. args, "--backend", ""], needs),
-            ([.. args, "--backend", "-o"], needs),
+            ([.. args, "--backend"], Needs),
+            ([.. args, "--backend", ""], Needs),
+            ([.. args, "--backend", "-o"], Needs),
             ([.. args, "--backend", "nosuch", "--backend", run.Site.Backend], "lub: --backend is given twice"),
         };
         // Before args, where lub looks for the entry after the option

@@ -35,9 +35,9 @@ internal static partial class TcsMath
         double dy = y, dx = x;
         double z = dy / dx;
         double e = DivRem(dy, dx, z);
-        const double c = -0.3333333333333333;
+        const double C = -0.3333333333333333;
         double zz = z * z;
-        double cz = c * z;
+        double cz = C * z;
         e = e / dx + cz * zz;
         ulong t = AsULong(z);
         if ((t & 0xfffffffUL) == 0)
