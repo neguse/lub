@@ -243,7 +243,8 @@ bool process_init(Process *proc, LubStr backend, bool headless);
 // Shut down the backend and destroy the window (after every app_shutdown,
 // before SDL_Quit)
 void process_shutdown(Process *proc);
-bool app_init(App *app, Process *proc);
+// opened_by: that of App
+bool app_init(App *app, Process *proc, App *opened_by);
 // A game begins, the first one of the app or, after a restart, one in the place
 // of another. What a game makes while it runs is as in the beginning: the
 // settings of App.Config, the physics worlds, the apps it opened and the states

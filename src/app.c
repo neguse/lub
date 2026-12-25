@@ -144,9 +144,10 @@ void process_shutdown(Process *proc) {
   proc->window = NULL;
 }
 
-bool app_init(App *app, Process *proc) {
+bool app_init(App *app, Process *proc, App *opened_by) {
   memset(app, 0, sizeof(*app));
   app->proc = proc;
+  app->opened_by = opened_by;
   pass_state_init(&app->pass);
   pass_state_set_app(&app->pass, app);
   profile_state_init(&app->profile);
@@ -164,6 +165,8 @@ void app_begin(App *app) {
   app->readback_depth = 8;
   app->resource_sweep_after_frames = 120;
   app->readback_fixed_latency = app->proc->readback_fixed_latency;
+  if (!app->opened_by)
+    app->proc->max_density = 0.0f;
   int x = 0, y = 0;
   process_main_rect(app->proc, &x, &y, &app->told_w, &app->told_h);
   phys2d_state_shutdown(&app->phys);

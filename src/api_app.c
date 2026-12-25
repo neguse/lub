@@ -222,11 +222,10 @@ LubStatus lub_app_use(LubContext *ctx, LubStr key, LubStr module, LubStr entry,
       s->cap = cap;
     }
     want.app = (App *)calloc(1, sizeof(App));
-    if (!want.app || !app_init(want.app, app->proc)) {
+    if (!want.app || !app_init(want.app, app->proc, app)) {
       free(want.app);
       return lub_api_fail(app, "app_use: out of memory");
     }
-    want.app->opened_by = app;
     // The opened app's relative paths go to its own project, and of the mounts
     // it has cs-lib only
     char root[FILES_PATH_MAX];

@@ -155,7 +155,7 @@ public static class WebExport
         }
     }
 
-    // Writes the size it draws at and the resize that told of it, and where the mouse is pressed
+    // Writes the size it draws at and the resize that told of it, and where the mouse is pressed. The key R makes it anew, and it does not call App.Config again
     private const string Watches = """
         using Lub;
 
@@ -166,7 +166,7 @@ public static class WebExport
 
             public void Init()
             {
-                App.Config(new ConfigOptions { Width = 640, Height = 360, SETTING });
+                if (Io.LoadText("save/watches/anew.txt").Text == null) App.Config(new ConfigOptions { Width = 640, Height = 360, SETTING });
             }
 
             public void Frame(float dt)
@@ -176,6 +176,11 @@ public static class WebExport
                 {
                     if (e is WindowResizeEvent resized) told = $", resized to {resized.Width}x{resized.Height}";
                     if (e is MouseDownEvent down) Console.WriteLine($"pressed at {down.Position.X},{down.Position.Y}");
+                    if (e is KeyDownEvent key && key.Key == Key.R)
+                    {
+                        if (Io.SaveText("save/watches/anew.txt", "yes") is { } error) Console.WriteLine(error);
+                        App.Restart(App.Self);
+                    }
                 }
                 var (w, h) = Gfx.Size();
                 if (w != width || h != height || told != "") Console.WriteLine($"size {w}x{h}{told}");
@@ -243,6 +248,10 @@ public static class WebExport
             await Expect("laid out by the page", Resized(400, 200), 47, 0, 400, 200);
             await page.Mouse.ClickAsync(147, 50);
             await Expect("pressed in the new box", $"pressed at {100 * density},{50 * density}", 47, 0, 400, 200);
+            // The settings of the last App.Config are gone
+            density = 3;
+            await page.Keyboard.PressAsync("r");
+            await Expect("made anew", Size(400, 200), 47, 0, 400, 200);
             // The same page on a display with one pixel in each unit
             density = 1;
             await browser.SendAsync("Emulation.setDeviceMetricsOverride", new() { ["width"] = 844, ["height"] = 390, ["deviceScaleFactor"] = 1, ["mobile"] = false });

@@ -356,7 +356,7 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
     state_dir_close();
     return NULL;
   }
-  if (!app_init(app, proc)) {
+  if (!app_init(app, proc, NULL)) {
     process_shutdown(proc);
     free(app);
     free(proc);
