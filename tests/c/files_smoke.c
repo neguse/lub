@@ -205,6 +205,10 @@ static void test_mount(void) {
 
   expect("data/ is a mount of the started app",
          files_mounted(&started, "data/x.txt"));
+  expect("a declared prefix stays declared when --mount gives its directory",
+         files_mounted(&started, "given/x")->declared &&
+             files_mounted(&started, "cs-lib/x")->declared &&
+             !files_mounted(&started, "more/x")->declared);
   expect("data/ of an opened app is in its project",
          !files_mounted(&opened, "data/x.txt") &&
              files_real_path(&opened, "data/x.txt", real, sizeof(real)));

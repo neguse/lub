@@ -122,6 +122,9 @@ struct FileSource {
 // A source on a prefix: the first segment of a relative path
 typedef struct FileMount {
   char prefix[FILES_PREFIX_MAX];
+  // Whether the app has the prefix wherever it runs (cs-lib, and what its
+  // project declares), and not only in a run that is given it
+  bool declared;
   FileSource source;
 } FileMount;
 
@@ -229,8 +232,8 @@ bool files_stat(const FileView *view, const char *path, FileStat *out);
 // path and one that goes above the root (with view NULL, a relative path
 // outside every mount)
 bool files_names(const FileView *view, const char *path, FileError *err);
-// Whether path is under a mount of view (cs-lib/..., or a declared prefix)
-bool files_mounted(const FileView *view, const char *path);
+// The mount of view that path is under, or NULL
+const FileMount *files_mounted(const FileView *view, const char *path);
 // Free the result with files_free (SDL_free)
 char *files_read(const FileView *view, const char *path, size_t *len,
                  FileError *err);
