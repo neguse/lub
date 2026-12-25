@@ -22,6 +22,7 @@
     "TestResourceSweepDefault",
     "TestDeferredData",
     "TestIoFiles",
+    "TestIoLibrary",
     "TestIoText",
     "TestIoMissing",
     "TestGltfDamaged",
@@ -127,6 +128,7 @@
     "TestFixedDt": "run with two values of --fixed-dt",
     "TestReadbackCapture": "run with --capture, with and without loading the capture",
     "TestUiRender": "run only by the web verify",
+    "TestIoLibraryShipped": "run by web-export, in the page that `lub export web` writes",
     "TestGamepad": "run only by the web verify, which can provide a pad",
     "TestKeyMods": "run only by the web verify, which can send keys with CapsLock mapped to Ctrl",
     "TestSaveDir": "run with the save location set to a temporary directory, so that it does not write to the user's data",
@@ -140,6 +142,8 @@
   },
   "_special": "Tests that are not in runtime or visual, with how they are run. The web verify runs all of runtime, visual and special",
   "webSkip": {
+    "TestIoLibrary": "the player of the web does not compile, so it carries no cs-lib",
+    "TestIoLibraryShipped": "reads what `lub export` put into the game, and the web verify exports nothing",
     "TestAssetsUnread": "reads the source of cs-lib/lubx/Assets.cs, which a player that does not compile has no use for"
   },
   "dotnetSkip": {
@@ -164,7 +168,8 @@
     "TestAssetsUnread": "Sys.TakeTrace is available only on the tcs VM player",
     "TestInspectSet": "Sys.InspectSet is available only on the tcs VM player",
     "TestAppPick": "checks the Site of Gfx.Pick. Only the tcs VM player creates Site",
-    "TestPick": "checks the Site of Gfx.Pick. Only the tcs VM player creates Site"
+    "TestPick": "checks the Site of Gfx.Pick. Only the tcs VM player creates Site",
+    "TestIoLibrary": "a game made with `tcs c` does not compile, so it carries no cs-lib"
   },
   "_cSkip": "Runtime tests not run as the C of `tcs c`, with the reason",
   "ios": {

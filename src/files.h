@@ -164,7 +164,8 @@ typedef struct FileProject {
   int count;
 } FileProject;
 
-// cs-lib as a zip of stored entries (cmake/Pack.cmake)
+// cs-lib as a zip of stored entries (cmake/Pack.cmake), or nothing in a player
+// that does not compile (src/no_cs_lib.c)
 extern const unsigned char lub_cs_lib_pack[];
 extern const size_t lub_cs_lib_pack_size;
 
@@ -188,7 +189,7 @@ typedef struct FileMounting {
 } FileMounting;
 
 // Sets the mounts of the process, once, before anything reads. The started
-// app gets cs-lib on the pack embedded in lub, then the mounts it declares,
+// app gets cs-lib on the pack embedded in lub (if any), then what it declares,
 // then its defaults, then each override, which gives the prefix a host
 // directory in place of what it had, or adds it. lub edit's game gets cs-lib,
 // the mounts it declares, and the overrides of those prefixes and of cs-lib. A

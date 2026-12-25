@@ -326,7 +326,8 @@ list(APPEND LUB_SOURCES src/backend_webgpu.c)
 # Generated shader cache (required data for players without slang)
 list(APPEND LUB_SOURCES src/shader_cache.c)
 list(APPEND LUB_SOURCES src/path_util.c src/csproj.c)
-# Every path a game gives goes through the file layer (src/files.h). It serves cs-lib/ from a pack embedded in lub (cmake/Pack.cmake)
+# Every path a game gives goes through the file layer (src/files.h). Its cs-lib/ is a pack of the sources (cmake/Pack.cmake), and only what
+# needs them has it: lub_compiler, and the shared library, which .NET plays with. The other players have src/no_cs_lib.c in its place
 file(GLOB_RECURSE CS_LIB_SOURCES CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "cs-lib/*.cs")
 set(CS_LIB_PACK_C "${CMAKE_CURRENT_BINARY_DIR}/cs_lib_pack.c")
 add_custom_command(OUTPUT "${CS_LIB_PACK_C}"
@@ -336,7 +337,7 @@ add_custom_command(OUTPUT "${CS_LIB_PACK_C}"
   DEPENDS ${CS_LIB_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
   COMMENT "Packing cs-lib"
   VERBATIM)
-list(APPEND LUB_SOURCES src/files.c "${CS_LIB_PACK_C}")
+list(APPEND LUB_SOURCES src/files.c)
 # --control (src/controller.h): every player that takes it runs the commands with the same code
 list(APPEND LUB_SOURCES src/control.c src/controller.c)
 # The command line of the players, the place a run writes (--state-dir), and the watchdog of the calls into the game
@@ -412,7 +413,7 @@ if(LUB_GAME_C)
   endforeach()
   set(linked_apps "// LUB_GAME_APPS of CMakeLists.txt\n#include \"linked.h\"\n${names}const LinkedApp linked_apps[] = {\n${rows}    {NULL, NULL}};\n")
   file(CONFIGURE OUTPUT linked_apps.c CONTENT "@linked_apps@" @ONLY)
-  set(LUB_MAIN_SOURCES src/game_main.c src/linked.c ${LUB_PLAYER_SOURCES} "${CMAKE_CURRENT_BINARY_DIR}/linked_apps.c" ${programs})
+  set(LUB_MAIN_SOURCES src/game_main.c src/linked.c src/no_cs_lib.c ${LUB_PLAYER_SOURCES} "${CMAKE_CURRENT_BINARY_DIR}/linked_apps.c" ${programs})
   if(ANDROID)
     # libmain.so loaded by SDLActivity (scripts/build-android.sh)
     add_library(lub SHARED ${LUB_MAIN_SOURCES})
@@ -466,7 +467,7 @@ if(LUB_HAS_COMPILER)
     DEPENDS ${TCS_SYSTEM_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
     COMMENT "Packing the standard library of TinyC#"
     VERBATIM)
-  add_library(lub_compiler STATIC EXCLUDE_FROM_ALL src/compiler.c "${TCS_C}" src/project.c src/watch.c "${TCS_SYSTEM_PACK_C}")
+  add_library(lub_compiler STATIC EXCLUDE_FROM_ALL src/compiler.c "${TCS_C}" src/project.c src/watch.c "${TCS_SYSTEM_PACK_C}" "${CS_LIB_PACK_C}")
   target_include_directories(lub_compiler PRIVATE src)
   target_link_libraries(lub_compiler PUBLIC tcs-runtime SDL3::SDL3)
   if(NOT MSVC)
@@ -495,6 +496,9 @@ if(LUB_HAS_COMPILER)
   endif()
   target_link_libraries(${LUB_LIVE_PLAYER} PUBLIC lub_compiler)
   target_compile_definitions(${LUB_LIVE_PLAYER} PUBLIC LUB_HAS_COMPILER=1)
+endif()
+if(LUB_WASM OR NOT LUB_HAS_COMPILER)
+  target_sources(lub_vm_player PRIVATE src/no_cs_lib.c)
 endif()
 
 # lider (lider/), the editor that `lub edit` runs (src/launch_edit.c), is part of the players that compile: the native lub, and on the web lub_edit.
@@ -614,7 +618,7 @@ if(LUB_HAS_VULKAN)
   target_compile_definitions(lub_objs PUBLIC LUB_HAS_VULKAN=1)
 endif()
 if(NOT LUB_WASM AND NOT ANDROID)
-  add_library(lub_shared SHARED)
+  add_library(lub_shared SHARED "${CS_LIB_PACK_C}")
   target_link_libraries(lub_shared PRIVATE lub_objs)
   set_target_properties(lub_shared PROPERTIES OUTPUT_NAME lub)
   if(WIN32)
@@ -783,12 +787,12 @@ endif()
 if(LUB_HAS_COMPILER AND NOT LUB_WASM)
   add_executable(lub_compiler_smoke tests/c/compiler_smoke.c)
   target_link_libraries(lub_compiler_smoke PRIVATE lub_compiler)
-  add_executable(lub_project_smoke tests/c/project_smoke.c src/files.c src/csproj.c src/path_util.c "${CS_LIB_PACK_C}")
+  add_executable(lub_project_smoke tests/c/project_smoke.c src/files.c src/csproj.c src/path_util.c)
   target_link_libraries(lub_project_smoke PRIVATE lub_compiler)
 endif()
 # C-side smoke tests (native only).
 if(LUB_HAS_OPENXR)
-  add_executable(lub_xr_math_smoke tests/c/xr_math_smoke.c)
+  add_executable(lub_xr_math_smoke tests/c/xr_math_smoke.c src/no_cs_lib.c)
   target_link_libraries(lub_xr_math_smoke PRIVATE lub_objs)
   target_include_directories(lub_xr_math_smoke PRIVATE third_party/openxr/src/common)
 endif()
@@ -872,19 +876,19 @@ if(NOT LUB_WASM)
   )
   target_include_directories(lub_content_hash_smoke PRIVATE src)
 
-  add_executable(lub_use_buffer_smoke tests/c/use_buffer_smoke.c)
+  add_executable(lub_use_buffer_smoke tests/c/use_buffer_smoke.c src/no_cs_lib.c)
   target_link_libraries(lub_use_buffer_smoke PRIVATE lub_objs)
 
-  add_executable(lub_audio_smoke tests/c/audio_smoke.c)
+  add_executable(lub_audio_smoke tests/c/audio_smoke.c src/no_cs_lib.c)
   target_link_libraries(lub_audio_smoke PRIVATE lub_objs)
 
-  add_executable(lub_gamepad_smoke tests/c/gamepad_smoke.c)
+  add_executable(lub_gamepad_smoke tests/c/gamepad_smoke.c src/no_cs_lib.c)
   target_link_libraries(lub_gamepad_smoke PRIVATE lub_objs)
 
-  add_executable(lub_window_input_smoke tests/c/window_input_smoke.c)
+  add_executable(lub_window_input_smoke tests/c/window_input_smoke.c src/no_cs_lib.c)
   target_link_libraries(lub_window_input_smoke PRIVATE lub_objs)
 
-  add_executable(lub_app_name_smoke tests/c/app_name_smoke.c)
+  add_executable(lub_app_name_smoke tests/c/app_name_smoke.c src/no_cs_lib.c)
   target_link_libraries(lub_app_name_smoke PRIVATE lub_objs)
 
 endif()
