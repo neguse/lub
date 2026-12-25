@@ -410,6 +410,12 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
   }
   if (proc->window)
     gamepads_init(app);
+  bool is_heard = proc->window != NULL;
+#ifndef __EMSCRIPTEN__
+  is_heard = is_heard && proc->fixed_frame_dt <= 0.0;
+#endif
+  if (is_heard)
+    proc->audio_device = audio_device_create();
   // Without a window (--headless), what drives the game is where input comes
   // from, so it is focused
   if (!proc->window ||

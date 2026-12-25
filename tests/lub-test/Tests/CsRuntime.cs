@@ -89,13 +89,22 @@ public static class CsRuntime
         return output;
     }
 
+    /// <summary>Runs one entry in one of the three ways that a game runs: "vm" (OnVm), "dotnet" (OnDotnet) or "c" (OnC).</summary>
+    public static Task<Output> On(Run run, string runner, string entry, IEnumerable<string> args, IDictionary<string, string?>? env = null, bool window = false) =>
+        runner switch
+        {
+            "vm" => OnVm(run, entry, run.Site.Backend, args, env, window: window),
+            "dotnet" => OnDotnet(run, entry, args, env, window),
+            _ => OnC(run, entry, args, env, window),
+        };
+
     /// <summary>Runs one entry as the C of `tcs c`, which has no project file when it runs, and returns the output. pair: as OnVm, the first of the OS by default.</summary>
-    public static async Task<Output> OnC(Run run, string entry, IEnumerable<string> args, IDictionary<string, string?>? env = null, string? pair = null)
+    public static async Task<Output> OnC(Run run, string entry, IEnumerable<string> args, IDictionary<string, string?>? env = null, bool window = false, string? pair = null)
     {
         var tests = await Prepare.CsTestsInC(run);
         Output output;
         using (await OneAtATime(entry))
-            output = await run.Headless(tests, ["--entry", entry, .. args], pair ?? run.Site.Backend, env, run.Site.Path_("tests", "cs"));
+            output = await InTestsDirectory(run, tests, entry, args, env, window, pair);
         run.Check(output.Ok, $"{entry} (C) exited with {output.ExitCode}");
         return output;
     }
@@ -103,15 +112,23 @@ public static class CsRuntime
     /// <summary>Runs one entry on .NET execution and returns the output.
     /// .NET execution has no project file when it runs: its relative paths go to the working directory, which is tests/cs as for the tcs VM player.
     /// pair: as OnVm, the first of the OS by default.</summary>
-    public static async Task<Output> OnDotnet(Run run, string entry, IEnumerable<string> args, IDictionary<string, string?>? env = null, string? pair = null)
+    public static async Task<Output> OnDotnet(Run run, string entry, IEnumerable<string> args, IDictionary<string, string?>? env = null, bool window = false, string? pair = null)
     {
         var tests = await Prepare.CsTestsOnDotnet(run);
         var all = new Dictionary<string, string?>(Prepare.NativeLib(run.Site));
         foreach (var (key, value) in env ?? new Dictionary<string, string?>()) all[key] = value;
         Output output;
         using (await OneAtATime(entry))
-            output = await run.Headless(tests, ["--entry", entry, .. args], pair ?? run.Site.Backend, all, run.Site.Path_("tests", "cs"));
+            output = await InTestsDirectory(run, tests, entry, args, all, window, pair);
         run.Check(output.Ok, $"{entry} (.NET) exited with {output.ExitCode}");
         return output;
+    }
+
+    private static Task<Output> InTestsDirectory(Run run, string tests, string entry, IEnumerable<string> args, IDictionary<string, string?>? env, bool window, string? pair)
+    {
+        string[] all = ["--entry", entry, .. args];
+        var directory = run.Site.Path_("tests", "cs");
+        pair ??= run.Site.Backend;
+        return window ? run.Windowed(tests, all, pair, env, directory) : run.Headless(tests, all, pair, env, directory);
     }
 }

@@ -40,6 +40,7 @@ public static class Web
     private static Dictionary<string, Launch[]> Launches() => new()
     {
         ["TestFixedDt"] = [.. new[] { "0.0125", CsRuntime.FixedDt }.Select(dt => new Launch(dt, ["--fixed-dt", dt]))],
+        ["TestAudioDevice"] = [new(Words: ["opens=at-once"])],
         // The test checks the capture PNG in its last frame, through the mount out (the top of the page's file system)
         ["TestReadbackCapture"] = [.. new[] { "load", "no-load" }.Select(word => new Launch(word,
             ["--capture", "/readback.png", "--capture-frame", "5", "--mount", "out=/", .. FixedDt], ["out=out/readback.png", word]))],

@@ -61,7 +61,8 @@ class TestAudioVoiceChange : IGame
         {
             Audio.Voice("changing", blip, volume: 0);
             var info = Audio.Info();
-            Check.That(info.Device == first.Device && info.Rate == first.Rate, "the first sound changed what Info says about the device");
+            // Only a device that has opened since then is another answer
+            Check.That(info.Device || (!first.Device && info.Rate == first.Rate), "the first sound changed what Info says about the device");
             if (!Audio.VoicePlaying("changing")) Next("change after the end");
         }
         else if (phase == "change after the end")

@@ -63,6 +63,12 @@ static int snds(AudioState *st) {
   return info.snds;
 }
 
+// The next frames of the voices, and nothing else.
+static void mix(AudioState *st, float *out, uint32_t frames, uint32_t rate) {
+  memset(out, 0, (size_t)frames * 2 * sizeof(float));
+  audio_mix(st, out, frames, rate);
+}
+
 static bool is_silent(const float *mixed, uint32_t frames) {
   for (uint32_t i = 0; i < frames * 2; i++)
     if (mixed[i] != 0.0f)
@@ -73,8 +79,8 @@ static bool is_silent(const float *mixed, uint32_t frames) {
 // The same voice of the samples given at once and part by part, frame by frame.
 // pitch is never so high that a voice comes to a part before it is there.
 static void mixes_the_same(bool loop, float pitch) {
-  AudioState *whole = audio_state_create(true);
-  AudioState *parts = audio_state_create(true);
+  AudioState *whole = audio_state_create(NULL);
+  AudioState *parts = audio_state_create(NULL);
   Fake f = {.gives = FRAMES};
   int a = audio_snd_from_pcm(whole, pcm, FRAMES, 2, RATE);
   int b = by_parts(parts, &f);
@@ -88,8 +94,8 @@ static void mixes_the_same(bool loop, float pitch) {
     audio_voice(parts, "v", b, loop, volume, pitch, 0.3f);
     audio_state_frame_end(whole, 0);
     audio_state_frame_end(parts, 0);
-    audio_mix(whole, x, MIXED, 48000);
-    audio_mix(parts, y, MIXED, 48000);
+    mix(whole, x, MIXED, 48000);
+    mix(parts, y, MIXED, 48000);
     is_same = is_same && memcmp(x, y, sizeof(x)) == 0;
     was_heard = was_heard || !is_silent(y, MIXED);
     CHECK(audio_voice_playing(whole, "v") == audio_voice_playing(parts, "v"));
@@ -106,23 +112,23 @@ static void mixes_the_same(bool loop, float pitch) {
 // A voice that starts at the end waits until everything is there, and is then
 // what it is with the samples given at once.
 static void waits_for_the_end(void) {
-  AudioState *whole = audio_state_create(true);
-  AudioState *parts = audio_state_create(true);
+  AudioState *whole = audio_state_create(NULL);
+  AudioState *parts = audio_state_create(NULL);
   Fake f = {.gives = FRAMES};
   int a = audio_snd_from_pcm(whole, pcm, FRAMES, 2, RATE);
   int b = by_parts(parts, &f);
   audio_play(parts, b, 1, -1, 0);
   static float x[MIXED * 2], y[MIXED * 2];
   while (!f.closed) {
-    audio_mix(parts, y, MIXED, 48000);
+    mix(parts, y, MIXED, 48000);
     CHECK(is_silent(y, MIXED));
     CHECK(voices(parts) == 1);
     audio_state_frame_end(parts, 0);
   }
   audio_play(whole, a, 1, -1, 0);
   while (voices(whole)) {
-    audio_mix(whole, x, MIXED, 48000);
-    audio_mix(parts, y, MIXED, 48000);
+    mix(whole, x, MIXED, 48000);
+    mix(parts, y, MIXED, 48000);
     CHECK(memcmp(x, y, sizeof(x)) == 0);
     CHECK(voices(whole) == voices(parts));
   }
@@ -133,19 +139,19 @@ static void waits_for_the_end(void) {
 // A voice that is faster than the parts stops at the last sample that is there,
 // and goes on from it with the next part.
 static void waits_in_the_middle(void) {
-  AudioState *st = audio_state_create(true);
+  AudioState *st = audio_state_create(NULL);
   Fake f = {.gives = FRAMES};
   static float mixed[AUDIO_PART * 2 * 2];
   audio_play(st, by_parts(st, &f), 1, 1, 0);
   audio_state_frame_end(st, 0);
   // At the rate of the sound, every sample is one of pcm
-  audio_mix(st, mixed, AUDIO_PART * 2, RATE);
+  mix(st, mixed, AUDIO_PART * 2, RATE);
   uint32_t last = AUDIO_PART - 2; // the one behind it is needed for it too
   CHECK(fabsf(mixed[last * 2] - pcm[last * 2]) < 1e-4f);
   CHECK(is_silent(mixed + (size_t)(last + 1) * 2, AUDIO_PART));
   CHECK(voices(st) == 1);
   audio_state_frame_end(st, 0);
-  audio_mix(st, mixed, AUDIO_PART, RATE);
+  mix(st, mixed, AUDIO_PART, RATE);
   // From silence, as at the start
   CHECK(fabsf(mixed[0]) < 0.01f);
   uint32_t loud = 8000;
@@ -155,7 +161,7 @@ static void waits_in_the_middle(void) {
 }
 
 static void ends_with_silence(void) {
-  AudioState *st = audio_state_create(true);
+  AudioState *st = audio_state_create(NULL);
   Fake f = {.gives = AUDIO_PART + 100};
   static float mixed[FRAMES * 2];
   audio_play(st, by_parts(st, &f), 1, 1, 0);
@@ -163,17 +169,17 @@ static void ends_with_silence(void) {
   CHECK(!f.closed);
   audio_state_frame_end(st, 0);
   CHECK(f.closed == 1);
-  audio_mix(st, mixed, FRAMES / 2, RATE);
+  mix(st, mixed, FRAMES / 2, RATE);
   CHECK(mixed[(AUDIO_PART + 50) * 2] != 0.0f);
   CHECK(is_silent(mixed + (size_t)(AUDIO_PART + 100) * 2, 1000));
   CHECK(voices(st) == 1); // It is as long as it was said to be
-  audio_mix(st, mixed, FRAMES, RATE);
+  mix(st, mixed, FRAMES, RATE);
   CHECK(voices(st) == 0);
   audio_state_destroy(st);
 }
 
 static void comes_and_goes(void) {
-  AudioState *st = audio_state_create(true);
+  AudioState *st = audio_state_create(NULL);
   static float mixed[MIXED * 2];
   Fake first = {.gives = FRAMES}, again = {.gives = FRAMES};
   int id = by_parts(st, &first);
@@ -187,7 +193,7 @@ static void comes_and_goes(void) {
   CHECK(audio_snd_alive(st, id));
   audio_voice(st, "v", id, true, 1, 1, 0);
   audio_state_frame_end(st, 0);
-  audio_mix(st, mixed, MIXED, 48000);
+  mix(st, mixed, MIXED, 48000);
   CHECK(audio_voice_playing(st, "v") && voices(st) == 1);
   // The samples themselves are another sound: nothing says that they are those
   CHECK(audio_snd_from_pcm(st, pcm, FRAMES, 2, RATE) != id);
@@ -197,7 +203,7 @@ static void comes_and_goes(void) {
   audio_state_frame_end(st, 0);
   CHECK(!first.closed);
   while (voices(st))
-    audio_mix(st, mixed, MIXED, 48000);
+    mix(st, mixed, MIXED, 48000);
   audio_state_frame_end(st, 0);
   CHECK(first.closed == 1 && first.given < FRAMES);
   CHECK(snds(st) == 1);
@@ -208,7 +214,7 @@ static void comes_and_goes(void) {
   audio_state_frame_end(st, 0);
   audio_state_frame_end(st, 0);
   CHECK(voices(st) == 1);
-  audio_mix(st, mixed, MIXED, 48000);
+  mix(st, mixed, MIXED, 48000);
   CHECK(voices(st) == 0 && !waits.closed);
 
   // What can not be a sound is closed at once, and the rest with the state
@@ -264,17 +270,17 @@ static void a_song(void) {
   int frames = 0;
   audio_play(app->audio, whole.id, 1, 1, 0);
   for (; voices(app->audio); frames++)
-    audio_mix(app->audio, x, MIXED, 48000);
+    mix(app->audio, x, MIXED, 48000);
   CHECK(frames > 3); // The song has more than one part
   // One after the other, on the same voices: x and y are the same frame
   float *heard = (float *)calloc((size_t)frames, sizeof(x));
   audio_play(app->audio, whole.id, 1, 1, 0);
   for (int i = 0; heard && i < frames; i++)
-    audio_mix(app->audio, heard + (size_t)i * MIXED * 2, MIXED, 48000);
+    mix(app->audio, heard + (size_t)i * MIXED * 2, MIXED, 48000);
   audio_play(app->audio, parts.id, 1, 1, 0);
   for (int i = 0; heard && i < frames; i++) {
     audio_state_frame_end(app->audio, 0);
-    audio_mix(app->audio, y, MIXED, 48000);
+    mix(app->audio, y, MIXED, 48000);
     CHECK(memcmp(heard + (size_t)i * MIXED * 2, y, sizeof(y)) == 0);
   }
   CHECK(voices(app->audio) == 0);

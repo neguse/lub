@@ -8,7 +8,7 @@
 
 static AudioState *audio_lazy(App *app) {
   if (!app->audio)
-    app->audio = audio_state_create(app->proc->window == NULL);
+    app->audio = audio_state_create(app->proc->audio_device);
   return app->audio;
 }
 
