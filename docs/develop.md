@@ -123,6 +123,7 @@ scripts/tcs-test.sh                                              # 名前の一�
 | `tests/leak/` | 長く動かして、メモリと GPU の資源が増えないことを見るゲーム (`--label leak`。サンプルも同じように動かす) |
 | `tests/golden/` | `tests/cs/` のうち、描いたものを比べるテストの正解の画像 |
 | `tests/c/` | C の部品 (CMake の `lub_*_smoke`) |
+| `tests/xr/` | XR のゲームの終わり方。ヘッドセットの代わりに、OpenXR のランタイムの偽物 (`tests/c/openxr_runtime.c`) で動かす |
 | `tests/vm/` | ホットリロード、拡張、デバッガなど、プレイヤーの動きを調べるゲーム |
 | `tests/dotnet/` | .NET とエンジンのつなぎ |
 | `tests/cmake/` | ほかの CMake のプロジェクトから `find_package(lub)` で使えること |

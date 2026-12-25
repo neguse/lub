@@ -136,8 +136,9 @@ static partial class App
     public static partial void Quit(int code = 0);
 
     /// この frame が、終わる前の最後の frame か。
-    /// window を閉じたとき、`Quit` を呼んだ次、`Restart` で作り直す前に、true の frame が 1 回来る。
-    /// まだ 1 frame も動いていないとき (`Init` の中で `Quit` を呼んだときなど) と、OS が先に描けなくしたとき (XR のセッションの終わり、スマホの app の終了) は、来ないで終わる。
+    /// window を閉じたとき、ヘッドセットのメニューから終えたとき、`Quit` を呼んだ次、`Restart` で作り直す前に、true の frame が 1 回来る。
+    /// XR のゲームでセッションがもう動いていなければ、その frame で描いたものはどこにも出ない (`Xr.Active` が false)。
+    /// まだ 1 frame も動いていないとき (`Init` の中で `Quit` を呼んだときなど) と、OS が先に描けなくしたとき (スマホの app の終了) は、来ないで終わる。
     public static partial bool Quitting();
 
     /// `lub export` が書き出している frame か。

@@ -647,10 +647,11 @@ LubHostStep lub_host_frame_begin(LubContext *ctx, float *dt) {
   while (SDL_PollEvent(&e))
     game_host_sdl_event(app, &e);
 #if defined(LUB_HAS_OPENXR)
-  // Without a session there is no frame, not even a last one
+  // The headset says when a frame is due, so without a session there is none,
+  // except the last one, which draws nothing
   bool xr = proc->backend.kind == BACKEND_OPENXR;
-  if (xr && !lubxr_poll(&proc->quit_requested))
-    return game_host_quits(app) ? LUB_HOST_END : LUB_HOST_WAIT;
+  if (xr && !lubxr_poll(&proc->quit_requested) && !game_host_quits(app))
+    return LUB_HOST_WAIT;
 #endif
   bool quits = game_host_quits(app);
   // A game that ran no frame has nothing to put in order
@@ -696,7 +697,7 @@ LubHostStep lub_host_frame_begin(LubContext *ctx, float *dt) {
   app->main_w = w;
   app->main_h = h;
 #if defined(LUB_HAS_OPENXR)
-  if (xr)
+  if (xr && lubxr_active())
     proc->frame_dt = lubxr_frame_dt();
 #endif
   profile_end_scope(&app->profile, "runtime.begin_frame");
