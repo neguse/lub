@@ -23,8 +23,8 @@
 //
 // The device opens on a thread of its own: the sound service of the machine
 // takes its time to answer, or never does, and neither a frame nor the end of
-// lub waits for it. While there is no open device (nor ever one with
-// --headless) nothing is heard, and each frame moves the voices on by its dt,
+// lub waits for it. While no device is open (with --headless and --fixed-dt
+// none ever is) nothing is heard, and each frame moves the voices on by its dt,
 // on the game thread. When the device is open, the voices change to its thread
 // at the end of a frame, and are heard from where they are.
 #pragma once
