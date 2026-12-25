@@ -50,7 +50,7 @@ static class Calls
             if (body.LoadThis(nameAt) is not { } self) return Wrong(body, nameAt, $"{name} is called on an object, and there is no `this` here", arguments);
             receiver = new Receiver(nameAt, Lookup.OwnType(body), self);
         }
-        return Finish(body, at, new Callee(name, nameAt, methods.Methods, body.Contents.ArgumentsOf(Lookup.OwnType(body)), receiver, false), syntax.TypeArguments, arguments);
+        return Finish(body, at, new Callee(name, nameAt, methods.Methods, body.Contents.ArgumentsOf(Lookup.OwnType(body)), receiver, false), Written(body, syntax.TypeArguments), arguments);
     }
 
     static Operand ReadFunc(BodyReader body, Place at, string name, Expression func, List<ArgumentSyntax> arguments)
@@ -89,25 +89,26 @@ static class Calls
         var name = syntax.Name;
         if (Numbers.KindOf(type) is { } kind) return ReadNumberTest(body, at, name, type, kind, arguments);
         if (body.Table().Of(type) is not Declared declared || Lookup.MemberIn(body, type, name.Text) is not { } member)
-            return Wrong(body, name.At, NoMethod(body, type, name.Text), arguments);
+            return Wrong(body, name.At, NoMethod(body, type, name.Text, []), arguments);
         if (member is not MethodMember methods) return Wrong(body, name.At, WhyValue(name.Text), arguments);
         var method = methods.Methods[0];
         if (method.Kind == MethodKind.Instance) return Wrong(body, name.At, $"{name.Text} is called on a value of the type {body.Show(type)}, not on the type", arguments);
         if (!Lookup.CanSee(body, method.Access, declared.Type)) return Wrong(body, name.At, Lookup.WhyHidden(name.Text, declared.Type), arguments);
-        return Finish(body, at, new Callee(name.Text, name.At, methods.Methods, declared.Arguments, null, false), syntax.TypeArguments, arguments);
+        return Finish(body, at, new Callee(name.Text, name.At, methods.Methods, declared.Arguments, null, false), Written(body, syntax.TypeArguments), arguments);
     }
 
-    static string NoMethod(BodyReader body, TypeId type, string name)
+    static string NoMethod(BodyReader body, TypeId type, string name, List<TypeId> written)
     {
         // Not every type has the == that stands in its place.
         var way = name == "Equals" && Operators.NoEquality(body, type) is { } why ? $"; {why}" : Habits.Instead(name);
-        return $"{body.Show(type)} has no method {name}{way}";
+        var types = written.Count == 0 ? "" : $"<{written.Select(one => body.Show(one)).Join(", ")}>";
+        return $"{body.Show(type)} has no method {name}{types}{way}";
     }
 
     // float.IsNaN(x), double.IsFinite(x)
     static Operand ReadNumberTest(BodyReader body, Place at, Name name, TypeId type, NumberKind kind, List<ArgumentSyntax> arguments)
     {
-        if (Numbers.IsWhole(kind) || name.Text != "IsNaN" && name.Text != "IsFinite") return Wrong(body, name.At, NoMethod(body, type, name.Text), arguments);
+        if (Numbers.IsWhole(kind) || name.Text != "IsNaN" && name.Text != "IsFinite") return Wrong(body, name.At, NoMethod(body, type, name.Text, []), arguments);
         var given = Arguments.Read(body, arguments);
         if (Arguments.Arrange(body, at, name.Text, "argument", [new Slot("", type, null)], given) is not { } arranged) return Operands.Fail(at);
         if (body.Purpose != Purpose.Run) return body.Fail(at, $"an initial value does not ask {name.Text}");
@@ -146,26 +147,29 @@ static class Calls
             var method = methods.Methods[0];
             if (method.Kind != MethodKind.Instance) return Wrong(body, name.At, $"{name.Text} belongs to the type; write {body.Show(type)}.{name.Text}(...)", arguments);
             if (!Lookup.CanSee(body, method.Access, declared.Type)) return Wrong(body, name.At, Lookup.WhyHidden(name.Text, declared.Type), arguments);
-            return Finish(body, at, new Callee(name.Text, name.At, methods.Methods, declared.Arguments, receiver, false), syntax.TypeArguments, arguments);
+            return Finish(body, at, new Callee(name.Text, name.At, methods.Methods, declared.Arguments, receiver, false), Written(body, syntax.TypeArguments), arguments);
         }
-        switch (FindExtension(body, receiver.Type, name.Text))
+        var written = Written(body, syntax.TypeArguments);
+        switch (FindExtension(body, receiver.Type, name.Text, written))
         {
-            case MethodMember found: return Finish(body, at, new Callee(name.Text, name.At, found.Methods, [], receiver, true), syntax.TypeArguments, arguments);
+            case MethodMember found: return Finish(body, at, new Callee(name.Text, name.At, found.Methods, [], receiver, true), written, arguments);
             case UnclearExtension why: return Wrong(body, name.At, why.Why, arguments);
-            case NoExtension: return inside is { } x ? Wrong(body, syntax.Of.At, Lookup.WhyMaybe(body, x), arguments) : Wrong(body, name.At, NoMethod(body, type, name.Text), arguments);
+            case NoExtension:
+                if (written.Contains(TypeTable.Unknown)) return Lost(body, at, arguments);
+                return inside is { } x ? Wrong(body, syntax.Of.At, Lookup.WhyMaybe(body, x), arguments) : Wrong(body, name.At, NoMethod(body, type, name.Text, written), arguments);
         }
         throw new Exception("neither found nor missing");
     }
 
     // The own namespace first, then outside of any, then all that are used: the first of the three that has one for this type.
-    static Extension FindExtension(BodyReader body, TypeId type, string name)
+    static Extension FindExtension(BodyReader body, TypeId type, string name, List<TypeId> written)
     {
         foreach (var spaces in body.Where().Scope.Levels())
         {
             List<MethodMember> found = [];
             foreach (var space in spaces)
                 foreach (var home in body.Contents.ExtensionsOf(space, name))
-                    if (body.Contents.MemberOf(home, name) is { } member && member is MethodMember methods && methods.Methods.Any(method => Extends(body, method, type))) found.Add(methods);
+                    if (body.Contents.MemberOf(home, name) is { } member && member is MethodMember methods && methods.Methods.Any(method => Extends(body, method, type, written))) found.Add(methods);
             if (found.Count > 1) return new UnclearExtension($"{name} is one of {Home(body, found[0])} or of {Home(body, found[1])}; write the type in front");
             // All of them, in the order of the kinds of numbers.
             if (found.Count > 0) return found[0];
@@ -173,21 +177,24 @@ static class Calls
         return new NoExtension();
     }
 
-    static bool Extends(BodyReader body, Method method, TypeId type) =>
-        method.Kind == MethodKind.Extension && Lookup.CanSee(body, method.Access, method.In) && Inference.Extends(body, method, type);
+    static bool Extends(BodyReader body, Method method, TypeId type, List<TypeId> written) =>
+        method.Kind == MethodKind.Extension && Lookup.CanSee(body, method.Access, method.In) && Inference.Extends(body, method, type, written);
 
     static string Home(BodyReader body, MethodMember methods) => body.Table().WholeNameOf(methods.Methods[0].In);
 
+    // The types in the < > of a call. What a T stands for is only handed on, as a local is.
+    static List<TypeId> Written(BodyReader body, List<TypeSyntax> types) => types.Select(syntax => body.Reader.Read(syntax, TypeUse.Local));
+
     // ---- The method is found
 
-    static Operand Finish(BodyReader body, Place at, Callee callee, List<TypeSyntax> typeArguments, List<ArgumentSyntax> syntaxes)
+    static Operand Finish(BodyReader body, Place at, Callee callee, List<TypeId> written, List<ArgumentSyntax> syntaxes)
     {
         var first = body.To.Extent();
         List<Given> given = [];
         if (callee.IsExtension && callee.Receiver is { } extended) given.Add(new Given(null, extended.At, new Operand(extended.At, new Typed(extended.Type, extended.Code, null))));
         foreach (var argument in Arguments.Read(body, syntaxes)) given.Add(argument);
         var arguments = given.Select(argument => new CallArgument { At = argument.At, Value = argument.Value is Operand x ? x : null, Lambda = argument.Value is Waiting y ? y : null });
-        var result = Fit(body, at, callee, typeArguments, given, arguments);
+        var result = Fit(body, at, callee, written, given, arguments);
         foreach (var argument in arguments)
             if (argument.Lambda is { } lambda && argument.Read == null) Lambdas.ReadLost(body, lambda);
         if (result.Form is not Failed && callee.Receiver is { } receiver && !callee.IsExtension && FieldOf(body, receiver.Code) is { } field && body.Contents.CanHaveMethods(receiver.Type))
@@ -203,12 +210,12 @@ static class Calls
         _ => null,
     };
 
-    static Operand Fit(BodyReader body, Place at, Callee callee, List<TypeSyntax> typeArguments, List<Given> given, List<CallArgument> arguments)
+    static Operand Fit(BodyReader body, Place at, Callee callee, List<TypeId> written, List<Given> given, List<CallArgument> arguments)
     {
         var first = callee.Methods[0];
         var slots = SlotsOf(first);
         if (Arguments.Place(body, at, callee.Name, "argument", slots, given) is not { } places) return Operands.Fail(at);
-        if (FillVariables(body, at, callee, first, typeArguments, places.Select(place => slots[place].Type), arguments) is not { } types) return Operands.Fail(at);
+        if (FillVariables(body, at, callee, first, written, places.Select(place => slots[place].Type), arguments) is not { } types) return Operands.Fail(at);
         if (Choose(body, callee, places, types, arguments) is not { } method)
             return arguments.Any(argument => argument.IsWrong()) ? Operands.Fail(at) : body.Fail(at, $"there is no {callee.Name} for {arguments.Select(argument => Describe(body, argument)).Join(" and ")}");
         if (body.Purpose == Purpose.Initial && !method.IsForInitial)
@@ -229,19 +236,17 @@ static class Calls
 
     static List<Slot> SlotsOf(Method method) => method.Parameters.Select(parameter => new Slot(parameter.Name, parameter.Type, parameter.Default));
 
-    static List<TypeId>? FillVariables(BodyReader body, Place at, Callee callee, Method method, List<TypeSyntax> written, List<TypeId> parameters, List<CallArgument> arguments)
+    static List<TypeId>? FillVariables(BodyReader body, Place at, Callee callee, Method method, List<TypeId> written, List<TypeId> parameters, List<CallArgument> arguments)
     {
         List<TypeId> types = [];
         if (written.Count > 0)
         {
-            // What a T stands for is only handed on, as a local is.
-            var given = written.Select(syntax => body.Reader.Read(syntax, TypeUse.Local));
             if (written.Count != method.OwnVariables)
             {
                 body.Wrong(callee.At, $"{callee.Name} takes {Words.Counted(method.OwnVariables, "type")}, not {written.Count}");
                 return null;
             }
-            types = [.. callee.OfType, .. given];
+            types = [.. callee.OfType, .. written];
         }
         else if (method.OwnVariables == 0) types = callee.OfType;
         else if (Inference.Find(body, at, method, callee.OfType, parameters, arguments) is { } found) types = found;

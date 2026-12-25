@@ -55,14 +55,15 @@ class Inference
 
     static List<Bounds> NoBounds(Method method) => method.Variables.Select(variable => new Bounds { });
 
-    // Whether an extension method extends this type, by its first parameter alone. C# looks for it without a glance at the ? of objects, and
-    // whether the value fits is asked behind that.
-    public static bool Extends(BodyReader body, Method method, TypeId type)
+    // Whether an extension method extends this type, by its first parameter and the types that the call writes in < >. C# looks for it without a
+    // glance at the ? of objects, and whether the value fits is asked behind that. So is whether the call writes as many types as the method has.
+    public static bool Extends(BodyReader body, Method method, TypeId type, List<TypeId> written)
     {
         var to = method.Parameters[0].Type;
-        var inference = new Inference { Body = body, Fixed = Known(method, []), Bounds = NoBounds(method), Parameters = [to] };
+        var given = written.Count == method.Variables.Count ? written : [];
+        var inference = new Inference { Body = body, Fixed = Known(method, given), Bounds = NoBounds(method), Parameters = [to] };
         inference.Lower(type, to);
-        foreach (var number in body.Table().VariablesIn(to)) inference.Fixed[number] = inference.Best(inference.Bounds[number]);
+        foreach (var number in body.Table().VariablesIn(to)) inference.Fixed[number] = inference.Fixed[number] ?? inference.Best(inference.Bounds[number]);
         var filled = inference.FillKnown(to);
         if (filled == TypeTable.Unknown || !IsOne(body.Contents, type, filled)) return false;
         for (var i = 0; i < method.Variables.Count; i++)

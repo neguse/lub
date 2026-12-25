@@ -304,6 +304,19 @@ static class Tools
     static int E(Slime slime) => slime.Far(); //! Slime has no method Far
     static int F(Slime slime) => slime.Got(3); //! Slime has no method Got
 }
+//---- an extension method for one of two interfaces of a class, which only the types of the call can choose
+interface IMark<T> { int Mark(); }
+class Bat : IMark<int>, IMark<string> { public int Mark() => 3; }
+static class One { public static int Marked<T>(this IMark<T> mark) => 3; }
+static class Tools
+{
+    static int A(Bat bat) => bat.Marked<int>() + bat.Marked<string>();
+    static int B(Bat bat) => bat.Marked(); //! Bat has no method Marked
+    static int C(Bat bat) => bat.Marked<bool>(); //! Bat has no method Marked<bool>
+    static int D(Bat bat) => bat.Marked<Slime>(); //! Slime
+    static List<int> E(List<int> all) => all.Where<string>(text => true); //! List<int> has no method Where<string>
+    static List<int> F(List<int> all) => all.Where<int, int>(n => true); //! Where takes 1 type, not 2
+}
 //---- names of extension methods that .NET has
 enum Kind { Bat }
 static class More
