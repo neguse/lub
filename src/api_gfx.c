@@ -709,8 +709,9 @@ static bool keep_text(ResEntry *e, LubStr first, LubStr fs, bool compute) {
 }
 
 // The shader of the text that the entry keeps. 0 with the reason in err.
-static BackendShader make_shader(const ResEntry *e, ShaderReflection *refl,
-                                 char *err, size_t err_size) {
+static BackendShader make_shader(const App *app, const ResEntry *e,
+                                 ShaderReflection *refl, char *err,
+                                 size_t err_size) {
   bool compute = e->u.sh.fs_len < 0;
   const char *text = e->u.sh.text;
   ShaderBlob vsb = {0}, fsb = {0}, csb = {0};
@@ -729,6 +730,7 @@ static BackendShader make_shader(const ResEntry *e, ShaderReflection *refl,
         .cs_spirv = csb.spirv,
         .cs_bytes = csb.bytes,
         .refl = refl,
+        .is_live = app->host.is_live,
     };
     made = backend_make_shader(&sd);
     if (!made)
@@ -771,7 +773,7 @@ static LubStatus use_shader(App *app, const char *fn, LubStr key, LubStr first,
   e->u.sh.error = NULL;
   char err[1024];
   ShaderReflection refl;
-  BackendShader made = make_shader(e, &refl, err, sizeof(err));
+  BackendShader made = make_shader(app, e, &refl, err, sizeof(err));
   if (!made && e->u.sh.h) {
     log_error("%s: recompile failed for key '%s': %s (keeping old)", fn, kbuf,
               err);

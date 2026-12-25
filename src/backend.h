@@ -44,6 +44,10 @@ typedef struct ShaderDesc {
   const uint32_t *cs_spirv;
   size_t cs_bytes;
   const ShaderReflection *refl;
+  // The text of the shader may be edited while the game runs, so what matters
+  // is how soon an edit is on the screen, also with many pipelines of the
+  // shader. false: only how fast it draws matters.
+  bool is_live;
 } ShaderDesc;
 
 typedef struct PipelineDesc {

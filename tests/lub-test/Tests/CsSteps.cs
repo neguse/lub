@@ -46,6 +46,29 @@ public static class CsSteps
                 run.Check(created.Success, "lub printed no GPU statistics at shutdown");
                 run.Check(int.Parse(created.Groups[1].Value) is > 0 and < 100, $"the driver was asked for memory {created.Groups[1].Value} times");
             });
+            // While lub watches the files of a game, its pipelines are linked from parts. A game that is only played gets each of them whole, and draws the same.
+            // There is a part for whatever is different between the draws of the test, also where no picture shows it: 4 inputs (how the corners are joined),
+            // the vertex shader with 3 kinds of culling, the fragment shaders with 3 and 1 kinds of depth, and 8 outputs (6 for the formats of the targets and of
+            // the depth, 2 more for the other blends).
+            yield return new Test("cs.TestDrawStates.parts", ["cs", "cs-steps", "vulkan"], async run =>
+            {
+                var env = new Dictionary<string, string?> { ["LUB_GPU_STATS"] = "1" };
+                int Parts(Output output)
+                {
+                    var created = System.Text.RegularExpressions.Regex.Match(output.Text, @"label=shutdown .*pipeline_parts_created=(\d+)");
+                    run.Check(created.Success, "lub printed no count of the parts of pipelines at shutdown");
+                    return int.Parse(created.Groups[1].Value);
+                }
+                int parts = Parts(await CsRuntime.OnVm(run, "TestDrawStates", vulkan, list.Args, env));
+                run.Check(parts == 19, $"the project was played with {parts} parts of pipelines, not 19");
+                // A device without dynamic rendering draws with VkRenderPass, and there is no part for that. LUB_VK_RENDER_PASS draws that way on any device
+                var renderPass = new Dictionary<string, string?>(env) { ["LUB_VK_RENDER_PASS"] = "1" };
+                run.Check(Parts(await CsRuntime.OnVm(run, "TestDrawStates", vulkan, list.Args, renderPass)) == 0, "a VkRenderPass was drawn with parts of pipelines");
+                string[] entry = [.. list.Args, "--entry", "TestDrawStates"];
+                run.Check(Parts(await CsRuntime.OnVm(run, "TestDrawStates", vulkan, entry, env, module: Prepare.AllTcsb(site))) == 0, "the packed game was played with parts of pipelines");
+                run.Check(Parts(await CsRuntime.OnC(run, "TestDrawStates", list.Args, env, vulkan)) == 0, "the game in C was played with parts of pipelines");
+                run.Check(Parts(await CsRuntime.OnDotnet(run, "TestDrawStates", list.Args, env, vulkan)) == 0, "the game on .NET was played with parts of pipelines");
+            });
         }
 
         if (site.Linux)

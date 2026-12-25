@@ -115,8 +115,12 @@ SDL_AppResult run_begin(const RunOptions *options, const RunKind *kind) {
       player_new(app(), origin, options->entry ? options->entry : "", module);
   if (!run.player)
     return SDL_APP_FAILURE;
-  game_host_set(app(), &(GameHost){kind->debug, kind->apps, player_call_sites,
-                                   run.player, true});
+  game_host_set(app(), &(GameHost){.debug = kind->debug,
+                                   .apps = kind->apps,
+                                   .call_sites = player_call_sites,
+                                   .user = run.player,
+                                   .restarts = true,
+                                   .is_live = run.is_live});
   player_update(run.player);
   if (player_heap(run.player))
     return start() ? SDL_APP_CONTINUE : SDL_APP_FAILURE;

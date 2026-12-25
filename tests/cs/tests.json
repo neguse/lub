@@ -87,6 +87,7 @@
     "TestFrameBufferErrors",
     "TestFrameBufferLimit",
     "TestBlend",
+    "TestDrawStates",
     "TestUnboundBindings",
     "TestUnboundAfterBound",
     "TestComputeUniformBlock",

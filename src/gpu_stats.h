@@ -13,6 +13,7 @@ typedef enum GpuStatKind {
   GPU_STAT_VIEW,
   GPU_STAT_SHADER,
   GPU_STAT_PIPELINE,
+  GPU_STAT_PIPELINE_PART, // what the Vulkan backend links a pipeline from
   GPU_STAT_TRANSFER_BUFFER,
   GPU_STAT_FENCE,
   GPU_STAT_SURFACE_TEXTURE,

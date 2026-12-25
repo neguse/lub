@@ -1,0 +1,3 @@
+PASS
+pipelines_created=41 pipelines_destroyed
+pipeline_parts_created=16 pipeline_parts_destroyed
