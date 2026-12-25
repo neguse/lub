@@ -348,6 +348,11 @@ bool player_take(Player *p, Program *program, const char *changed,
     return true;
   }
   if (!program->ops->reload(p->heap, program->tcs)) {
+    // A game that ends does not start over for a change. If it asked for that,
+    // App.Status would give the change as the reason of a later App.Restart,
+    // which starts the newest program anyway
+    if (game_host_quits(p->app))
+      return true;
     SDL_Log("lub: %s: %s starts again, because its state can not go on: %s",
             changed, p->title, tcs_why(p->heap));
     p->app->restart_requested = true;

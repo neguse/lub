@@ -67,8 +67,9 @@ typedef struct LubHostOpts {
   // len 0 = none.
   LubStr mounts;
   // The .csproj whose <LubMount> items declare the game's mounts, and whose
-  // name is the game's (AppData goes under it). len 0 = none: the mounts are
-  // cs-lib and those of mounts.
+  // name is the game's (AppData goes under it, and the title of the window and
+  // the XR runtime show it). len 0 = none: the mounts are cs-lib and those of
+  // mounts, and the name is that of the executable.
   LubStr project;
   // The game's arguments (what follows "--" on the command line), each
   // followed by a NUL. App.Args returns them; lub reads none of them. len 0 =
@@ -88,6 +89,16 @@ typedef struct LubHostOpts {
   // `lub Game.csproj`. len 0 = none.
   LubStr game;
 } LubHostOpts;
+
+// Reads the command line (argv without the name of the program) of a program
+// that is one game: what tcs c makes, and the .NET side. It takes the options
+// of the player (docs/manual/11-export-and-run.md) but those that name or make
+// another program. entry is the class of the game that --entry names, or NULL,
+// and with controlled (--control) the host calls lub_host_control.
+// What it points to is in argv, or stays good until the process ends. false
+// after a line that says why, and the run ends with exit code 1.
+LUB_API bool lub_host_args(int32_t argc, char **argv, LubHostOpts *opts,
+                           const char **entry, bool *controlled);
 
 // Initializes SDL and the runtime and creates a context.
 // NULL on failure (already logged).

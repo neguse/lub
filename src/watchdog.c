@@ -2,10 +2,6 @@
 #include "watchdog.h"
 #include "log.h"
 #include <SDL3/SDL.h>
-#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
-#include <pthread.h>
-#include <signal.h>
-#endif
 
 #ifdef __EMSCRIPTEN__
 // No thread watches the page's frame loop: the browser tells a person about a
@@ -38,14 +34,6 @@ static struct {
 
 static int SDLCALL watch(void *data) {
   (void)data;
-#ifndef _WIN32
-  // The answer the hang writes to a program that has gone fails with EPIPE
-  // here, instead of a SIGPIPE ending lub before it says why it ends
-  sigset_t pipe;
-  sigemptyset(&pipe);
-  sigaddset(&pipe, SIGPIPE);
-  pthread_sigmask(SIG_BLOCK, &pipe, NULL);
-#endif
   const Uint64 limit = (Uint64)WATCHDOG_SECONDS * SDL_NS_PER_SECOND;
   SDL_LockMutex(g.lock);
   while (!g.stopping) {

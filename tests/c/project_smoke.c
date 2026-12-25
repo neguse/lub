@@ -166,7 +166,7 @@ static void mounts(void) {
   FileError why = {""};
   check(csproj_mounts(NULL, at("mounts/My.Game.csproj"), &project, &why),
         why.text);
-  expect_text("the app is the name in small letters", project.app, "my.game");
+  expect_text("the name is that of the file", project.name, "My.Game");
   check(project.count == 2 && project.mounts[0].kind == FILE_MOUNT_APP_DATA &&
             project.mounts[1].kind == FILE_MOUNT_WORK_DIR,
         "two mounts: data in AppData, work in WorkDir");

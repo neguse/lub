@@ -17,6 +17,7 @@ typedef enum GpuStatKind {
   GPU_STAT_FENCE,
   GPU_STAT_SURFACE_TEXTURE,
   GPU_STAT_SURFACE_VIEW,
+  GPU_STAT_MEMORY, // what the Vulkan backend asked the driver for
   GPU_STAT_KIND_COUNT,
 } GpuStatKind;
 

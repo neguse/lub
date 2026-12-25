@@ -553,8 +553,10 @@ static bool read_overrides(const char *overrides, Override *out, int *count,
   return true;
 }
 
-// The directory lub chooses for a mount of kind, made if missing
-static bool default_target(FileMountKind kind, const char *app,
+// The directory lub chooses for a mount of kind, made if missing. The AppData
+// of a project is under its name in small letters. What a player has is there,
+// so another way to write the name, or to cut a long one, loses it
+static bool default_target(FileMountKind kind, const char *project,
                            const char *state, char *out, size_t cap,
                            FileError *err) {
   if (kind == FILE_MOUNT_WORK_DIR) {
@@ -568,6 +570,10 @@ static bool default_target(FileMountKind kind, const char *app,
     SDL_free(cwd);
     return true;
   }
+  char app[64];
+  SDL_strlcpy(app, project, sizeof(app));
+  for (char *c = app; *c; c++)
+    *c = (char)SDL_tolower((unsigned char)*c);
   // The run keeps its files to itself, as it does its saves (src/state_dir.h)
   if (state) {
     SDL_snprintf(out, cap, "%s/appdata/%s", state, app);
@@ -618,8 +624,8 @@ static FileMount *mount_put(FileMounts *mounts, const char *prefix,
   return m;
 }
 
-// One app's mounts: cs-lib on the pack embedded in lub, then the mounts
-// project declares at the targets lub chooses for their kinds, then the
+// One app's mounts: cs-lib on the pack embedded in lub (if any), then the
+// mounts project declares at the targets lub chooses for their kinds, then the
 // overrides: every one when all, else those of cs-lib and of the prefixes
 // project declares. A declared mount an override gives is not looked up, so
 // its default directory is not made
@@ -627,13 +633,15 @@ static bool mount_app(FileMounts *out, const FileProject *project,
                       const Override *defaults, int ndefaults,
                       const Override *given, int ngiven, bool all,
                       const char *state, FileError *err) {
-  FileMount *lib = &out->items[out->count++];
-  SDL_strlcpy(lib->prefix, "cs-lib", sizeof(lib->prefix));
-  FileError pack_err;
-  if (!files_pack(&lib->source, lub_cs_lib_pack, lub_cs_lib_pack_size,
-                  &pack_err)) {
-    SDL_snprintf(err->text, sizeof(err->text), "cs-lib: %s", pack_err.text);
-    return false;
+  if (lub_cs_lib_pack_size > 0) {
+    FileMount *lib = mount_put(out, "cs-lib", err);
+    lib->declared = true;
+    FileError pack_err;
+    if (!files_pack(&lib->source, lub_cs_lib_pack, lub_cs_lib_pack_size,
+                    &pack_err)) {
+      SDL_snprintf(err->text, sizeof(err->text), "cs-lib: %s", pack_err.text);
+      return false;
+    }
   }
   for (int i = 0; project && i < project->count; i++) {
     const FileMountDecl *d = &project->mounts[i];
@@ -649,12 +657,13 @@ static bool mount_app(FileMounts *out, const FileProject *project,
     FileMount *m = mount_put(out, d->prefix, err);
     if (!m)
       return false;
+    m->declared = true;
     bool overridden = false;
     for (int k = 0; k < ngiven; k++)
       overridden = overridden || SDL_strcmp(given[k].prefix, d->prefix) == 0;
     char dir[FILES_PATH_MAX];
     if (!overridden) {
-      if (!default_target(d->kind, project->app, state, dir, sizeof(dir), err))
+      if (!default_target(d->kind, project->name, state, dir, sizeof(dir), err))
         return false;
       files_host(&m->source, dir);
     }
@@ -690,8 +699,9 @@ bool files_mount(const FileMounting *m, FileError *err) {
       !mount_app(&g_mounts, m->project, defaults, ndefaults, given, ngiven,
                  true, m->state, err))
     return false;
-  g_opened.items[0] = g_mounts.items[0];
-  g_opened.count = 1;
+  const FileMount *lib = mount_find(&g_mounts, "cs-lib");
+  if (lib)
+    g_opened.items[g_opened.count++] = *lib;
   if (!m->game_dir)
     return true;
   files_normalize(m->game_dir, g_game_dir, sizeof(g_game_dir));
@@ -776,11 +786,12 @@ bool files_names(const FileView *view, const char *path, FileError *err) {
   return resolve(view, path, rest, sizeof(rest), err) != NULL;
 }
 
-bool files_mounted(const FileView *view, const char *path) {
+const FileMount *files_mounted(const FileView *view, const char *path) {
   char norm[FILES_PATH_MAX];
   files_normalize(path, norm, sizeof(norm));
-  return !path_is_absolute(path) &&
-         mount_of(view ? view->mounts : &g_mounts, norm) != NULL;
+  return path_is_absolute(path)
+             ? NULL
+             : mount_of(view ? view->mounts : &g_mounts, norm);
 }
 
 bool files_stat(const FileView *view, const char *path, FileStat *out) {

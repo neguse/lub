@@ -30,6 +30,7 @@ public static class Catalog
         tests.AddRange(Tests.Control.All(site));
         tests.AddRange(Tests.Virtual.All(site));
         tests.AddRange(Tests.VmProjects.All(site));
+        tests.AddRange(Tests.Xr.All(site));
         tests.AddRange(Tests.Files.All(site));
         tests.AddRange(Tests.Lider.All(site));
         tests.AddRange(Tests.Tcs.All(site));

@@ -26,10 +26,10 @@ CMake のターゲットは、下のものほど多くを含む。
 
 | ターゲット | 中身 |
 | --- | --- |
-| `lub_objs` | エンジン。`cs-lib/` のソースも中に持つ (`cmake/Pack.cmake`) |
-| `lub_shared` | `lub_objs` を共有ライブラリにしたもの (`liblub.so`、`lub.dll`、`liblub.dylib`) |
+| `lub_objs` | エンジン |
+| `lub_shared` | `lub_objs` を共有ライブラリにしたもの (`liblub.so`、`lub.dll`、`liblub.dylib`)。`cs-lib/` のソースも持つ |
 | `lub_vm_player` | tcs VM と、ゲームを動かすループ。コンパイラの要らない所 (Web のプレイヤー、iOS) は、これで `.tcsb` を動かす |
-| `lub_compiler` | プロジェクトのファイルを見張るところと、C にした tcs |
+| `lub_compiler` | プロジェクトのファイルを見張るところと、C にした tcs と、ゲームと一緒にコンパイルする `cs-lib/` と標準ライブラリのソース (`cmake/Pack.cmake`) |
 | `lub_editor` | lider と、lider の使うかな漢字変換 (`third_party/jamo`) |
 | `lub` | 上のすべて |
 
@@ -102,7 +102,7 @@ dotnet run --project tests/lub-test --                           # 全部
 dotnet run --project tests/lub-test -- --label cs                # ラベルで選ぶ
 dotnet run --project tests/lub-test -- --name TestFixedDt        # 名前の正規表現で選ぶ
 dotnet run --project tests/lub-test -- --label golden --update-goldens   # 正解の画像を作り直す
-dotnet run --project tests/lub-test -- --label leak --leak-frames 60000  # サンプルを長く動かし、メモリと GPU の資源が増えないことを見る
+dotnet run --project tests/lub-test -- --label leak --leak-frames 60000  # 長く動かし、メモリと GPU の資源が増えないことを見る
 ./build/lub tests/cs/<Entry>.csproj                              # tests/cs の 1 つを手で動かす
 ```
 
@@ -120,8 +120,10 @@ scripts/tcs-test.sh                                              # 名前の一�
 | `samples/`、`templates/` | 同じ入力で遊び、3 つの実行モードの画像、ログ、エンジンの呼び方が同じこと (`--label samples`) |
 | `tests/cs/` | Lub API と Lubx API。ゲームと同じ形で書き、3 つの実行モードで動かして、終了コードで判定する。一覧は `tests/cs/tests.json`、判定の関数は `tests/cs/Check.cs` |
 | `tests/apps/` | `App.Use` で 2 つのゲームを開くゲームと、開かれるゲーム |
+| `tests/leak/` | 長く動かして、メモリと GPU の資源が増えないことを見るゲーム (`--label leak`。サンプルも同じように動かす) |
 | `tests/golden/` | `tests/cs/` のうち、描いたものを比べるテストの正解の画像 |
 | `tests/c/` | C の部品 (CMake の `lub_*_smoke`) |
+| `tests/xr/` | XR のゲームの終わり方。ヘッドセットの代わりに、OpenXR のランタイムの偽物 (`tests/c/openxr_runtime.c`) で動かす |
 | `tests/vm/` | ホットリロード、拡張、デバッガなど、プレイヤーの動きを調べるゲーム |
 | `tests/dotnet/` | .NET とエンジンのつなぎ |
 | `tests/cmake/` | ほかの CMake のプロジェクトから `find_package(lub)` で使えること |

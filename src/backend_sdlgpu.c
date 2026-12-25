@@ -6,10 +6,13 @@
 //   end_pass   : EndGPURenderPass
 //   end_frame  : (with a window) AcquireGPUSwapchainTexture -> BlitGPUTexture
 //                of the main image -> SubmitGPUCommandBuffer
+// What buffers and textures get goes into a command buffer of its own (uploads,
+// below), submitted right before that one.
 #include "app.h"
 #include "backend.h"
 #include "gpu_stats.h"
 #include "log.h"
+#include "pixel_format.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_gpu.h>
 #include <stdint.h>
@@ -176,6 +179,8 @@ static void sg_destroy_dummies(void) {
   g_dummy_sbuf = NULL;
 }
 
+static void sg_shutdown(Process *proc);
+
 static bool sg_init(Process *proc) {
   // With a Vulkan ICD chosen (sdlgpu:lavapipe), only SDL_GPU's Vulkan driver
   // may draw: if it failed, SDL would fall back to another driver, which draws
@@ -200,11 +205,7 @@ static bool sg_init(Process *proc) {
   }
   if (!sg_make_dummies()) {
     log_error("sdlgpu: dummy resource creation failed");
-    sg_destroy_dummies();
-    if (proc->window)
-      SDL_ReleaseWindowFromGPUDevice(g_device, proc->window);
-    SDL_DestroyGPUDevice(g_device);
-    g_device = NULL;
+    sg_shutdown(proc);
     return false;
   }
   return true;
@@ -214,8 +215,11 @@ static void sg_release_frame_bufs(void);
 
 static void sg_release_frame_fences(void);
 
+static void sg_shutdown_uploads(void);
+
 static void sg_shutdown(Process *proc) {
   if (g_device) {
+    sg_shutdown_uploads();
     SDL_WaitForGPUIdle(g_device);
     sg_release_frame_fences();
     sg_release_frame_bufs();
@@ -349,103 +353,160 @@ static void sg_end_pass(Process *proc) {
   g_current_pip = NULL;
 }
 
-// --- resources ------------------------------------------------------------
+// --- uploads --------------------------------------------------------------
 
-// Upload helper: copies `bytes` bytes from `data` into `dst` GPU buffer.
-// `cycle` should be false on first upload (make_buffer) and true on subsequent
-// updates (update_buffer) to avoid in-flight resource conflicts.
+// All uploads up to the next submit of g_cmd share one command buffer. SDL
+// lends every command buffer a cache of descriptor sets, and a cache keeps the
+// size of the most draws it ever served. A command buffer per upload would make
+// as many caches, and all of them grow to the draws of a whole frame as they
+// take turns.
+//
+// The uploads run before everything that g_cmd holds, also before the draws,
+// dispatches and downloads recorded earlier. So an upload into a resource that
+// was given out before has to set `cycle`: SDL then writes to another backing
+// if a command buffer still uses the current one, and only the commands
+// recorded afterwards see it.
+static SDL_GPUCommandBuffer *g_upload_cmd;
+static SDL_GPUCopyPass *g_upload_pass; // open in g_upload_cmd, or NULL
+
+static bool sg_acquire_upload_commands(void) {
+  if (g_upload_cmd)
+    return true;
+  g_upload_cmd = SDL_AcquireGPUCommandBuffer(g_device);
+  if (!g_upload_cmd)
+    log_error("sdlgpu: uploads: SDL_AcquireGPUCommandBuffer failed: %s",
+              SDL_GetError());
+  return g_upload_cmd != NULL;
+}
+
+static void sg_end_upload_pass(void) {
+  if (g_upload_pass)
+    SDL_EndGPUCopyPass(g_upload_pass);
+  g_upload_pass = NULL;
+}
+
+// The uploads take their bytes from one transfer buffer after the other. SDL
+// looks for room for a transfer buffer among all that are in use, so one per
+// upload gets slow with the uploads of a frame. The last one of a frame stays
+// for the next: SDL gives memory that nothing uses back to the driver, and
+// would ask for it again in each frame.
+#define SG_UPLOAD_CHUNK ((size_t)1024 * 1024)
+static struct {
+  SDL_GPUTransferBuffer *buf;
+  size_t bytes;
+  size_t used; // since the last submit
+} g_upload_chunk;
+
+// SDL frees it after the command buffers that read it.
+static void sg_release_upload_chunk(void) {
+  if (!g_upload_chunk.buf)
+    return;
+  SDL_ReleaseGPUTransferBuffer(g_device, g_upload_chunk.buf);
+  gpu_stats_destroy(GPU_STAT_TRANSFER_BUFFER, g_upload_chunk.bytes);
+  g_upload_chunk.buf = NULL;
+}
+
+static void sg_submit_uploads(void) {
+  if (!g_upload_cmd)
+    return;
+  g_upload_chunk.used = 0;
+  if (g_upload_chunk.bytes > SG_UPLOAD_CHUNK)
+    sg_release_upload_chunk();
+  sg_end_upload_pass();
+  if (!SDL_SubmitGPUCommandBuffer(g_upload_cmd))
+    log_error("sdlgpu: uploads: SDL_SubmitGPUCommandBuffer failed: %s",
+              SDL_GetError());
+  g_upload_cmd = NULL;
+}
+
+// SDL never frees what a command buffer that was not submitted refers to, so
+// the uploads that are left are submitted too.
+static void sg_shutdown_uploads(void) {
+  sg_submit_uploads();
+  sg_release_upload_chunk();
+}
+
+// Opens the copy pass of the uploads and puts data at a multiple of align into
+// g_upload_chunk.buf. false (logged) on failure.
+static bool sg_begin_upload(const void *data, size_t bytes, size_t align,
+                            Uint32 *out_offset) {
+  if (!sg_acquire_upload_commands())
+    return false;
+  size_t offset = (g_upload_chunk.used + align - 1) & ~(align - 1);
+  if (!g_upload_chunk.buf || offset + bytes > g_upload_chunk.bytes) {
+    sg_release_upload_chunk();
+    size_t size = bytes > SG_UPLOAD_CHUNK ? bytes : SG_UPLOAD_CHUNK;
+    g_upload_chunk.buf = SDL_CreateGPUTransferBuffer(
+        g_device, &(SDL_GPUTransferBufferCreateInfo){
+                      .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
+                      .size = (Uint32)size,
+                  });
+    if (!g_upload_chunk.buf) {
+      log_error("sdlgpu: SDL_CreateGPUTransferBuffer(%zu) failed: %s", size,
+                SDL_GetError());
+      return false;
+    }
+    gpu_stats_create(GPU_STAT_TRANSFER_BUFFER, size);
+    g_upload_chunk.bytes = size;
+    g_upload_chunk.used = 0;
+    offset = 0;
+  }
+  // The copies recorded since the last submit read other parts of the buffer.
+  // Those submitted before may read this one, so the first use after a submit
+  // gets another backing.
+  uint8_t *map = SDL_MapGPUTransferBuffer(g_device, g_upload_chunk.buf,
+                                          /*cycle=*/g_upload_chunk.used == 0);
+  if (!map) {
+    log_error("sdlgpu: SDL_MapGPUTransferBuffer failed: %s", SDL_GetError());
+    return false;
+  }
+  memcpy(map + offset, data, bytes);
+  SDL_UnmapGPUTransferBuffer(g_device, g_upload_chunk.buf);
+  g_upload_chunk.used = offset + bytes;
+  if (!g_upload_pass)
+    g_upload_pass = SDL_BeginGPUCopyPass(g_upload_cmd);
+  *out_offset = (Uint32)offset;
+  return true;
+}
+
 static bool sg_upload_to_buffer(SDL_GPUBuffer *dst, const void *data,
                                 size_t bytes, bool cycle) {
-  SDL_GPUDevice *dev = g_device;
-  SDL_GPUTransferBuffer *tbuf = SDL_CreateGPUTransferBuffer(
-      dev, &(SDL_GPUTransferBufferCreateInfo){
-               .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
-               .size = (Uint32)bytes,
-           });
-  if (!tbuf) {
-    log_error("sg_upload_to_buffer: tbuf: %s", SDL_GetError());
+  Uint32 offset;
+  if (!sg_begin_upload(data, bytes, 4, &offset))
     return false;
-  }
-  gpu_stats_create(GPU_STAT_TRANSFER_BUFFER, bytes);
-
-  void *map = SDL_MapGPUTransferBuffer(dev, tbuf, false);
-  if (!map) {
-    log_error("sg_upload_to_buffer: map: %s", SDL_GetError());
-    SDL_ReleaseGPUTransferBuffer(dev, tbuf);
-    gpu_stats_destroy(GPU_STAT_TRANSFER_BUFFER, bytes);
-    return false;
-  }
-  memcpy(map, data, bytes);
-  SDL_UnmapGPUTransferBuffer(dev, tbuf);
-
-  SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(dev);
-  if (!cmd) {
-    log_error("sg_upload_to_buffer: cmd: %s", SDL_GetError());
-    SDL_ReleaseGPUTransferBuffer(dev, tbuf);
-    gpu_stats_destroy(GPU_STAT_TRANSFER_BUFFER, bytes);
-    return false;
-  }
-  SDL_GPUCopyPass *cp = SDL_BeginGPUCopyPass(cmd);
   SDL_UploadToGPUBuffer(
-      cp,
-      &(SDL_GPUTransferBufferLocation){.transfer_buffer = tbuf, .offset = 0},
-      &(SDL_GPUBufferRegion){.buffer = dst, .offset = 0, .size = (Uint32)bytes},
-      cycle);
-  SDL_EndGPUCopyPass(cp);
-  SDL_SubmitGPUCommandBuffer(cmd);
-  SDL_ReleaseGPUTransferBuffer(dev, tbuf);
-  gpu_stats_destroy(GPU_STAT_TRANSFER_BUFFER, bytes);
+      g_upload_pass,
+      &(SDL_GPUTransferBufferLocation){
+          .transfer_buffer = g_upload_chunk.buf,
+          .offset = offset,
+      },
+      &(SDL_GPUBufferRegion){.buffer = dst, .size = (Uint32)bytes}, cycle);
   return true;
 }
 
-// Upload helper: copies `bytes` bytes from `data` into `dst` GPU texture (w x
-// h). `cycle` should be false on first upload (make_image) and true on updates.
 static bool sg_upload_to_image(SDL_GPUTexture *dst, int w, int h,
                                const void *data, size_t bytes, bool cycle) {
-  SDL_GPUDevice *dev = g_device;
-  SDL_GPUTransferBuffer *tbuf = SDL_CreateGPUTransferBuffer(
-      dev, &(SDL_GPUTransferBufferCreateInfo){
-               .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
-               .size = (Uint32)bytes,
-           });
-  if (!tbuf) {
-    log_error("sg_upload_to_image: tbuf: %s", SDL_GetError());
+  Uint32 offset;
+  // D3D12 reads a texture from a multiple of 512; SDL copies it there first
+  // when it is not.
+  if (!sg_begin_upload(data, bytes, 512, &offset))
     return false;
-  }
-  gpu_stats_create(GPU_STAT_TRANSFER_BUFFER, bytes);
-  void *map = SDL_MapGPUTransferBuffer(dev, tbuf, false);
-  if (!map) {
-    log_error("sg_upload_to_image: map: %s", SDL_GetError());
-    SDL_ReleaseGPUTransferBuffer(dev, tbuf);
-    gpu_stats_destroy(GPU_STAT_TRANSFER_BUFFER, bytes);
-    return false;
-  }
-  memcpy(map, data, bytes);
-  SDL_UnmapGPUTransferBuffer(dev, tbuf);
-
-  SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(dev);
-  if (!cmd) {
-    log_error("sg_upload_to_image: cmd: %s", SDL_GetError());
-    SDL_ReleaseGPUTransferBuffer(dev, tbuf);
-    gpu_stats_destroy(GPU_STAT_TRANSFER_BUFFER, bytes);
-    return false;
-  }
-  SDL_GPUCopyPass *cp = SDL_BeginGPUCopyPass(cmd);
-  SDL_UploadToGPUTexture(
-      cp, &(SDL_GPUTextureTransferInfo){.transfer_buffer = tbuf, .offset = 0},
-      &(SDL_GPUTextureRegion){
-          .texture = dst,
-          .w = (Uint32)w,
-          .h = (Uint32)h,
-          .d = 1,
-      },
-      cycle);
-  SDL_EndGPUCopyPass(cp);
-  SDL_SubmitGPUCommandBuffer(cmd);
-  SDL_ReleaseGPUTransferBuffer(dev, tbuf);
-  gpu_stats_destroy(GPU_STAT_TRANSFER_BUFFER, bytes);
+  SDL_UploadToGPUTexture(g_upload_pass,
+                         &(SDL_GPUTextureTransferInfo){
+                             .transfer_buffer = g_upload_chunk.buf,
+                             .offset = offset,
+                         },
+                         &(SDL_GPUTextureRegion){
+                             .texture = dst,
+                             .w = (Uint32)w,
+                             .h = (Uint32)h,
+                             .d = 1,
+                         },
+                         cycle);
   return true;
 }
+
+// --- resources ------------------------------------------------------------
 
 static BackendBuffer sg_make_buffer(SglBufferType type, const void *data,
                                     size_t bytes) {
@@ -573,13 +634,11 @@ static bool sg_clear_image(const SgImage *im) {
     free(zeros);
     return ok;
   }
-  SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(g_device);
-  if (!cmd) {
-    log_error("sg_clear_image: cmd: %s", SDL_GetError());
+  if (!sg_acquire_upload_commands())
     return false;
-  }
+  sg_end_upload_pass();
   SDL_EndGPURenderPass(
-      SDL_BeginGPURenderPass(cmd, NULL, 0,
+      SDL_BeginGPURenderPass(g_upload_cmd, NULL, 0,
                              &(SDL_GPUDepthStencilTargetInfo){
                                  .texture = im->tex,
                                  .load_op = SDL_GPU_LOADOP_CLEAR,
@@ -587,7 +646,7 @@ static bool sg_clear_image(const SgImage *im) {
                                  .stencil_load_op = SDL_GPU_LOADOP_CLEAR,
                                  .stencil_store_op = SDL_GPU_STOREOP_STORE,
                              }));
-  return SDL_SubmitGPUCommandBuffer(cmd);
+  return true;
 }
 
 static BackendImage sg_make_image(const ImageDesc *d) {
@@ -1242,45 +1301,6 @@ static void sg_dispatch(Process *proc, const ComputeDispatchDesc *d) {
   SDL_EndGPUComputePass(cp);
 }
 
-static int sg_readback_src_bpp(SglPixelFormat fmt) {
-  switch (fmt) {
-  case SGL_PF_RGBA8:
-  case SGL_PF_BGRA8:
-    return 4;
-  case SGL_PF_R8:
-    return 1;
-  default:
-    return 0;
-  }
-}
-
-static void sg_convert_readback_to_rgba8(SglPixelFormat fmt, const uint8_t *src,
-                                         uint8_t *dst, int w, int h) {
-  size_t pixels = (size_t)w * (size_t)h;
-  if (fmt == SGL_PF_RGBA8) {
-    memcpy(dst, src, pixels * 4);
-    return;
-  }
-  if (fmt == SGL_PF_BGRA8) {
-    for (size_t i = 0; i < pixels; ++i) {
-      dst[i * 4 + 0] = src[i * 4 + 2];
-      dst[i * 4 + 1] = src[i * 4 + 1];
-      dst[i * 4 + 2] = src[i * 4 + 0];
-      dst[i * 4 + 3] = src[i * 4 + 3];
-    }
-    return;
-  }
-  if (fmt == SGL_PF_R8) {
-    for (size_t i = 0; i < pixels; ++i) {
-      uint8_t v = src[i];
-      dst[i * 4 + 0] = v;
-      dst[i * 4 + 1] = v;
-      dst[i * 4 + 2] = v;
-      dst[i * 4 + 3] = 255;
-    }
-  }
-}
-
 // A readback is a download recorded into the frame command buffer when it is
 // requested, so it sees exactly the work recorded before it. That command
 // buffer holds the swapchain texture and submitting it presents, so it is
@@ -1376,8 +1396,10 @@ static bool sg_readback_resolve(SgReadbackRequest *req) {
     SDL_UnmapGPUTransferBuffer(dev, req->tb);
     return false;
   }
-  sg_convert_readback_to_rgba8(req->src_fmt, (const uint8_t *)src, rgba, req->w,
-                               req->h);
+  pixel_format_to_rgba8(req->src_fmt, (const uint8_t *)src,
+                        (size_t)req->w *
+                            pixel_format_readback_bytes(req->src_fmt),
+                        req->w, req->h, rgba);
   SDL_UnmapGPUTransferBuffer(dev, req->tb);
   req->rb = (ReadbackResult){
       .w = req->w,
@@ -1397,11 +1419,13 @@ static void sg_readback_finish(SgReadbackRequest *req, bool ok) {
   sg_readback_release_fence(req);
 }
 
-// Submits the frame command buffer, which presents the swapchain texture it
-// holds (if any). The readbacks recorded into it get its fence; with `wait`
-// set, the GPU is waited for and they are resolved right away. The submit at
-// the end of a frame keeps its fence for sg_wait_frames_in_flight.
+// Submits the uploads and then the frame command buffer, which presents the
+// swapchain texture it holds (if any). The readbacks recorded into it get its
+// fence; with `wait` set, the GPU is waited for and they are resolved right
+// away. The submit at the end of a frame keeps its fence for
+// sg_wait_frames_in_flight.
 static bool sg_submit_frame(bool wait, bool end_of_frame) {
+  sg_submit_uploads();
   SDL_GPUCommandBuffer *cmd = g_cmd;
   g_cmd = NULL;
   bool ok = true;
@@ -1464,7 +1488,7 @@ static bool sg_request_readback_image(Process *proc, BackendImage image, int w,
   SgImage *im = (SgImage *)image;
   if (!proc || !g_device || !im || !im->tex || w <= 0 || h <= 0)
     return false;
-  int bpp = sg_readback_src_bpp(src_fmt);
+  int bpp = pixel_format_readback_bytes(src_fmt);
   if (bpp == 0) {
     log_error("sg_request_readback_image: unsupported format %d", (int)src_fmt);
     return false;

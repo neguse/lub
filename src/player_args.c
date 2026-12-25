@@ -1,7 +1,47 @@
 #include "player_args.h"
+#include "api_internal.h"
+#include "log.h"
+#include <SDL3/SDL_log.h>
+#include <SDL3/SDL_stdinc.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+typedef enum PlayerArg {
+  PLAYER_ARG_END,        // no arguments left
+  PLAYER_ARG_BAD,        // PlayerArgs.error says why
+  PLAYER_ARG_POSITIONAL, // not an option: the entry, or the os of lub export
+  PLAYER_ARG_ENTRY,
+  PLAYER_ARG_BACKEND,
+  PLAYER_ARG_EXTENSION,
+  PLAYER_ARG_CAPTURE,
+  PLAYER_ARG_CAPTURE_FRAME,
+  PLAYER_ARG_FIXED_DT,
+  PLAYER_ARG_OUT, // -o of lub export
+  PLAYER_ARG_DIGEST,
+  PLAYER_ARG_READBACK_FIXED_LATENCY,
+  PLAYER_ARG_HEADLESS,
+  PLAYER_ARG_WINDOW,
+  PLAYER_ARG_CONTROL,
+  PLAYER_ARG_STATE_DIR,
+  PLAYER_ARG_DEBUG,
+  PLAYER_ARG_VIRTUAL,
+  PLAYER_ARG_MOUNT,
+  PLAYER_ARG_COUNT
+} PlayerArg;
+
+typedef struct PlayerArgs {
+  int argc;
+  char **argv;
+  int next; // index in argv of the next argument to read
+  // index in argv of the first argument after "--": what follows is the
+  // app's (App.Args), and lub reads none of it. 0 when there is no "--"
+  int app;
+  unsigned seen; // bit (1 << PlayerArg) of each option read so far
+  // The switches of --virtual given so far, once argv has ended (k_virtual)
+  int virtual_next;
+  char error[128];
+} PlayerArgs;
 
 // Every option of the players. An option with a value names what it takes in
 // the error for a missing one. An option with a value given twice is an error,
@@ -75,14 +115,19 @@ static PlayerArg next_virtual(PlayerArgs *args, const char **value) {
     if (SEEN(args, a) || (k_virtual[i].unless != PLAYER_ARG_END &&
                           SEEN(args, k_virtual[i].unless)))
       continue;
-    args->option = k_options[a].name;
     *value = k_virtual[i].value;
     return a;
   }
   return PLAYER_ARG_END;
 }
 
-PlayerArg player_arg_next(PlayerArgs *args, const char **value) {
+// Reads the argument at args->next, and the value of an option that takes
+// one. *value is that value, or the positional argument itself. "--" ends
+// lub's arguments (args->app). Once they have ended, a --virtual among them
+// gives the switches it names that the command line did not give, as if they
+// were written last; PLAYER_ARG_STATE_DIR comes from it with *value NULL, for
+// a fresh temporary directory.
+static PlayerArg next_arg(PlayerArgs *args, const char **value) {
   if (args->next >= args->argc) {
     if (!SEEN(args, PLAYER_ARG_VIRTUAL))
       return PLAYER_ARG_END;
@@ -97,10 +142,9 @@ PlayerArg player_arg_next(PlayerArgs *args, const char **value) {
   if (strcmp(arg, "--") == 0) {
     args->app = args->next;
     args->next = args->argc;
-    return player_arg_next(args, value);
+    return next_arg(args, value);
   }
   *value = arg;
-  args->option = arg;
   if (arg[0] != '-')
     return PLAYER_ARG_POSITIONAL;
   for (int a = PLAYER_ARG_POSITIONAL + 1; a < PLAYER_ARG_COUNT; a++) {
@@ -135,7 +179,10 @@ PlayerArg player_arg_next(PlayerArgs *args, const char **value) {
   return bad(args, "unknown argument %s", arg);
 }
 
-char *player_args_app(const PlayerArgs *args, size_t *len) {
+// The app's arguments (after "--") as LubHostOpts.args takes them: each
+// followed by a NUL, in one block the caller frees with free(). NULL with
+// *len 0 when there are none.
+static char *app_args(const PlayerArgs *args, size_t *len) {
   *len = 0;
   if (!args->app)
     return NULL;
@@ -153,6 +200,139 @@ char *player_args_app(const PlayerArgs *args, size_t *len) {
     at += n;
   }
   return out;
+}
+
+bool player_args_add_line(LubStr *lines, const char *line) {
+  size_t size = (size_t)lines->len + strlen(line) + 2;
+  char *all = (char *)malloc(size);
+  if (!all)
+    return false;
+  SDL_snprintf(all, size, "%.*s%s\n", (int)lines->len,
+               lines->len ? lines->ptr : "", line);
+  *lines = lub_str_c(all);
+  return true;
+}
+
+bool player_args_read(RunOptions *out, int argc, char **argv, int first) {
+  *out = (RunOptions){0};
+  LubHostOpts *host = &out->host;
+  PlayerArgs args = {.argc = argc, .argv = argv, .next = first};
+  const char *value;
+  char *end;
+  for (PlayerArg arg; (arg = next_arg(&args, &value)) != PLAYER_ARG_END;) {
+    switch (arg) {
+    case PLAYER_ARG_END:
+    case PLAYER_ARG_COUNT:
+    case PLAYER_ARG_VIRTUAL: // the switches that it names come by themselves
+      break;
+    case PLAYER_ARG_BAD:
+      log_error("lub: %s", args.error);
+      return false;
+    case PLAYER_ARG_POSITIONAL:
+      if (out->word_count == RUN_WORDS) {
+        log_error("lub: unknown argument %s", value);
+        return false;
+      }
+      out->words[out->word_count++] = value;
+      break;
+    case PLAYER_ARG_ENTRY:
+      out->entry = value;
+      break;
+    case PLAYER_ARG_OUT:
+      out->out = value;
+      break;
+    case PLAYER_ARG_EXTENSION:
+      if (out->extension_count == RUN_EXTENSIONS) {
+        log_error("lub: --extension: too many");
+        return false;
+      }
+      out->extensions[out->extension_count++] = value;
+      break;
+    case PLAYER_ARG_BACKEND:
+      host->backend = lub_str_c(value);
+      break;
+    case PLAYER_ARG_CAPTURE:
+      host->capture_path = lub_str_c(value);
+      if (!host->capture_frame)
+        host->capture_frame = 30;
+      break;
+    case PLAYER_ARG_CAPTURE_FRAME: {
+      long frame = strtol(value, &end, 10);
+      if (*end || frame <= 0 || frame > INT32_MAX) {
+        log_error("lub: --capture-frame needs N > 0, not %s", value);
+        return false;
+      }
+      host->capture_frame = (int32_t)frame;
+      break;
+    }
+    case PLAYER_ARG_FIXED_DT:
+      host->fixed_dt = strtof(value, &end);
+      if (*end || !(host->fixed_dt > 0 && host->fixed_dt <= 0.25f)) {
+        log_error("lub: --fixed-dt needs 0 < S <= 0.25, not %s", value);
+        return false;
+      }
+      break;
+    case PLAYER_ARG_DIGEST:
+      host->digest = true;
+      break;
+    case PLAYER_ARG_READBACK_FIXED_LATENCY:
+      host->readback_fixed_latency = true;
+      break;
+    case PLAYER_ARG_HEADLESS:
+      host->headless = true;
+      break;
+    case PLAYER_ARG_WINDOW:
+      host->headless = false;
+      break;
+    case PLAYER_ARG_CONTROL:
+      out->controlled = true;
+      break;
+    case PLAYER_ARG_DEBUG:
+      host->debug = true;
+      break;
+    case PLAYER_ARG_STATE_DIR:
+#ifdef __EMSCRIPTEN__
+      log_error("lub: on the web the saves are in the page, so there is no "
+                "--state-dir");
+      return false;
+#else
+      if (value)
+        host->state_dir = lub_str_c(value);
+      else
+        host->state_dir_temporary = true;
+      break;
+#endif
+    case PLAYER_ARG_MOUNT:
+      if (!player_args_add_line(&host->mounts, value))
+        return false;
+      break;
+    }
+  }
+  size_t size = 0;
+  char *words = app_args(&args, &size);
+  if (words)
+    host->args = (LubStr){words, (int32_t)size};
+  if (out->controlled && host->capture_path.len > 0) {
+    log_error("lub: under --control the command run captures, not --capture");
+    return false;
+  }
+  return true;
+}
+
+bool lub_host_args(int32_t argc, char **argv, LubHostOpts *opts,
+                   const char **entry, bool *controlled) {
+  RunOptions options;
+  if (!player_args_read(&options, argc, argv, 0))
+    return false;
+  if (options.word_count || options.out || options.extension_count) {
+    log_error("lub: this is one game: it takes neither a project nor -o and "
+              "--extension");
+    return false;
+  }
+  *opts = options.host;
+  *entry = options.entry;
+  *controlled = options.controlled;
+  return true;
 }
 
 void player_args_virtual_text(char *out, size_t cap) {

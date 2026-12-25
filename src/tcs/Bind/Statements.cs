@@ -94,7 +94,7 @@ static class Statements
         if (syntax.Type is { } written) return ReadTypedLocal(body, at, body.Reader.Read(written, TypeUse.Local), syntax);
         var type = TypeTable.Unknown;
         var code = Writer.Broken;
-        if (Conversions.Settle(body, Expressions.Read(body, syntax.Value)) is { } value)
+        if (Conversions.Settle(body, Expressions.Read(body, syntax.Value), "write its type in place of var") is { } value)
         {
             type = value.Type;
             code = value.Code;
@@ -205,7 +205,7 @@ static class Statements
         body.Scopes.Enter();
         List<Statement> first = [];
         var operand = Expressions.Read(body, syntax.List);
-        var list = Conversions.Settle(body, operand);
+        var list = Conversions.Settle(body, Operands.NumberOf(operand));
         var item = list is { } known ? ItemOf(body, syntax.List.At, known.Type) : TypeTable.Unknown;
         var held = list is { } value ? body.Hold(first, syntax.List.At, value.Code) : Writer.Broken;
         var before = body.Here;

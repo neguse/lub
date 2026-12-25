@@ -20,6 +20,8 @@ samples/*/bin/
 samples/*/obj/
 tests/cs/bin/
 tests/cs/obj/
+tests/xr/bin/
+tests/xr/obj/
 tools/*/bin/
 tools/*/obj/
 # dotnet build output of games that run on .NET

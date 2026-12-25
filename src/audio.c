@@ -1,4 +1,5 @@
 #include "audio.h"
+#include "content_hash.h"
 #include "log.h"
 
 #include <SDL3/SDL.h>
@@ -32,8 +33,11 @@ typedef struct Snd {
   uint32_t frames;
   uint32_t channels; // 1 or 2
   uint32_t rate;
-  uint64_t hash; // For content dedupe (bytes + channels + rate)
-  uint32_t gen;  // Handle generation. Advanced on free to reject stale handles
+  uint64_t hash;       // For content dedupe (content_hash)
+  bool from_source;    // hash is AudioForm.contents, and pcm cannot be compared
+  AudioSource source;  // Gives the frames from `there` on. Empty at the end
+  SDL_AtomicInt there; // How many frames of pcm the audio thread may read
+  uint32_t gen; // Handle generation. Advanced on free to reject stale handles
   bool in_use;
   bool retired; // Declarations stopped. lookup fails; reclaimed once the voices
                 // detach
@@ -99,15 +103,6 @@ static float b2f(uint32_t b) {
   return f;
 }
 
-static uint64_t fnv1a64(const void *data, size_t len, uint64_t h) {
-  const uint8_t *p = (const uint8_t *)data;
-  for (size_t i = 0; i < len; i++) {
-    h ^= p[i];
-    h *= 1099511628211ULL;
-  }
-  return h;
-}
-
 // ---------------------------------------------------------------------------
 // mixer (audio thread, or the game thread when silent)
 
@@ -116,7 +111,7 @@ static void voice_detach(Voice *v, Snd *snd) {
   SDL_SetAtomicInt(&v->state, V_FREE);
 }
 
-static void mix(AudioState *st, float *out, uint32_t nframes, double rate) {
+void audio_mix(AudioState *st, float *out, uint32_t nframes, double rate) {
   memset(out, 0, (size_t)nframes * 2 * sizeof(float));
   const float master =
       b2f(SDL_GetAtomicU32(&st->master)) * b2f(SDL_GetAtomicU32(&st->listener));
@@ -134,6 +129,7 @@ static void mix(AudioState *st, float *out, uint32_t nframes, double rate) {
       continue;
     }
     const float *pcm = snd->pcm;
+    const uint32_t there = (uint32_t)SDL_GetAtomicInt(&snd->there);
     const double sf = (double)snd->frames;
     const uint32_t ch = snd->channels;
     const double step_scale = (double)snd->rate / rate;
@@ -147,10 +143,6 @@ static void mix(AudioState *st, float *out, uint32_t nframes, double rate) {
     bool ended = false;
 
     for (uint32_t i = 0; i < nframes; i++) {
-      c_vol += (t_vol - c_vol) * k_vol;
-      c_pitch += (t_pitch - c_pitch) * k_pitch;
-      c_pan += (t_pan - c_pan) * k_vol;
-
       if (v->loop) {
         pos = fmod(pos, sf);
         if (pos < 0.0)
@@ -166,6 +158,16 @@ static void mix(AudioState *st, float *out, uint32_t nframes, double rate) {
       uint32_t i1 = i0 + 1;
       if (i1 >= snd->frames)
         i1 = v->loop ? 0 : i0;
+      if (i0 >= there || i1 >= there) {
+        // Not there yet. The voice stays where it is, and goes on from volume 0
+        // as at its start, which prevents a click
+        c_vol = 0.0f;
+        ended = state == V_STOPPING;
+        break;
+      }
+      c_vol += (t_vol - c_vol) * k_vol;
+      c_pitch += (t_pitch - c_pitch) * k_pitch;
+      c_pan += (t_pan - c_pan) * k_vol;
       float l, r;
       if (ch == 1) {
         float s = pcm[i0] + (pcm[i1] - pcm[i0]) * fr;
@@ -205,8 +207,8 @@ static void mix(AudioState *st, float *out, uint32_t nframes, double rate) {
 static void audio_data_callback(ma_device *dev, void *out, const void *in,
                                 ma_uint32 nframes) {
   (void)in;
-  mix((AudioState *)dev->pUserData, (float *)out, nframes,
-      dev->sampleRate ? (double)dev->sampleRate : 48000.0);
+  audio_mix((AudioState *)dev->pUserData, (float *)out, nframes,
+            dev->sampleRate ? (double)dev->sampleRate : 48000.0);
 }
 
 static void mix_silently(AudioState *st, double dt) {
@@ -214,7 +216,7 @@ static void mix_silently(AudioState *st, double dt) {
   st->owed += dt * st->rate;
   while (st->owed >= 1.0) {
     uint32_t count = st->owed < 512.0 ? (uint32_t)st->owed : 512;
-    mix(st, dropped, count, st->rate);
+    audio_mix(st, dropped, count, st->rate);
     st->owed -= count;
   }
 }
@@ -288,50 +290,109 @@ static int snd_id(AudioState *st, Snd *snd) {
   return (int)(snd - st->snds) + 1 + (int)snd->gen * AUDIO_MAX_SNDS;
 }
 
-int audio_snd_from_pcm(AudioState *st, const float *interleaved,
-                       uint32_t frames, uint32_t channels, uint32_t rate) {
-  if (!interleaved || frames < 2 || (channels != 1 && channels != 2) ||
-      rate < 1000 || rate > 384000)
-    return 0;
-  size_t bytes = (size_t)frames * channels * sizeof(float);
-  uint64_t h = fnv1a64(interleaved, bytes, 1469598103934665603ULL);
-  h = fnv1a64(&channels, sizeof(channels), h);
-  h = fnv1a64(&rate, sizeof(rate), h);
-
-  Snd *free_slot = NULL;
+// The snd that was made from the same, with pcm from those samples, else from a
+// source. It is not retired any more: same contents → same handle (key to
+// continuity across hot reload)
+static Snd *snd_again(AudioState *st, const AudioForm *form, const float *pcm) {
+  size_t bytes = (size_t)form->frames * form->channels * sizeof(float);
   for (int i = 0; i < AUDIO_MAX_SNDS; i++) {
     Snd *snd = &st->snds[i];
-    if (!snd->in_use) {
-      if (!free_slot)
-        free_slot = snd;
+    if (!snd->in_use || !SDL_GetAtomicInt(&snd->alive) ||
+        snd->hash != form->contents || snd->frames != form->frames ||
+        snd->channels != form->channels || snd->rate != form->rate ||
+        snd->from_source != !pcm || (pcm && memcmp(snd->pcm, pcm, bytes) != 0))
       continue;
-    }
-    if (SDL_GetAtomicInt(&snd->alive) && snd->hash == h &&
-        snd->frames == frames && snd->channels == channels &&
-        snd->rate == rate && memcmp(snd->pcm, interleaved, bytes) == 0) {
-      snd->retired = false; // Same contents → same handle (key to continuity
-                            // across hot reload)
-      return snd_id(st, snd);
-    }
+    snd->retired = false;
+    return snd;
   }
-  if (!free_slot) {
+  return NULL;
+}
+
+// A snd with room for its frames, of which none is there yet. NULL when it can
+// not be of this form, all snds are taken, or there is no memory.
+static Snd *snd_new(AudioState *st, const AudioForm *form) {
+  if (form->frames < 2 || form->frames > INT32_MAX ||
+      (form->channels != 1 && form->channels != 2) || form->rate < 1000 ||
+      form->rate > 384000)
+    return NULL;
+  Snd *snd = NULL;
+  for (int i = 0; i < AUDIO_MAX_SNDS && !snd; i++)
+    if (!st->snds[i].in_use)
+      snd = &st->snds[i];
+  if (!snd) {
     log_error("audio: snd registry full (%d)", AUDIO_MAX_SNDS);
-    return 0;
+    return NULL;
   }
-  float *copy = (float *)malloc(bytes);
-  if (!copy)
+  snd->pcm =
+      (float *)malloc((size_t)form->frames * form->channels * sizeof(float));
+  if (!snd->pcm)
+    return NULL;
+  snd->frames = form->frames;
+  snd->channels = form->channels;
+  snd->rate = form->rate;
+  snd->hash = form->contents;
+  snd->from_source = false;
+  snd->in_use = true;
+  snd->retired = false;
+  SDL_SetAtomicInt(&snd->there, 0);
+  SDL_SetAtomicInt(&snd->refs, 0);
+  SDL_SetAtomicInt(&snd->alive, 1);
+  return snd;
+}
+
+int audio_snd_from_pcm(AudioState *st, const float *interleaved,
+                       uint32_t frames, uint32_t channels, uint32_t rate) {
+  if (!interleaved)
     return 0;
-  memcpy(copy, interleaved, bytes);
-  free_slot->pcm = copy;
-  free_slot->frames = frames;
-  free_slot->channels = channels;
-  free_slot->rate = rate;
-  free_slot->hash = h;
-  free_slot->in_use = true;
-  free_slot->retired = false;
-  SDL_SetAtomicInt(&free_slot->refs, 0);
-  SDL_SetAtomicInt(&free_slot->alive, 1);
-  return snd_id(st, free_slot);
+  size_t bytes = (size_t)frames * channels * sizeof(float);
+  AudioForm form = {content_hash(interleaved, bytes), frames, channels, rate};
+  Snd *snd = snd_again(st, &form, interleaved);
+  if (snd)
+    return snd_id(st, snd);
+  snd = snd_new(st, &form);
+  if (!snd)
+    return 0;
+  memcpy(snd->pcm, interleaved, bytes);
+  SDL_SetAtomicInt(&snd->there, (int)frames);
+  return snd_id(st, snd);
+}
+
+int audio_snd_from_source(AudioState *st, const AudioForm *form,
+                          AudioSource source) {
+  Snd *known = snd_again(st, form, NULL);
+  Snd *snd = known ? known : snd_new(st, form);
+  if (!snd || known) {
+    source.close(source.self);
+    return snd ? snd_id(st, snd) : 0;
+  }
+  snd->from_source = true;
+  snd->source = source;
+  return snd_id(st, snd);
+}
+
+static void snd_close_source(Snd *snd) {
+  if (snd->source.close)
+    snd->source.close(snd->source.self);
+  snd->source = (AudioSource){0};
+}
+
+// Takes the next part of the source, if there still is one.
+static void snd_take_part(Snd *snd) {
+  if (!snd->source.read)
+    return;
+  uint32_t there = (uint32_t)SDL_GetAtomicInt(&snd->there);
+  uint32_t missing = snd->frames - there;
+  uint32_t asked = missing < AUDIO_PART ? missing : AUDIO_PART;
+  float *to = snd->pcm + (size_t)there * snd->channels;
+  uint32_t got = snd->source.read(snd->source.self, to, asked);
+  if (got < asked) {
+    memset(to + (size_t)got * snd->channels, 0,
+           (size_t)(missing - got) * snd->channels * sizeof(float));
+    got = missing;
+  }
+  if (got == missing)
+    snd_close_source(snd);
+  SDL_SetAtomicInt(&snd->there, (int)(there + got));
 }
 
 bool audio_snd_retire(AudioState *st, int id) {
@@ -494,6 +555,9 @@ void audio_state_frame_end(AudioState *st, double dt) {
     if (d->in_use && d->declared_frame != st->frame)
       declared_drop(st, d);
   }
+  // Ahead of the mix, so that a voice that began in this frame has samples
+  for (int i = 0; i < AUDIO_MAX_SNDS; i++)
+    snd_take_part(&st->snds[i]);
   if (st->silent && st->started)
     mix_silently(st, dt);
   // Reclaim the PCM of retired snds (after all attached voices have detached).
@@ -503,6 +567,7 @@ void audio_state_frame_end(AudioState *st, double dt) {
     if (snd->in_use && snd->retired && SDL_GetAtomicInt(&snd->refs) == 0) {
       SDL_SetAtomicInt(&snd->alive, 0);
       snd->gen++;
+      snd_close_source(snd);
       free(snd->pcm);
       snd->pcm = NULL;
       snd->in_use = false;
@@ -547,8 +612,10 @@ void audio_state_destroy(AudioState *st) {
     ma_device_uninit(&st->device);
   if (st->context_inited)
     ma_context_uninit(&st->context);
-  for (int i = 0; i < AUDIO_MAX_SNDS; i++)
+  for (int i = 0; i < AUDIO_MAX_SNDS; i++) {
+    snd_close_source(&st->snds[i]);
     free(st->snds[i].pcm);
+  }
   free(st);
 }
 

@@ -3,7 +3,7 @@
 // Emscripten-only for now. Uses the browser's native WebGPU API via
 // emdawnwebgpu. Shaders arrive as WGSL source from shader.cpp.
 //
-// Bind group layout (matches shader.cpp's remap_wgsl_groups):
+// Bind group layout (matches shader.cpp's wgsl_place_for_name):
 //   @group(0): uniform buffers (b0, b1)
 //   @group(1): textures, samplers, storage buffers, storage textures
 #ifdef __EMSCRIPTEN__
@@ -13,6 +13,7 @@
 #include "gpu_stats.h"
 #include "gpu_time.h"
 #include "log.h"
+#include "pixel_format.h"
 #include "shader.h"
 #include "webxr.h"
 
@@ -1201,24 +1202,9 @@ static BackendImage wg_make_image(const ImageDesc *d) {
   if (!d->render_target && d->data && d->data_bytes > 0) {
     WGPUTexelCopyTextureInfo dst_info = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
     dst_info.texture = wi->tex;
-    int bpp = 4;
-    if (d->fmt == SGL_PF_R8)
-      bpp = 1;
-    else if (d->fmt == SGL_PF_RG8)
-      bpp = 2;
-    else if (d->fmt == SGL_PF_R16F)
-      bpp = 2;
-    else if (d->fmt == SGL_PF_RG16F)
-      bpp = 4;
-    else if (d->fmt == SGL_PF_RGBA16F)
-      bpp = 8;
-    else if (d->fmt == SGL_PF_R32F)
-      bpp = 4;
-    else if (d->fmt == SGL_PF_RGBA32F)
-      bpp = 16;
     WGPUTexelCopyBufferLayout layout = {
         .offset = 0,
-        .bytesPerRow = (uint32_t)(d->w * bpp),
+        .bytesPerRow = (uint32_t)(d->w * pixel_format_bytes(d->fmt)),
         .rowsPerImage = (uint32_t)d->h,
     };
     WGPUExtent3D extent = {
@@ -1718,38 +1704,10 @@ static void wg_update_image(BackendImage h, const void *data, size_t bytes) {
     wi->used_serial = 0;
   }
 
-  int bpp = 4;
-  switch (wi->fmt) {
-  case SGL_PF_R8:
-    bpp = 1;
-    break;
-  case SGL_PF_RG8:
-    bpp = 2;
-    break;
-  case SGL_PF_R16F:
-    bpp = 2;
-    break;
-  case SGL_PF_RG16F:
-    bpp = 4;
-    break;
-  case SGL_PF_RGBA16F:
-    bpp = 8;
-    break;
-  case SGL_PF_R32F:
-    bpp = 4;
-    break;
-  case SGL_PF_RGBA32F:
-    bpp = 16;
-    break;
-  default:
-    bpp = 4;
-    break;
-  }
-
   WGPUTexelCopyTextureInfo dst_info = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
   dst_info.texture = wi->tex;
   WGPUTexelCopyBufferLayout layout = {
-      .bytesPerRow = w * (uint32_t)bpp,
+      .bytesPerRow = w * (uint32_t)pixel_format_bytes(wi->fmt),
       .rowsPerImage = hh,
   };
   WGPUExtent3D extent = {w, hh, 1};
@@ -2222,45 +2180,6 @@ typedef struct WgReadbackRequest {
   WGPUMapAsyncStatus status;
 } WgReadbackRequest;
 
-static int wg_readback_bpp(SglPixelFormat fmt) {
-  switch (fmt) {
-  case SGL_PF_RGBA8:
-  case SGL_PF_BGRA8:
-    return 4;
-  case SGL_PF_R8:
-    return 1;
-  default:
-    return 0;
-  }
-}
-
-static void wg_readback_convert_rgba8(SglPixelFormat fmt, const uint8_t *src,
-                                      uint32_t stride, uint8_t *dst, int w,
-                                      int h) {
-  for (int y = 0; y < h; ++y) {
-    const uint8_t *row = src + (size_t)y * stride;
-    uint8_t *out = dst + (size_t)y * (size_t)w * 4;
-    if (fmt == SGL_PF_RGBA8) {
-      memcpy(out, row, (size_t)w * 4);
-    } else if (fmt == SGL_PF_BGRA8) {
-      for (int x = 0; x < w; ++x) {
-        out[x * 4 + 0] = row[x * 4 + 2];
-        out[x * 4 + 1] = row[x * 4 + 1];
-        out[x * 4 + 2] = row[x * 4 + 0];
-        out[x * 4 + 3] = row[x * 4 + 3];
-      }
-    } else if (fmt == SGL_PF_R8) {
-      for (int x = 0; x < w; ++x) {
-        uint8_t v = row[x];
-        out[x * 4 + 0] = v;
-        out[x * 4 + 1] = v;
-        out[x * 4 + 2] = v;
-        out[x * 4 + 3] = 255;
-      }
-    }
-  }
-}
-
 static void wg_readback_release_buf(WgReadbackRequest *req) {
   if (!req || !req->buf)
     return;
@@ -2293,7 +2212,7 @@ static void wg_readback_callback(WGPUMapAsyncStatus status,
 // the map; poll_readback returns the result once the map has completed.
 static bool wg_readback_texture(Process *proc, WGPUTexture tex, int w, int h,
                                 SglPixelFormat src_fmt, BackendReadback *out) {
-  int bpp = wg_readback_bpp(src_fmt);
+  int bpp = pixel_format_readback_bytes(src_fmt);
   if (bpp == 0)
     return false;
 
@@ -2401,8 +2320,8 @@ static ReadbackPollStatus wg_poll_readback(BackendReadback h, bool wait,
   uint8_t *rgba = (uint8_t *)malloc(dst_bytes);
   if (!rgba)
     return READBACK_POLL_ERROR;
-  wg_readback_convert_rgba8(req->src_fmt, mapped, req->src_stride, rgba, req->w,
-                            req->h);
+  pixel_format_to_rgba8(req->src_fmt, mapped, req->src_stride, req->w, req->h,
+                        rgba);
   wg_readback_release_buf(req);
 
   out->w = req->w;

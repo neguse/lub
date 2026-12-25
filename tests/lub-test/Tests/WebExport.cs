@@ -1,4 +1,5 @@
 #if WEB
+using System.IO.Compression;
 using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -11,7 +12,7 @@ namespace LubTest.Tests;
 /// Built only with -p:Web=true (the pages are opened with the browser of the web tests).</summary>
 public static class WebExport
 {
-    private static readonly string[] Exported = ["TestVertexPull", "TestDepthSample", "TestUiRender", "TestDupBinding", "TestWindowSize"];
+    private static readonly string[] Exported = ["TestVertexPull", "TestDepthSample", "TestUiRender", "TestDupBinding", "TestWindowSize", "TestIoLibraryShipped"];
 
     public static IEnumerable<Test> All(Site site)
     {
@@ -40,11 +41,20 @@ public static class WebExport
             var other = Exported.Where(n => Directory.Exists(Path.Combine(dir, n, "cache", "shader"))).SelectMany(Cache).Where(f => !Wgsl(f)).ToList();
             run.Check(other.Count == 0, "shader cache entries that are not WGSL: " + string.Join(" ", other));
         });
+        // A page has the source of a library only where the game read it: the player in it does not compile
+        yield return new Test("web-export.library", ["web-export"], async run =>
+        {
+            var dir = await Export(run);
+            var source = Encoding.Latin1.GetString(File.ReadAllBytes(site.Path_("cs-lib", "Lub.ref.cs")));
+            int Times(string name) => Packed(Path.Combine(dir, name, "index.html")).Split(source).Length - 1;
+            run.Check(Times("TestDupBinding") == 0, "the page of a game that does not read cs-lib/Lub.ref.cs has it");
+            run.Check(Times("TestIoLibraryShipped") == 1, $"the page of a game that reads cs-lib/Lub.ref.cs has it {Times("TestIoLibraryShipped")} times");
+        });
         // In the console of the browser, only what lub could not do is an error: not what it says of how it goes, nor what the game writes
         yield return new Test("web-export.console", ["web-export"], Console_) { Timeout = TimeSpan.FromMinutes(10) };
         // The one written page, opened alone with no other file, runs the test to PASS. Its player has no slang, so the shaders come only from the cache in the page.
         // Only the tests that end with PASS are opened (the other two are judged by goldens)
-        foreach (var name in new[] { "TestUiRender", "TestDupBinding", "TestWindowSize" })
+        foreach (var name in new[] { "TestUiRender", "TestDupBinding", "TestWindowSize", "TestIoLibraryShipped" })
             yield return new Test("web-export.page." + name, ["web-export"], async run => await OpenPage(run, Path.Combine(await Export(run), name, "index.html")));
     }
 
@@ -64,6 +74,15 @@ public static class WebExport
             _dir = dir;
         });
         return _dir!;
+    }
+
+    /// <summary>The files in a written page, the player and what the game used, one after another.</summary>
+    private static string Packed(string page)
+    {
+        var data = Regex.Match(File.ReadAllText(page), "id=\"lub-data\">([^<]*)<").Groups[1].Value;
+        using var files = new MemoryStream();
+        using (var packed = new ZLibStream(new MemoryStream(Convert.FromBase64String(data)), CompressionMode.Decompress)) packed.CopyTo(files);
+        return Encoding.Latin1.GetString(files.ToArray());
     }
 
     // Its third frame ends in an error

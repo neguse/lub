@@ -20,7 +20,10 @@ bool lubxr_create_device(const VkDeviceCreateInfo *info,
 bool lubxr_start(VkInstance instance, VkPhysicalDevice physical,
                  VkDevice device, uint32_t queue_family, bool capture);
 void lubxr_shutdown(void);
+// Whether the session runs. quit becomes true when it never will again
 bool lubxr_poll(bool *quit);
+// A frame without a running session does nothing. false when the runtime fails:
+// the session does not run any more then, and the game has to end
 bool lubxr_begin_frame(void);
 bool lubxr_end_frame(void);
 bool lubxr_eye_image(int eye, XrEyeImage *image);
