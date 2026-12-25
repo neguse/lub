@@ -112,6 +112,7 @@ else
 fi
 
 run npm --prefix web run build
+run env CF_SEND_TELEMETRY=false npm --prefix web run deploy:check
 
 port="${LUB_PREPUSH_PORT:-4173}"
 url="http://127.0.0.1:${port}/"
