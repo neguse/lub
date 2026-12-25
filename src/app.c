@@ -140,6 +140,8 @@ void process_shutdown(Process *proc) {
   if (proc->window)
     SDL_DestroyWindow(proc->window);
   proc->window = NULL;
+  audio_device_destroy(proc->audio_device);
+  proc->audio_device = NULL;
 }
 
 bool app_init(App *app, Process *proc) {

@@ -29,7 +29,8 @@ typedef struct LubHostOpts {
   // It wins over the backend of the game's Config, which is logged and not
   // used. len 0 = the game's Config.
   LubStr backend;
-  // If > 0, this dt is used every frame (for tests).
+  // If > 0, this dt is used every frame (for tests), and no audio device is
+  // opened, except on the web.
   // 0 = measured.
   float fixed_dt;
   // len 0 = none.

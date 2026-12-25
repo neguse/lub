@@ -10,6 +10,7 @@ public static class Catalog
         tests.AddRange(Tests.CsRuntime.All(site));
         tests.AddRange(Tests.CsSteps.All(site));
         tests.AddRange(Tests.CsSteps.ShaderCache(site));
+        tests.AddRange(Tests.Sound.All(site));
         tests.AddRange(Tests.Samples.All(site));
         tests.AddRange(Tests.Backends.All(site));
         tests.AddRange(Tests.Golden.All(site));

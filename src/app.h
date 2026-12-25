@@ -63,6 +63,12 @@ typedef struct Process {
   SDL_Gamepad *gamepads[LUB_GAMEPAD_SLOTS];
   SDL_JoystickID gamepad_ids[LUB_GAMEPAD_SLOTS];
 
+  // What the apps are heard on. NULL: nothing is heard, without a window, and
+  // with --fixed-dt. Such a run is the same every time, and a device opens when
+  // the machine lets it, and then goes by its own clock. On the web, where it
+  // opens in the call, --fixed-dt has one.
+  AudioDevice *audio_device;
+
   // Effective frame delta time in seconds, passed to UI and Frame(dt).
   // Normally measured from the real frame clock and clamped so a debugger
   // pause or window drag does not produce a giant step.
@@ -117,8 +123,8 @@ typedef struct App {
   Versions versions;
   PhysState phys;
   Phys3dState phys3;
-  // Created lazily on the first lub_audio_* call (including starting the
-  // device). If it is still NULL, audio has never been used.
+  // Created lazily on the first lub_audio_* call. If it is still NULL, audio
+  // has never been used.
   AudioState *audio;
   PipelineCache pip_cache;
   uint64_t frame_index;

@@ -1068,8 +1068,10 @@ record struct SoundRef(int Id);
 record struct DecodedAudio(Bytes Samples, int Channels, int Rate);
 
 /// 音の様子。
-/// Device は音を出す device があるか、Rate は混ぜる sample rate、Voices は鳴っている数、Sounds は宣言した音の数。
-/// headless で動くか、device を開けなければ、Device は false。
+/// Device は音を出す device が開いているか、Rate は混ぜる sample rate、Voices は鳴っている数、Sounds は宣言した音の数。
+/// device は最初の音を宣言したときに開き始め、ゲームはそれを待たない。
+/// 開くまでは Device が false で、音は聞こえないまま進む。
+/// headless か `--fixed-dt` で動くか、device を開けなければ、Device は false のまま。
 record struct AudioInfo(bool Device, int Rate, int Voices, int Sounds);
 
 /// 音の sample を受ける引数。

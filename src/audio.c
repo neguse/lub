@@ -15,10 +15,12 @@
 
 #define AUDIO_MAX_SNDS 256
 #define AUDIO_MAX_VOICES 64
+// Of the voices that no device plays
+#define AUDIO_UNHEARD_RATE 48000
 
 // voice state machine.
-// Only the game thread does FREE→CLAIMED→PLAYING/STOPPING, and only the audio
-// thread does PLAYING/STOPPING→FREE. The audio thread does not touch it while
+// Only the game thread does FREE→CLAIMED→PLAYING/STOPPING, and only the thread
+// that mixes does PLAYING/STOPPING→FREE. It does not touch a voice while
 // CLAIMED, so the game thread can initialize it without a lock.
 enum {
   V_FREE = 0,
@@ -36,14 +38,13 @@ typedef struct Snd {
   uint64_t hash;       // For content dedupe (content_hash)
   bool from_source;    // hash is AudioForm.contents, and pcm cannot be compared
   AudioSource source;  // Gives the frames from `there` on. Empty at the end
-  SDL_AtomicInt there; // How many frames of pcm the audio thread may read
+  SDL_AtomicInt there; // How many frames of pcm may be mixed
   uint32_t gen; // Handle generation. Advanced on free to reject stale handles
   bool in_use;
   bool retired; // Declarations stopped. lookup fails; reclaimed once the voices
                 // detach
-  SDL_AtomicInt
-      alive; // 0 = freed. The audio thread drops the voices that reference it
-  SDL_AtomicInt refs; // Number of attached voices
+  SDL_AtomicInt alive; // 0 = freed. The mix drops the voices that reference it
+  SDL_AtomicInt refs;  // Number of attached voices
 } Snd;
 
 typedef struct Voice {
@@ -52,9 +53,9 @@ typedef struct Voice {
   uint32_t snd_gen;
   uint32_t spawn_gen; // Identifies slot reuse (game thread only)
   bool loop;
-  // targets: written by the game thread, read by the audio thread (float bits)
+  // targets: written by the game thread, read by the mix (float bits)
   SDL_AtomicU32 t_vol, t_pitch, t_pan;
-  // audio thread owned (the game thread initializes them only while CLAIMED)
+  // Of the thread that mixes (the game thread initializes them while CLAIMED)
   double pos; // Playback position in frames
   float c_vol, c_pitch, c_pan;
 } Voice;
@@ -80,14 +81,11 @@ struct AudioState {
   Declared declared[AUDIO_MAX_VOICES];
   uint64_t frame;
 
-  bool silent; // No device: the frames mix, and what they mix is dropped
-  double owed; // The samples that the frames have not mixed yet
-  uint32_t rate;
-  bool started; // The voices move on, with a device or without
-  ma_context context;
-  bool context_inited;
-  ma_device device;
-  float k_vol, k_pitch; // per-sample one-pole coefficients (tau 5ms / 20ms)
+  AudioDevice *device; // NULL: nothing is heard
+  bool on_device;      // The device mixes the voices. Until then the frames do
+  AudioState *next;    // In the list of the device
+  bool started;        // The voices move on, with a device or without
+  double owed;         // The samples that the frames have not mixed yet
   SDL_AtomicU32 master, listener; // float bits
 };
 
@@ -104,19 +102,19 @@ static float b2f(uint32_t b) {
 }
 
 // ---------------------------------------------------------------------------
-// mixer (audio thread, or the game thread when silent)
+// mixer (the thread of the device, or the game thread while it mixes unheard)
 
 static void voice_detach(Voice *v, Snd *snd) {
   SDL_AddAtomicInt(&snd->refs, -1);
   SDL_SetAtomicInt(&v->state, V_FREE);
 }
 
-void audio_mix(AudioState *st, float *out, uint32_t nframes, double rate) {
-  memset(out, 0, (size_t)nframes * 2 * sizeof(float));
+void audio_mix(AudioState *st, float *out, uint32_t nframes, uint32_t rate) {
   const float master =
       b2f(SDL_GetAtomicU32(&st->master)) * b2f(SDL_GetAtomicU32(&st->listener));
-  const float k_vol = st->k_vol;
-  const float k_pitch = st->k_pitch;
+  // One-pole smoothing of each sample, with a tau of 5 ms and of 20 ms
+  const float k_vol = 1.0f - expf(-1.0f / (0.005f * (float)rate));
+  const float k_pitch = 1.0f - expf(-1.0f / (0.020f * (float)rate));
 
   for (int vi = 0; vi < AUDIO_MAX_VOICES; vi++) {
     Voice *v = &st->voices[vi];
@@ -132,7 +130,7 @@ void audio_mix(AudioState *st, float *out, uint32_t nframes, double rate) {
     const uint32_t there = (uint32_t)SDL_GetAtomicInt(&snd->there);
     const double sf = (double)snd->frames;
     const uint32_t ch = snd->channels;
-    const double step_scale = (double)snd->rate / rate;
+    const double step_scale = (double)snd->rate / (double)rate;
     const float t_vol =
         state == V_STOPPING ? 0.0f : b2f(SDL_GetAtomicU32(&v->t_vol));
     const float t_pitch = b2f(SDL_GetAtomicU32(&v->t_pitch));
@@ -197,40 +195,56 @@ void audio_mix(AudioState *st, float *out, uint32_t nframes, double rate) {
     if (ended)
       voice_detach(v, snd);
   }
-
-  for (uint32_t i = 0; i < nframes * 2; i++) {
-    float s = out[i];
-    out[i] = s < -1.0f ? -1.0f : (s > 1.0f ? 1.0f : s);
-  }
 }
 
-static void audio_data_callback(ma_device *dev, void *out, const void *in,
-                                ma_uint32 nframes) {
-  (void)in;
-  audio_mix((AudioState *)dev->pUserData, (float *)out, nframes,
-            dev->sampleRate ? (double)dev->sampleRate : 48000.0);
-}
-
-static void mix_silently(AudioState *st, double dt) {
-  float dropped[512 * 2];
-  st->owed += dt * st->rate;
+static void mix_unheard(AudioState *st, double dt) {
+  float dropped[512 * 2] = {0};
+  st->owed += dt * AUDIO_UNHEARD_RATE;
   while (st->owed >= 1.0) {
     uint32_t count = st->owed < 512.0 ? (uint32_t)st->owed : 512;
-    audio_mix(st, dropped, count, st->rate);
+    audio_mix(st, dropped, count, AUDIO_UNHEARD_RATE);
     st->owed -= count;
   }
 }
 
 // ---------------------------------------------------------------------------
-// device (game thread, lazy)
+// device
 
-static bool device_start(AudioState *st) {
+enum {
+  DEVICE_NONE = 0, // The next AudioState opens it, also after a try that failed
+  DEVICE_OPENING,
+  DEVICE_OPEN,
+  DEVICE_LEFT, // lub ended while it was opening. Its thread frees it
+};
+
+struct AudioDevice {
+  SDL_AtomicInt state;
+  SDL_Mutex *lock;     // Of the list, and held while the list is mixed
+  AudioState *heard;   // The first of those that it mixes, linked by next
+  SDL_Thread *thread;  // Opens and closes it (game thread only)
+  SDL_Semaphore *ends; // Posted when lub ends
+  ma_context context;
+  ma_device ma;
+};
+
+static void device_mix(ma_device *ma, void *out, const void *in,
+                       ma_uint32 nframes) {
+  (void)in;
+  AudioDevice *dev = (AudioDevice *)ma->pUserData;
+  // out comes with zeros, and miniaudio clips what is in it afterwards
+  SDL_LockMutex(dev->lock);
+  for (AudioState *st = dev->heard; st; st = st->next)
+    audio_mix(st, (float *)out, nframes, ma->sampleRate);
+  SDL_UnlockMutex(dev->lock);
+}
+
+static bool device_open(AudioDevice *dev) {
   ma_device_config cfg = ma_device_config_init(ma_device_type_playback);
   cfg.playback.format = ma_format_f32;
   cfg.playback.channels = 2;
   cfg.sampleRate = 0; // device native
-  cfg.dataCallback = audio_data_callback;
-  cfg.pUserData = st;
+  cfg.dataCallback = device_mix;
+  cfg.pUserData = dev;
   ma_context *context = NULL;
 #ifdef SDL_PLATFORM_IOS
   // miniaudio defaults to the playback category, which plays even when the
@@ -240,35 +254,161 @@ static bool device_start(AudioState *st) {
   cfg.sampleRate = 48000;
   ma_context_config ctx_cfg = ma_context_config_init();
   ctx_cfg.coreaudio.sessionCategory = ma_ios_session_category_ambient;
-  if (ma_context_init(NULL, 0, &ctx_cfg, &st->context) != MA_SUCCESS)
+  if (ma_context_init(NULL, 0, &ctx_cfg, &dev->context) != MA_SUCCESS)
     return false;
-  st->context_inited = true;
-  context = &st->context;
+  context = &dev->context;
 #endif
-  if (ma_device_init(context, &cfg, &st->device) != MA_SUCCESS)
-    return false;
-  st->rate = st->device.sampleRate;
-  if (ma_device_start(&st->device) == MA_SUCCESS)
-    return true;
-  ma_device_uninit(&st->device);
+  if (ma_device_init(context, &cfg, &dev->ma) == MA_SUCCESS) {
+    if (ma_device_start(&dev->ma) == MA_SUCCESS)
+      return true;
+    ma_device_uninit(&dev->ma);
+  }
+  if (context)
+    ma_context_uninit(context);
   return false;
 }
 
-static void audio_ensure_device(AudioState *st) {
+static void device_close(AudioDevice *dev) {
+  bool own_context = dev->ma.pContext == &dev->context;
+  ma_device_uninit(&dev->ma);
+  if (own_context)
+    ma_context_uninit(&dev->context);
+}
+
+static void device_free(AudioDevice *dev) {
+  SDL_DestroySemaphore(dev->ends);
+  SDL_DestroyMutex(dev->lock);
+  free(dev);
+}
+
+// False when lub has ended in the meantime.
+static bool device_opened(AudioDevice *dev, bool is_open) {
+  if (!SDL_CompareAndSwapAtomicInt(&dev->state, DEVICE_OPENING,
+                                   is_open ? DEVICE_OPEN : DEVICE_NONE))
+    return false;
+  if (is_open)
+    SDL_Log("audio: device OK (%s, %u Hz)",
+            ma_get_backend_name(dev->ma.pContext->backend), dev->ma.sampleRate);
+  else
+    SDL_Log("audio: there is no device to play on");
+  return true;
+}
+
+#ifndef __EMSCRIPTEN__
+// miniaudio must not open or close two devices at the same time. One that was
+// left may still be opening when lub starts again in this process (.NET), so
+// the lock outlives them.
+static SDL_Mutex *one_at_a_time;
+
+// The same thread opens and closes the device, as COM demands on Windows.
+static int SDLCALL device_life(void *data) {
+  AudioDevice *dev = (AudioDevice *)data;
+  SDL_LockMutex(one_at_a_time);
+  bool is_open = device_open(dev);
+  SDL_UnlockMutex(one_at_a_time);
+  bool is_left = !device_opened(dev, is_open);
+  if (is_open) {
+    if (!is_left)
+      SDL_WaitSemaphore(dev->ends);
+    SDL_LockMutex(one_at_a_time);
+    device_close(dev);
+    SDL_UnlockMutex(one_at_a_time);
+  }
+  if (is_left)
+    device_free(dev);
+  return 0;
+}
+#endif
+
+static void device_begin(AudioDevice *dev) {
+  if (SDL_GetAtomicInt(&dev->state) != DEVICE_NONE)
+    return;
+  SDL_SetAtomicInt(&dev->state, DEVICE_OPENING);
+#ifdef __EMSCRIPTEN__
+  // The web has no threads
+  device_opened(dev, device_open(dev));
+#else
+  SDL_Log("audio: opening the device");
+  SDL_WaitThread(dev->thread, NULL); // Of a try that failed: it is done
+  if (!one_at_a_time)
+    one_at_a_time = SDL_CreateMutex();
+  if (!dev->ends)
+    dev->ends = SDL_CreateSemaphore(0);
+  dev->thread = one_at_a_time && dev->ends
+                    ? SDL_CreateThread(device_life, "lub audio", dev)
+                    : NULL;
+  if (!dev->thread)
+    device_opened(dev, false);
+#endif
+}
+
+AudioDevice *audio_device_create(void) {
+  AudioDevice *dev = (AudioDevice *)calloc(1, sizeof(AudioDevice));
+  if (!dev)
+    return NULL;
+  dev->lock = SDL_CreateMutex();
+  if (dev->lock)
+    return dev;
+  free(dev);
+  return NULL;
+}
+
+void audio_device_destroy(AudioDevice *dev) {
+  if (!dev)
+    return;
+  SDL_Thread *thread = dev->thread;
+  if (SDL_CompareAndSwapAtomicInt(&dev->state, DEVICE_OPENING, DEVICE_LEFT)) {
+    // From here on dev is its thread's
+    SDL_DetachThread(thread);
+    return;
+  }
+  if (thread) {
+    SDL_SignalSemaphore(dev->ends);
+    SDL_WaitThread(thread, NULL);
+  } else if (SDL_GetAtomicInt(&dev->state) == DEVICE_OPEN) {
+    device_close(dev);
+  }
+  device_free(dev);
+}
+
+// If the device is open, it moves the voices on from now on, from where the
+// frames have brought them.
+static void to_device(AudioState *st) {
+  AudioDevice *dev = st->device;
+  if (!dev || SDL_GetAtomicInt(&dev->state) != DEVICE_OPEN)
+    return;
+  // They may be in the middle of their samples, and begin at volume 0 as at
+  // their start, which prevents a click
+  for (int i = 0; i < AUDIO_MAX_VOICES; i++)
+    st->voices[i].c_vol = 0.0f;
+  st->on_device = true;
+  SDL_LockMutex(dev->lock);
+  st->next = dev->heard;
+  dev->heard = st;
+  SDL_UnlockMutex(dev->lock);
+}
+
+static void off_device(AudioState *st) {
+  SDL_LockMutex(st->device->lock);
+  AudioState **at = &st->device->heard;
+  while (*at != st)
+    at = &(*at)->next;
+  *at = st->next;
+  SDL_UnlockMutex(st->device->lock);
+}
+
+// For the first voice, or the first question about the device.
+static void audio_start(AudioState *st) {
   if (st->started)
     return;
   st->started = true;
-  if (!st->silent && !device_start(st)) {
-    SDL_Log("audio: there is no device to play on");
-    st->silent = true;
-  }
-  if (st->silent)
-    st->rate = 48000;
-  else
-    SDL_Log("audio: device OK (%s, %u Hz)",
-            ma_get_backend_name(st->device.pContext->backend), st->rate);
-  st->k_vol = 1.0f - expf(-1.0f / (0.005f * (float)st->rate));
-  st->k_pitch = 1.0f - expf(-1.0f / (0.020f * (float)st->rate));
+#ifdef __EMSCRIPTEN__
+  // Not earlier: a browser writes a warning when a page that nobody has touched
+  // yet opens a device
+  if (st->device)
+    device_begin(st->device);
+#endif
+  to_device(st);
 }
 
 // ---------------------------------------------------------------------------
@@ -460,7 +600,7 @@ bool audio_snd_alive(AudioState *st, int id) {
 }
 
 void audio_play(AudioState *st, int id, float volume, float pitch, float pan) {
-  audio_ensure_device(st);
+  audio_start(st);
   Snd *snd = snd_lookup(st, id);
   if (snd)
     voice_spawn(st, snd, false, volume, pitch, pan, NULL, NULL);
@@ -492,7 +632,7 @@ static void declared_drop(AudioState *st, Declared *d) {
 
 void audio_voice(AudioState *st, const char *key, int id, bool loop,
                  float volume, float pitch, float pan) {
-  audio_ensure_device(st);
+  audio_start(st);
   Snd *snd = snd_lookup(st, id);
   if (!snd)
     return;
@@ -558,8 +698,11 @@ void audio_state_frame_end(AudioState *st, double dt) {
   // Ahead of the mix, so that a voice that began in this frame has samples
   for (int i = 0; i < AUDIO_MAX_SNDS; i++)
     snd_take_part(&st->snds[i]);
-  if (st->silent && st->started)
-    mix_silently(st, dt);
+  if (st->started && !st->on_device) {
+    to_device(st);
+    if (!st->on_device)
+      mix_unheard(st, dt);
+  }
   // Reclaim the PCM of retired snds (after all attached voices have detached).
   // Clear alive and advance gen to fully invalidate the handle.
   for (int i = 0; i < AUDIO_MAX_SNDS; i++) {
@@ -578,10 +721,10 @@ void audio_state_frame_end(AudioState *st, double dt) {
 }
 
 void audio_state_info(AudioState *st, AudioInfo *out) {
-  audio_ensure_device(st);
+  audio_start(st);
   memset(out, 0, sizeof(*out));
-  out->device = !st->silent;
-  out->rate = st->rate;
+  out->device = st->on_device;
+  out->rate = st->on_device ? st->device->ma.sampleRate : AUDIO_UNHEARD_RATE;
   for (int i = 0; i < AUDIO_MAX_VOICES; i++)
     if (SDL_GetAtomicInt(&st->voices[i].state) != V_FREE)
       out->active_voices++;
@@ -591,27 +734,26 @@ void audio_state_info(AudioState *st, AudioInfo *out) {
       out->snds++;
 }
 
-AudioState *audio_state_create(bool silent) {
+AudioState *audio_state_create(AudioDevice *device) {
   AudioState *st = (AudioState *)calloc(1, sizeof(AudioState));
   if (!st)
     return NULL;
-  st->silent = silent;
+  st->device = device;
   SDL_SetAtomicU32(&st->master, f2b(1.0f));
   SDL_SetAtomicU32(&st->listener, f2b(1.0f));
-  // Default values so the coefficients are not zero even before the device
-  // starts (equivalent to 48kHz)
-  st->k_vol = 1.0f - expf(-1.0f / (0.005f * 48000.0f));
-  st->k_pitch = 1.0f - expf(-1.0f / (0.020f * 48000.0f));
+#ifndef __EMSCRIPTEN__
+  // Ahead of the first voice, so that less of its beginning is lost
+  if (device)
+    device_begin(device);
+#endif
   return st;
 }
 
 void audio_state_destroy(AudioState *st) {
   if (!st)
     return;
-  if (st->started && !st->silent)
-    ma_device_uninit(&st->device);
-  if (st->context_inited)
-    ma_context_uninit(&st->context);
+  if (st->on_device)
+    off_device(st);
   for (int i = 0; i < AUDIO_MAX_SNDS; i++) {
     snd_close_source(&st->snds[i]);
     free(st->snds[i].pcm);
