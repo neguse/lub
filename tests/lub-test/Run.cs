@@ -120,6 +120,14 @@ public sealed class Run(Site site, Test test, CancellationToken cancel)
         lock (text) return new Output(process.ExitCode, text.ToString(), stdout.ToString(), stderr.ToString());
     }
 
+    /// <summary>Copies a program that the test then starts. On Unix another process writes the copy: what is open for writing here is also open in every process that the tests beside this one are just starting,
+    /// and Linux does not start a program that is open for writing ("Text file busy").</summary>
+    public async Task CopyProgram(string from, string to)
+    {
+        if (Site.Windows) File.Copy(from, to, overwrite: true);
+        else await Must("cp", [from, to]);
+    }
+
     /// <summary>Starts a process and returns at once. The caller waits for it or kills it. Its output goes to the log and to Started.Text.</summary>
     public Started Start(string exe, IEnumerable<string> args, IDictionary<string, string?>? env = null, string? cwd = null)
     {

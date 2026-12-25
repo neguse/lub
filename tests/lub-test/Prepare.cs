@@ -94,7 +94,7 @@ public static class Prepare
                 // Another game may have been compiled since this one was written
                 File.SetLastWriteTimeUtc(game, DateTime.UtcNow);
                 await BuildLub(run, build, "-DLUB_GAME_C=" + game, "-DLUB_GAME_APPS=" + string.Join(';', linked));
-                File.Copy(Path.Combine(build, site.Windows ? "lub.exe" : "lub"), exe, overwrite: true);
+                await run.CopyProgram(Path.Combine(build, site.Windows ? "lub.exe" : "lub"), exe);
                 return 0;
             });
         });

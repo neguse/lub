@@ -388,7 +388,7 @@ public static class Files
             await run.Must(run.Site.Lub, ["export", run.Site.Os, csproj, "-o", snapshot],
                 new Dictionary<string, string?> { ["DISPLAY"] = null, ["WAYLAND_DISPLAY"] = null }, start);
             var exe = Path.Combine(snapshot, "lub");
-            File.Copy(run.Site.Lub, exe);
+            await run.CopyProgram(run.Site.Lub, exe);
             var exported = Path.Combine(run.Temp, "exported");
             await Start(exe, "--state-dir", exported);
             run.Check(File.ReadAllText(Path.Combine(exported, "appdata", "kinds", "note.txt")) == "kept", "the snapshot did not keep the mounts of the project");
@@ -534,7 +534,7 @@ public static class Files
         await run.Must(run.Site.Lub, ["export", run.Site.Os, Path.Combine(game, "Game.csproj"), "-o", snapshot],
             new Dictionary<string, string?> { ["DISPLAY"] = null, ["WAYLAND_DISPLAY"] = null }, elsewhere);
         var exe = Path.Combine(snapshot, "lub");
-        File.Copy(run.Site.Lub, exe);
+        await run.CopyProgram(run.Site.Lub, exe);
         var lub = run.Control(exe, [], cwd: elsewhere);
         try
         {
