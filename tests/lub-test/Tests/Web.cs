@@ -154,6 +154,9 @@ public static class Web
 
     public static string Script(Site site, string name) => "(() => {\n" + File.ReadAllText(site.Path_("tests", "lub-test", "Web", name)) + "\n})();";
 
+    /// <summary>One entry of tests/cs on the page, with these words for it. What it prints is in the log of the run.</summary>
+    public static Task One(Run run, string entry, params string[] words) => One(run, entry, [], [new(Words: words)]);
+
     private static async Task One(Run run, string name, string[] common, Launch[] launches)
     {
         run.Check(run.Site.WebUrl != null, "give the address of the served site with --web-url (cd web && npm run preview)");

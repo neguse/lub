@@ -25,6 +25,7 @@ while (!File.Exists(Path.Combine(root, "global.json")))
 // Tools that share code with the tests, for the scripts and for use by hand:
 //   lub-test cs-tests                compiles all of tests/cs into tests/cs/all.tcsb (what lub runs with --entry <Entry>)
 //   lub-test png-diff <a> <b>        compares two captures within the tolerance of the golden tests (PngDiff)
+//   lub-test costs [URL]             measures the table of docs/manual/13-performance.md and prints it (Costs). With the address of the served web site, and built with -p:Web=true, the web too
 if (args is ["cs-tests"])
 {
     var tool = new Site(root, null, 1, null);
@@ -47,6 +48,13 @@ if (args is ["png-diff", var first, var second])
     var (same, metrics) = PngDiff.Compare(first, second);
     Console.WriteLine(metrics);
     return same ? 0 : 1;
+}
+
+if (args is ["costs", ..])
+{
+    var gpu = OperatingSystem.IsWindows() ? "d3d12" : OperatingSystem.IsMacOS() ? "metal" : "vulkan";
+    Console.WriteLine(await Costs.Table(new Site(root, null, Environment.ProcessorCount, null) { Backends = [gpu], WebUrl = args.Length > 1 ? args[1] : null }));
+    return 0;
 }
 
 var labels = new List<string>();
