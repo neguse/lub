@@ -48,8 +48,8 @@ public static class CsSteps
             });
             // While lub watches the files of a game, its pipelines are linked from parts. A game that is only played gets each of them whole, and draws the same.
             // There is a part for whatever is different between the draws of the test, also where no picture shows it: 4 inputs (how the corners are joined),
-            // the vertex shader with 3 kinds of culling, the fragment shaders with 3 and 1 kinds of depth, and 8 outputs (5 for the targets, 3 for the depth and
-            // the blend beside the first of them).
+            // the vertex shader with 3 kinds of culling, the fragment shaders with 3 and 1 kinds of depth, and 8 outputs (6 for the formats of the targets and of
+            // the depth, 2 more for the other blends).
             yield return new Test("cs.TestDrawStates.parts", ["cs", "cs-steps", "vulkan"], async run =>
             {
                 var env = new Dictionary<string, string?> { ["LUB_GPU_STATS"] = "1" };
