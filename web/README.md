@@ -79,11 +79,12 @@ const png = window.FS.readFile("/ten.png");
 
 ```bash
 npm run dev               # Vite dev server (http://localhost:5173/)
-npm run build             # 本番ビルド -> dist/。Cloudflare に置けるかも確かめる
+npm run build             # 本番ビルド -> dist/
 npm run gen-api           # docs サイト用 API reference JSON を再生成 (dev/build にも組み込み済)
 npm run gen-format        # C# の整形を作り直す (src/tcs-format を変えたとき)
 npm run format            # prettier (format:check は CI 用)
-npm run deploy            # build + wrangler deploy
+npm run deploy            # build + cf deploy
+npm run deploy:check      # dist/ を Cloudflare に置けるか調べる (何も送らない)
 ```
 
 ## Headless verification
@@ -116,4 +117,4 @@ dotnet run -p:Web=true --project tests/lub-test -- --label web-site --web-url ht
 
 - web の `--capture` は、指定した frame の swapchain を buffer に copy し、map が終わるまで次の frame を始めずに待ってから PNG を書く。
 - sdlgpu backend は web 非対応。web は `webgpu` のみ。
-- Cloudflare には、25 MiB を超えるファイルを置けない。`npm run build` は最後に、何も送らない `wrangler deploy --dry-run` で `dist/` を調べ、置けないファイルがあれば失敗する。
+- Cloudflare には、25 MiB を超えるファイルを置けない。CI と `scripts/pre-push.sh` は、build の後に `npm run deploy:check` で `dist/` を調べ、置けないファイルがあれば失敗する。

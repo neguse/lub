@@ -703,10 +703,17 @@ jobs:
         working-directory: web
         run: npm run gen-format
 
-      # At its end wrangler says whether Cloudflare takes the site (no file over 25 MiB), so that a PR learns it and not the deploy
       - name: Build site
         working-directory: web
         run: npm run build
+
+      # Whether Cloudflare takes the site (no file over 25 MiB), so that a PR learns it and not the deploy.
+      # Not a part of the build: cf reports its runs to Cloudflare unless the environment says no, and a build tells nobody of itself.
+      - name: Check that Cloudflare takes the site
+        working-directory: web
+        env:
+          CF_SEND_TELEMETRY: "false"
+        run: npm run deploy:check
 
       # web-verify and web-export wait for this, so hand it over as soon as it is ready.
       # The web dist is only for passing to later jobs in the same run (checks and deploy) and is not used after the run.
@@ -1206,11 +1213,12 @@ jobs:
           name: web-dist
           path: web/dist
 
-      - name: Deploy (wrangler)
+      - name: Deploy (cf)
         working-directory: web
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: npx wrangler deploy
+          CF_SEND_TELEMETRY: "false"
+        run: npx cf deploy ./dist
 
   # On a tag (v*) push, put the checked bundles (lub-<target>.tar.gz, lub-<target>.zip on Windows) on the GitHub release.
   # Tags containing `-` (such as v0.2.0-rc.1) become prereleases (not targeted by releases/latest).
