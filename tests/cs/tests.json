@@ -71,6 +71,7 @@
     "TestEmptyContents",
     "TestEmptyThenGiven",
     "TestManyDraws",
+    "TestManyResources",
     "TestMeshParts",
     "TestSdfSkin",
     "TestBufferRecordingOrder",

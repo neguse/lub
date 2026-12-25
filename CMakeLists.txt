@@ -351,7 +351,7 @@ if(NOT LUB_WASM)
   endif()
   if(LUB_HAS_VULKAN)
     # Vulkan backend ("vulkan", Linux default; on Windows only when the SDK is detected).
-    list(APPEND LUB_SOURCES src/backend_vulkan.c)
+    list(APPEND LUB_SOURCES src/backend_vulkan.c src/memory_blocks.c)
   endif()
   if(APPLE)
     # Metal backend ("metal", macOS / iOS default).
@@ -859,6 +859,12 @@ if(NOT LUB_WASM)
     src/versions.c
   )
   target_include_directories(lub_resources_smoke PRIVATE src include)
+
+  add_executable(lub_memory_blocks_smoke
+    tests/c/memory_blocks_smoke.c
+    src/memory_blocks.c
+  )
+  target_include_directories(lub_memory_blocks_smoke PRIVATE src)
 
   add_executable(lub_content_hash_smoke
     tests/c/content_hash_smoke.c

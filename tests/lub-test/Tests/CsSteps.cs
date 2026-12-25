@@ -35,7 +35,18 @@ public static class CsSteps
         }
         // A fragment shader writes to a storage texture, which sdlgpu cannot do, so this runs on vulkan only
         if (site.Linux && site.Pair("vulkan") is { } vulkan)
+        {
             yield return new Test("cs.TestUnboundStorage.vulkan", ["cs", "cs-steps", "vulkan"], run => CsRuntime.OnVm(run, "TestUnboundStorage", vulkan, list.Args));
+            // The game holds more buffers and textures than the memory allocations a device promises (4096), and makes half of them new again and again.
+            // The backend gives them parts of large allocations, so it asks the driver only a few times in the whole run
+            yield return new Test("cs.TestManyResources.memory", ["cs", "cs-steps", "vulkan"], async run =>
+            {
+                var output = await CsRuntime.OnVm(run, "TestManyResources", vulkan, list.Args, new Dictionary<string, string?> { ["LUB_GPU_STATS"] = "1" });
+                var created = System.Text.RegularExpressions.Regex.Match(output.Text, @"label=shutdown .*memory_created=(\d+)");
+                run.Check(created.Success, "lub printed no GPU statistics at shutdown");
+                run.Check(int.Parse(created.Groups[1].Value) is > 0 and < 100, $"the driver was asked for memory {created.Groups[1].Value} times");
+            });
+        }
 
         if (site.Linux)
         {
