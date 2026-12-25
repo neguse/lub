@@ -26,6 +26,7 @@
 #include <string.h>
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
+#include <emscripten/html5.h>
 
 // EM_JS bodies are JavaScript; keep clang-format away from them (same guard as
 // src/host.c).
@@ -104,24 +105,27 @@ static float pad_axis(int axis, int value) {
   return (float)value / (value < 0 ? 32768.0f : 32767.0f);
 }
 
+// Pixels of the picture that fills the window for a unit of window coordinates,
+// in which SDL reports the mouse and the safe area. The two directions are
+// apart because each side of the picture is rounded to whole pixels.
+static void picture_scale(Process *proc, float *sx, float *sy) {
+  int ww = 0, wh = 0, w = 0, h = 0;
+  process_picture_size(proc, &w, &h);
+  bool known = proc->window && SDL_GetWindowSize(proc->window, &ww, &wh) &&
+               ww > 0 && wh > 0 && w > 0 && h > 0;
+  *sx = known ? (float)w / (float)ww : 1.0f;
+  *sy = known ? (float)h / (float)wh : 1.0f;
+}
+
 // Maps a point in window coordinates to main image pixels: main = window * s -
-// o. SDL reports the mouse in window coordinates, which on a high pixel
-// density window are points.
+// o.
 typedef struct WindowToMain {
   float sx, sy, ox, oy;
 } WindowToMain;
 
 static WindowToMain window_to_main(Process *proc) {
-  float density = process_pixel_density(proc);
-  WindowToMain m = {density, density, 0.0f, 0.0f};
-  int ww = 0, wh = 0;
-  if (proc->fixed_w > 0 && proc->fixed_h > 0 && proc->window &&
-      SDL_GetWindowSizeInPixels(proc->window, &ww, &wh) && ww > 0 && wh > 0) {
-    // A main image of fixed size is stretched over the whole window
-    m.sx *= (float)proc->fixed_w / (float)ww;
-    m.sy *= (float)proc->fixed_h / (float)wh;
-    return m;
-  }
+  WindowToMain m;
+  picture_scale(proc, &m.sx, &m.sy);
   int x = 0, y = 0, w = 0, h = 0;
   process_main_rect(proc, &x, &y, &w, &h);
   m.ox = (float)x;
@@ -352,7 +356,7 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
     state_dir_close();
     return NULL;
   }
-  if (!app_init(app, proc)) {
+  if (!app_init(app, proc, NULL)) {
     process_shutdown(proc);
     free(app);
     free(proc);
@@ -423,15 +427,15 @@ LubStatus lub_host_start(LubContext *ctx) {
   Process *proc = app->proc;
   if (app->quit_requested)
     return LUB_OK;
+#ifndef __EMSCRIPTEN__
+  // On the web the window is the box that the page gives the canvas
   if (proc->window && proc->cfg_w > 0 && proc->cfg_h > 0)
     SDL_SetWindowSize(proc->window, proc->cfg_w, proc->cfg_h);
-#ifndef __EMSCRIPTEN__
-  // The page decides the size of the canvas on the web
+#endif
   if (!proc->window || proc->capture.pending || proc->controlled) {
     proc->fixed_w = proc->cfg_w > 0 ? proc->cfg_w : LUB_DEFAULT_WINDOW_W;
     proc->fixed_h = proc->cfg_h > 0 ? proc->cfg_h : LUB_DEFAULT_WINDOW_H;
   }
-#endif
   if (app_backend_init(app))
     return LUB_OK;
   log_error("lub: backend init failed");
@@ -439,16 +443,8 @@ LubStatus lub_host_start(LubContext *ctx) {
   return lub_api_fail(app, "backend init failed");
 }
 
-// SDL reports the mouse in window coordinates. On a high pixel density window
-// (metal backend: Retina, iPhone) those are points, while everything the game
-// draws with is in framebuffer pixels (Gfx.Size), so input is scaled to match.
-float process_pixel_density(Process *proc) {
-  float density = proc->window ? SDL_GetWindowPixelDensity(proc->window) : 0.0f;
-  return density > 0.0f ? density : 1.0f;
-}
-
-void process_main_rect(Process *proc, int *x, int *y, int *w, int *h) {
-  *x = *y = *w = *h = 0;
+void process_picture_size(Process *proc, int *w, int *h) {
+  *w = *h = 0;
   if (proc->fixed_w > 0 && proc->fixed_h > 0) {
     *w = proc->fixed_w;
     *h = proc->fixed_h;
@@ -460,14 +456,27 @@ void process_main_rect(Process *proc, int *x, int *y, int *w, int *h) {
     return;
   }
   SDL_GetWindowSizeInPixels(proc->window, w, h);
+  int ww = 0, wh = 0;
+  if (proc->max_density > 0.0f && SDL_GetWindowSize(proc->window, &ww, &wh)) {
+    *w = SDL_min(*w, (int)SDL_lroundf((float)ww * proc->max_density));
+    *h = SDL_min(*h, (int)SDL_lroundf((float)wh * proc->max_density));
+  }
+}
+
+void process_main_rect(Process *proc, int *x, int *y, int *w, int *h) {
+  *x = *y = 0;
+  process_picture_size(proc, w, h);
   SDL_Rect safe;
-  if (!SDL_GetWindowSafeArea(proc->window, &safe) || safe.w <= 0 || safe.h <= 0)
+  // A picture of fixed size is stretched over the whole window
+  if (!proc->window || proc->fixed_w > 0 ||
+      !SDL_GetWindowSafeArea(proc->window, &safe) || safe.w <= 0 || safe.h <= 0)
     return;
-  float density = process_pixel_density(proc);
-  int x0 = (int)(safe.x * density + 0.5f);
-  int y0 = (int)(safe.y * density + 0.5f);
-  int x1 = (int)((safe.x + safe.w) * density + 0.5f);
-  int y1 = (int)((safe.y + safe.h) * density + 0.5f);
+  float sx, sy;
+  picture_scale(proc, &sx, &sy);
+  int x0 = (int)(safe.x * sx + 0.5f);
+  int y0 = (int)(safe.y * sy + 0.5f);
+  int x1 = (int)((safe.x + safe.w) * sx + 0.5f);
+  int y1 = (int)((safe.y + safe.h) * sy + 0.5f);
   if (x0 < 0 || y0 < 0 || x1 > *w || y1 > *h || x1 <= x0 || y1 <= y0)
     return;
   *x = x0;
@@ -593,12 +602,45 @@ void game_host_sdl_event(App *app, const SDL_Event *e) {
     app->proc->quit_requested = true;
   } else if (e->type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
     app->proc->pending_resize = true;
-    LubInputEvent event = {.which = LUB_INPUT_EVENT_WINDOW_RESIZE_EVENT};
-    event.of.window_resize_event =
-        (LubWindowResizeEvent){e->window.data1, e->window.data2};
-    add_event(app, &event);
   }
 }
+
+// The size that the game draws at also changes with the safe area, and it is
+// not that of the window with a density cap or a fixed size, so it is compared
+// here instead of taken from the events of SDL.
+static void tell_resize(App *app) {
+  int x = 0, y = 0, w = 0, h = 0;
+  process_main_rect(app->proc, &x, &y, &w, &h);
+  if (w == app->told_w && h == app->told_h)
+    return;
+  app->told_w = w;
+  app->told_h = h;
+  LubInputEvent event = {.which = LUB_INPUT_EVENT_WINDOW_RESIZE_EVENT};
+  event.of.window_resize_event = (LubWindowResizeEvent){w, h};
+  add_event(app, &event);
+}
+
+#ifdef __EMSCRIPTEN__
+// SDL takes the box of the canvas as the window and the pixels of the display
+// in it as its density, but it looks at them only when the browser window
+// changes. The page can lay the canvas out anew at any time, and the browser
+// window can go to another display.
+static void follow_canvas(SDL_Window *window) {
+  double box_w = 0, box_h = 0;
+  int w = 0, h = 0, pixel_w = 0, pixel_h = 0;
+  emscripten_get_element_css_size("#canvas", &box_w, &box_h);
+  int new_w = (int)SDL_lround(box_w), new_h = (int)SDL_lround(box_h);
+  // The canvas of a page that hides it for a while keeps its size
+  if (new_w <= 0 || new_h <= 0)
+    return;
+  float density = (float)emscripten_get_device_pixel_ratio();
+  SDL_GetWindowSize(window, &w, &h);
+  SDL_GetWindowSizeInPixels(window, &pixel_w, &pixel_h);
+  if (new_w != w || new_h != h || SDL_lroundf(w * density) != pixel_w ||
+      SDL_lroundf(h * density) != pixel_h)
+    SDL_SetWindowSize(window, new_w, new_h);
+}
+#endif
 
 void game_host_set(App *app, const GameHost *host) { app->host = *host; }
 
@@ -646,6 +688,9 @@ bool game_host_quits(const App *app) {
 LubHostStep lub_host_frame_begin(LubContext *ctx, float *dt) {
   App *app = lub_api_app(ctx);
   Process *proc = app->proc;
+#ifdef __EMSCRIPTEN__
+  follow_canvas(proc->window);
+#endif
   SDL_Event e;
   while (SDL_PollEvent(&e))
     game_host_sdl_event(app, &e);
@@ -677,6 +722,7 @@ LubHostStep lub_host_frame_begin(LubContext *ctx, float *dt) {
   }
   if (process_frame_waits_for_gpu(proc) || app_frame_waits_for_gpu(app))
     return LUB_HOST_WAIT;
+  tell_resize(app);
   if (!proc->controlled)
     gamepad_axes_settle(app);
   uint64_t now = SDL_GetPerformanceCounter();

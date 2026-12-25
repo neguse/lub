@@ -167,8 +167,7 @@ export async function createXR({
     session = null,
     pending = false,
     output,
-    scheduler,
-    savedSize;
+    scheduler;
   const api = {
     ready() {
       ready = true;
@@ -197,11 +196,6 @@ export async function createXR({
     session = null;
     output?.dispose();
     output = null;
-    if (savedSize) {
-      [canvas.width, canvas.height, window._canvasWidth, window._canvasHeight] =
-        savedSize;
-      savedSize = null;
-    }
     getModule().lubXR = null;
     scheduler.immersive(false);
     button.textContent = "VRで遊ぶ";
@@ -222,8 +216,13 @@ export async function createXR({
         requiredFeatures: ["local"],
       });
       session = current;
+      // The pixels of an eye. lub gives the canvas those of both, side by side
+      let width = 0,
+        height = 0;
       getModule().lubXR = {
         views: null,
+        width,
+        height,
         inputs: [null, null],
         focused: false,
         rendered: false,
@@ -257,12 +256,6 @@ export async function createXR({
       const reference = await current.requestReferenceSpace("local");
       if (session !== current) return;
       output = presenter(gl);
-      savedSize = [
-        canvas.width,
-        canvas.height,
-        window._canvasWidth,
-        window._canvasHeight,
-      ];
       scheduler.immersive(true);
       button.textContent = "VRを終了";
       button.disabled = false;
@@ -279,25 +272,15 @@ export async function createXR({
             );
           const valid = views?.every(Boolean);
           const focused = current.visibilityState === "visible" && valid;
-          const viewport = valid ? layer.getViewport(views[0]) : null;
-          const scale = viewport
-            ? Math.min(
-                1,
-                maxDimension / Math.max(viewport.width, viewport.height),
-              )
-            : 1;
-          const width = viewport
-            ? Math.max(1, Math.round(viewport.width * scale))
-            : 0;
-          const height = viewport
-            ? Math.max(1, Math.round(viewport.height * scale))
-            : 0;
-          if (
-            valid &&
-            (canvas.width !== width * 2 || canvas.height !== height)
-          ) {
-            canvas.width = window._canvasWidth = width * 2;
-            canvas.height = window._canvasHeight = height;
+          // Without a pose the eyes keep the size that they had
+          if (valid) {
+            const viewport = layer.getViewport(views[0]);
+            const scale = Math.min(
+              1,
+              maxDimension / Math.max(viewport.width, viewport.height),
+            );
+            width = Math.max(1, Math.round(viewport.width * scale));
+            height = Math.max(1, Math.round(viewport.height * scale));
           }
           const state = {
             views: valid ? views : null,

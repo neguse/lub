@@ -5,8 +5,6 @@ using Lubx;
 
 class TestRenderer3dOrientation : IGame
 {
-    const int W = 64;
-    const int H = 64;
     int frame = 0;
     Renderer3d ren = new Renderer3d { Key = "r3d_orient" };
     Mesh3d cube = new Mesh3d { Key = "r3d_orient_cube" };
@@ -15,8 +13,8 @@ class TestRenderer3dOrientation : IGame
     {
         App.Config(new ConfigOptions
         {
-            Width = W,
-            Height = H,
+            Width = 64,
+            Height = 64,
         });
         ren.Background = new Color(0, 0, 0);
         ren.Ssao.Enabled = false;
@@ -44,7 +42,8 @@ class TestRenderer3dOrientation : IGame
         ren.Draw(cube, Mat4.Translate(at));
         ren.End();
         // The texture that Renderer3d has drawn into. If it had none of this key, size and format, this one would be empty
-        var ldr = Assets.RenderTarget("r3d_orient/ldr", W, H, GfxPixelFormat.Rgba8);
+        var (w, h) = Gfx.Size();
+        var ldr = Assets.RenderTarget("r3d_orient/ldr", w, h, GfxPixelFormat.Rgba8);
         if (frame == 3) Gfx.RequestRead("r3d_orient_rb", ldr, 1);
         if (Gfx.TakeRead("r3d_orient_rb") is { } read)
         {

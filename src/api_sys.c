@@ -53,10 +53,15 @@ LubStatus lub_app_config(LubContext *ctx, const LubConfigOptions *d) {
                         LUB_READBACK_DEPTH_MAX);
   if (d->width <= 0 || d->height <= 0)
     return lub_api_fail(app, "config: Width and Height must be > 0");
+  if (d->has_max_pixel_density && !(d->max_pixel_density >= 1.0f))
+    return lub_api_fail(app, "config: MaxPixelDensity must be >= 1");
   app->resource_sweep_after_frames = d->resource_sweep_after_frames;
   app->readback_depth = d->readback_depth;
   app->readback_fixed_latency =
       d->readback_fixed_latency || proc->readback_fixed_latency;
+  // An opened app draws to an image of its opener, not to the window
+  if (!app->opened_by)
+    proc->max_density = d->has_max_pixel_density ? d->max_pixel_density : 0.0f;
   if (!running) {
     proc->cfg_w = d->width;
     proc->cfg_h = d->height;

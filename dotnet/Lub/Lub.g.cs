@@ -63,9 +63,9 @@ namespace Lub {
             using var call = LubCall.Begin();
             var has_a_text = false;
             LubNative.LubStr a_text = default;
-            if (text is { } some1) {
+            if (text is { } some2) {
                 has_a_text = true;
-                a_text = call.Text(some1);
+                a_text = call.Text(some2);
             }
             call.Done(LubNative.lub_app_edit(call.Context, app, call.Text(path), has_a_text ? &a_text : null));
         }
@@ -213,21 +213,21 @@ namespace Lub {
         }
         public static partial void Draw(ShaderRef shader, int count, List<Binding> bindings, DrawOptions options, int instances) {
             using var call = LubCall.Begin();
-            var all8 = call.Room<LubNative.LubBinding>(bindings.Count);
-            for (var i8 = 0; i8 < bindings.Count; i8++) {
-                LubConvert.In_Binding(call, bindings[i8], out all8[i8]);
+            var all9 = call.Room<LubNative.LubBinding>(bindings.Count);
+            for (var i9 = 0; i9 < bindings.Count; i9++) {
+                LubConvert.In_Binding(call, bindings[i9], out all9[i9]);
             }
             LubNative.LubDrawOptions a_options;
             LubConvert.In_DrawOptions(call, options, out a_options);
-            call.Done(LubNative.lub_gfx_draw(call.Context, shader, count, all8, bindings.Count, &a_options, instances));
+            call.Done(LubNative.lub_gfx_draw(call.Context, shader, count, all9, bindings.Count, &a_options, instances));
         }
         public static partial void Dispatch(ShaderRef shader, int x, int y, int z, List<Binding> bindings) {
             using var call = LubCall.Begin();
-            var all10 = call.Room<LubNative.LubBinding>(bindings.Count);
-            for (var i10 = 0; i10 < bindings.Count; i10++) {
-                LubConvert.In_Binding(call, bindings[i10], out all10[i10]);
+            var all11 = call.Room<LubNative.LubBinding>(bindings.Count);
+            for (var i11 = 0; i11 < bindings.Count; i11++) {
+                LubConvert.In_Binding(call, bindings[i11], out all11[i11]);
             }
-            call.Done(LubNative.lub_gfx_dispatch(call.Context, shader, x, y, z, all10, bindings.Count));
+            call.Done(LubNative.lub_gfx_dispatch(call.Context, shader, x, y, z, all11, bindings.Count));
         }
         public static partial (int Width, int Height) Size() {
             using var call = LubCall.Begin();
@@ -451,12 +451,12 @@ namespace Lub {
         }
         public static partial MeshData SdfMesh(List<SdfNode> nodes, int root, int n, float skinK) {
             using var call = LubCall.Begin();
-            var all11 = call.Room<LubNative.LubSdfNode>(nodes.Count);
-            for (var i11 = 0; i11 < nodes.Count; i11++) {
-                LubConvert.In_SdfNode(call, nodes[i11], out all11[i11]);
+            var all12 = call.Room<LubNative.LubSdfNode>(nodes.Count);
+            for (var i12 = 0; i12 < nodes.Count; i12++) {
+                LubConvert.In_SdfNode(call, nodes[i12], out all12[i12]);
             }
             LubNative.LubMeshData r_out = default;
-            call.Done(LubNative.lub_mesh_sdf_mesh(call.Context, all11, nodes.Count, root, n, skinK, &r_out));
+            call.Done(LubNative.lub_mesh_sdf_mesh(call.Context, all12, nodes.Count, root, n, skinK, &r_out));
             return LubConvert.Out_MeshData(r_out);
         }
         public static partial MeshData PartsMesh(List<MeshPart> parts) {
@@ -1393,6 +1393,7 @@ namespace Lub {
     public LubNative.LubStr backend;
     public int width;
     public int height;
+    public bool has_max_pixel_density; public float max_pixel_density;
     public int resource_sweep_after_frames;
     public int readback_depth;
     public bool readback_fixed_latency;
@@ -2502,6 +2503,10 @@ internal struct LubMoverPlane3d {
     to.backend = call.Text(from.Backend);
     to.width = from.Width;
     to.height = from.Height;
+    if (from.MaxPixelDensity is { } some1) {
+        to.has_max_pixel_density = true;
+        to.max_pixel_density = some1;
+    }
     to.resource_sweep_after_frames = from.ResourceSweepAfterFrames;
     to.readback_depth = from.ReadbackDepth;
     to.readback_fixed_latency = from.ReadbackFixedLatency;
@@ -2553,26 +2558,26 @@ internal static void In_StepInput(LubCall call, StepInput from, out LubNative.Lu
     to.keyboard = from.Keyboard;
     to.mouse = from.Mouse;
     to.gamepad = from.Gamepad;
-    if (from.MouseAt is { } some2) {
+    if (from.MouseAt is { } some3) {
         to.has_mouse_at = true;
-        to.mouse_at = some2;
+        to.mouse_at = some3;
     }
-    var all3 = call.Room<LubNative.LubInputEvent>(from.Events.Count);
-    for (var i3 = 0; i3 < from.Events.Count; i3++) {
-        LubConvert.In_InputEvent(call, from.Events[i3], out all3[i3]);
+    var all4 = call.Room<LubNative.LubInputEvent>(from.Events.Count);
+    for (var i4 = 0; i4 < from.Events.Count; i4++) {
+        LubConvert.In_InputEvent(call, from.Events[i4], out all4[i4]);
     }
-    to.events = all3;
+    to.events = all4;
     to.events_count = from.Events.Count;
     to.xr = from.Xr;
     to.eyes = call.Pin(from.Eyes);
     to.eyes_count = from.Eyes.Count;
-    if (from.Keep is { } some4) {
+    if (from.Keep is { } some5) {
         to.has_keep = true;
-        to.keep = some4;
+        to.keep = some5;
     }
-    if (from.Replay is { } some5) {
+    if (from.Replay is { } some6) {
         to.has_replay = true;
-        to.replay = some5;
+        to.replay = some6;
     }
 }
 
@@ -2586,16 +2591,16 @@ internal static XrInput Out_XrInput(LubNative.LubXrInput from) => new(from.activ
 
 internal static void In_PassOptions(LubCall call, PassOptions from, out LubNative.LubPassOptions to) {
     to = default;
-    if (from.Target is { } some6) {
+    if (from.Target is { } some7) {
         to.has_target = true;
-        to.target = some6;
+        to.target = some7;
     }
     to.clear_color = from.ClearColor;
     to.extra_targets = call.Pin(from.ExtraTargets);
     to.extra_targets_count = from.ExtraTargets.Count;
-    if (from.DepthTarget is { } some7) {
+    if (from.DepthTarget is { } some8) {
         to.has_depth_target = true;
-        to.depth_target = some7;
+        to.depth_target = some8;
     }
     to.clear_depth = from.ClearDepth;
     to.load = from.Load;
@@ -2691,9 +2696,9 @@ internal static void In_Binding(LubCall call, Binding from, out LubNative.LubBin
 
 internal static void In_DrawOptions(LubCall call, DrawOptions from, out LubNative.LubDrawOptions to) {
     to = default;
-    if (from.Blend is { } some9) {
+    if (from.Blend is { } some10) {
         to.has_blend = true;
-        to.blend = some9;
+        to.blend = some10;
     }
     to.cull = from.Cull;
     to.primitive = from.Primitive;
@@ -2784,11 +2789,11 @@ internal static void In_MeshData(LubCall call, MeshData from, out LubNative.LubM
     to.joints_count = from.Joints.Count;
     to.weights = call.Pin(from.Weights);
     to.weights_count = from.Weights.Count;
-    var all12 = call.Room<LubNative.LubSdfBone>(from.Bones.Count);
-    for (var i12 = 0; i12 < from.Bones.Count; i12++) {
-        LubConvert.In_SdfBone(call, from.Bones[i12], out all12[i12]);
+    var all13 = call.Room<LubNative.LubSdfBone>(from.Bones.Count);
+    for (var i13 = 0; i13 < from.Bones.Count; i13++) {
+        LubConvert.In_SdfBone(call, from.Bones[i13], out all13[i13]);
     }
-    to.bones = all12;
+    to.bones = all13;
     to.bones_count = from.Bones.Count;
     to.bounds_min = from.BoundsMin;
     to.bounds_max = from.BoundsMax;
@@ -2947,17 +2952,17 @@ internal static void In_ChainOptions2d(LubCall call, ChainOptions2d from, out Lu
 internal static void In_DistanceJoint2d(LubCall call, DistanceJoint2d from, out LubNative.LubDistanceJoint2d to) {
     to = default;
     to.length = from.Length;
-    if (from.Spring is { } some13) {
+    if (from.Spring is { } some14) {
         to.has_spring = true;
-        to.spring = some13;
+        to.spring = some14;
     }
-    if (from.Limit is { } some14) {
+    if (from.Limit is { } some15) {
         to.has_limit = true;
-        to.limit = some14;
+        to.limit = some15;
     }
-    if (from.Motor is { } some15) {
+    if (from.Motor is { } some16) {
         to.has_motor = true;
-        to.motor = some15;
+        to.motor = some16;
     }
 }
 
@@ -2976,64 +2981,64 @@ internal static void In_MotorJoint2d(LubCall call, MotorJoint2d from, out LubNat
 internal static void In_PrismaticJoint2d(LubCall call, PrismaticJoint2d from, out LubNative.LubPrismaticJoint2d to) {
     to = default;
     to.axis = from.Axis;
-    if (from.Spring is { } some16) {
+    if (from.Spring is { } some17) {
         to.has_spring = true;
-        to.spring = some16;
+        to.spring = some17;
     }
     to.target = from.Target;
-    if (from.Limit is { } some17) {
+    if (from.Limit is { } some18) {
         to.has_limit = true;
-        to.limit = some17;
+        to.limit = some18;
     }
-    if (from.Motor is { } some18) {
+    if (from.Motor is { } some19) {
         to.has_motor = true;
-        to.motor = some18;
+        to.motor = some19;
     }
 }
 
 internal static void In_RevoluteJoint2d(LubCall call, RevoluteJoint2d from, out LubNative.LubRevoluteJoint2d to) {
     to = default;
-    if (from.Spring is { } some19) {
+    if (from.Spring is { } some20) {
         to.has_spring = true;
-        to.spring = some19;
+        to.spring = some20;
     }
     to.target_angle = from.TargetAngle;
-    if (from.Limit is { } some20) {
+    if (from.Limit is { } some21) {
         to.has_limit = true;
-        to.limit = some20;
+        to.limit = some21;
     }
-    if (from.Motor is { } some21) {
+    if (from.Motor is { } some22) {
         to.has_motor = true;
-        to.motor = some21;
+        to.motor = some22;
     }
 }
 
 internal static void In_WeldJoint2d(LubCall call, WeldJoint2d from, out LubNative.LubWeldJoint2d to) {
     to = default;
-    if (from.LinearSpring is { } some22) {
+    if (from.LinearSpring is { } some23) {
         to.has_linear_spring = true;
-        to.linear_spring = some22;
+        to.linear_spring = some23;
     }
-    if (from.AngularSpring is { } some23) {
+    if (from.AngularSpring is { } some24) {
         to.has_angular_spring = true;
-        to.angular_spring = some23;
+        to.angular_spring = some24;
     }
 }
 
 internal static void In_WheelJoint2d(LubCall call, WheelJoint2d from, out LubNative.LubWheelJoint2d to) {
     to = default;
     to.axis = from.Axis;
-    if (from.Spring is { } some24) {
+    if (from.Spring is { } some25) {
         to.has_spring = true;
-        to.spring = some24;
+        to.spring = some25;
     }
-    if (from.Limit is { } some25) {
+    if (from.Limit is { } some26) {
         to.has_limit = true;
-        to.limit = some25;
+        to.limit = some26;
     }
-    if (from.Motor is { } some26) {
+    if (from.Motor is { } some27) {
         to.has_motor = true;
-        to.motor = some26;
+        to.motor = some27;
     }
 }
 
@@ -3123,9 +3128,9 @@ internal static void In_DebugOptions2d(LubCall call, DebugOptions2d from, out Lu
     to.contact_forces = from.ContactForces;
     to.friction_forces = from.FrictionForces;
     to.islands = from.Islands;
-    if (from.Area is { } some27) {
+    if (from.Area is { } some28) {
         to.has_area = true;
-        to.area = some27;
+        to.area = some28;
     }
 }
 
@@ -3256,11 +3261,11 @@ internal static void In_CompoundPart3d(LubCall call, CompoundPart3d from, out Lu
 
 internal static void In_CompoundShape3d(LubCall call, CompoundShape3d from, out LubNative.LubCompoundShape3d to) {
     to = default;
-    var all28 = call.Room<LubNative.LubCompoundPart3d>(from.Parts.Count);
-    for (var i28 = 0; i28 < from.Parts.Count; i28++) {
-        LubConvert.In_CompoundPart3d(call, from.Parts[i28], out all28[i28]);
+    var all29 = call.Room<LubNative.LubCompoundPart3d>(from.Parts.Count);
+    for (var i29 = 0; i29 < from.Parts.Count; i29++) {
+        LubConvert.In_CompoundPart3d(call, from.Parts[i29], out all29[i29]);
     }
-    to.parts = all28;
+    to.parts = all29;
     to.parts_count = from.Parts.Count;
 }
 
@@ -3318,17 +3323,17 @@ internal static void In_Shape3d(LubCall call, Shape3d from, out LubNative.LubSha
 internal static void In_DistanceJoint3d(LubCall call, DistanceJoint3d from, out LubNative.LubDistanceJoint3d to) {
     to = default;
     to.length = from.Length;
-    if (from.Spring is { } some29) {
+    if (from.Spring is { } some30) {
         to.has_spring = true;
-        to.spring = some29;
+        to.spring = some30;
     }
-    if (from.Limit is { } some30) {
+    if (from.Limit is { } some31) {
         to.has_limit = true;
-        to.limit = some30;
+        to.limit = some31;
     }
-    if (from.Motor is { } some31) {
+    if (from.Motor is { } some32) {
         to.has_motor = true;
-        to.motor = some31;
+        to.motor = some32;
     }
 }
 
@@ -3354,54 +3359,54 @@ internal static void In_ParallelJoint3d(LubCall call, ParallelJoint3d from, out 
 internal static void In_PrismaticJoint3d(LubCall call, PrismaticJoint3d from, out LubNative.LubPrismaticJoint3d to) {
     to = default;
     to.axis = from.Axis;
-    if (from.Spring is { } some32) {
+    if (from.Spring is { } some33) {
         to.has_spring = true;
-        to.spring = some32;
+        to.spring = some33;
     }
     to.target = from.Target;
-    if (from.Limit is { } some33) {
+    if (from.Limit is { } some34) {
         to.has_limit = true;
-        to.limit = some33;
+        to.limit = some34;
     }
-    if (from.Motor is { } some34) {
+    if (from.Motor is { } some35) {
         to.has_motor = true;
-        to.motor = some34;
+        to.motor = some35;
     }
 }
 
 internal static void In_RevoluteJoint3d(LubCall call, RevoluteJoint3d from, out LubNative.LubRevoluteJoint3d to) {
     to = default;
     to.axis = from.Axis;
-    if (from.Spring is { } some35) {
+    if (from.Spring is { } some36) {
         to.has_spring = true;
-        to.spring = some35;
+        to.spring = some36;
     }
     to.target_angle = from.TargetAngle;
-    if (from.Limit is { } some36) {
+    if (from.Limit is { } some37) {
         to.has_limit = true;
-        to.limit = some36;
+        to.limit = some37;
     }
-    if (from.Motor is { } some37) {
+    if (from.Motor is { } some38) {
         to.has_motor = true;
-        to.motor = some37;
+        to.motor = some38;
     }
 }
 
 internal static void In_SphericalJoint3d(LubCall call, SphericalJoint3d from, out LubNative.LubSphericalJoint3d to) {
     to = default;
     to.axis = from.Axis;
-    if (from.Spring is { } some38) {
+    if (from.Spring is { } some39) {
         to.has_spring = true;
-        to.spring = some38;
+        to.spring = some39;
     }
     to.target_rotation = from.TargetRotation;
-    if (from.ConeLimit is { } some39) {
+    if (from.ConeLimit is { } some40) {
         to.has_cone_limit = true;
-        to.cone_limit = some39;
+        to.cone_limit = some40;
     }
-    if (from.TwistLimit is { } some40) {
+    if (from.TwistLimit is { } some41) {
         to.has_twist_limit = true;
-        to.twist_limit = some40;
+        to.twist_limit = some41;
     }
     to.motor_velocity = from.MotorVelocity;
     to.motor_max_torque = from.MotorMaxTorque;
@@ -3409,13 +3414,13 @@ internal static void In_SphericalJoint3d(LubCall call, SphericalJoint3d from, ou
 
 internal static void In_WeldJoint3d(LubCall call, WeldJoint3d from, out LubNative.LubWeldJoint3d to) {
     to = default;
-    if (from.LinearSpring is { } some41) {
+    if (from.LinearSpring is { } some42) {
         to.has_linear_spring = true;
-        to.linear_spring = some41;
+        to.linear_spring = some42;
     }
-    if (from.AngularSpring is { } some42) {
+    if (from.AngularSpring is { } some43) {
         to.has_angular_spring = true;
-        to.angular_spring = some42;
+        to.angular_spring = some43;
     }
 }
 
@@ -3423,25 +3428,25 @@ internal static void In_WheelJoint3d(LubCall call, WheelJoint3d from, out LubNat
     to = default;
     to.axis = from.Axis;
     to.spin_axis = from.SpinAxis;
-    if (from.Spring is { } some43) {
+    if (from.Spring is { } some44) {
         to.has_spring = true;
-        to.spring = some43;
+        to.spring = some44;
     }
-    if (from.Limit is { } some44) {
+    if (from.Limit is { } some45) {
         to.has_limit = true;
-        to.limit = some44;
+        to.limit = some45;
     }
-    if (from.Motor is { } some45) {
+    if (from.Motor is { } some46) {
         to.has_motor = true;
-        to.motor = some45;
+        to.motor = some46;
     }
-    if (from.Steering is { } some46) {
+    if (from.Steering is { } some47) {
         to.has_steering = true;
-        to.steering = some46;
+        to.steering = some47;
     }
-    if (from.SteeringLimit is { } some47) {
+    if (from.SteeringLimit is { } some48) {
         to.has_steering_limit = true;
-        to.steering_limit = some47;
+        to.steering_limit = some48;
     }
 }
 

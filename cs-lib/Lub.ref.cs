@@ -33,10 +33,18 @@ class ConfigOptions
     /// 起動に `--backend` が付いていればそちらで描き、この値は使わない (違う組なら、そのことをログに 1 行出す)。
     /// web は webgpu だけで、この値は使わない。
     public string Backend = "default";
-    /// ウィンドウの幅 (px)。
+    /// PC のウィンドウの幅 (px)。
+    /// iPhone と web のウィンドウは画面いっぱいで、`--capture`、`--control`、`--headless` で描く絵の幅にだけ使う。
     public int Width = 1280;
-    /// ウィンドウの高さ (px)。
+    /// PC のウィンドウの高さ (px)。
+    /// iPhone と web のウィンドウは画面いっぱいで、`--capture`、`--control`、`--headless` で描く絵の高さにだけ使う。
     public int Height = 720;
+    /// 画素の密度の上限 (1 以上)。
+    /// null なら、画面にある画素を全部描く。
+    /// iPhone、Mac の Retina、スマホの web では、PC の 1 px にあたる所に、縦にも横にも 2 から 3 px ある。
+    /// 2 にすると、3 px ある画面でも 2 px ずつ描き、絵を画面の大きさに引き伸ばす。
+    /// `Gfx.Size` とマウスの位置は、描いた絵の px になる。
+    public float? MaxPixelDensity = null;
     /// key で宣言する資源の宣言が途切れてから、破棄するまでの frame 数。
     /// 0 なら破棄しない。
     /// `Frame` が途中で止まった frame は数えない。
@@ -638,7 +646,7 @@ record struct MouseMoveEvent(Vec2 Position, Vec2 Delta);
 /// wheel を回した。
 record struct MouseWheelEvent(Vec2 Delta);
 
-/// window の大きさが変わった。
+/// `Gfx.Size` が、この大きさに変わった。
 record struct WindowResizeEvent(int Width, int Height);
 
 /// 入力の event。

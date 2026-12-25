@@ -50,7 +50,7 @@ class TestAnywhere : IGame
                 var moved = game ?? throw new Exception("no game");
                 Test.Check(moved.Position != null && moved.ContentRect == null, "the game is not placed on the code screen");
                 Test.Check(lider.GameFrames() > framesBefore, "the game stopped after it moved");
-                var px = (int)(moved.Size.X * PanelView.BasePxW / PanelView.BaseW * lider.PixelRatio());
+                var px = (int)(moved.Size.X * PanelView.BasePxW / PanelView.BaseW);
                 Test.Check(moved.Size.X > 0 && lider.GameInput().W == px, $"the picture is {lider.GameInput().W} px wide, want {px}");
                 // Point slightly to the bottom right of the image's middle
                 var at = lider.ViewportPoint(lider.PointAt(lider.WindowAngle(moved) + moved.Size.X * 0.25f / Space.R, lider.WindowY(moved) - moved.Size.Y * 0.25f));

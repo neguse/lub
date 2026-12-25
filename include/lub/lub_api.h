@@ -49,6 +49,7 @@ typedef struct LubConfigOptions {
   LubStr backend;
   int32_t width;
   int32_t height;
+  bool has_max_pixel_density; float max_pixel_density;
   int32_t resource_sweep_after_frames;
   int32_t readback_depth;
   bool readback_fixed_latency;

@@ -21,9 +21,7 @@ struct App;
 extern "C" {
 #endif
 
-// fb_w/fb_h is the framebuffer size returned by process_frame_begin (taken as
-// arguments because SDL_GetWindowSizeInPixels does not return the canvas size
-// on wasm).
+// fb_w/fb_h is the size of the main image, which process_frame_begin returned.
 void ui_new_frame(struct App *app, float dt, int fb_w, int fb_h);
 void ui_shutdown(void);
 // While false, lub_ui_* does nothing (while App.Step runs an opened app).

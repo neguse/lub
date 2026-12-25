@@ -28,8 +28,6 @@ class TestWhatis : IGame
 
     void TestFrame(float dt)
     {
-        // Change the ratio before pointing, so that the game's texture is recreated
-        lider.SetPixelRatio(2);
         // Wait for the game build
         if (Test.Failed || lider.GameFrames() == 0)
             return;

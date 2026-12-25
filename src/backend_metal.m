@@ -28,8 +28,9 @@
 //     already-recorded draws still read the previous contents until commit.
 //     Scissor rects are clamped to the pass viewport; an empty clamp drops
 //     draws until the next set_scissor.
-//   * High pixel density & safe area: rendering uses physical pixels and mouse
-//     coordinates are scaled via process_pixel_density. On notched devices,
+//   * High pixel density & safe area: rendering uses the pixels of the
+//     display, or fewer with MaxPixelDensity, and mouse coordinates are scaled
+//     to them (window_to_main). On notched devices,
 //     the main image has the size of the safe area (process_main_rect);
 //     end_frame clears the drawable to black and copies the main image to
 //     the safe area.
@@ -520,9 +521,8 @@ static void mt_shutdown(Process *proc) {
   }
 }
 
-// The drawable is ours to size, and the layer scales it to the window: the
-// window's pixels, or the fixed size (Process.fixed_w). The main image is its
-// safe area.
+// The drawable is ours to size (process_picture_size), and the layer scales it
+// to the window. The main image is its safe area.
 static void mt_begin_frame(Process *proc, int *out_w, int *out_h) {
   @autoreleasepool {
     [g_frame_cmds[g_frame_slot] waitUntilCompleted];
@@ -533,29 +533,13 @@ static void mt_begin_frame(Process *proc, int *out_w, int *out_h) {
     if (!g_layer)
       return;
     int w = 0, h = 0;
-    SDL_GetWindowSizeInPixels(proc->window, &w, &h);
-    if (proc->fixed_w > 0 && proc->fixed_h > 0) {
-      w = proc->fixed_w;
-      h = proc->fixed_h;
-    }
+    process_picture_size(proc, &w, &h);
     if (w <= 0 || h <= 0)
       return;
     CGSize size = g_layer.drawableSize;
     if ((int)size.width != w || (int)size.height != h)
       g_layer.drawableSize = CGSizeMake(w, h);
-    g_main_x = g_main_y = 0;
-    int mx = 0, my = 0, mw = 0, mh = 0;
-    process_main_rect(proc, &mx, &my, &mw, &mh);
-    if (mw > 0 && mh > 0 && mx + mw <= w && my + mh <= h) {
-      g_main_x = mx;
-      g_main_y = my;
-      w = mw;
-      h = mh;
-    }
-    if (out_w)
-      *out_w = w;
-    if (out_h)
-      *out_h = h;
+    process_main_rect(proc, &g_main_x, &g_main_y, out_w, out_h);
   }
 }
 

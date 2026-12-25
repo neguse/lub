@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | 2D のワールド | ゲームが決める。物理ではメートル | +X が右、+Y が上 | `Phys2d`、`Camera2d` |
 | 2D の画面 | ゲームが決めた大きさ (`LogicalW` × `LogicalH`) のピクセル | 左上が原点、+Y が下 | `SpriteBatch`、`Text`、`MeshText` |
-| ウィンドウ | 実際のピクセル | 左上が原点、+Y が下 | `Input.MousePos`、`Gfx.Size` |
+| ウィンドウ | 描く絵のピクセル | 左上が原点、+Y が下 | `Input.MousePos`、`Gfx.Size` |
 | 3D のワールド | ゲームが決める。物理ではメートル | 左手系。+X が右、+Y が上、+Z が前 | `Phys3d`、`Camera3d`、`Renderer3d` |
 | XR | メートル | 右手系。+X が右、+Y が上、-Z が前 | `Xr.View`、`XrAnchor` |
 
@@ -36,6 +36,23 @@ void DrawBall()
 ```csharp statements
 var (width, height) = Gfx.Size();
 var mouse = Input.MousePos() * new Vec2(1280f / width, 720f / height);
+```
+
+縦横の比が違えば、描いたものは伸びて映る。iPhone と Web では、ウィンドウの比は端末とその向きで決まる ([動かし方と配り方](11-export-and-run.md) の「画面の大きさ」)。
+どの画面でも形を保つには、`LogicalW` と `LogicalH` を毎フレーム、ウィンドウと同じ比にする。次の書き方では、1280 × 720 がいつも画面に入り、余った右か下には、その外側が映る。
+
+```csharp members
+SpriteBatch batch = new SpriteBatch { Key = "game", LogicalW = 1280, LogicalH = 720 };
+Vec2 mouse = Vec2.Zero;
+
+void FitToWindow()
+{
+    var (width, height) = Gfx.Size();
+    var scale = Math.Min(width / 1280f, height / 720f);
+    batch.LogicalW = (int)(width / scale);
+    batch.LogicalH = (int)(height / scale);
+    mouse = Input.MousePos() / scale;
+}
 ```
 
 ## 3D のワールドと画面

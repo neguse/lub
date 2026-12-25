@@ -96,6 +96,8 @@
     "TestReadStorageTexture",
     "TestXrInactive",
     "TestWindowSize",
+    "TestMaxPixelDensity",
+    "TestMaxPixelDensityLimit",
     "TestBindingsImmediate",
     "TestBindingsShaderSwap",
     "TestBindingsRecreate",
@@ -146,7 +148,8 @@
   "webSkip": {
     "TestIoLibrary": "the player of the web does not compile, so it carries no cs-lib",
     "TestIoLibraryShipped": "reads what `lub export` put into the game, and the web verify exports nothing",
-    "TestAssetsUnread": "reads the source of cs-lib/lubx/Assets.cs, which a player that does not compile has no use for"
+    "TestAssetsUnread": "reads the source of cs-lib/lubx/Assets.cs, which a player that does not compile has no use for",
+    "TestWindowSize": "Width and Height are not the size of the window on the web, where the page lays out the canvas (web-export.window)"
   },
   "dotnetSkip": {
     "TestOpenApp": "App.Use is not available on .NET",
@@ -186,7 +189,8 @@
       "TestDupBinding",
       "TestDispatchAfterReadback",
       "TestComputeUniformBlock",
-      "TestAudio"
+      "TestAudio",
+      "TestMaxPixelDensity"
     ]
   },
   "_ios": "Tests run in the app on the iOS simulator: capture is compared with the Linux golden within a tolerance, exit is judged by the exit code the app writes"
