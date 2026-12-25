@@ -1154,7 +1154,7 @@ record struct KeptObject(string Site, string Holder, int Count, int Bytes);
 
 /// `Sys.TakeGpuPasses` の 1 件 (1 frame の 1 つの pass)。
 /// Site は pass を始めた行 ("file:line"。負荷を数えていない間は空)、Target は描き先 (texture の key、MainTex は "main"、XR の眼は "xr0" と "xr1"、depth だけの pass は depth の key)。
-/// Seconds は pass の GPU の秒で、測れない backend (metal、webgpu、sdlgpu) と測れなかった pass では null。Draws はその pass の draw の数。
+/// Seconds は pass の GPU の秒で、測れない backend (metal、sdlgpu、`timestamp-query` の無いブラウザの webgpu) と測れなかった pass では null。Draws はその pass の draw の数。
 record struct GpuPass(string Site, string Target, float? Seconds, int Draws);
 
 /// 時計と、動いている app の観察。

@@ -9,6 +9,7 @@
 // The player has no compiler: the program is the .tcsb it starts with. The page with lider (../lider/main.ts) runs C# from its source.
 
 import { controlRefuse } from "../lib/control";
+import { makeDevice } from "../lib/device.mjs";
 import { initSlang } from "../lib/slang-bridge";
 import { startLub } from "../lib/start";
 
@@ -151,30 +152,6 @@ async function fetchAssets(entry: string): Promise<[string, Uint8Array][]> {
   return got.filter((f): f is [string, Uint8Array] => f !== null);
 }
 
-// WebGPU types come from @webgpu/types (not pulled in here to keep deps
-// thin); the device object is opaque on the JS side anyway since we only
-// hand it off to Emscripten as Module.preinitializedWebGPUDevice.
-//
-// We request the `depth32float-stencil8` feature because src/backend_webgpu.c
-// (wg_recreate_depth) creates the swapchain depth texture in that format. Without the feature, wgpuDeviceCreateTexture
-// throws "Use of the 'depth32float-stencil8' texture format requires the
-// 'depth32float-stencil8' feature to be enabled".
-async function initWebGPU(): Promise<any> {
-  if (!("gpu" in navigator))
-    throw new Error("WebGPU is not available in this browser");
-  const adapter = await (navigator as any).gpu.requestAdapter();
-  if (!adapter) throw new Error("No WebGPU adapter");
-  const wantedFeatures: string[] = [];
-  for (const f of [
-    "depth32float-stencil8",
-    "float32-filterable",
-    "timestamp-query",
-  ]) {
-    if (adapter.features?.has?.(f)) wantedFeatures.push(f);
-  }
-  return await adapter.requestDevice({ requiredFeatures: wantedFeatures });
-}
-
 let pendingFiles: Record<string, string> | null = null;
 let pendingEntry: string | null = null;
 let pendingArgv: string[] | null = null;
@@ -215,10 +192,10 @@ const slangReady = initSlang().catch((e: any) => {
   console.error("[player] slang-wasm init failed:", e?.message ?? e);
 });
 
-// Starts lub with what the first setFiles gave. Rejects if it does not start (no WebGPU, or what startLub rejects with)
+// Starts lub with what the first setFiles gave. Rejects if it does not start (no WebGPU device, or what startLub rejects with)
 async function start(): Promise<void> {
   const assets = fetchAssets(pendingEntry || "");
-  const device = await initWebGPU();
+  const device = await makeDevice();
   const _seenErrors = new Set<string>();
   device.addEventListener("uncapturederror", (e: any) => {
     const msg = String(e.error?.message ?? e.error);
