@@ -84,7 +84,7 @@ npm run gen-api           # docs サイト用 API reference JSON を再生成 (d
 npm run gen-format        # C# の整形を作り直す (src/tcs-format を変えたとき)
 npm run format            # prettier (format:check は CI 用)
 npm run deploy            # build + cf deploy
-npm run deploy:check      # dist/ を Cloudflare に置けるか調べる (何も送らない)
+npm run deploy:check      # dist/ を Cloudflare に置けるか調べる (ファイルは送らない)
 ```
 
 ## Headless verification
