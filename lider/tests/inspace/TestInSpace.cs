@@ -63,7 +63,7 @@ class TestInSpace : IGame
                 var spaced = w.InSpace ?? throw new Exception("no in space");
                 Test.Check(lider.GameFrames() > framesBefore, "the game stopped in the space");
                 Test.Check(spaced.ContentRect is { } contentRect && contentRect.X == 0 && Math.Abs(contentRect.W - 1280) <= 1 && Math.Abs(contentRect.H - 720) <= 1, "the game in the space does not fill the viewport");
-                Test.Check(lider.GameInput().W == (int)(1280 * lider.PixelRatio()), $"the picture is {lider.GameInput().W} px wide");
+                Test.Check(lider.GameInput().W == 1280, $"the picture is {lider.GameInput().W} px wide");
                 Test.Check(lider.SpaceTagOf() == null, "the space tag is out without Alt");
                 // Recording the arrangement also writes the things placed in Space
                 lider.SaveArrangement("spaced");

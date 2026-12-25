@@ -34,7 +34,8 @@ record Block(string Title, SourceText[] Files, IReadOnlyList<Mistake> Expected)
             var (start, what) = (i, lines[i].Trim()[Fence.Length..]);
             do i++;
             while (lines[i].Trim() != Fence);
-            if (!what.StartsWith('c')) continue;
+            // Whatever else begins with a c is a slip for csharp
+            if (!what.StartsWith('c') || what == "css") continue;
             if (what == "csharp" && lines[(start + 1)..i].Any(line => line.EndsWith(" : IGame"))) above.Clear();
             if (!Around.TryGetValue(what, out var around)) throw new InvalidDataException($"line {start + 1}: {what} is none of {string.Join(", ", Around.Keys)}");
             // The lines keep the numbers that they have in the page.

@@ -30,6 +30,9 @@ typedef struct Process {
   // device is opened.
   SDL_Window *window;
   int cfg_w, cfg_h; // Width / Height from App.Config. 0 = keep the default
+  // MaxPixelDensity from App.Config: the most pixels drawn for a unit of window
+  // coordinates. 0 = as many as the display has
+  float max_density;
   // > 0: the main image has this size instead of the window's drawable. Set
   // by lub_host_start without a window, and for --capture and --control: a
   // window larger than the screen gets shrunk, and on Retina the pixels are
@@ -150,6 +153,10 @@ typedef struct App {
   // What App.TakeError gives next (malloc, NULL = nothing)
   char *error;
 
+  // The size that the game draws at, as it was last told: what Gfx.Size gave
+  // before Init, and after that by each WindowResizeEvent. Not used by an
+  // opened app
+  int told_w, told_h;
   // Input read by Input.* (input.h), and the events of this frame
   InputState input;
   LubInputEvent *events;
@@ -267,13 +274,14 @@ void app_shutdown(App *app);
 // followed by a NUL). false when out of memory
 bool app_set_args(App *app, LubStr args);
 
-// Scale from window coordinates (SDL mouse) to framebuffer pixels.
-// 1 except for high pixel density windows (metal backend).
-float process_pixel_density(Process *proc);
-
-// Rectangle of the main target (framebuffer pixels).
-// On devices with a notch or home indicator it is the safe area, and the origin
-// for game drawing and input is its top-left corner. Otherwise it is the whole
-// window (x = y = 0). A fixed size (Process.fixed_w) replaces the window, and
+// The pixels of the picture that fills the window: those of the display, or
+// fewer on a high pixel density window (Process.max_density), where the system
+// stretches the picture. A fixed size (Process.fixed_w) replaces them, and
 // without a window it is Width / Height from App.Config.
+void process_picture_size(Process *proc, int *w, int *h);
+
+// Rectangle of the main image in that picture.
+// On devices with a notch or home indicator it is the safe area, and the origin
+// for game drawing and input is its top-left corner. Otherwise it is all of it
+// (x = y = 0).
 void process_main_rect(Process *proc, int *x, int *y, int *w, int *h);

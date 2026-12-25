@@ -106,11 +106,6 @@ class LiderTest
         var b = ViewportPoint(PointAt(at.Angle + at.W * 0.5f / Space.R, at.Y - at.H * 0.5f));
         return new Vec4(a.X, a.Y, b.X, b.Y);
     }
-    public float PixelRatio() => lider.Fonts.PixelRatio;
-    public void SetPixelRatio(float ratio)
-    {
-        lider.Fonts.PixelRatio = ratio;
-    }
     // Shows everything in this part of the display only
     public void SetArea(float x, float y, float w, float h)
     {

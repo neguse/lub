@@ -90,7 +90,7 @@ public static class WebControl
     }
 
     private static Task GotoPlayer(Run run, IPage page) =>
-        page.GotoAsync(run.Site.WebUrl!.TrimEnd('/') + "/player.html?w=64&h=64", new() { WaitUntil = WaitUntilState.Load });
+        page.GotoAsync(run.Site.WebUrl!.TrimEnd('/') + "/player.html", new() { WaitUntil = WaitUntilState.Load });
 
     /// <summary>Sends that lub will never answer reject: to a player started without --control (sent before setFiles too), to one that did not start
     /// (--control with --capture), and to one whose lub.js does not start lub: not found, a page of HTML in its place, a script that throws, one cut short,
@@ -351,7 +351,7 @@ public static class WebControl
         var lines = new List<string>();
         try
         {
-            await page.GotoAsync(run.Site.WebUrl!.TrimEnd('/') + "/player.html?w=64&h=64", new() { WaitUntil = WaitUntilState.Load });
+            await page.GotoAsync(run.Site.WebUrl!.TrimEnd('/') + "/player.html", new() { WaitUntil = WaitUntilState.Load });
 
             // One command: its line, then the lines lub wrote up to its answer, which is the last.
             // The first is sent in the same task as setFiles, which starts the player: the page holds it until lub can take it

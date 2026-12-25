@@ -99,7 +99,7 @@ lub Game.csproj --headless --fixed-dt 0.02 --capture title.png --capture-frame 6
 ```
 
 60 フレーム目を `title.png` に書いて終わる。`--fixed-dt` を付けると、機械の速さによらず、60 フレーム目はいつも同じ場面になる。
-画像の大きさは `App.Config` の `Width` と `Height` になる。`--headless` は、ディスプレイの無い機械でも動く。
+画像の大きさは、どの OS でも `App.Config` の `Width` と `Height` になる。`--headless` は、ディスプレイの無い機械でも動く。
 
 ## プログラムから動かす
 
@@ -246,6 +246,32 @@ void ReadAll()
 デスクトップでは、`dist` に `lub` の実行ファイルと、その隣にある共有ライブラリを置く。`lub` を引数なしで起動すると、隣の `.tcsb` が始まる。
 
 Web では、`index.html` を開くか、サーバに置く。WebGPU の使えるブラウザ (Chrome、Edge、Safari、Firefox) で動く。
+
+## 画面の大きさ
+
+PC のウィンドウは、`App.Config` の `Width` × `Height` で開く。
+iPhone と Web では、いつも画面いっぱいに描く。ノッチなどで隠れる所は使わない。
+
+いま描いている大きさは `Gfx.Size` が返す。端末の向きやブラウザの窓が変わると、その大きさも縦横の比も変わり、`WindowResizeEvent` が届く。比が変わっても形をゆがめない書き方は、[座標系と数学](04-coordinates.md) にある。
+
+スマホの画面は画素が細かく、全部を描くと GPU が間に合わないことがある。`MaxPixelDensity` で上限を決めると、少ない画素で描いた絵を、画面の大きさに引き伸ばす。
+
+```csharp statements
+App.Config(new ConfigOptions { MaxPixelDensity = 2 });
+```
+
+Web では、`index.html` の `canvas` に CSS で大きさを付ければ、ゲームはその箱いっぱいに描く。次の CSS を `<style>` に足すと、いつも 16:9 で画面の真ん中に置く。
+
+```css
+canvas {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  aspect-ratio: 16 / 9;
+  width: min(100vw, 100dvh * 16 / 9);
+  height: auto;
+}
+```
 
 ## Web ページと話す
 

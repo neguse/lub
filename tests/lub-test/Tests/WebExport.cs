@@ -12,7 +12,7 @@ namespace LubTest.Tests;
 /// Built only with -p:Web=true (the pages are opened with the browser of the web tests).</summary>
 public static class WebExport
 {
-    private static readonly string[] Exported = ["TestVertexPull", "TestDepthSample", "TestUiRender", "TestDupBinding", "TestWindowSize", "TestIoLibraryShipped"];
+    private static readonly string[] Exported = ["TestVertexPull", "TestDepthSample", "TestUiRender", "TestDupBinding", "TestIoLibraryShipped"];
 
     public static IEnumerable<Test> All(Site site)
     {
@@ -52,9 +52,12 @@ public static class WebExport
         });
         // In the console of the browser, only what lub could not do is an error: not what it says of how it goes, nor what the game writes
         yield return new Test("web-export.console", ["web-export"], Console_) { Timeout = TimeSpan.FromMinutes(10) };
+        // The display is the window of the game, and MaxPixelDensity caps its pixels
+        yield return new Test("web-export.window", ["web-export"], run => Window(run, "", 3)) { Timeout = TimeSpan.FromMinutes(10) };
+        yield return new Test("web-export.window-density", ["web-export"], run => Window(run, "MaxPixelDensity = 2", 2)) { Timeout = TimeSpan.FromMinutes(10) };
         // The one written page, opened alone with no other file, runs the test to PASS. Its player has no slang, so the shaders come only from the cache in the page.
         // Only the tests that end with PASS are opened (the other two are judged by goldens)
-        foreach (var name in new[] { "TestUiRender", "TestDupBinding", "TestWindowSize", "TestIoLibraryShipped" })
+        foreach (var name in new[] { "TestUiRender", "TestDupBinding", "TestIoLibraryShipped" })
             yield return new Test("web-export.page." + name, ["web-export"], async run => await OpenPage(run, Path.Combine(await Export(run), name, "index.html")));
     }
 
@@ -108,15 +111,23 @@ public static class WebExport
         }
         """;
 
-    private static async Task Console_(Run run)
+    /// <summary>Exports a game that a test wrote, and returns its page.</summary>
+    private static async Task<string> ExportGame(Run run, string name, string source)
     {
         await Prepare.Lub(run);
-        File.WriteAllText(Path.Combine(run.Temp, "Stops.cs"), Stops);
-        File.WriteAllText(Path.Combine(run.Temp, "Stops.csproj"), "<Project />");
-        var dir = Path.Combine(run.Temp, "out");
-        await run.Must(run.Site.Lub, ["export", "web", Path.Combine(run.Temp, "Stops.csproj"), "-o", dir],
+        var project = Path.Combine(run.Temp, name);
+        Directory.CreateDirectory(project);
+        File.WriteAllText(Path.Combine(project, name + ".cs"), source);
+        File.WriteAllText(Path.Combine(project, name + ".csproj"), "<Project />");
+        var dir = Path.Combine(run.Temp, name + "-web");
+        await run.Must(run.Site.Lub, ["export", "web", Path.Combine(project, name + ".csproj"), "-o", dir],
             new Dictionary<string, string?> { ["DISPLAY"] = null, ["WAYLAND_DISPLAY"] = null });
-        using var server = ServeAlone(run, Path.Combine(dir, "index.html"), out var url);
+        return Path.Combine(dir, "index.html");
+    }
+
+    private static async Task Console_(Run run)
+    {
+        using var server = ServeAlone(run, await ExportGame(run, "Stops", Stops), out var url);
         var context = await (await Web.Browser(run)).NewContextAsync();
         try
         {
@@ -144,6 +155,106 @@ public static class WebExport
         }
     }
 
+    // Writes the size it draws at and the resize that told of it, and where the mouse is pressed
+    private const string Watches = """
+        using Lub;
+
+        class Watches : IGame
+        {
+            int width = 0;
+            int height = 0;
+
+            public void Init()
+            {
+                App.Config(new ConfigOptions { Width = 640, Height = 360, SETTING });
+            }
+
+            public void Frame(float dt)
+            {
+                var told = "";
+                foreach (var e in Input.Events())
+                {
+                    if (e is WindowResizeEvent resized) told = $", resized to {resized.Width}x{resized.Height}";
+                    if (e is MouseDownEvent down) Console.WriteLine($"pressed at {down.Position.X},{down.Position.Y}");
+                }
+                var (w, h) = Gfx.Size();
+                if (w != width || h != height || told != "") Console.WriteLine($"size {w}x{h}{told}");
+                width = w;
+                height = h;
+            }
+        }
+        """;
+
+    /// <summary>The page on a phone whose display has 3 pixels in each unit of CSS, for a game that draws with density of them.</summary>
+    private static async Task Window(Run run, string setting, int density)
+    {
+        using var server = ServeAlone(run, await ExportGame(run, "Watches", Watches.Replace("SETTING", setting, StringComparison.Ordinal)), out var url);
+        var context = await (await Web.Browser(run)).NewContextAsync(new() { ViewportSize = new() { Width = 390, Height = 844 }, DeviceScaleFactor = 3 });
+        try
+        {
+            var page = await context.NewPageAsync();
+            var said = new List<string>();
+            page.Console += (_, m) =>
+            {
+                run.Log($"[{m.Type}] {m.Text}");
+                lock (said) said.Add(m.Text);
+            };
+            page.PageError += (_, e) => run.Log("[pageerror] " + e);
+            // Waits for a line of the game, and then for the canvas, which is the picture stretched over its box
+            async Task Expect(string what, string line, int x, int y, int w, int h)
+            {
+                for (var end = DateTime.Now.AddSeconds(60); ; await Task.Delay(50))
+                {
+                    string last;
+                    lock (said) last = said.LastOrDefault(l => l.StartsWith("size ", StringComparison.Ordinal) || l.StartsWith("pressed ", StringComparison.Ordinal)) ?? "nothing";
+                    var canvas = await page.EvaluateAsync<string>("""
+                        () => {
+                          const c = document.getElementById("canvas"), r = c.getBoundingClientRect(), all = document.documentElement;
+                          return `${c.width}x${c.height} in ${r.x},${r.y} ${r.width}x${r.height}, the page ${all.scrollWidth <= innerWidth && all.scrollHeight <= innerHeight ? "stands" : "scrolls"}`;
+                        }
+                        """);
+                    var want = $"{w * density}x{h * density} in {x},{y} {w}x{h}, the page stands";
+                    if (last == line && canvas == want) return;
+                    run.Check(DateTime.Now < end, $"{what}: the game wrote `{last}`, not `{line}`, and the canvas is {canvas}, not {want}");
+                }
+            }
+            string Size(int w, int h) => $"size {w * density}x{h * density}";
+            string Resized(int w, int h) => $"{Size(w, h)}, resized to {w * density}x{h * density}";
+
+            // What a notch and the home bar cover
+            var browser = await context.NewCDPSessionAsync(page);
+            Task Cover(int top, int side, int bottom) =>
+                browser.SendAsync("Emulation.setSafeAreaInsetsOverride", new() { ["insets"] = new { top, left = side, right = side, bottom } });
+
+            await page.GotoAsync(url);
+            // Until App.Config the game draws with all pixels of the display
+            await Expect("at the start", density == 3 ? Size(390, 844) : Resized(390, 844), 0, 0, 390, 844);
+            await page.Mouse.ClickAsync(100, 50);
+            await Expect("pressed", $"pressed at {100 * density},{50 * density}", 0, 0, 390, 844);
+            await Cover(47, 0, 34);
+            await Expect("below a notch", Resized(390, 763), 0, 47, 390, 763);
+            await page.Mouse.ClickAsync(100, 97);
+            await Expect("pressed below the notch", $"pressed at {100 * density},{50 * density}", 0, 47, 390, 763);
+            await Cover(0, 47, 21);
+            await page.SetViewportSizeAsync(844, 390);
+            await Expect("turned on its side", Resized(750, 369), 47, 0, 750, 369);
+            // The page may lay the canvas out anew at any time
+            await page.EvaluateAsync("() => { const c = document.getElementById('canvas'); c.style.width = '400px'; c.style.height = '200px'; }");
+            await Expect("laid out by the page", Resized(400, 200), 47, 0, 400, 200);
+            await page.Mouse.ClickAsync(147, 50);
+            await Expect("pressed in the new box", $"pressed at {100 * density},{50 * density}", 47, 0, 400, 200);
+            // The same page on a display with one pixel in each unit
+            density = 1;
+            await browser.SendAsync("Emulation.setDeviceMetricsOverride", new() { ["width"] = 844, ["height"] = 390, ["deviceScaleFactor"] = 1, ["mobile"] = false });
+            await Expect("on another display", Resized(400, 200), 47, 0, 400, 200);
+        }
+        finally
+        {
+            await context.CloseAsync();
+            server.Stop();
+        }
+    }
+
     /// <summary>Serves the page alone: every other path is 404, but for the icon of the site, which the browser asks for by itself.</summary>
     private static HttpListener ServeAlone(Run run, string file, out string url)
     {
@@ -163,19 +274,6 @@ public static class WebExport
         var page = await context.NewPageAsync();
         try
         {
-            // The game ends after PASS and SDL sets the canvas to 0x0, so the pixel size at the time a `canvas WxH` line appears is recorded inside the page
-            await page.AddInitScriptAsync("""
-                (() => {
-                  const log = console.log;
-                  console.log = (...args) => {
-                    if (/^canvas \d+x\d+$/.test(String(args[0]))) {
-                      const c = document.getElementById("canvas");
-                      window.__canvasAtLine = `${c.width}x${c.height}`;
-                    }
-                    log.apply(console, args);
-                  };
-                })();
-                """);
             var lines = new List<string>();
             var errors = new List<string>();
             var result = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -191,15 +289,6 @@ public static class WebExport
             await page.GotoAsync(url);
             var got = await Task.WhenAny(result.Task, Task.Delay(TimeSpan.FromSeconds(60))) == result.Task ? result.Task.Result : "timeout";
             var status = await page.Locator("#status").TextContentAsync();
-            // If the test printed the size it draws at, the canvas has that many pixels
-            Match? want;
-            lock (lines) want = lines.Select(l => Regex.Match(l, @"^canvas (\d+)x(\d+)$")).LastOrDefault(m => m.Success);
-            if (got == "PASS" && want != null)
-            {
-                var size = await page.EvaluateAsync<string?>("() => window.__canvasAtLine");
-                var drawn = $"{want.Groups[1].Value}x{want.Groups[2].Value}";
-                if (size != drawn) got = $"canvas is {size}, the game draws at {drawn}";
-            }
             run.Check(got == "PASS", got + (string.IsNullOrEmpty(status) ? "" : $" (status: {status})"));
             lock (lines) run.Check(errors.Count == 0, "errors in the console of a page that runs well: " + string.Join(" | ", errors));
         }

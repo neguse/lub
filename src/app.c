@@ -83,10 +83,12 @@ bool process_init(Process *proc, LubStr backend, bool headless) {
     return true;
   const char *title =
       SDL_GetAppMetadataProperty(SDL_PROP_APP_METADATA_NAME_STRING);
-  // wasm has only the canvas-backed default.
 #ifdef __EMSCRIPTEN__
-  proc->window = SDL_CreateWindow(title, LUB_DEFAULT_WINDOW_W,
-                                  LUB_DEFAULT_WINDOW_H, SDL_WINDOW_RESIZABLE);
+  // The window is the box that the CSS of the page gives the canvas, and has
+  // this size only on a page that gives it none.
+  proc->window =
+      SDL_CreateWindow(title, LUB_DEFAULT_WINDOW_W, LUB_DEFAULT_WINDOW_H,
+                       SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
 #else
   proc->window =
       SDL_CreateWindow(title, LUB_DEFAULT_WINDOW_W, LUB_DEFAULT_WINDOW_H,
@@ -162,6 +164,8 @@ void app_begin(App *app) {
   app->readback_depth = 8;
   app->resource_sweep_after_frames = 120;
   app->readback_fixed_latency = app->proc->readback_fixed_latency;
+  int x = 0, y = 0;
+  process_main_rect(app->proc, &x, &y, &app->told_w, &app->told_h);
   phys2d_state_shutdown(&app->phys);
   phys2d_state_init(&app->phys, &app->versions);
   phys3d_state_shutdown(&app->phys3);
