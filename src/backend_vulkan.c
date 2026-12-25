@@ -46,6 +46,7 @@
 #include "gpu_stats.h"
 #include "gpu_time.h"
 #include "memory_blocks.h"
+#include "pixel_format.h"
 #include "spirv_layout.h"
 #if defined(LUB_HAS_OPENXR)
 #include "xr.h"
@@ -415,23 +416,6 @@ static VkFormat vkb_format(SglPixelFormat fmt) {
   case SGL_PF_RGBA8:
   default:
     return VK_FORMAT_R8G8B8A8_UNORM;
-  }
-}
-
-static int vkb_bytes_per_pixel(SglPixelFormat fmt) {
-  switch (fmt) {
-  case SGL_PF_R8:
-    return 1;
-  case SGL_PF_RG8:
-  case SGL_PF_R16F:
-  case SGL_PF_DEPTH16:
-    return 2;
-  case SGL_PF_RGBA16F:
-    return 8;
-  case SGL_PF_RGBA32F:
-    return 16;
-  default:
-    return 4;
   }
 }
 
@@ -2412,7 +2396,7 @@ static bool vkb_clear_image(VkbImage *im) {
 // rows (bufferRowLength = 0), so no pitch alignment pass is needed.
 static bool vkb_upload_image_bytes(VkbImage *im, const void *data,
                                    size_t bytes) {
-  int bpp = vkb_bytes_per_pixel(im->fmt);
+  int bpp = pixel_format_bytes(im->fmt);
   size_t need = (size_t)im->w * bpp * (size_t)im->h;
   if (bytes < need) {
     SDL_Log("vk: image upload: %zu bytes < expected %zu", bytes, need);
@@ -3706,18 +3690,6 @@ static void vkb_dispatch(Process *proc, const ComputeDispatchDesc *d) {
 // --- readback
 // -----------------------------------------------------------------------
 
-static int vkb_readback_src_bpp(SglPixelFormat fmt) {
-  switch (fmt) {
-  case SGL_PF_RGBA8:
-  case SGL_PF_BGRA8:
-    return 4;
-  case SGL_PF_R8:
-    return 1;
-  default:
-    return 0;
-  }
-}
-
 // A readback records its copy into the frame command buffer, so it reads
 // what the frame recorded before it, and completes with the frame's submit.
 // The request keeps the timeline value of that submit; poll checks it and
@@ -3753,7 +3725,7 @@ static bool vkb_request_readback_image(Process *proc, BackendImage image, int w,
   VkbImage *im = (VkbImage *)image;
   if (!im || !im->img || w <= 0 || h <= 0)
     return false;
-  int bpp = vkb_readback_src_bpp(src_fmt);
+  int bpp = pixel_format_readback_bytes(src_fmt);
   if (bpp == 0) {
     SDL_Log("vk: readback: unsupported format %d", (int)src_fmt);
     return false;
@@ -3840,32 +3812,11 @@ static ReadbackPollStatus vkb_poll_readback(BackendReadback h, bool wait,
   }
 
   int w = req->w, h_ = req->h;
-  size_t src_pitch = (size_t)w * vkb_readback_src_bpp(req->src_fmt);
+  size_t src_pitch = (size_t)w * pixel_format_readback_bytes(req->src_fmt);
   size_t dst_stride = (size_t)w * 4;
   uint8_t *rgba = (uint8_t *)malloc(dst_stride * h_);
   if (rgba) {
-    for (int y = 0; y < h_; ++y) {
-      const uint8_t *srow = req->mem.map + src_pitch * y;
-      uint8_t *drow = rgba + dst_stride * y;
-      if (req->src_fmt == SGL_PF_RGBA8) {
-        memcpy(drow, srow, src_pitch);
-      } else if (req->src_fmt == SGL_PF_BGRA8) {
-        for (int x = 0; x < w; ++x) {
-          drow[x * 4 + 0] = srow[x * 4 + 2];
-          drow[x * 4 + 1] = srow[x * 4 + 1];
-          drow[x * 4 + 2] = srow[x * 4 + 0];
-          drow[x * 4 + 3] = srow[x * 4 + 3];
-        }
-      } else { // R8
-        for (int x = 0; x < w; ++x) {
-          uint8_t v = srow[x];
-          drow[x * 4 + 0] = v;
-          drow[x * 4 + 1] = v;
-          drow[x * 4 + 2] = v;
-          drow[x * 4 + 3] = 255;
-        }
-      }
-    }
+    pixel_format_to_rgba8(req->src_fmt, req->mem.map, src_pitch, w, h_, rgba);
   } else {
     SDL_Log("vk: readback: out of memory");
   }

@@ -1,4 +1,5 @@
 #include "gpu_stats.h"
+#include "pixel_format.h"
 #include <SDL3/SDL.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -68,35 +69,7 @@ void gpu_stats_destroy(GpuStatKind kind, uint64_t bytes) {
 uint64_t gpu_stats_image_bytes(SglPixelFormat fmt, int w, int h) {
   if (w <= 0 || h <= 0)
     return 0;
-  uint64_t bpp = 4;
-  switch (fmt) {
-  case SGL_PF_R8:
-    bpp = 1;
-    break;
-  case SGL_PF_RG8:
-  case SGL_PF_R16F:
-  case SGL_PF_DEPTH16:
-    bpp = 2;
-    break;
-  case SGL_PF_RG16F:
-  case SGL_PF_R32F:
-    bpp = 4;
-    break;
-  case SGL_PF_RGBA16F:
-    bpp = 8;
-    break;
-  case SGL_PF_RGBA32F:
-    bpp = 16;
-    break;
-  case SGL_PF_DEPTH32F:
-  case SGL_PF_DEPTH24_STENCIL8:
-  case SGL_PF_RGBA8:
-  case SGL_PF_BGRA8:
-  default:
-    bpp = 4;
-    break;
-  }
-  return (uint64_t)w * (uint64_t)h * bpp;
+  return (uint64_t)w * (uint64_t)h * (uint64_t)pixel_format_bytes(fmt);
 }
 
 static void gpu_stats_log(const char *label, uint64_t frame,
