@@ -1,13 +1,18 @@
 namespace LubTest.Tests;
 
 /// <summary>Nobody waits for the sound device: lub runs in a window on a sound service (tests/c/sound_service.c) that answers when the test says so, or not at all.
-/// The window is one of SDL's offscreen driver, so no display is needed. Without a window lub opens no sound device.</summary>
+/// Only on Linux is the sound service behind a library that another one can stand in for. The window is one of SDL's offscreen driver, so no display is needed.
+/// On Windows and macOS, whose CI machines have a desktop, lub opens and closes the device of the machine, or the one that miniaudio has for a machine without any.
+/// Without a window lub opens no sound device.</summary>
 public static class Sound
 {
     public static IEnumerable<Test> All(Site site)
     {
-        // Only on Linux is the sound service behind a library that another one can stand in for
-        if (!site.Linux) yield break;
+        if (!site.Linux)
+        {
+            yield return new Test("sound.soon.vm", ["cs", "cs-steps"], run => CsRuntime.On(run, "vm", "TestAudioDevice", ["--", "opens=soon"], window: true));
+            yield break;
+        }
         yield return new Test("smoke.audio_device", ["smoke", "c"], async run =>
         {
             await Prepare.Lub(run);

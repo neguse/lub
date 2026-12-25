@@ -222,7 +222,7 @@ struct AudioDevice {
   SDL_Mutex *lock;     // Of the list, and held while the list is mixed
   AudioState *heard;   // The first of those that it mixes, linked by next
   SDL_Thread *thread;  // Opens and closes it (game thread only)
-  SDL_Semaphore *ends; // Posted when lub ends
+  SDL_Semaphore *ends; // Posted when lub ends. NULL until a thread needs it
   ma_context context;
   ma_device ma;
 };
@@ -276,7 +276,9 @@ static void device_close(AudioDevice *dev) {
 }
 
 static void device_free(AudioDevice *dev) {
-  SDL_DestroySemaphore(dev->ends);
+  // SDL on Windows can destroy none, not even NULL, before it has created one
+  if (dev->ends)
+    SDL_DestroySemaphore(dev->ends);
   SDL_DestroyMutex(dev->lock);
   free(dev);
 }

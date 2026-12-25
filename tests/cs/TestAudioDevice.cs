@@ -2,6 +2,7 @@
 // The word opens= says when the device opens:
 //   late     when this test says so: the sound service of the runner (tests/c/sound_service.c) answers when the file Answer is there.
 //            Until then the dt of the frames moves the voices on, and from then on the device does.
+//   soon     in its own time, on the sound service of the machine.
 //   never    under --fixed-dt, however fast the sound service is. What the game sees in each frame is written, for the runner to compare the runs.
 //   at-once  in the call that asks for it, on the web, which has no thread to open it on.
 // The sounds are silence, so that nothing is heard.
@@ -26,6 +27,7 @@ class TestAudioDevice : IGame
     {
         App.Config(new ConfigOptions { Width = 64, Height = 64 });
         opens = Words.Value("opens") ?? "";
+        if (opens == "soon") phase = "after the answer";
         for (var i = 0; i < BlipSamples; i++) silence.Add(0);
     }
 
@@ -34,13 +36,13 @@ class TestAudioDevice : IGame
         if (Check.Over()) return;
         frame++;
         seconds += dt;
-        if (opens == "late") Late();
+        if (opens == "late" || opens == "soon") OnceItIsOpen();
         else if (opens == "never") Never();
         else if (opens == "at-once") AtOnce();
         else Check.Fail("no word opens= that this test knows");
     }
 
-    void Late()
+    void OnceItIsOpen()
     {
         // Two sounds of the same samples are one, and it is there from the first frame to the last
         var sound = Audio.UseSound("blip", silence, 1, 48000, 1);

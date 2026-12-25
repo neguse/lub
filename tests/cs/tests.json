@@ -127,7 +127,7 @@
   "_visual": "Tests whose picture is compared with a golden image (tests/golden)",
   "special": {
     "TestFixedDt": "run with two values of --fixed-dt",
-    "TestAudioDevice": "run in a window on a sound service that answers late or never (tests/lub-test/Tests/Sound.cs), and by the web verify, where the device opens at once",
+    "TestAudioDevice": "run in a window on a sound service that answers late or never, and on that of the machine (tests/lub-test/Tests/Sound.cs), and by the web verify, where the device opens at once",
     "TestReadbackCapture": "run with --capture, with and without loading the capture",
     "TestUiRender": "run only by the web verify",
     "TestIoLibraryShipped": "run by web-export, in the page that `lub export web` writes",
