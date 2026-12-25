@@ -182,6 +182,19 @@ static bool add_device_module(Buf *page) {
   return ok;
 }
 
+// The canvas takes all of the display that a notch or a home bar leaves free,
+// and its box is the window of the game (process_init in src/app.c). 100dvh is
+// the height that the bars of a phone's browser leave at the moment. What the
+// page says stands over the canvas, so that it moves nothing.
+static const char k_page_style[] =
+    "  body { height: 100dvh; margin: 0; box-sizing: border-box; background: "
+    "#000; padding: env(safe-area-inset-top) env(safe-area-inset-right) "
+    "env(safe-area-inset-bottom) env(safe-area-inset-left); }\n"
+    "  canvas { display: block; width: 100%; height: 100%; outline: none; }\n"
+    "  #status { position: fixed; inset: 0; display: grid; place-content: "
+    "center; padding: 16px; color: #b9c2cc; font: 13px system-ui, sans-serif; "
+    "white-space: pre-wrap; pointer-events: none; }\n";
+
 bool export_write_web_page(const char *out_dir, const char *title,
                            const char *start) {
   char player[1100];
@@ -239,27 +252,18 @@ bool export_write_web_page(const char *out_dir, const char *title,
   ok = z != NULL;
   ok = ok && buf_str(&page, "<!doctype html>\n<html>\n<head>\n<meta "
                             "charset=\"utf-8\">\n<meta name=\"viewport\" "
-                            "content=\"width=device-width,initial-scale=1\">\n"
-                            "<title>");
+                            "content=\"width=device-width,initial-scale=1,"
+                            "viewport-fit=cover\">\n<title>");
   for (const char *c = title; ok && *c; ++c) {
     if (!strchr("<>&\"", *c))
       ok = buf_add(&page, c, 1);
   }
-  ok =
-      ok &&
-      buf_str(&page,
-              "</title>\n<style>\n"
-              "  html, body { height: 100%; margin: 0; }\n"
-              "  body { background: #07090c; color: #b9c2cc; font: 13px "
-              "system-ui, sans-serif; display: flex; flex-direction: column; "
-              "align-items: center; justify-content: center; padding: 0 16px; "
-              "box-sizing: border-box; }\n"
-              "  canvas { display: block; max-width: 100%; max-height: 90%; }\n"
-              "  #status { white-space: pre-wrap; margin: 8px 0; }\n"
-              "</style>\n</head>\n<body>\n"
-              "<canvas id=\"canvas\" width=\"480\" height=\"360\" "
-              "tabindex=\"0\"></canvas>\n<div id=\"status\">loading</div>\n"
-              "<script type=\"application/json\" id=\"lub-index\">");
+  ok = ok && buf_str(&page, "</title>\n<style>\n") &&
+       buf_str(&page, k_page_style) &&
+       buf_str(&page, "</style>\n</head>\n<body>\n"
+                      "<canvas id=\"canvas\" tabindex=\"0\"></canvas>\n"
+                      "<div id=\"status\">loading</div>\n"
+                      "<script type=\"application/json\" id=\"lub-index\">");
   ok = ok && buf_add(&page, index.p, index.len);
   ok = ok && buf_str(&page, "</script>\n<script type=\"text/plain\" "
                             "id=\"lub-data\">");

@@ -7,6 +7,13 @@ EM_JS(bool, lubwebxr_active, (void), { return !!Module.lubXR; })
 EM_JS(bool, lubwebxr_focused, (void), {
   return !!(Module.lubXR && Module.lubXR.focused);
 })
+EM_JS(bool, lubwebxr_size, (int *width, int *height), {
+  var state = Module.lubXR;
+  if (!state || !state.width || !state.height) return false;
+  HEAP32[width >> 2] = state.width;
+  HEAP32[height >> 2] = state.height;
+  return true;
+})
 EM_JS(void, lubwebxr_present, (bool rendered), {
   if (Module.lubXR) Module.lubXR.rendered = !!rendered;
 })

@@ -44,6 +44,10 @@ typedef struct ShaderDesc {
   const uint32_t *cs_spirv;
   size_t cs_bytes;
   const ShaderReflection *refl;
+  // The text of the shader may be edited while the game runs, so what matters
+  // is how soon an edit is on the screen, also with many pipelines of the
+  // shader. false: only how fast it draws matters.
+  bool is_live;
 } ShaderDesc;
 
 typedef struct PipelineDesc {
@@ -176,12 +180,12 @@ typedef struct RenderBackend {
 
   // Every frame draws its main pass into the process's main image
   // (Process.main_color), never into the window. begin_frame returns the size
-  // of the window's drawable, which the main image takes unless its size is
-  // fixed (Process.fixed_w), and leaves *out_w / *out_h untouched without a
-  // window (--headless). end_frame submits the frame and, with a window,
-  // copies the main image to the drawable and presents it. When the window
-  // has no image to give (none returned in time, window hidden), only the
-  // present is skipped.
+  // for it: that of the window's drawable, or of the safe area in it
+  // (process_main_rect). It leaves *out_w / *out_h untouched without a window
+  // (--headless), and a fixed size (Process.fixed_w) replaces what it returns.
+  // end_frame submits the frame and, with a window, copies the main image to
+  // the drawable and presents it. When the window has no image to give (none
+  // returned in time, window hidden), only the present is skipped.
   void (*begin_frame)(struct Process *proc, int *out_w, int *out_h);
   void (*end_frame)(struct Process *proc);
 

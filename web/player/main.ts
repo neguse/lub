@@ -17,8 +17,6 @@ declare global {
   interface Window {
     FS?: any;
     Module?: any;
-    _canvasWidth?: number;
-    _canvasHeight?: number;
     slangCompile?: (
       src: string,
       entry: string,
@@ -28,19 +26,6 @@ declare global {
 }
 
 const canvas = document.getElementById("canvas") as HTMLCanvasElement;
-// If the URL has ?w=&h=, MainTex is drawn at that size (wg_target_size in src/backend_webgpu.c).
-// The game's Gfx.Size stays the SDL window size (Width / Height of App.Config) and does not match it.
-// If absent, draws at the game window size, as the export page does.
-// Either way, CSS fits the canvas into the page.
-const _q = new URLSearchParams(location.search);
-const _cw = parseInt(_q.get("w") || "", 10);
-const _ch = parseInt(_q.get("h") || "", 10);
-if (_cw > 0 && _ch > 0) {
-  canvas.width = _cw;
-  canvas.height = _ch;
-  window._canvasWidth = _cw;
-  window._canvasHeight = _ch;
-}
 
 function relayLog(msg: string, level: "log" | "err" | "warn" = "log") {
   try {

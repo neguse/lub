@@ -19,31 +19,12 @@
 
 #include <SDL3/SDL.h>
 #include <emscripten/emscripten.h>
+#include <emscripten/html5.h>
 #include <webgpu/webgpu.h>
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-// ---- EM_JS canvas helpers -------------------------------------------------
-// The site's entry page and a player page opened with ?w=&h= decide the render
-// resolution from window._canvasWidth / _canvasHeight. Pages without it
-// (export, a player page opened without a size) render at the pixel size of the
-// SDL window that the game sees through Gfx.Size (Width / Height from
-// App.Config).
-// clang-format off
-EM_JS(int, wg_canvas_width, (void),
-      { return (window._canvasWidth || 0) | 0; })
-EM_JS(int, wg_canvas_height, (void),
-      { return (window._canvasHeight || 0) | 0; })
-// clang-format on
-
-static void wg_target_size(Process *proc, int *w, int *h) {
-  *w = wg_canvas_width();
-  *h = wg_canvas_height();
-  if (*w <= 0 || *h <= 0)
-    SDL_GetWindowSizeInPixels(proc->window, w, h);
-}
 
 // ---- helpers ---------------------------------------------------------------
 
@@ -667,7 +648,17 @@ fail:
 
 // ---- bring-up (surface) -----------------------------------------------------
 
-static void wg_configure_surface(Process *proc, uint32_t w, uint32_t h) {
+// The canvas has the pixels of what is copied to it, both eyes side by side
+// during an XR session and the main image otherwise, and the browser stretches
+// them over the box of the canvas. Configuring gives it these pixels.
+static void wg_canvas_size(Process *proc, int *w, int *h) {
+  if (lubwebxr_size(w, h))
+    *w *= 2;
+  else
+    process_picture_size(proc, w, h);
+}
+
+static void wg_configure_surface(uint32_t w, uint32_t h) {
   // Only copies touch it: the main image or the eyes in, and the capture of
   // an XR frame out.
   WGPUSurfaceConfiguration cfg = {
@@ -877,8 +868,8 @@ static bool wg_init(Process *proc) {
 
   g_queue = wgpuDeviceGetQueue(g_dev);
   int cw, ch;
-  wg_target_size(proc, &cw, &ch);
-  wg_configure_surface(proc, (uint32_t)cw, (uint32_t)ch);
+  wg_canvas_size(proc, &cw, &ch);
+  wg_configure_surface((uint32_t)cw, (uint32_t)ch);
 
   for (int i = 0; i < WG_MAX_UB_SLOTS; ++i) {
     WgUniformRing *r = &g_ub[i];
@@ -990,17 +981,13 @@ static void wg_begin_frame(Process *proc, int *out_w, int *out_h) {
   wg_chunks_reset();
   wg_bg_cache_sweep();
 
-  int cw, ch;
-  wg_target_size(proc, &cw, &ch);
-
-  bool xr = lubwebxr_active();
-  bool needs_resize = proc->pending_resize ||
-                      (proc->last_w != 0 && cw != proc->last_w) ||
-                      (proc->last_h != 0 && ch != proc->last_h);
-  if (needs_resize) {
-    proc->pending_resize = false;
+  int cw, ch, now_w = 0, now_h = 0;
+  wg_canvas_size(proc, &cw, &ch);
+  // SDL gives the canvas the pixels of the display when the window changes
+  emscripten_get_canvas_element_size("#canvas", &now_w, &now_h);
+  if (cw != now_w || ch != now_h) {
     wg_release_surface_texture();
-    wg_configure_surface(proc, (uint32_t)cw, (uint32_t)ch);
+    wg_configure_surface((uint32_t)cw, (uint32_t)ch);
   }
 
   WGPUSurfaceTexture surf_tex = {0};
@@ -1016,7 +1003,7 @@ static void wg_begin_frame(Process *proc, int *out_w, int *out_h) {
     if (surf_tex.status == WGPUSurfaceGetCurrentTextureStatus_Outdated ||
         surf_tex.status == WGPUSurfaceGetCurrentTextureStatus_Lost ||
         surf_tex.status == WGPUSurfaceGetCurrentTextureStatus_Timeout) {
-      wg_configure_surface(proc, (uint32_t)cw, (uint32_t)ch);
+      wg_configure_surface((uint32_t)cw, (uint32_t)ch);
       WGPUSurfaceTexture retry = {0};
       wgpuSurfaceGetCurrentTexture(g_surface, &retry);
       ok = (retry.status == WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal ||
@@ -1028,8 +1015,6 @@ static void wg_begin_frame(Process *proc, int *out_w, int *out_h) {
   if (ok && surf_tex.texture) {
     g_swapchain_tex = surf_tex.texture;
     gpu_stats_create(GPU_STAT_SURFACE_TEXTURE, 0);
-    cw = (int)wgpuTextureGetWidth(surf_tex.texture);
-    ch = (int)wgpuTextureGetHeight(surf_tex.texture);
   } else {
     if (surf_tex.texture)
       wgpuTextureRelease(surf_tex.texture);
@@ -1040,16 +1025,15 @@ static void wg_begin_frame(Process *proc, int *out_w, int *out_h) {
   // Create the per-frame command encoder.
   WGPUCommandEncoderDescriptor enc_desc = {0};
   g_enc = wgpuDeviceCreateCommandEncoder(g_dev, &enc_desc);
-  if (xr) {
-    if (!wg_prepare_xr(proc, cw / 2, ch))
+  int eye_w = 0, eye_h = 0;
+  if (lubwebxr_size(&eye_w, &eye_h)) {
+    if (!wg_prepare_xr(proc, eye_w, eye_h))
       log_error("[webgpu] XR targets unavailable");
   } else if (g_xr_width)
     wg_release_xr();
 
-  if (out_w)
-    *out_w = cw;
-  if (out_h)
-    *out_h = ch;
+  int x = 0, y = 0;
+  process_main_rect(proc, &x, &y, out_w, out_h);
 }
 
 // Puts the drawn eyes side by side on the surface.
@@ -1076,15 +1060,12 @@ static void wg_copy_main(Process *proc) {
   WgImage *main = (WgImage *)proc->main_color;
   if (g_xr_width || !main || !g_swapchain_tex)
     return;
-  uint32_t w = wgpuTextureGetWidth(g_swapchain_tex);
-  uint32_t h = wgpuTextureGetHeight(g_swapchain_tex);
   WGPUTexelCopyTextureInfo src = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
   WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
   src.texture = main->tex;
   dst.texture = g_swapchain_tex;
-  uint32_t mw = wgpuTextureGetWidth(main->tex);
-  uint32_t mh = wgpuTextureGetHeight(main->tex);
-  WGPUExtent3D extent = {mw < w ? mw : w, mh < h ? mh : h, 1};
+  WGPUExtent3D extent = {wgpuTextureGetWidth(main->tex),
+                         wgpuTextureGetHeight(main->tex), 1};
   wgpuCommandEncoderCopyTextureToTexture(g_enc, &src, &dst, &extent);
 }
 

@@ -16,19 +16,17 @@ namespace LubTest.Tests;
 /// The browser is CHROMIUM_PATH, else the chromium Playwright installed, else the system chromium.</summary>
 public static class Web
 {
-    // The player page is opened with a size, so that MainTex is drawn small (swiftshader takes time in proportion to the pixels drawn).
-    // The size the page sets does not show in Gfx.Size, so the tests that derive pixels from Gfx.Size are opened without one (drawn at the size of the game window)
-    private const string Page = "player.html?w=64&h=64";
-    private const string FollowWindow = "player.html";
+    // The page is the window of the test. It is small because swiftshader takes time in proportion to the pixels drawn, but not as small as 64x64: chromium shows such a page only once a second
+    private static readonly ViewportSize Small = new() { Width = 256, Height = 144 };
     private const string ExitFile = "/tmp/lub-exit";
     private const string CaptureFile = "/capture.png";
 
     /// <summary>What the page reported after a run.</summary>
     private sealed record Report(List<string> Log, List<string> GpuErrors, int DestroyedBuffers, int DestroyedTextures, int CaptureBytes);
 
-    /// <summary>One opening of the page: launch arguments after the common ones, words for the game (App.Args), the page, a script inserted before the page's own,
+    /// <summary>One opening of the page: launch arguments after the common ones, words for the game (App.Args), a script inserted before the page's own,
     /// the expected exit code, and a further check of what the page reported (null if it passes).</summary>
-    private sealed record Launch(string Label = "", string[]? Args = null, string[]? Words = null, string PageUrl = Page, string? Init = null,
+    private sealed record Launch(string Label = "", string[]? Args = null, string[]? Words = null, string? Init = null,
         int ExitCode = 0, Func<Report, string?>? Check = null, string? Entry = null);
 
     private static readonly string[] FixedDt = ["--fixed-dt", CsRuntime.FixedDt];
@@ -51,9 +49,6 @@ public static class Web
         ["TestBufferRecordingOrder"] = [new(Check: Destroys)],
         // The GPU time of a pass is measured with timestamp-query (the swiftshader of chromium has it)
         ["TestGpuPassTime"] = [new(Check: r => r.Log.Any(l => l.Contains("gpu pass time: timed", StringComparison.Ordinal)) ? null : "the GPU pass times were not measured")],
-        ["TestPick"] = [new(PageUrl: FollowWindow)],
-        ["TestPickFrame"] = [new(PageUrl: FollowWindow)],
-        ["TestWindowSize"] = [new(PageUrl: FollowWindow)],
         ["TestGamepad"] = [new(Init: "mock-gamepad.js")],
         ["TestKeyMods"] = [new(Init: "mock-remapped-ctrl.js")],
         // A saving page and a reading page are opened in order: the files in save/ persist across pages (IndexedDB is shared by the pages of one browser context).
@@ -164,7 +159,7 @@ public static class Web
         await Prepare.CsTests(run);
         lock (Starting) _files ??= Files(run.Site);
         var failures = new List<string>();
-        var context = await (await Browser(run)).NewContextAsync();
+        var context = await (await Browser(run)).NewContextAsync(new() { ViewportSize = Small });
         try
         {
             foreach (var launch in launches)
@@ -197,7 +192,7 @@ public static class Web
         {
             await page.AddInitScriptAsync(Script(site, "instrument.js"));
             if (launch.Init != null) await page.AddInitScriptAsync(Script(site, launch.Init));
-            await page.GotoAsync(site.WebUrl!.TrimEnd('/') + "/" + launch.PageUrl, new() { WaitUntil = WaitUntilState.Load });
+            await page.GotoAsync(site.WebUrl!.TrimEnd('/') + "/player.html", new() { WaitUntil = WaitUntilState.Load });
             var entry = launch.Entry ?? name;
             string[] argv = ["tests/cs/all.tcsb", "--entry", entry, .. common, .. launch.Args ?? [], .. launch.Words is { } words ? ["--", .. words] : Array.Empty<string>()];
             var env = new Dictionary<string, string> { ["LUB_EXIT_FILE"] = ExitFile };

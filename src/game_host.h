@@ -93,6 +93,9 @@ typedef struct GameHost {
   // The player can make the game anew (LUB_HOST_RESTART). Without it
   // App.Restart does nothing
   bool restarts;
+  // The program changes while it runs (Origin.is_live), and with it the texts
+  // of its shaders (ShaderDesc.is_live)
+  bool is_live;
 } GameHost;
 
 // For the started app after lub_host_create, and for each app the player opens

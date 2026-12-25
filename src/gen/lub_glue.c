@@ -44,7 +44,8 @@ typedef struct Callback {
   TcsHeap *heap;
   TcsFunc *func;
 } Callback;
-typedef struct { TcsString * backend; int32_t width; int32_t height; int32_t resource_sweep_after_frames; int32_t readback_depth; bool readback_fixed_latency; } G_ConfigOptions;
+typedef struct { int32_t has; float value; } G_Maybe_float;
+typedef struct { TcsString * backend; int32_t width; int32_t height; G_Maybe_float max_pixel_density; int32_t resource_sweep_after_frames; int32_t readback_depth; bool readback_fixed_latency; } G_ConfigOptions;
 typedef struct { int32_t has; LubVec2 value; } G_Maybe_Vec2;
 typedef struct { int32_t has; int32_t value; } G_Maybe_int;
 typedef struct { bool keyboard; bool mouse; bool gamepad; G_Maybe_Vec2 mouse_at; TcsList * events; bool xr; TcsList * eyes; G_Maybe_int keep; G_Maybe_int replay; } G_StepInput;
@@ -96,7 +97,6 @@ typedef struct { TcsString * path; TcsString * name; TcsString * text; TcsString
 typedef struct { TcsString * type; TcsString * path; TcsString * id; } G_InspectInstance;
 typedef struct { TcsString * site; float seconds; int32_t bytes; int32_t allocs; } G_ProfileLine;
 typedef struct { TcsString * site; TcsString * holder; int32_t count; int32_t bytes; } G_KeptObject;
-typedef struct { int32_t has; float value; } G_Maybe_float;
 typedef struct { TcsString * site; TcsString * target; G_Maybe_float seconds; int32_t draws; } G_GpuPass;
 typedef struct { int32_t version; LubVec2 gravity; float fixed_dt; int32_t substeps; int32_t max_steps; bool sleep; bool continuous; float hit_event_threshold; } G_WorldOptions2d;
 typedef struct { int32_t version; LubPhys2dBodyType type; LubVec2 position; float angle; LubVec2 velocity; float angular_velocity; bool awake; bool fixed_rotation; bool bullet; bool enabled; bool sleep; float sleep_threshold; float gravity_scale; float linear_damping; float angular_damping; } G_BodyOptions2d;
@@ -183,6 +183,10 @@ static void in_ConfigOptions(LubContext *ctx, const G_ConfigOptions *from, LubCo
   to->backend = text(from->backend);
   to->width = from->width;
   to->height = from->height;
+  if (from->max_pixel_density.has) {
+    to->has_max_pixel_density = true;
+    to->max_pixel_density = from->max_pixel_density.value;
+  }
   to->resource_sweep_after_frames = from->resource_sweep_after_frames;
   to->readback_depth = from->readback_depth;
   to->readback_fixed_latency = from->readback_fixed_latency;

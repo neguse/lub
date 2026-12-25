@@ -53,6 +53,7 @@ page は main() の前に、ゲームが読み得るファイルを fetch して
 ## player の page を動かす
 
 `setFiles` を 1 回送ると、file を MEMFS に置いて lub を起動する。`argv` は lub の引数である。`syncFiles` は、動いている間に file を置き直す。
+canvas は page いっぱいに広がり、ゲームはその大きさで描く。`--capture` か `--control` を付けると、native と同じく `App.Config` の `Width` × `Height` で描き、canvas に引き伸ばす。
 
 `argv` に `--control` を入れると、native の標準入力の代わりに `window.lubControl.send(line)` が命令を受ける。命令と答えは native と同じで、`docs/manual/11-export-and-run.md` にある。
 

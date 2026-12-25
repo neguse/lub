@@ -290,14 +290,6 @@ function projectPaths(project: Files) {
   return new Map([...project].map(([p, b]) => [`${PROJECT_DIR}/${p}`, b]));
 }
 
-function resizeCanvas() {
-  const ratio = window.devicePixelRatio || 1;
-  canvas.width = Math.floor(canvas.clientWidth * ratio);
-  canvas.height = Math.floor(canvas.clientHeight * ratio);
-  (window as any)._canvasWidth = canvas.width;
-  (window as any)._canvasHeight = canvas.height;
-}
-
 // Runs lider and has lider open the project's game.
 // If not active, starts without showing lider (F1 shows it)
 function start(
@@ -327,8 +319,6 @@ function start(
       "--follow-disk",
       "--drafts",
       work(DRAFTS_DIR),
-      "--pixel-ratio",
-      String(window.devicePixelRatio || 1),
       ...(active ? ["--active"] : []),
     ],
     preRun: [
@@ -686,7 +676,6 @@ async function main() {
   const project = saved ?? template(all, FLAPPY);
   if (gist && !project.has(FONT)) project.set(FONT, await fetchBytes(FONT_URL));
   const csproj = findProject(project);
-  resizeCanvas();
   // Right-drag moves the window, so the browser menu is not shown
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
   // Keeps the browser from taking keys pressed with Alt (window operations), Ctrl+P (print), Ctrl+- (zoom out), Ctrl+B and Ctrl+E (browser panels), and F1 (help)
@@ -703,7 +692,6 @@ async function main() {
     },
     { capture: true },
   );
-  window.addEventListener("resize", resizeCanvas);
   m = await start(
     device,
     new Map([
@@ -717,8 +705,6 @@ async function main() {
     !gist,
     controlled,
   );
-  // The SDL window starts at the App.Config size, so the canvas size is passed in (Gfx.Size returns it)
-  window.dispatchEvent(new Event("resize"));
   canvas.focus();
   persist(m.FS, keys);
   formatSaves(m);

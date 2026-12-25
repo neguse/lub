@@ -8,6 +8,9 @@
 #   - slang prebuilt, emsdk, playwright browsers, npm
 # lub's own source changes with every PR, so compiles are cached with ccache (Linux, macOS, Windows, web).
 # master pushes create the cache and PRs read it (actions/cache branch scope).
+# Artifacts that jobs hand to later jobs of the same run are kept for 1 day (retention-days: 1), because nothing reads them after the run.
+# Past that, a rerun of only the failed jobs cannot fetch them: rerun all jobs.
+# The files of failed tests are for people to look at, so they keep the default of the repository.
 # Linux jobs pin the runner image to ubuntu-26.04. ubuntu-latest has periods where versions are mixed, and a different compiler rebuilds deps and misses ccache entirely.
 # Only the release bundle (kit) is built on ubuntu-24.04 so that it runs on environments with an older glibc.
 # ccache is not saved on PRs (saving per PR would keep growing the cache). A workflow_dispatch run on a branch saves into that branch's scope.
@@ -223,6 +226,7 @@ jobs:
             build-release-linux/deps/lib/libSDL3.so.0
             build-release-linux/deps/lib/libopenxr_loader.so.1
             third_party/slang/lib/libslang-compiler.so.*
+          retention-days: 1
 
       - name: Upload the files of failed tests
         if: failure()
@@ -716,7 +720,6 @@ jobs:
         run: npm run deploy:check
 
       # web-verify and web-export wait for this, so hand it over as soon as it is ready.
-      # The web dist is only for passing to later jobs in the same run (checks and deploy) and is not used after the run.
       - uses: actions/upload-artifact@v4
         with:
           name: web-dist
@@ -735,6 +738,7 @@ jobs:
           path: |
             build/wasm-tcs/lub.js
             build/wasm-tcs/lub.wasm
+          retention-days: 1
 
       # The same as wasm: the programs of tests/tcs/run do what they do on .NET
       - name: Tests of tcs (tcs.run.emcc)
@@ -1163,6 +1167,7 @@ jobs:
         with:
           name: release-${{ matrix.target }}
           path: dist/lub-${{ matrix.target }}.*
+          retention-days: 1
 
   # Run on the iOS simulator (ios.yml). Called from here only on a tag (v*) push, and publish waits for it.
   # On a master push ios.yml runs on its own, and it does not run on PRs.
