@@ -184,6 +184,22 @@ static class Here
     static string Of(Bat bat) => bat.Near();
     static string Of2(Bat bat) => bat.Held(); //! Bat, not
 }
+//---- the nearer extension method, where the types of the call say for which interface of the class it is
+//-- cave.cs
+namespace Cave;
+interface IMark<T> { int Mark(); }
+class Bat : IMark<int>, IMark<string> { public int Mark() => 3; }
+static class Bats { public static int Marked<T>(this Bat bat) => 1; }
+//-- hill.cs
+using Cave;
+namespace Hill;
+static class Wolves { public static string Marked<T>(this IMark<T> mark) => "a"; }
+static class Here
+{
+    static string Of(Bat bat) => bat.Marked<int>();
+    static string Of2(Bat bat) => bat.Marked<string>();
+    static int Of3(Bat bat) => bat.Marked<bool>();
+}
 //---- two extension methods that are equally far away
 //-- cave.cs
 namespace Cave;

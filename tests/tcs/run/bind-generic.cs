@@ -51,6 +51,8 @@ enum Kind { Bat, Slime }
 
 interface IHolds<T> { T Get(); }
 class Numbered : IHolds<int>, IShown { public int Get() => 41; public string Show() => "numbered"; }
+interface IMark<T> { int Mark(); }
+class Marked : IMark<int>, IMark<string> { public int Mark() => 6; }
 // They win over those of the library: a ? behind an object makes no other type.
 static class Own
 {
@@ -58,6 +60,7 @@ static class Own
     public static List<int> Take<T>(this List<List<T>?> all, int count) => [7, 7, 7];
     public static string Shown(this IShown? shown) => shown is { } one ? one.Show() : "nothing";
     public static T Got<T>(this IHolds<T>? holds, T other) => holds is { } one ? one.Get() : other;
+    public static T Beside<T>(this IMark<T> mark, T other) => other;
 }
 
 // Values that come back to themselves behind something else.
@@ -170,6 +173,8 @@ static class Program
         IShown? unshown = null;
         IHolds<int>? empty = null;
         Console.WriteLine($"{numbered.Shown()} {unshown.Shown()} {Own.Shown(numbered)} {numbered.Got(5)} {empty.Got(5)}");
+        var marked = new Marked { };
+        Console.WriteLine($"{marked.Beside<int>(5)} {marked.Beside<string>("a")}");
         List<int> some = [1, 2, 3];
         List<List<int>?> pile = [some, [4]];
         Console.WriteLine($"{some.Count(x => x > 1)} {pile.Take(1).Count} {pile.Skip(1).Count}");
