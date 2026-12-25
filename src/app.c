@@ -3,6 +3,7 @@
 #include "backend.h"
 #include "gpu_stats.h"
 #include "gpu_time.h"
+#include "log.h"
 #include "physics_box2d.h"
 #include "physics_box3d.h"
 #include "pick.h"
@@ -66,7 +67,7 @@ bool process_init(Process *proc, LubStr backend, bool headless) {
   if (!export_active() && backend.len > 0) {
     char error[1024];
     if (!backend_choice_parse(backend, &proc->backend, error, sizeof(error))) {
-      SDL_Log("--backend: %s", error);
+      log_error("--backend: %s", error);
       return false;
     }
     proc->backend_from_host = true;
@@ -92,7 +93,7 @@ bool process_init(Process *proc, LubStr backend, bool headless) {
                        window_flags_for_backend(proc->backend.kind));
 #endif
   if (!proc->window) {
-    SDL_Log("SDL_CreateWindow failed: %s", SDL_GetError());
+    log_error("SDL_CreateWindow failed: %s", SDL_GetError());
     return false;
   }
   return true;
@@ -121,7 +122,7 @@ static void process_ensure_main(Process *proc, int w, int h) {
   proc->main_color = g_backend->make_image(&color);
   proc->main_depth = g_backend->make_image(&depth);
   if (!proc->main_color || !proc->main_depth) {
-    SDL_Log("main image %dx%d could not be made", w, h);
+    log_error("main image %dx%d could not be made", w, h);
     process_release_main(proc);
     return;
   }
@@ -185,8 +186,8 @@ bool app_backend_init(App *app) {
   // An XR headset or a browser page is where these draw
   if (!app->proc->window && !export_active() &&
       (choice->kind == BACKEND_OPENXR || choice->kind == BACKEND_WEBGPU)) {
-    SDL_Log("backend '%s' cannot draw without a window (--headless)",
-            backend_kind_name(choice->kind));
+    log_error("backend '%s' cannot draw without a window (--headless)",
+              backend_kind_name(choice->kind));
     return false;
   }
   // If App.Config overrides the backend after the window is created, the window
@@ -202,7 +203,7 @@ bool app_backend_init(App *app) {
         SDL_GetAppMetadataProperty(SDL_PROP_APP_METADATA_NAME_STRING), w, h,
         want);
     if (!app->proc->window) {
-      SDL_Log("SDL_CreateWindow (vulkan-capable) failed: %s", SDL_GetError());
+      log_error("SDL_CreateWindow (vulkan-capable) failed: %s", SDL_GetError());
       return false;
     }
   }
@@ -220,7 +221,7 @@ bool app_backend_init(App *app) {
       g_backend = &g_backend_d3d12;
       break;
 #else
-      SDL_Log("backend 'd3d12' is Windows-only");
+      log_error("backend 'd3d12' is Windows-only");
       return false;
 #endif
     case BACKEND_VULKAN:
@@ -229,8 +230,8 @@ bool app_backend_init(App *app) {
       g_backend = &g_backend_vulkan;
       break;
 #else
-      SDL_Log("backend '%s' is not available in this build",
-              backend_kind_name(choice->kind));
+      log_error("backend '%s' is not available in this build",
+                backend_kind_name(choice->kind));
       return false;
 #endif
     case BACKEND_METAL:
@@ -238,11 +239,11 @@ bool app_backend_init(App *app) {
       g_backend = &g_backend_metal;
       break;
 #else
-      SDL_Log("backend 'metal' is Apple-only");
+      log_error("backend 'metal' is Apple-only");
       return false;
 #endif
     case BACKEND_WEBGPU:
-      SDL_Log("backend 'webgpu' is web-only");
+      log_error("backend 'webgpu' is web-only");
       return false;
     }
   }
@@ -258,7 +259,7 @@ bool app_backend_init(App *app) {
           choice->device == BACKEND_DEVICE_VK_ICD ? choice->vk_driver_files
                                                   : "");
   if (!g_backend->init(app->proc)) {
-    SDL_Log("backend init failed");
+    log_error("backend init failed");
     return false;
   }
   app->proc->phase = APP_PHASE_POST_BACKEND;

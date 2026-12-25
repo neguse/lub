@@ -2,6 +2,7 @@
 #include "extension.h"
 #include "api_internal.h"
 #include "files.h"
+#include "log.h"
 #include "lub/lub_extension.h"
 #include "lub_glue.h"
 #include <SDL3/SDL.h>
@@ -38,9 +39,9 @@ static const TcsExternal *load(const char *name, int32_t *count) {
           : NULL;
   const TcsExternal *items = open ? open(&api, count) : NULL;
   if (!open)
-    SDL_Log("lub: %s is no extension: %s", name, SDL_GetError());
+    log_error("lub: %s is no extension: %s", name, SDL_GetError());
   else if (!items)
-    SDL_Log("lub: %s was built for another version of lub", name);
+    log_error("lub: %s was built for another version of lub", name);
   if (!items)
     SDL_UnloadObject(library);
   return items;
@@ -104,9 +105,9 @@ static const Library *library_of(const char *path, const FileStat *file) {
     return NULL;
   library->items = load(library->name, &library->count);
   if (library->items && before && !is_known && library->items == before->items)
-    SDL_Log("lub: %s was built again, but the one from before stays loaded "
-            "until lub starts again",
-            path);
+    log_error("lub: %s was built again, but the one from before stays loaded "
+              "until lub starts again",
+              path);
   return library;
 }
 

@@ -57,6 +57,7 @@
 #include "backend.h"
 #include "gpu_stats.h"
 #include "gpu_time.h"
+#include "log.h"
 #include "pixel_format.h"
 
 #include <SDL3/SDL.h>
@@ -345,8 +346,8 @@ void dx_log_debug_messages(const char *context) {
       break;
     if (SUCCEEDED(g.info_queue->GetMessage(i, m, &len))) {
       unsigned sev = (unsigned)m->Severity;
-      SDL_Log("d3d12[%s] %s: %s", context, sev < 5 ? kSeverity[sev] : "?",
-              m->pDescription);
+      log_error("d3d12[%s] %s: %s", context, sev < 5 ? kSeverity[sev] : "?",
+                m->pDescription);
     }
     free(m);
   }
@@ -484,12 +485,12 @@ bool dx_upload_alloc(size_t bytes, size_t align, UploadAlloc *out) {
   if (FAILED(g.device10->CreateCommittedResource3(
           &hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_BARRIER_LAYOUT_UNDEFINED,
           nullptr, nullptr, 0, nullptr, IID_PPV_ARGS(&c.res)))) {
-    SDL_Log("d3d12: upload chunk alloc failed (%zu bytes)", cap);
+    log_error("d3d12: upload chunk alloc failed (%zu bytes)", cap);
     return false;
   }
   D3D12_RANGE no_read = {0, 0};
   if (FAILED(c.res->Map(0, &no_read, (void **)&c.map))) {
-    SDL_Log("d3d12: upload chunk map failed");
+    log_error("d3d12: upload chunk map failed");
     return false;
   }
   c.cap = cap;
@@ -553,7 +554,7 @@ void dx_release_swapchain_buffers() {
 bool dx_get_swapchain_buffers() {
   for (int i = 0; i < kSwapchainBuffers; ++i) {
     if (FAILED(g.swapchain->GetBuffer(i, IID_PPV_ARGS(&g.backbuffers[i])))) {
-      SDL_Log("d3d12: GetBuffer(%d) failed", i);
+      log_error("d3d12: GetBuffer(%d) failed", i);
       return false;
     }
   }
@@ -570,7 +571,7 @@ bool dx_resize_swapchain(UINT w, UINT h) {
   dx_release_swapchain_buffers();
   if (FAILED(g.swapchain->ResizeBuffers(kSwapchainBuffers, w, h,
                                         kSwapchainFormat, 0))) {
-    SDL_Log("d3d12: ResizeBuffers failed");
+    log_error("d3d12: ResizeBuffers failed");
     return false;
   }
   return dx_get_swapchain_buffers();
@@ -608,8 +609,8 @@ static bool dx_create_device(IDXGIAdapter1 *adapter, bool debug) {
       HRESULT hr = cfg->CreateDeviceFactory(D3D12_SDK_VERSION, path,
                                             IID_PPV_ARGS(&factory));
       if (FAILED(hr)) {
-        SDL_Log("d3d12: CreateDeviceFactory(%u, %s) failed: 0x%08lx",
-                (unsigned)D3D12_SDK_VERSION, path, (unsigned long)hr);
+        log_error("d3d12: CreateDeviceFactory(%u, %s) failed: 0x%08lx",
+                  (unsigned)D3D12_SDK_VERSION, path, (unsigned long)hr);
         continue;
       }
       if (debug) {
@@ -624,12 +625,12 @@ static bool dx_create_device(IDXGIAdapter1 *adapter, bool debug) {
                 (unsigned)D3D12_SDK_VERSION, path);
         return true;
       }
-      SDL_Log("d3d12: device factory CreateDevice failed for %s", path);
+      log_error("d3d12: device factory CreateDevice failed for %s", path);
     }
   }
   if (FAILED(D3D12CreateDevice(adapter, D3D_FEATURE_LEVEL_11_0,
                                IID_PPV_ARGS(&g.device)))) {
-    SDL_Log("d3d12: D3D12CreateDevice failed");
+    log_error("d3d12: D3D12CreateDevice failed");
     return false;
   }
   return true;
@@ -673,7 +674,7 @@ bool dx_init(Process *proc) {
   }
 
   if (FAILED(CreateDXGIFactory2(factory_flags, IID_PPV_ARGS(&g.factory)))) {
-    SDL_Log("d3d12: CreateDXGIFactory2 failed");
+    log_error("d3d12: CreateDXGIFactory2 failed");
     return false;
   }
 
@@ -683,7 +684,7 @@ bool dx_init(Process *proc) {
   ComPtr<IDXGIAdapter1> adapter;
   if (proc->backend.device == BACKEND_DEVICE_WARP) {
     if (FAILED(g.factory->EnumWarpAdapter(IID_PPV_ARGS(&adapter)))) {
-      SDL_Log("d3d12: EnumWarpAdapter failed");
+      log_error("d3d12: EnumWarpAdapter failed");
       return false;
     }
   } else {
@@ -726,8 +727,9 @@ bool dx_init(Process *proc) {
                   D3D12_FEATURE_D3D12_OPTIONS12, &o12, sizeof(o12))) &&
               o12.EnhancedBarriersSupported;
     if (!eb || FAILED(g.device.As(&g.device10))) {
-      SDL_Log("d3d12: enhanced barriers are required (Agility SDK runtime + a "
-              "driver that supports them); use backend=sdlgpu otherwise");
+      log_error(
+          "d3d12: enhanced barriers are required (Agility SDK runtime + a "
+          "driver that supports them); use backend=sdlgpu otherwise");
       return false;
     }
   }
@@ -735,18 +737,18 @@ bool dx_init(Process *proc) {
   D3D12_COMMAND_QUEUE_DESC qd = {};
   qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
   if (FAILED(g.device->CreateCommandQueue(&qd, IID_PPV_ARGS(&g.queue)))) {
-    SDL_Log("d3d12: CreateCommandQueue failed");
+    log_error("d3d12: CreateCommandQueue failed");
     return false;
   }
 
   if (FAILED(g.device->CreateFence(0, D3D12_FENCE_FLAG_NONE,
                                    IID_PPV_ARGS(&g.fence)))) {
-    SDL_Log("d3d12: CreateFence failed");
+    log_error("d3d12: CreateFence failed");
     return false;
   }
   g.fence_event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
   if (!g.fence_event) {
-    SDL_Log("d3d12: CreateEvent failed");
+    log_error("d3d12: CreateEvent failed");
     return false;
   }
 
@@ -754,14 +756,14 @@ bool dx_init(Process *proc) {
     if (FAILED(g.device->CreateCommandAllocator(
             D3D12_COMMAND_LIST_TYPE_DIRECT,
             IID_PPV_ARGS(&g.frames[i].alloc)))) {
-      SDL_Log("d3d12: CreateCommandAllocator failed");
+      log_error("d3d12: CreateCommandAllocator failed");
       return false;
     }
   }
   if (FAILED(g.device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT,
                                          g.frames[0].alloc.Get(), nullptr,
                                          IID_PPV_ARGS(&g.cl)))) {
-    SDL_Log("d3d12: CreateCommandList failed");
+    log_error("d3d12: CreateCommandList failed");
     return false;
   }
   g.cl->Close();
@@ -792,7 +794,7 @@ bool dx_init(Process *proc) {
     if (ok) {
       g.ts_ns_per_tick = 1e9 / (double)ts_freq;
     } else {
-      SDL_Log("d3d12: timestamp query heap create failed; no GPU pass times");
+      log_error("d3d12: timestamp query heap create failed; no GPU pass times");
       g.ts_heap.Reset();
     }
   }
@@ -801,7 +803,7 @@ bool dx_init(Process *proc) {
                        kRtvHeapCap) ||
       !g.dsv_heap.init(g.device.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_DSV,
                        kDsvHeapCap)) {
-    SDL_Log("d3d12: rtv/dsv heap create failed");
+    log_error("d3d12: rtv/dsv heap create failed");
     return false;
   }
   if (!dx_init_descriptor_heaps())
@@ -816,7 +818,7 @@ bool dx_init(Process *proc) {
       (HWND)SDL_GetPointerProperty(SDL_GetWindowProperties(proc->window),
                                    SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
   if (!hwnd) {
-    SDL_Log("d3d12: no HWND from SDL window");
+    log_error("d3d12: no HWND from SDL window");
     return false;
   }
   DXGI_SWAP_CHAIN_DESC1 scd = {};
@@ -831,7 +833,7 @@ bool dx_init(Process *proc) {
   if (FAILED(g.factory->CreateSwapChainForHwnd(g.queue.Get(), hwnd, &scd,
                                                nullptr, nullptr, &sc1)) ||
       FAILED(sc1.As(&g.swapchain))) {
-    SDL_Log("d3d12: CreateSwapChainForHwnd failed");
+    log_error("d3d12: CreateSwapChainForHwnd failed");
     return false;
   }
   g.factory->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
@@ -978,9 +980,9 @@ void dx_end_frame(Process *proc) {
   g.queue->ExecuteCommandLists(1, lists);
   dx_log_debug_messages("frame");
   if (g_skipped_draws || g_skipped_dispatches) {
-    SDL_Log("d3d12: skipped %d draws and %d dispatches this frame: "
-            "descriptors or uniforms could not be allocated",
-            g_skipped_draws, g_skipped_dispatches);
+    log_error("d3d12: skipped %d draws and %d dispatches this frame: "
+              "descriptors or uniforms could not be allocated",
+              g_skipped_draws, g_skipped_dispatches);
     g_skipped_draws = g_skipped_dispatches = 0;
   }
   if (present)
@@ -1142,7 +1144,7 @@ BackendBuffer dx_make_buffer(SglBufferType type, const void *data,
   if (FAILED(g.device10->CreateCommittedResource3(
           &hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_BARRIER_LAYOUT_UNDEFINED,
           nullptr, nullptr, 0, nullptr, IID_PPV_ARGS(&buf->res)))) {
-    SDL_Log("d3d12: make_buffer: create failed (%zu bytes)", bytes);
+    log_error("d3d12: make_buffer: create failed (%zu bytes)", bytes);
     delete buf;
     return 0;
   }
@@ -1266,8 +1268,8 @@ bool dx_upload_image_bytes(DxImage *im, const void *data, size_t bytes) {
   int bpp = pixel_format_bytes(im->fmt);
   size_t src_pitch = (size_t)im->w * bpp;
   if (bytes < src_pitch * (size_t)im->h) {
-    SDL_Log("d3d12: image upload: %zu bytes < expected %zu", bytes,
-            src_pitch * im->h);
+    log_error("d3d12: image upload: %zu bytes < expected %zu", bytes,
+              src_pitch * im->h);
     return false;
   }
   size_t dst_pitch = (src_pitch + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1) &
@@ -1388,8 +1390,8 @@ BackendImage dx_make_image(const ImageDesc *d) {
           &hp, D3D12_HEAP_FLAG_NONE, &rd,
           D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COMMON, cvp, nullptr, 0, nullptr,
           IID_PPV_ARGS(&im->res)))) {
-    SDL_Log("d3d12: make_image: create failed (%dx%d fmt=%d)", d->w, d->h,
-            (int)d->fmt);
+    log_error("d3d12: make_image: create failed (%dx%d fmt=%d)", d->w, d->h,
+              (int)d->fmt);
     delete im;
     return 0;
   }
@@ -1515,18 +1517,18 @@ bool dx_build_root_signature(DxShaderFull *sh, bool compute) {
   StageTables *t = &sh->tables;
   dx_collect_counts(&sh->refl, t);
   if (t->smp_count > kMaxSamplerRegs) {
-    SDL_Log("d3d12: sampler register s%d out of range", t->smp_count - 1);
+    log_error("d3d12: sampler register s%d out of range", t->smp_count - 1);
     return false;
   }
   if (!compute && t->srv_count > kMaxSrvSlots) {
-    SDL_Log("d3d12: texture register t%d out of range", t->srv_count - 1);
+    log_error("d3d12: texture register t%d out of range", t->srv_count - 1);
     return false;
   }
 
   for (int i = 0; i < sh->refl.ub_count; ++i) {
     const ShaderUniformBlock *ub = &sh->refl.ubs[i];
     if (ub->slot < 0 || ub->slot >= SGL_MAX_UNIFORM_BLOCKS) {
-      SDL_Log("d3d12: ub '%s' register b%d out of range", ub->name, ub->slot);
+      log_error("d3d12: ub '%s' register b%d out of range", ub->name, ub->slot);
       return false;
     }
     if (t->ub_root[ub->slot] >= 0)
@@ -1583,14 +1585,14 @@ bool dx_build_root_signature(DxShaderFull *sh, bool compute) {
   ComPtr<ID3DBlob> blob, err;
   if (FAILED(D3D12SerializeRootSignature(&rsd, D3D_ROOT_SIGNATURE_VERSION_1,
                                          &blob, &err))) {
-    SDL_Log("d3d12: root signature serialize failed: %s",
-            err ? (const char *)err->GetBufferPointer() : "(no diag)");
+    log_error("d3d12: root signature serialize failed: %s",
+              err ? (const char *)err->GetBufferPointer() : "(no diag)");
     return false;
   }
   if (FAILED(g.device->CreateRootSignature(0, blob->GetBufferPointer(),
                                            blob->GetBufferSize(),
                                            IID_PPV_ARGS(&sh->root_sig)))) {
-    SDL_Log("d3d12: CreateRootSignature failed");
+    log_error("d3d12: CreateRootSignature failed");
     return false;
   }
   return true;
@@ -1614,7 +1616,7 @@ BackendShader dx_make_shader(const ShaderDesc *d) {
     pd.CS.BytecodeLength = d->cs_bytes;
     if (FAILED(g.device->CreateComputePipelineState(
             &pd, IID_PPV_ARGS(&sh->compute_pso)))) {
-      SDL_Log("d3d12: CreateComputePipelineState failed");
+      log_error("d3d12: CreateComputePipelineState failed");
       delete sh;
       return 0;
     }
@@ -1623,7 +1625,7 @@ BackendShader dx_make_shader(const ShaderDesc *d) {
   }
 
   if (!d->vs_spirv || !d->fs_spirv) {
-    SDL_Log("d3d12: make_shader: missing vs/fs blob");
+    log_error("d3d12: make_shader: missing vs/fs blob");
     delete sh;
     return 0;
   }
@@ -1712,7 +1714,7 @@ D3D12_RENDER_TARGET_BLEND_DESC dx_blend(SglBlend b) {
 BackendPipeline dx_make_pipeline(const PipelineDesc *d) {
   DxShaderFull *sh = (DxShaderFull *)d->shader;
   if (!sh) {
-    SDL_Log("d3d12: make_pipeline: null shader");
+    log_error("d3d12: make_pipeline: null shader");
     return 0;
   }
   DxPipelineFull *p = new DxPipelineFull();
@@ -1723,7 +1725,7 @@ BackendPipeline dx_make_pipeline(const PipelineDesc *d) {
 
   if (d->is_compute) {
     if (!sh->compute_pso) {
-      SDL_Log("d3d12: make_pipeline: shader is not compute");
+      log_error("d3d12: make_pipeline: shader is not compute");
       delete p;
       return 0;
     }
@@ -1797,8 +1799,8 @@ BackendPipeline dx_make_pipeline(const PipelineDesc *d) {
   HRESULT hr =
       g.device->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&p->pso));
   if (FAILED(hr)) {
-    SDL_Log("d3d12: CreateGraphicsPipelineState failed (hr=0x%08x)",
-            (unsigned)hr);
+    log_error("d3d12: CreateGraphicsPipelineState failed (hr=0x%08x)",
+              (unsigned)hr);
     dx_log_debug_messages("make_pipeline");
     delete p;
     return 0;
@@ -1910,7 +1912,7 @@ bool dx_init_descriptor_heaps() {
       D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
   for (int i = 0; i < kFramesInFlight; ++i) {
     if (!dx_create_srv_heap(kSrvHeapInitial, &g.frames[i].srv_heap)) {
-      SDL_Log("d3d12: srv heap create failed");
+      log_error("d3d12: srv heap create failed");
       return false;
     }
     g.frames[i].srv_cap = kSrvHeapInitial;
@@ -1920,7 +1922,7 @@ bool dx_init_descriptor_heaps() {
   d.NumDescriptors = kSamplerCount;
   d.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
   if (FAILED(g.device->CreateDescriptorHeap(&d, IID_PPV_ARGS(&g.smp_heap)))) {
-    SDL_Log("d3d12: sampler heap create failed");
+    log_error("d3d12: sampler heap create failed");
     return false;
   }
   g.smp_stride = g.device->GetDescriptorHandleIncrementSize(
@@ -2305,12 +2307,12 @@ void dx_write_null_uav(D3D12_CPU_DESCRIPTOR_HANDLE at) {
 void dx_dispatch(Process *proc, const ComputeDispatchDesc *d) {
   (void)proc;
   if (!g.recording) {
-    SDL_Log("d3d12: dispatch: no open frame");
+    log_error("d3d12: dispatch: no open frame");
     return;
   }
   DxPipelineFull *p = (DxPipelineFull *)d->pipeline;
   if (!p || !p->is_compute || !p->compute_pso) {
-    SDL_Log("d3d12: dispatch: not a compute pipeline");
+    log_error("d3d12: dispatch: not a compute pipeline");
     return;
   }
   const StageTables *t = &p->tables;
@@ -2505,7 +2507,7 @@ bool dx_request_readback_image(Process *proc, BackendImage image, int w, int h,
     return false;
   int bpp = pixel_format_readback_bytes(src_fmt);
   if (bpp == 0) {
-    SDL_Log("d3d12: readback: unsupported format %d", (int)src_fmt);
+    log_error("d3d12: readback: unsupported format %d", (int)src_fmt);
     return false;
   }
   size_t src_pitch = (size_t)w * bpp;
@@ -2526,7 +2528,7 @@ bool dx_request_readback_image(Process *proc, BackendImage image, int w, int h,
   if (FAILED(g.device10->CreateCommittedResource3(
           &hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_BARRIER_LAYOUT_UNDEFINED,
           nullptr, nullptr, 0, nullptr, IID_PPV_ARGS(&rb)))) {
-    SDL_Log("d3d12: readback: alloc failed");
+    log_error("d3d12: readback: alloc failed");
     return false;
   }
 
@@ -2587,7 +2589,7 @@ ReadbackPollStatus dx_poll_readback(BackendReadback h, bool wait,
   uint8_t *mapped = nullptr;
   D3D12_RANGE range = {0, req->row_pitch * (size_t)h_};
   if (FAILED(req->rb->Map(0, &range, (void **)&mapped))) {
-    SDL_Log("d3d12: readback: map failed");
+    log_error("d3d12: readback: map failed");
     req->rb.Reset();
     return READBACK_POLL_ERROR;
   }

@@ -11,6 +11,7 @@
 #include "app.h"
 #include "control.h"
 #include "game_host.h"
+#include "log.h"
 #include "watchdog.h"
 #include <SDL3/SDL.h>
 #include <errno.h>
@@ -133,7 +134,7 @@ static void control_send(void) {
   watchdog_wait_begin();
   SDL_LockMutex(g_ctl.writing);
   if (!control_write_line(l) && g_ctl.out >= 0) {
-    SDL_Log("lub: --control cannot write to stdout: %s", strerror(errno));
+    log_error("lub: --control cannot write to stdout: %s", strerror(errno));
     g_ctl.out = -1;
     if (!game_host_quits(lub_api_app(g_ctl.ctx)))
       lub_app_quit(g_ctl.ctx, 1);
@@ -358,7 +359,7 @@ static bool control_open_stdio(void) {
   bool moved = g_ctl.out >= 0 && dup2(fileno(stderr), fileno(stdout)) >= 0;
 #endif
   if (!moved) {
-    SDL_Log("lub: --control cannot keep stdout for its lines");
+    log_error("lub: --control cannot keep stdout for its lines");
     return false;
   }
   g_ctl.writing = SDL_CreateMutex();
@@ -369,7 +370,7 @@ static bool control_open_stdio(void) {
           ? SDL_CreateThread(control_reader, "lub_control", NULL)
           : NULL;
   if (!reader) {
-    SDL_Log("lub: --control cannot read stdin: %s", SDL_GetError());
+    log_error("lub: --control cannot read stdin: %s", SDL_GetError());
     return false;
   }
   // It blocks on stdin until the end, so nobody waits for it

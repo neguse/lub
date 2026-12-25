@@ -1,5 +1,6 @@
 #include "player_args.h"
 #include "api_internal.h"
+#include "log.h"
 #include <SDL3/SDL_log.h>
 #include <SDL3/SDL_stdinc.h>
 #include <stdio.h>
@@ -225,11 +226,11 @@ bool player_args_read(RunOptions *out, int argc, char **argv, int first) {
     case PLAYER_ARG_VIRTUAL: // the switches that it names come by themselves
       break;
     case PLAYER_ARG_BAD:
-      SDL_Log("lub: %s", args.error);
+      log_error("lub: %s", args.error);
       return false;
     case PLAYER_ARG_POSITIONAL:
       if (out->word_count == RUN_WORDS) {
-        SDL_Log("lub: unknown argument %s", value);
+        log_error("lub: unknown argument %s", value);
         return false;
       }
       out->words[out->word_count++] = value;
@@ -242,7 +243,7 @@ bool player_args_read(RunOptions *out, int argc, char **argv, int first) {
       break;
     case PLAYER_ARG_EXTENSION:
       if (out->extension_count == RUN_EXTENSIONS) {
-        SDL_Log("lub: --extension: too many");
+        log_error("lub: --extension: too many");
         return false;
       }
       out->extensions[out->extension_count++] = value;
@@ -258,7 +259,7 @@ bool player_args_read(RunOptions *out, int argc, char **argv, int first) {
     case PLAYER_ARG_CAPTURE_FRAME: {
       long frame = strtol(value, &end, 10);
       if (*end || frame <= 0 || frame > INT32_MAX) {
-        SDL_Log("lub: --capture-frame needs N > 0, not %s", value);
+        log_error("lub: --capture-frame needs N > 0, not %s", value);
         return false;
       }
       host->capture_frame = (int32_t)frame;
@@ -267,7 +268,7 @@ bool player_args_read(RunOptions *out, int argc, char **argv, int first) {
     case PLAYER_ARG_FIXED_DT:
       host->fixed_dt = strtof(value, &end);
       if (*end || !(host->fixed_dt > 0 && host->fixed_dt <= 0.25f)) {
-        SDL_Log("lub: --fixed-dt needs 0 < S <= 0.25, not %s", value);
+        log_error("lub: --fixed-dt needs 0 < S <= 0.25, not %s", value);
         return false;
       }
       break;
@@ -291,8 +292,8 @@ bool player_args_read(RunOptions *out, int argc, char **argv, int first) {
       break;
     case PLAYER_ARG_STATE_DIR:
 #ifdef __EMSCRIPTEN__
-      SDL_Log("lub: on the web the saves are in the page, so there is no "
-              "--state-dir");
+      log_error("lub: on the web the saves are in the page, so there is no "
+                "--state-dir");
       return false;
 #else
       if (value)
@@ -312,7 +313,7 @@ bool player_args_read(RunOptions *out, int argc, char **argv, int first) {
   if (words)
     host->args = (LubStr){words, (int32_t)size};
   if (out->controlled && host->capture_path.len > 0) {
-    SDL_Log("lub: under --control the command run captures, not --capture");
+    log_error("lub: under --control the command run captures, not --capture");
     return false;
   }
   return true;
@@ -324,8 +325,8 @@ bool lub_host_args(int32_t argc, char **argv, LubHostOpts *opts,
   if (!player_args_read(&options, argc, argv, 0))
     return false;
   if (options.word_count || options.out || options.extension_count) {
-    SDL_Log("lub: this is one game: it takes neither a project nor -o and "
-            "--extension");
+    log_error("lub: this is one game: it takes neither a project nor -o and "
+              "--extension");
     return false;
   }
   *opts = options.host;

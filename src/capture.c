@@ -1,6 +1,7 @@
 #include "capture.h"
 #include "app.h"
 #include "backend.h"
+#include "log.h"
 
 #include "stb_image_write.h"
 #include <SDL3/SDL.h>
@@ -93,8 +94,8 @@ bool capture_state_drain(CaptureState *c, struct Process *proc) {
                                                proc->last_w, proc->last_h,
                                                g_backend->main_format, &rb));
   if (!ok) {
-    SDL_Log("capture failed (frame %llu, path=%s)",
-            (unsigned long long)proc->frame_index, c->path);
+    log_error("capture failed (frame %llu, path=%s)",
+              (unsigned long long)proc->frame_index, c->path);
     c->outcome = CAPTURE_FAILED;
     capture_state_end(c);
     return true;
@@ -121,8 +122,8 @@ bool capture_state_finish(CaptureState *c, bool wait) {
     SDL_Log("captured frame %llu -> %s",
             (unsigned long long)(c->target_frame + 1), c->path);
   else
-    SDL_Log("capture failed (frame %llu, path=%s)",
-            (unsigned long long)c->target_frame, c->path);
+    log_error("capture failed (frame %llu, path=%s)",
+              (unsigned long long)c->target_frame, c->path);
   c->outcome = ok ? CAPTURE_WRITTEN : CAPTURE_FAILED;
   free(res.data);
   g_backend->destroy_readback(c->readback);

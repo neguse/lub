@@ -2,6 +2,7 @@
 #include "player.h"
 #include "api_internal.h"
 #include "game_host.h"
+#include "log.h"
 #include "path_util.h"
 #include "watchdog.h"
 #include <SDL3/SDL.h>
@@ -216,7 +217,7 @@ static bool start(Player *p, TcsGame game) {
   p->program = program_keep(p->newest);
   p->heap = tcs_heap_new(p->program->tcs, lub_api_ctx(p->app));
   if (!p->heap) {
-    SDL_Log("lub: out of memory");
+    log_error("lub: out of memory");
     return false;
   }
   if (control_on())
@@ -265,9 +266,9 @@ void player_refuse(Player *p, ReloadEnd end, const BuildError *errors,
   }
   if (count > MOST_TOLD)
     add_text(&p->error_text, "and %d more\n", (int)(count - MOST_TOLD));
-  SDL_Log("lub: %s %s, because of this:\n%s", p->title,
-          p->is_running ? "goes on as it was" : "can not start",
-          text_of(&p->error_text));
+  log_error("lub: %s %s, because of this:\n%s", p->title,
+            p->is_running ? "goes on as it was" : "can not start",
+            text_of(&p->error_text));
   p->end = p->trouble = end;
 }
 

@@ -2,6 +2,7 @@
 // The game declares worlds, bodies, shapes and joints by key every frame.
 // Tables by key hold the object of Box3D that stands for each of them.
 #include "physics_box3d.h"
+#include "log.h"
 
 #include "api_internal.h"
 #include "digest.h"
@@ -137,7 +138,7 @@ typedef struct Phys3dWorld {
 
 static void *need(void *memory) {
   if (!memory) {
-    SDL_Log("phys3d: out of memory");
+    log_error("phys3d: out of memory");
     abort();
   }
   return memory;
@@ -1989,7 +1990,7 @@ static void run_command(Phys3dWorld *w, const Phys3dCommand *c, float held) {
     Phys3dBody *b =
         phys_handle_get(&w->state->handles, c->body, PHYS_HANDLE_BODY);
     if (b)
-      SDL_Log(
+      log_error(
           "phys3d.step: body '%s' was made anew after a force or a velocity "
           "was given to it, which is dropped",
           b->entry.key);
@@ -2208,9 +2209,9 @@ static void fixed_step(Phys3dWorld *w, const StepFunctions *functions) {
 
 static void step_world(Phys3dWorld *w, float dt, StepFunctions *functions) {
   if (!w->begun && !w->begin_missed) {
-    SDL_Log("phys3d.step: no Phys3d.Begin since the last Step of world '%s'; "
-            "what was declared before stays",
-            w->entry.key);
+    log_error("phys3d.step: no Phys3d.Begin since the last Step of world '%s'; "
+              "what was declared before stays",
+              w->entry.key);
     w->begin_missed = true;
   }
   if (w->prune)

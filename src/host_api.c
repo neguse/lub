@@ -7,6 +7,7 @@
 #include "controller.h"
 #include "csproj.h"
 #include "game_host.h"
+#include "log.h"
 #include "path_util.h"
 #include "pick.h"
 #include "profile.h"
@@ -153,7 +154,7 @@ static void gamepad_axes_settle(App *app) {
 // The pads that are there at startup are folded in as connected.
 static void gamepads_init(App *app) {
   if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
-    SDL_Log("gamepad init failed: %s", SDL_GetError());
+    log_error("gamepad init failed: %s", SDL_GetError());
     return;
   }
   int count = 0;
@@ -198,7 +199,7 @@ static bool read_declared(const FileSource *source, LubStr path,
     SDL_strlcpy(err.text, "the project's path is too long", sizeof(err.text));
   else if (csproj_mounts(source, csproj, out, &err))
     return true;
-  SDL_Log("lub: %s", err.text);
+  log_error("lub: %s", err.text);
   return false;
 }
 
@@ -232,13 +233,13 @@ static bool mount_files(const LubHostOpts *opts, FileSource *pack) {
        !lub_str_copy(opts->mounts, mounts, sizeof(mounts))) ||
       (opts && opts->defaults.len > 0 &&
        !lub_str_copy(opts->defaults, defaults, sizeof(defaults)))) {
-    SDL_Log("lub: --mount: too long");
+    log_error("lub: --mount: too long");
     return false;
   }
   FileError err;
   if (opts && opts->root_pack &&
       !files_pack(pack, opts->root_pack, opts->root_pack_size, &err)) {
-    SDL_Log("lub: the embedded app: %s", err.text);
+    log_error("lub: the embedded app: %s", err.text);
     return false;
   }
   FileProject project, game;
@@ -259,7 +260,7 @@ static bool mount_files(const LubHostOpts *opts, FileSource *pack) {
     m.game = &game;
   }
   if (!files_mount(&m, &err)) {
-    SDL_Log("lub: %s", err.text);
+    log_error("lub: %s", err.text);
     return false;
   }
   return true;
@@ -272,7 +273,7 @@ static bool open_state_dir(const LubHostOpts *opts) {
     return true;
   char dir[1024];
   if (!lub_str_copy(opts->state_dir, dir, sizeof(dir))) {
-    SDL_Log("lub: the path of --state-dir is too long");
+    log_error("lub: the path of --state-dir is too long");
     return false;
   }
   return state_dir_open(dir);
@@ -294,12 +295,14 @@ static void hang(const char *call, int seconds) {
   control_hang(why);
   state_dir_close();
   write_exit_file(1);
-  SDL_Log("lub: %s; --debug lets a call take as long as it takes", why);
+  log_error("lub: %s; --debug lets a call take as long as it takes", why);
   _Exit(1);
 }
 #endif
 
 LubContext *lub_host_create(const LubHostOpts *opts) {
+  // .NET starts here
+  log_start();
   // For the .NET host (dotnet/Lub), this is the entry point to SDL.
   // As in the player (src/main.c), make assertions abort instead of showing a
   // dialog. The SDL_ASSERT environment variable takes precedence.
@@ -333,7 +336,7 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
     return NULL;
   }
   if (!SDL_Init(SDL_INIT_VIDEO)) {
-    SDL_Log("SDL_Init failed: %s", SDL_GetError());
+    log_error("SDL_Init failed: %s", SDL_GetError());
     state_dir_close();
     return NULL;
   }
@@ -431,7 +434,7 @@ LubStatus lub_host_start(LubContext *ctx) {
 #endif
   if (app_backend_init(app))
     return LUB_OK;
-  SDL_Log("lub: backend init failed");
+  log_error("lub: backend init failed");
   app->exit_code = 1;
   return lub_api_fail(app, "backend init failed");
 }
@@ -610,7 +613,7 @@ void lub_host_stopped(LubContext *ctx, const char *in, LubStr why) {
   if (export_active())
     export_fail();
 #endif
-  SDL_Log("the game stopped: %.*s", (int)why.len, why.ptr);
+  log_error("the game stopped: %.*s", (int)why.len, why.ptr);
   free(app->error);
   app->error = (char *)malloc((size_t)why.len + 1);
   if (app->error)
@@ -750,7 +753,7 @@ static void write_exit_file(int32_t code) {
   char line[32];
   int n = SDL_snprintf(line, sizeof(line), "%d\n", (int)code);
   if (!SDL_SaveFile(path, line, (size_t)n))
-    SDL_Log("LUB_EXIT_FILE %s: %s", path, SDL_GetError());
+    log_error("LUB_EXIT_FILE %s: %s", path, SDL_GetError());
 }
 
 void lub_host_destroy(LubContext *ctx) {

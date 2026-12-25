@@ -1,6 +1,7 @@
 // A game made with `tcs c`: its program is linked in, and neither the VM nor
 // the compiler is there.
 #include "linked.h"
+#include "log.h"
 #include "opened.h"
 #include "run.h"
 #include <SDL3/SDL.h>
@@ -15,6 +16,7 @@ static Origin *open_game(const RunOptions *options, const char **module) {
 
 SDL_AppResult SDL_AppInit(void **state, int argc, char **argv) {
   (void)state;
+  log_start();
   static const RunKind kind = {open_game, &opened_apps, NULL, NULL};
   RunOptions options = {0};
   if (!lub_host_args(argc - 1, argv + 1, &options.host, &options.entry,

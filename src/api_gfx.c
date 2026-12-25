@@ -3,6 +3,7 @@
 #include "backend.h"
 #include "enums.h"
 #include "gpu_time.h"
+#include "log.h"
 #include "pass.h"
 #include "pick.h"
 #include "pipeline.h"
@@ -772,8 +773,8 @@ static LubStatus use_shader(App *app, const char *fn, LubStr key, LubStr first,
   ShaderReflection refl;
   BackendShader made = make_shader(e, &refl, err, sizeof(err));
   if (!made && e->u.sh.h) {
-    SDL_Log("%s: recompile failed for key '%s': %s (keeping old)", fn, kbuf,
-            err);
+    log_error("%s: recompile failed for key '%s': %s (keeping old)", fn, kbuf,
+              err);
     return LUB_OK;
   }
   if (!made) {

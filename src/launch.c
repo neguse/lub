@@ -2,6 +2,7 @@
 // run a program, to check, edit or export one.
 #include "api_internal.h"
 #include "debug.h"
+#include "log.h"
 #ifdef LUB_HAS_COMPILER
 #include "build_once.h"
 #endif
@@ -191,13 +192,13 @@ static SDL_AppResult launch_run(RunOptions *options) {
 static SDL_AppResult launch_check(int argc, char **argv) {
 #ifdef LUB_HAS_COMPILER
   if (argc != 3 || !path_ends_with(argv[2], ".csproj")) {
-    SDL_Log("usage: lub check <Entry>.csproj");
+    log_error("usage: lub check <Entry>.csproj");
     return SDL_APP_FAILURE;
   }
   // cs-lib/ is what lub carries
   FileError error;
   if (!files_mount(&(FileMounting){0}, &error)) {
-    SDL_Log("lub: %s", error.text);
+    log_error("lub: %s", error.text);
     return SDL_APP_FAILURE;
   }
   BuiltOnce built = build_once(argv[2]);
@@ -207,7 +208,7 @@ static SDL_AppResult launch_check(int argc, char **argv) {
 #else
   (void)argc;
   (void)argv;
-  SDL_Log("lub check: this lub does not compile");
+  log_error("lub check: this lub does not compile");
   return SDL_APP_FAILURE;
 #endif
 }
@@ -215,6 +216,7 @@ static SDL_AppResult launch_check(int argc, char **argv) {
 // ---- lub_player.h
 
 SDL_AppResult lub_player_init(int argc, char **argv, const LubPlayer *player) {
+  log_start();
   // Nobody is there to answer the dialog of an assertion in a run without a
   // window. The environment variable SDL_ASSERT wins
   SDL_SetHint(SDL_HINT_ASSERT, "abort");
@@ -241,7 +243,7 @@ SDL_AppResult lub_player_init(int argc, char **argv, const LubPlayer *player) {
 #if defined(LUB_HAS_COMPILER) && !defined(__EMSCRIPTEN__)
   return launch_export(&options);
 #else
-  SDL_Log("lub export: this lub does not export");
+  log_error("lub export: this lub does not export");
   return SDL_APP_FAILURE;
 #endif
 }

@@ -326,7 +326,7 @@ set(LUB_SOURCES
 list(APPEND LUB_SOURCES src/backend_webgpu.c)
 # Generated shader cache (required data for players without slang)
 list(APPEND LUB_SOURCES src/shader_cache.c)
-list(APPEND LUB_SOURCES src/path_util.c src/csproj.c)
+list(APPEND LUB_SOURCES src/log.c src/path_util.c src/csproj.c)
 # Every path a game gives goes through the file layer (src/files.h). Its cs-lib/ is a pack of the sources (cmake/Pack.cmake), and only what
 # needs them has it: lub_compiler, and the shared library, which .NET plays with. The other players have src/no_cs_lib.c in its place
 file(GLOB_RECURSE CS_LIB_SOURCES CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "cs-lib/*.cs")

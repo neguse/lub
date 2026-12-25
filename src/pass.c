@@ -2,6 +2,7 @@
 #include "app.h"
 #include "backend.h"
 #include "gpu_time.h"
+#include "log.h"
 #include <SDL3/SDL.h>
 #include <string.h>
 
@@ -27,8 +28,8 @@ void pass_state_label(PassState *p, const char *label) { p->label = label; }
 void pass_state_begin_xr(PassState *p, int xr_eye, const float clear[4],
                          float clear_depth, SglLoadAction load) {
   if (p->in_pass) {
-    SDL_Log("begin_pass called while already in pass (nested passes not "
-            "supported)");
+    log_error("begin_pass called while already in pass (nested passes not "
+              "supported)");
     return;
   }
   PassBeginDesc d = {
@@ -58,8 +59,8 @@ void pass_state_begin_ex(PassState *p, int n_targets, const uintptr_t *targets,
                          SglPixelFormat depth_fmt, float clear_depth,
                          SglLoadAction load) {
   if (p->in_pass) {
-    SDL_Log("begin_pass called while already in pass (nested passes not "
-            "supported)");
+    log_error("begin_pass called while already in pass (nested passes not "
+              "supported)");
     return;
   }
   if (n_targets < 0)
@@ -99,7 +100,7 @@ void pass_state_begin_ex(PassState *p, int n_targets, const uintptr_t *targets,
 
 void pass_state_end(PassState *p) {
   if (!p->in_pass) {
-    SDL_Log("end_pass called without matching begin_pass");
+    log_error("end_pass called without matching begin_pass");
     return;
   }
   gpu_time_pass_end(p->app);

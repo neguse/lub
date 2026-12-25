@@ -2,6 +2,7 @@
 #include "run.h"
 #include "api_internal.h"
 #include "game_host.h"
+#include "log.h"
 #include <SDL3/SDL.h>
 #include <stdlib.h>
 #include <string.h>

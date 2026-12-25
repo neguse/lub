@@ -6,6 +6,7 @@
 #include "backend.h"
 #include "content_hash.h"
 #include "gltf.h"
+#include "log.h"
 #include "state_dir.h"
 #include "stb_image.h"
 #include "stb_image_write.h"
@@ -287,9 +288,9 @@ static void export_read(const FileView *view, const char *path,
   if (!mount || !strcmp(mount->prefix, "cs-lib")) {
     export_record(path, bytes, len);
   } else if (!mount->declared && export_active()) {
-    SDL_Log("export: %s was read through --mount %s, which the exported game "
-            "does not have: put the file in the game's directory",
-            path, mount->prefix);
+    log_error("export: %s was read through --mount %s, which the exported game "
+              "does not have: put the file in the game's directory",
+              path, mount->prefix);
     export_fail();
   }
 #endif
