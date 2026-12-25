@@ -12,8 +12,9 @@ enum {
   VERSION = 4,
   MOST_DEPTH = 100, // values in values; walks over a value call themselves
   MOST_METHODS = 1 << 16,
-  MOST_SIZE = 16 * 1024 *
-      1024 // bytes of one value, of an object or of all statics
+  // Bytes of one value, of an object or of all statics. Bind lets nothing
+  // through that takes more (MostSideBySide in src/tcs/Bind/Bulk.cs).
+  MOST_SIZE = 16 * 1024 * 1024
 };
 
 struct Piece {

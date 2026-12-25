@@ -20,8 +20,11 @@ public static class Files
         yield return new Test("files.edit", ["tools", "files", "process", "lider"], Edit);
         yield return new Test("files.two-writes", ["tools", "files", "process"], TwoWrites);
         yield return new Test("files.arrive", ["tools", "files", "process"], Arrive);
+        yield return new Test("files.export-mounts", ["tools", "files", "export"], ExportMounts);
         // The snapshot runs a copy of the lub executable, which finds its shared libraries only on Linux
         if (site.Linux) yield return new Test("files.bundle", ["tools", "files"], Bundle);
+        // The user's data directory can be put into the test's own ($XDG_DATA_HOME) only there
+        if (site.Linux) yield return new Test("files.export-saves", ["tools", "files", "export"], ExportSaves);
     }
 
     /// <summary>The template copied to run.Temp/game, and an empty directory to start lub in.</summary>
@@ -215,7 +218,7 @@ public static class Files
                 }
                 var took = began.ElapsedMilliseconds;
                 var reload = await waiting;
-                if (took >= 100 && reload["reload"]?.GetValue<string>() == "failed")
+                if (took >= 100 && reload["reload"]?.GetValue<string>() != "applied")
                     reload = await lub.Must("""{"cmd":"wait","for":"reload","timeout":120}""", TimeSpan.FromMinutes(3));
                 run.Check(reload["reload"]?.GetValue<string>() == "applied", $"save {save} ({way}, in {took} ms) did not reload as its text: " + reload.ToJsonString());
                 await lub.Must("""{"cmd":"run","frames":1}""");
@@ -401,6 +404,124 @@ public static class Files
         File.WriteAllText(csproj, "<Project>\n  <ItemGroup>\n    <LubMount Include=\"keep\" Kind=\"Home\" />\n  </ItemGroup>\n</Project>\n");
         var unknown = await run.Exec(run.Site.Lub, [csproj, "--headless"], env, start);
         run.Check(!unknown.Ok && unknown.Text.Contains("Kind=\"Home\"", StringComparison.Ordinal), "a Kind lub does not know was taken: " + unknown.Text);
+    }
+
+    /// <summary>`lub export` runs a frame of the game as for someone who plays it for the first time: the saves and the AppData mounts of the developer are neither read nor written,
+    /// what the frame writes there it can read back, and nothing of it is left.
+    /// With --state-dir they are in that directory, so a save that was put there decides what the game reads.</summary>
+    private static async Task ExportSaves(Run run)
+    {
+        await Prepare.Lub(run);
+        var game = Path.Combine(run.Temp, "game");
+        Directory.CreateDirectory(Path.Combine(game, "data"));
+        foreach (var name in new[] { "a", "b" }) File.WriteAllText(Path.Combine(game, "data", name + ".txt"), name);
+        File.WriteAllText(Path.Combine(game, "Saves.csproj"), """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <ItemGroup>
+                <LubMount Include="settings" Kind="AppData" />
+              </ItemGroup>
+            </Project>
+            """);
+        File.WriteAllText(Path.Combine(game, "Saves.cs"), """
+            using Lub;
+
+            class Saves : IGame
+            {
+                public void Init() { }
+
+                public void Frame(float dt)
+                {
+                    var place = Io.LoadText("save/saves/place.txt").Text ?? "a";
+                    var key = Io.LoadText("settings/key.txt").Text ?? "none";
+                    _ = Io.LoadText($"data/{place}.txt");
+                    _ = Io.SaveText("save/saves/score.txt", "0");
+                    _ = Io.SaveText("settings/key.txt", "new");
+                    Console.WriteLine($"place {place}, key {key}, score {Io.LoadText("save/saves/score.txt").Text ?? "none"}");
+                }
+            }
+            """);
+        // Of the developer: saves/ has both the save and the AppData mount, since the project and the save have one name
+        var data = Path.Combine(run.Temp, "data", "saves");
+        var temporary = Path.Combine(run.Temp, "tmp");
+        foreach (var made in new[] { data, temporary }) Directory.CreateDirectory(made);
+        var own = new Dictionary<string, string> { ["score.txt"] = "100", ["place.txt"] = "b", ["key.txt"] = "old" };
+        foreach (var (name, text) in own) File.WriteAllText(Path.Combine(data, name), text);
+        var env = new Dictionary<string, string?> { ["XDG_DATA_HOME"] = Path.GetDirectoryName(data), ["TMPDIR"] = temporary, ["DISPLAY"] = null, ["WAYLAND_DISPLAY"] = null };
+
+        async Task Export(string name, string says, string reads, params string[] args)
+        {
+            var snapshot = Path.Combine(run.Temp, name);
+            var output = await run.Must(run.Site.Lub, ["export", run.Site.Os, Path.Combine(game, "Saves.csproj"), "-o", snapshot, .. args], env);
+            run.Check(output.Stdout.Contains(says + "\n", StringComparison.Ordinal), $"{name}: the game did not say `{says}`");
+            var packed = Directory.GetFileSystemEntries(snapshot, "*", SearchOption.AllDirectories).Where(File.Exists).Select(file => Path.GetRelativePath(snapshot, file)).Order(StringComparer.Ordinal);
+            run.Check(packed.SequenceEqual(["Saves.csproj", "Saves.tcsb", reads]), $"{name}: wrote {string.Join(", ", packed)}");
+            foreach (var (file, text) in own) run.Check(File.ReadAllText(Path.Combine(data, file)) == text, $"{name}: the {file} of the developer became {File.ReadAllText(Path.Combine(data, file))}");
+            run.Check(Directory.GetFiles(data).Length == own.Count, $"{name}: wrote into the user's data directory");
+            run.Check(Directory.GetFileSystemEntries(temporary).Length == 0, $"{name}: left {string.Join(", ", Directory.GetFileSystemEntries(temporary))}");
+        }
+        await Export("first", "place a, key none, score 0", Path.Combine("data", "a.txt"));
+
+        var state = Path.Combine(run.Temp, "state");
+        Directory.CreateDirectory(Path.Combine(state, "save", "saves"));
+        File.WriteAllText(Path.Combine(state, "save", "saves", "place.txt"), "b");
+        await Export("later", "place b, key none, score 0", Path.Combine("data", "b.txt"), "--state-dir", state);
+        run.Check(File.ReadAllText(Path.Combine(state, "save", "saves", "score.txt")) == "0", "--state-dir: the save is not in the directory");
+    }
+
+    /// <summary>What `lub export` does with the files that a game reads under a mount. Those of a mount that the project declares are the user's, and are left out.
+    /// Those of cs-lib are put in as the game's own are, since the player of the target may carry none.
+    /// A prefix that only --mount gives is not there when the exported game runs, so the export fails and names each file that the game read under it,
+    /// also where the prefix hides a directory of the game.</summary>
+    private static async Task ExportMounts(Run run)
+    {
+        await Prepare.Lub(run);
+        var game = Path.Combine(run.Temp, "game");
+        foreach (var (file, text) in new[] { ("game/data/near.txt", "near"), ("game/levels/1.txt", "one"), ("shared/hello.txt", "hello"), ("shared/1.txt", "another"), ("user/key.txt", "key") })
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(run.Temp, file))!);
+            File.WriteAllText(Path.Combine(run.Temp, file), text);
+        }
+        File.WriteAllText(Path.Combine(game, "Mounts.csproj"), """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <ItemGroup>
+                <LubMount Include="settings" Kind="AppData" />
+              </ItemGroup>
+            </Project>
+            """);
+        File.WriteAllText(Path.Combine(game, "Mounts.cs"), """
+            using Lub;
+
+            class Mounts : IGame
+            {
+                public void Init() { }
+
+                public void Frame(float dt)
+                {
+                    foreach (var path in App.Args()) Console.WriteLine($"{path}: {Io.LoadText(path).Text ?? "none"}");
+                }
+            }
+            """);
+        var env = new Dictionary<string, string?> { ["DISPLAY"] = null, ["WAYLAND_DISPLAY"] = null };
+
+        async Task<Output> Export(string name, string[] mounts, string[] reads)
+        {
+            var args = mounts.SelectMany(mount => new[] { "--mount", mount });
+            return await run.Exec(run.Site.Lub, ["export", run.Site.Os, Path.Combine(game, "Mounts.csproj"), "-o", Path.Combine(run.Temp, name), .. args, "--", .. reads], env, run.Temp);
+        }
+        var declared = await Export("declared", ["settings=user"], ["data/near.txt", "settings/key.txt", "levels/1.txt", "cs-lib/Lub.ref.cs"]);
+        run.Check(declared.Ok && declared.Text.Contains("settings/key.txt: key", StringComparison.Ordinal), $"a declared mount: exited with {declared.ExitCode}");
+        var packed = Directory.GetFiles(Path.Combine(run.Temp, "declared"), "*.*", SearchOption.AllDirectories).Select(file => Path.GetRelativePath(Path.Combine(run.Temp, "declared"), file).Replace('\\', '/'));
+        run.Check(packed.Order(StringComparer.Ordinal).SequenceEqual(["Mounts.csproj", "Mounts.tcsb", "cs-lib/Lub.ref.cs", "data/near.txt", "levels/1.txt"]), "a declared mount: packed " + string.Join(", ", packed));
+
+        var given = await Export("given", ["extra=shared", "levels=shared"], ["data/near.txt", "extra/hello.txt", "extra/none.txt", "levels/1.txt"]);
+        run.Check(given.ExitCode == 1 && given.Text.Contains("export: failed", StringComparison.Ordinal), $"--mount extra=: the export exited with {given.ExitCode}");
+        run.Check(given.Text.Contains("levels/1.txt: another", StringComparison.Ordinal), "--mount levels= did not give the game its files");
+        var named = given.Text.Split('\n').Where(line => line.StartsWith("export: ", StringComparison.Ordinal) && line.Contains("--mount", StringComparison.Ordinal)).Select(line => line.Split(' ')[1]);
+        run.Check(named.SequenceEqual(["extra/hello.txt", "levels/1.txt"]), "--mount: the errors name " + string.Join(", ", named));
+
+        // What the game does not read under it is no matter
+        var unread = await Export("unread", ["extra=shared"], ["data/near.txt"]);
+        run.Check(unread.Ok, $"a mount that the game does not read: exited with {unread.ExitCode}");
     }
 
     /// <summary>`lub export` of the template, with the lub executable next to the snapshot and started without arguments in another directory:

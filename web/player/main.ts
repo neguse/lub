@@ -8,7 +8,10 @@
 //   6. With --control in argv, window.lubControl.send(line) drives the player with the lines of the protocol (docs/manual/11-export-and-run.md).
 // The player has no compiler: the program is the .tcsb it starts with. The page with lider (../lider/main.ts) runs C# from its source.
 
+import { controlRefuse } from "../lib/control";
+import { makeDevice } from "../lib/device.mjs";
 import { initSlang } from "../lib/slang-bridge";
+import { startLub } from "../lib/start";
 
 declare global {
   interface Window {
@@ -21,7 +24,6 @@ declare global {
       entry: string,
       stage: number,
     ) => { wgsl: string; reflectJson: string } | { error: string };
-    lubControl?: { send(line: string): Promise<string[]> };
   }
 }
 
@@ -150,30 +152,6 @@ async function fetchAssets(entry: string): Promise<[string, Uint8Array][]> {
   return got.filter((f): f is [string, Uint8Array] => f !== null);
 }
 
-// WebGPU types come from @webgpu/types (not pulled in here to keep deps
-// thin); the device object is opaque on the JS side anyway since we only
-// hand it off to Emscripten as Module.preinitializedWebGPUDevice.
-//
-// We request the `depth32float-stencil8` feature because src/backend_webgpu.c
-// (wg_recreate_depth) creates the swapchain depth texture in that format. Without the feature, wgpuDeviceCreateTexture
-// throws "Use of the 'depth32float-stencil8' texture format requires the
-// 'depth32float-stencil8' feature to be enabled".
-async function initWebGPU(): Promise<any> {
-  if (!("gpu" in navigator))
-    throw new Error("WebGPU is not available in this browser");
-  const adapter = await (navigator as any).gpu.requestAdapter();
-  if (!adapter) throw new Error("No WebGPU adapter");
-  const wantedFeatures: string[] = [];
-  for (const f of [
-    "depth32float-stencil8",
-    "float32-filterable",
-    "timestamp-query",
-  ]) {
-    if (adapter.features?.has?.(f)) wantedFeatures.push(f);
-  }
-  return await adapter.requestDevice({ requiredFeatures: wantedFeatures });
-}
-
 let pendingFiles: Record<string, string> | null = null;
 let pendingEntry: string | null = null;
 let pendingArgv: string[] | null = null;
@@ -214,19 +192,10 @@ const slangReady = initSlang().catch((e: any) => {
   console.error("[player] slang-wasm init failed:", e?.message ?? e);
 });
 
-// lub counts as running only while it proves it: its start by getting through every step of startLub, and then each animation frame by finishing one iteration of its frame loop (watchLoop).
-// Anything else, however it comes about, ends lub for the page, so the page keeps no list of the ways lub can fail.
-
-type Handover = {
-  imports: WebAssembly.Imports;
-  receive: (instance: WebAssembly.Instance, module: WebAssembly.Module) => void;
-};
-
-// Starts lub once, with what the first setFiles gave. Resolves once main has returned; rejects if any step does not get there
-// (no WebGPU, lub.js or lub.wasm not loaded, a lub.js that does not run to its end, an error out of lub's runtime or its main), as a failed start ends lub on native.
-async function startLub() {
+// Starts lub with what the first setFiles gave. Rejects if it does not start (no WebGPU device, or what startLub rejects with)
+async function start(): Promise<void> {
   const assets = fetchAssets(pendingEntry || "");
-  const device = await initWebGPU();
+  const device = await makeDevice();
   const _seenErrors = new Set<string>();
   device.addEventListener("uncapturederror", (e: any) => {
     const msg = String(e.error?.message ?? e.error);
@@ -236,9 +205,6 @@ async function startLub() {
   });
   await slangReady;
 
-  // lub.js calls instantiateWasm when it has run to its end, with what lub.wasm needs; the page instantiates lub.wasm and hands it back (receive).
-  // A lub.js that throws, is cut short, or is not lub's runtime never calls it.
-  let handover = null as Handover | null;
   let files: [string, string | Uint8Array][] = [];
   const moduleConfig: any = {
     canvas,
@@ -246,13 +212,6 @@ async function startLub() {
     print: (t: string) => relayLog(t, "log"),
     printErr: (t: string) => relayLog(t, "err"),
     arguments: pendingArgv ?? [pendingEntry || "01_triangle"],
-    instantiateWasm: (
-      imports: Handover["imports"],
-      receive: Handover["receive"],
-    ) => {
-      handover = { imports, receive };
-      return {};
-    },
     // Runs before main: places the fetched assets and the given files (the given ones last, so they win over the fetched copies)
     preRun: [
       () => {
@@ -263,11 +222,6 @@ async function startLub() {
         }
       },
     ],
-    preMainLoop: controlGive,
-    postMainLoop: () => {
-      lubIterated = true;
-    },
-    onControlLine: controlLine,
   };
   const env = Object.entries(pendingEnv);
   if (env.length > 0) {
@@ -282,131 +236,22 @@ async function startLub() {
       for (const [k, v] of env) ENV[k] = v;
     });
   }
-  window.Module = moduleConfig;
-  const s = document.createElement("script");
-  s.src = import.meta.env.BASE_URL + wasmDir + "lub.js";
-  await new Promise((done) => {
-    s.onload = s.onerror = done;
-    document.body.appendChild(s);
-  });
   watchRuntimeReady();
-  if (!handover) throw new Error(s.src + " did not start lub's runtime");
-  const wasm = await fetch(import.meta.env.BASE_URL + wasmDir + "lub.wasm");
-  if (!wasm.ok)
-    throw new Error(`${wasm.url}: ${wasm.status} ${wasm.statusText}`);
-  const { instance, module } = await WebAssembly.instantiate(
-    await wasm.arrayBuffer(),
-    handover.imports,
-  );
-  const fetched = await assets;
-  const given = Object.entries(pendingFiles || {}).map(
-    ([p, c]): [string, string] => [fsPath(p), c],
-  );
-  files = [...fetched, ...given];
-  console.log(
-    "[player] postPreload overlayed",
-    fetched.length,
-    "assets and",
-    given.length,
-    "given files",
-  );
-  // lub's runtime starts and runs main, here: main returns once lub's frame loop is set, or once lub has ended. An error out of them throws out of receive
-  handover.receive(instance, module);
-}
-
-// lub's frame loop runs one iteration in each animation frame (SDL runs it with requestAnimationFrame, and under --control lub keeps it there
-// whatever SDL_MAIN_CALLBACK_RATE says: src/controller.c), and the page checks each frame after it:
-// main asked for lub's first frame before startLub resolved and the page asked for its own, and each keeps its place as both ask again every frame.
-// A frame with no iteration means the loop stopped, however it did (quit, App.Quit, a start that failed in main, abort, an error out of an iteration,
-// a script that paused it with Module.pauseMainLoop), so lub has ended.
-let lubIterated = false;
-function watchLoop() {
-  if (controlRefused) return;
-  if (!lubIterated) return controlRefuse("lub ended");
-  lubIterated = false;
-  requestAnimationFrame(watchLoop);
-}
-
-// --control: the program's end of the protocol, as stdin and stdout are on native.
-// send(line) gives lub one command line, and resolves with the lines lub writes from the answer before it up to its answer (the last one):
-// the events of the frames it ran, then the answer. Lines lub writes before the first answer (those of Init) come with the first command.
-// One answer comes per line, in order, so the page matches answers to commands by order.
-// send may be called at any time: lines wait here until lub takes them, at the start of the next iteration of its frame loop.
-// So a run of N frames is answered after N animation frames at least.
-// Once lub ended, every send without an answer and every later send rejects: the first with the lines lub wrote after its last answer, as on native,
-// where a program reads them from stdout before its end.
-type ControlSend = {
-  line: string;
-  resolve: (lines: string[]) => void;
-  reject: (error: Error) => void;
-};
-// Every send that has no answer yet, in order. lub has taken the lines of the first controlTaken
-const controlSends: ControlSend[] = [];
-let controlTaken = 0;
-// The lines lub wrote since its last answer
-const controlLines: string[] = [];
-// Why sends reject (the player was started without --control, or lub ended), once they do
-let controlRefused: string | null = null;
-
-function controlLine(line: string) {
-  if (controlRefused) return;
-  controlLines.push(line);
-  if (!line.startsWith('{"ok":')) return;
-  controlTaken--;
-  controlSends.shift()!.resolve(controlLines.splice(0));
-}
-
-function controlRefuse(why: string) {
-  if (controlRefused) return;
-  controlRefused = why;
-  controlTaken = 0;
-  for (const send of controlSends.splice(0)) send.reject(controlRefusal());
-}
-
-// The error of a send refused: the first takes the lines lub wrote after its last answer
-function controlRefusal(): Error {
-  return Object.assign(new Error(controlRefused!), {
-    lines: controlLines.splice(0),
-  });
-}
-
-// At the start of each iteration of lub's frame loop, gives lub the lines it has not taken, in order.
-// Each line goes as its UTF-8 bytes with their length, so a U+0000 in it reaches lub as on stdin.
-// The bytes are copied into lub's heap, not onto its stack (ccall's "array"): the stack is 1 MB, and a longer line would overrun it.
-// A line lub has no memory for never reaches it: that send alone rejects, and the answers of the others keep their order.
-// An error out of lub here is one out of the iteration: the loop stops, and watchLoop ends lub.
-const encoder = new TextEncoder();
-function controlGive() {
-  const M = window.Module;
-  while (controlTaken < controlSends.length) {
-    const send = controlSends[controlTaken];
-    const bytes = encoder.encode(send.line);
-    const at: number = M._malloc(Math.max(bytes.length, 1));
-    let taken = false;
-    if (at) {
-      M.HEAPU8.set(bytes, at);
-      taken = M._lub_control(at, bytes.length) !== 0;
-      M._free(at);
-    }
-    if (taken) {
-      controlTaken++;
-    } else {
-      controlSends.splice(controlTaken, 1);
-      send.reject(new Error("lub has no memory for the line"));
-    }
-  }
-}
-
-window.lubControl = {
-  send(line: string): Promise<string[]> {
-    if (line.includes("\n"))
-      return Promise.reject(new Error("a command is one line"));
-    if (controlRefused) return Promise.reject(controlRefusal());
-    return new Promise<string[]>((resolve, reject) =>
-      controlSends.push({ line, resolve, reject }),
+  const ready = assets.then((fetched) => {
+    const given = Object.entries(pendingFiles || {}).map(
+      ([p, c]): [string, string] => [fsPath(p), c],
     );
-  },
-};
+    files = [...fetched, ...given];
+    console.log(
+      "[player] postPreload overlayed",
+      fetched.length,
+      "assets and",
+      given.length,
+      "given files",
+    );
+  });
+  await startLub(import.meta.env.BASE_URL + wasmDir, moduleConfig, ready);
+}
 
 window.addEventListener("message", (e: MessageEvent) => {
   const d = (e.data || {}) as {
@@ -429,13 +274,10 @@ window.addEventListener("message", (e: MessageEvent) => {
     pendingEnv = d.env ?? {};
     if (!pendingArgv?.includes("--control"))
       controlRefuse("the player was not started with --control");
-    startLub().then(
-      () => requestAnimationFrame(watchLoop),
-      (e: any) => {
-        console.error("[player] lub did not start:", e?.message ?? e);
-        controlRefuse("lub ended");
-      },
-    );
+    start().catch((e: any) => {
+      console.error("[player] lub did not start:", e?.message ?? e);
+      controlRefuse("lub ended");
+    });
   } else if (d.type === "syncFiles") {
     const FS = window.FS;
     if (!FS) {

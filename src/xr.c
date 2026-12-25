@@ -127,10 +127,14 @@ bool lubxr_init(void) {
     names[n_names++] = "XR_VALVE_frame_controller_interaction";
   XrInstanceCreateInfo info = {
       .type = XR_TYPE_INSTANCE_CREATE_INFO,
-      .applicationInfo = {.applicationName = "lub",
-                          .engineName = "lub",
+      .applicationInfo = {.engineName = "lub",
                           .apiVersion = XR_API_VERSION_1_0},
       .enabledExtensionNames = names};
+  // The person in the headset sees it. A letter cut in two would make it no
+  // UTF-8, which OpenXR does not allow
+  SDL_utf8strlcpy(info.applicationInfo.applicationName,
+                  SDL_GetAppMetadataProperty(SDL_PROP_APP_METADATA_NAME_STRING),
+                  sizeof(info.applicationInfo.applicationName));
 #ifdef SDL_PLATFORM_ANDROID
   names[n_names++] = XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME;
   XrInstanceCreateInfoAndroidKHR android = {
@@ -454,12 +458,17 @@ void lubxr_shutdown(void) {
   memset(&x, 0, sizeof(x));
 }
 
+// From here on nothing is asked of the session but to be destroyed: a runtime
+// that lost it, or failed once, can fail again or never come back.
+static void leave_session(void) { x.running = x.focused = false; }
+
 bool lubxr_poll(bool *quit) {
   XrEventDataBuffer event = {.type = XR_TYPE_EVENT_DATA_BUFFER};
   XrResult result;
+  bool over = false;
   while ((result = xrPollEvent(x.instance, &event)) == XR_SUCCESS) {
     if (event.type == XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING)
-      *quit = true;
+      over = true;
     if (event.type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) {
       const XrEventDataSessionStateChanged *state = (const void *)&event;
       SDL_Log("openxr: session state=%d", state->state);
@@ -470,7 +479,7 @@ bool lubxr_poll(bool *quit) {
             .primaryViewConfigurationType =
                 XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO};
         if (!ok(xrBeginSession(x.session, &begin), "begin session"))
-          *quit = true;
+          over = true;
         else {
           x.running = true;
           x.display_time = 0;
@@ -480,16 +489,20 @@ bool lubxr_poll(bool *quit) {
         x.running = false;
       } else if (state->state == XR_SESSION_STATE_EXITING ||
                  state->state == XR_SESSION_STATE_LOSS_PENDING)
-        *quit = true;
+        over = true;
     }
     event = (XrEventDataBuffer){.type = XR_TYPE_EVENT_DATA_BUFFER};
   }
   if (result != XR_EVENT_UNAVAILABLE && !ok(result, "poll events"))
+    over = true;
+  if (over) {
+    leave_session();
     *quit = true;
-  return x.running && !*quit;
+  }
+  return x.running;
 }
 
-bool lubxr_begin_frame(void) {
+static bool begin_frame(void) {
   x.visible = false;
   x.rendered = 0;
   XrFrameWaitInfo wait = {.type = XR_TYPE_FRAME_WAIT_INFO};
@@ -542,9 +555,16 @@ bool lubxr_begin_frame(void) {
   return true;
 }
 
+bool lubxr_begin_frame(void) {
+  if (!x.running || begin_frame())
+    return true;
+  leave_session();
+  return false;
+}
+
 bool lubxr_end_frame(void) {
   if (!x.begun)
-    return false;
+    return true;
   bool submit = x.visible && x.rendered == 3;
   bool success = true;
   XrCompositionLayerProjectionView views[2] = {0};
@@ -578,6 +598,8 @@ bool lubxr_end_frame(void) {
                          .layers = layers};
   success = ok(xrEndFrame(x.session, &info), "end frame") && success;
   x.begun = x.visible = false;
+  if (!success)
+    leave_session();
   return success;
 }
 

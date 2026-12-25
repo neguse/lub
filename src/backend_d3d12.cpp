@@ -57,6 +57,7 @@
 #include "backend.h"
 #include "gpu_stats.h"
 #include "gpu_time.h"
+#include "pixel_format.h"
 
 #include <SDL3/SDL.h>
 
@@ -1233,30 +1234,6 @@ void dx_destroy_buffer(BackendBuffer h) {
 // --- images
 // -------------------------------------------------------------------
 
-int dx_bytes_per_pixel(SglPixelFormat fmt) {
-  switch (fmt) {
-  case SGL_PF_R8:
-    return 1;
-  case SGL_PF_RG8:
-  case SGL_PF_R16F:
-  case SGL_PF_DEPTH16:
-    return 2;
-  case SGL_PF_RG16F:
-  case SGL_PF_R32F:
-  case SGL_PF_DEPTH24_STENCIL8:
-  case SGL_PF_DEPTH32F:
-  case SGL_PF_RGBA8:
-  case SGL_PF_BGRA8:
-    return 4;
-  case SGL_PF_RGBA16F:
-    return 8;
-  case SGL_PF_RGBA32F:
-    return 16;
-  default:
-    return 4;
-  }
-}
-
 // Depth formats need a typeless resource so they can be both DSV and SRV.
 DXGI_FORMAT dx_resource_format(SglPixelFormat fmt) {
   switch (fmt) {
@@ -1286,7 +1263,7 @@ DXGI_FORMAT dx_srv_format(SglPixelFormat fmt) {
 
 // Copy packed pixel data into `im` via a row-pitch-aligned staging alloc.
 bool dx_upload_image_bytes(DxImage *im, const void *data, size_t bytes) {
-  int bpp = dx_bytes_per_pixel(im->fmt);
+  int bpp = pixel_format_bytes(im->fmt);
   size_t src_pitch = (size_t)im->w * bpp;
   if (bytes < src_pitch * (size_t)im->h) {
     SDL_Log("d3d12: image upload: %zu bytes < expected %zu", bytes,
@@ -2498,18 +2475,6 @@ void dx_dispatch(Process *proc, const ComputeDispatchDesc *d) {
 // --- readback
 // -----------------------------------------------------------------
 
-int dx_readback_src_bpp(SglPixelFormat fmt) {
-  switch (fmt) {
-  case SGL_PF_RGBA8:
-  case SGL_PF_BGRA8:
-    return 4;
-  case SGL_PF_R8:
-    return 1;
-  default:
-    return 0;
-  }
-}
-
 // A readback records its copy into the frame list, so it reads what the
 // frame recorded before it, and completes with the fence end_frame signals.
 // poll checks that fence and only blocks when asked to wait.
@@ -2538,7 +2503,7 @@ bool dx_request_readback_image(Process *proc, BackendImage image, int w, int h,
   DxImage *im = (DxImage *)image;
   if (!im || !im->res || w <= 0 || h <= 0)
     return false;
-  int bpp = dx_readback_src_bpp(src_fmt);
+  int bpp = pixel_format_readback_bytes(src_fmt);
   if (bpp == 0) {
     SDL_Log("d3d12: readback: unsupported format %d", (int)src_fmt);
     return false;
@@ -2618,7 +2583,6 @@ ReadbackPollStatus dx_poll_readback(BackendReadback h, bool wait,
   }
 
   int w = req->w, h_ = req->h;
-  size_t src_pitch = (size_t)w * dx_readback_src_bpp(req->src_fmt);
   size_t dst_stride = (size_t)w * 4;
   uint8_t *mapped = nullptr;
   D3D12_RANGE range = {0, req->row_pitch * (size_t)h_};
@@ -2628,30 +2592,8 @@ ReadbackPollStatus dx_poll_readback(BackendReadback h, bool wait,
     return READBACK_POLL_ERROR;
   }
   uint8_t *rgba = (uint8_t *)malloc(dst_stride * h_);
-  if (rgba) {
-    for (int y = 0; y < h_; ++y) {
-      const uint8_t *srow = mapped + req->row_pitch * y;
-      uint8_t *drow = rgba + dst_stride * y;
-      if (req->src_fmt == SGL_PF_RGBA8) {
-        memcpy(drow, srow, src_pitch);
-      } else if (req->src_fmt == SGL_PF_BGRA8) {
-        for (int x = 0; x < w; ++x) {
-          drow[x * 4 + 0] = srow[x * 4 + 2];
-          drow[x * 4 + 1] = srow[x * 4 + 1];
-          drow[x * 4 + 2] = srow[x * 4 + 0];
-          drow[x * 4 + 3] = srow[x * 4 + 3];
-        }
-      } else { // R8
-        for (int x = 0; x < w; ++x) {
-          uint8_t v = srow[x];
-          drow[x * 4 + 0] = v;
-          drow[x * 4 + 1] = v;
-          drow[x * 4 + 2] = v;
-          drow[x * 4 + 3] = 255;
-        }
-      }
-    }
-  }
+  if (rgba)
+    pixel_format_to_rgba8(req->src_fmt, mapped, req->row_pitch, w, h_, rgba);
   D3D12_RANGE no_write = {0, 0};
   req->rb->Unmap(0, &no_write);
   req->rb.Reset();

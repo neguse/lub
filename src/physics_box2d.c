@@ -118,6 +118,7 @@ typedef struct PhysWorld {
   double accumulator;
   uint64_t generation; // counts Begin
   bool begun, prune, begin_missed;
+  bool mixed; // the last Step had a function that mixes materials
   PhysEntry *bodies[BODY_BUCKETS];
   PhysEntry *joints[JOINT_BUCKETS];
   PhysList commands; // PhysCommand
@@ -915,17 +916,24 @@ static void set_text(char **text, LubStr value) {
     need(NULL);
 }
 
+// False when m has these already. To set them all the same makes Box2D work the
+// contacts of the shape out again (set_recycling).
+static bool change_material(b2SurfaceMaterial *m, float friction,
+                            float restitution, int32_t material_id) {
+  if (m->friction == friction && m->restitution == restitution &&
+      m->userMaterialId == (uint64_t)material_id)
+    return false;
+  m->friction = friction;
+  m->restitution = restitution;
+  m->userMaterialId = (uint64_t)material_id;
+  return true;
+}
+
 static void apply_shape(PhysShape *s, const LubShapeOptions *o) {
   b2Shape_SetDensity(s->id, o->density, true);
-  // Set even when it is the same: Box2D keeps the contact of bodies that hardly
-  // move as it worked it out, with the material that it mixed for it then,
-  // until the material of one of them is set. The functions of Step that mix
-  // materials can answer differently each time.
   b2SurfaceMaterial m = b2Shape_GetSurfaceMaterial(s->id);
-  m.friction = o->friction;
-  m.restitution = o->restitution;
-  m.userMaterialId = (uint64_t)o->material_id;
-  b2Shape_SetSurfaceMaterial(s->id, &m);
+  if (change_material(&m, o->friction, o->restitution, o->material_id))
+    b2Shape_SetSurfaceMaterial(s->id, &m);
   b2Shape_EnableContactEvents(s->id, o->contact_events);
   b2Shape_EnableSensorEvents(s->id, o->sensor_events);
   if (b2Shape_AreHitEventsEnabled(s->id) != o->hit_events)
@@ -1066,12 +1074,12 @@ static void make_chain(PhysShape *c, const b2Vec2 *points, int32_t count,
 static void apply_chain(PhysShape *c, const LubChainOptions2d *o) {
   b2SurfaceMaterial m = b2Chain_GetSurfaceMaterial(c->chain, 0);
   if (!c->point_materials &&
-      (m.friction != o->friction || m.restitution != o->restitution ||
-       m.userMaterialId != (uint64_t)o->material_id)) {
-    m.friction = o->friction;
-    m.restitution = o->restitution;
-    m.userMaterialId = (uint64_t)o->material_id;
-    b2Chain_SetAllSurfaceMaterials(c->chain, &m);
+      change_material(&m, o->friction, o->restitution, o->material_id)) {
+    int32_t count;
+    const b2ShapeId *ids = chain_segment_ids(c, &count);
+    // The setter of the chain leaves the contacts as they are
+    for (int32_t i = 0; i < count; ++i)
+      b2Shape_SetSurfaceMaterial(ids[i], &m);
   }
   if (c->sensor_events != o->sensor_events) {
     int32_t count;
@@ -1865,6 +1873,40 @@ static void read_body_events(PhysWorld *w) {
   }
 }
 
+// Any setter of the material makes Box2D forget the contacts of the shape. The
+// segments of a chain only touch other shapes.
+static void forget_contacts(PhysWorld *w) {
+  for (uint32_t i = 0; i < BODY_BUCKETS; ++i) {
+    for (PhysEntry *e = w->bodies[i]; e; e = e->next) {
+      const PhysBody *b = (PhysBody *)e;
+      for (uint32_t k = 0; k < SHAPE_BUCKETS; ++k) {
+        for (PhysEntry *at = b->shapes[k]; at; at = at->next) {
+          b2ShapeId id = ((PhysShape *)at)->id;
+          b2SurfaceMaterial m = b2Shape_GetSurfaceMaterial(id);
+          b2Shape_SetSurfaceMaterial(id, &m);
+        }
+      }
+    }
+  }
+}
+
+// Box2D keeps the contact of bodies that hardly move as it worked it out, with
+// the material that it mixed for it then, until it forgets it. A function of
+// the game can mix differently in every fixed step, so with one it keeps none.
+// After the last Step with one, the contacts still have its answers. (It never
+// keeps a contact that preSolve is asked of.)
+// This is for the whole Step: if its fixed steps were not all treated the same,
+// a world would depend on how many of them a Step has, which is up to how fast
+// the machine draws.
+static void set_recycling(PhysWorld *w, const StepFunctions *f) {
+  bool mixes = f->friction || f->restitution;
+  b2World_SetContactRecycleDistance(w->id,
+                                    mixes ? 0.0f : B2_CONTACT_RECYCLE_DISTANCE);
+  if (w->mixed && !mixes)
+    forget_contacts(w);
+  w->mixed = mixes;
+}
+
 static void fixed_step(PhysWorld *w, const StepFunctions *functions) {
   // A function of the game can step another app.
   const StepFunctions *outer = g_mixing;
@@ -1895,6 +1937,7 @@ static void step_world(PhysWorld *w, float dt, StepFunctions *functions) {
   w->steps++;
 
   set_functions(w->id, functions);
+  set_recycling(w, functions);
   // A dt that is a part of fixed_dt does not add up to it exactly.
   const double slack = 1e-9;
   if (dt > 0.0f)

@@ -3,6 +3,7 @@
 # end, and the VM that takes the module, for each way in which a program gets big.
 # What takes the square of it is too slow just where a game has much data. All of it has to do with a small stack, whatever the size: lub compiles in its
 # main thread, and Windows gives that one 1 MB.
+# Then the largest object and the largest statics that tcs lets through, for which the VM has to have room.
 #
 # Counts the blocks of C that run, so what else runs on the machine makes no difference. The smallest program is so big that the VM leaves out what
 # it does for small functions only. CC says how the C is built. LUB_TCS is the .NET tcs to use
@@ -101,4 +102,15 @@ shape circle "" 'union U&(U@, int);' 'union U@(U1, int); static class Data { pub
 shape implementers "interface IThing { int Of(); } $data int Run(IThing x) => x.Of(); }" 'class C& : IThing { public int Of() => &; }' "" 'Data.Run(new C3 { })'
 TOP='record struct C&(Tree? Next, int X);' shape cases "$data int Of(Tree tree) => tree is C3 x ? x.X : 0; } union Tree(" 'C&,' 'int);' 'Data.Of(new C3(null, 3))'
 TOP='record struct C&(Tree? Next, int X);' shape keys "$data bool Has(List<Tree> all, Tree one) => all.Contains(one); } union Tree(" 'C&,' 'int);' 'Data.Has([new C3(null, 3)], new C3(null, 3))'
+
+# 512 fields, and as many statics, of 4096 values each (Bulk.cs), nearly all of 8 bytes.
+if [[ largest == *"$only"* ]]; then
+  {
+    echo "record struct Most($(seq 1 4094 | sed 's/.*/long P&/' | paste -s -d ','));"
+    echo "class Room { $(seq 1 512 | sed 's/.*/public Most? F& = null;/') }"
+    echo "static class Data { $(seq 1 512 | sed 's/.*/public static Most? F& = null;/') }"
+    echo 'static class Program { static void Main() { Console.WriteLine($"{new Room { }.F512 == null} {Data.F512 == null}"); } }'
+  } >"$out/largest.cs"
+  { blocks "$out/tcs" vm "$out/largest.tcsb" "${library[@]}" "$out/largest.cs" && blocks "$out/vm" "$out/largest.tcsb"; } >/dev/null || failed=1
+fi
 exit $failed

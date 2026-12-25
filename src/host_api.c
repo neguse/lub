@@ -7,6 +7,7 @@
 #include "controller.h"
 #include "csproj.h"
 #include "game_host.h"
+#include "path_util.h"
 #include "pick.h"
 #include "profile.h"
 #include "shader_cache.h"
@@ -201,6 +202,26 @@ static bool read_declared(const FileSource *source, LubStr path,
   return false;
 }
 
+// Gives SDL the name of the game, that of its project or without one (NULL)
+// that of the program. The title of the window, the driver and the XR runtime
+// get it from there
+static void take_name(const char *project) {
+#ifdef __EMSCRIPTEN__
+  // The program of a page has no name
+  if (!project)
+    project = "lub";
+#elif defined(SDL_PLATFORM_WINDOWS)
+  // SDL gives that of the file, Cave.exe
+  char program[FILES_PATH_MAX];
+  const char *file =
+      SDL_GetAppMetadataProperty(SDL_PROP_APP_METADATA_NAME_STRING);
+  if (!project && path_ends_with(file, ".exe"))
+    project = path_basename_noext(file, program, sizeof(program));
+#endif
+  if (project)
+    SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_NAME_STRING, project);
+}
+
 // Sets the mounts of the process (src/files.h): those the game's project
 // declares, those of --mount, and under lub edit those the game it opens
 // declares. When the game's root is a pack, *pack becomes it. false after a
@@ -227,6 +248,7 @@ static bool mount_files(const LubHostOpts *opts, FileSource *pack) {
       return false;
     m.project = &project;
   }
+  take_name(m.project ? project.name : NULL);
   char game_csproj[FILES_PATH_MAX], game_dir[FILES_PATH_MAX];
   if (opts && opts->game.len > 0) {
     if (!read_declared(NULL, opts->game, &game))
@@ -625,10 +647,11 @@ LubHostStep lub_host_frame_begin(LubContext *ctx, float *dt) {
   while (SDL_PollEvent(&e))
     game_host_sdl_event(app, &e);
 #if defined(LUB_HAS_OPENXR)
-  // Without a session there is no frame, not even a last one
+  // The headset says when a frame is due, so without a session there is none,
+  // except the last one, which draws nothing
   bool xr = proc->backend.kind == BACKEND_OPENXR;
-  if (xr && !lubxr_poll(&proc->quit_requested))
-    return game_host_quits(app) ? LUB_HOST_END : LUB_HOST_WAIT;
+  if (xr && !lubxr_poll(&proc->quit_requested) && !game_host_quits(app))
+    return LUB_HOST_WAIT;
 #endif
   bool quits = game_host_quits(app);
   // A game that ran no frame has nothing to put in order
@@ -674,7 +697,7 @@ LubHostStep lub_host_frame_begin(LubContext *ctx, float *dt) {
   app->main_w = w;
   app->main_h = h;
 #if defined(LUB_HAS_OPENXR)
-  if (xr)
+  if (xr && lubxr_active())
     proc->frame_dt = lubxr_frame_dt();
 #endif
   profile_end_scope(&app->profile, "runtime.begin_frame");

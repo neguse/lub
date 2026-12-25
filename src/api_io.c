@@ -4,6 +4,7 @@
 // and what it holds stays until the end of the frame when it is replaced.
 #include "api_internal.h"
 #include "backend.h"
+#include "content_hash.h"
 #include "gltf.h"
 #include "state_dir.h"
 #include "stb_image.h"
@@ -17,16 +18,6 @@
 unsigned char *stbi_write_png_to_mem(const unsigned char *pixels,
                                      int stride_bytes, int x, int y, int n,
                                      int *out_len);
-
-uint64_t lub_io_fnv1a64(const void *data, size_t len) {
-  uint64_t h = 0xcbf29ce484222325ULL;
-  const unsigned char *p = (const unsigned char *)data;
-  for (size_t i = 0; i < len; ++i) {
-    h ^= p[i];
-    h *= 0x100000001b3ULL;
-  }
-  return h;
-}
 
 // -------------------------------------------------------- save directory
 // save/<name>/<file> refers to the user's save location.
@@ -262,7 +253,7 @@ static IoEntry *io_entry_get(App *app, const char *path, IoKind kind,
     if (!app->io_cache)
       return NULL;
   }
-  uint32_t h = (uint32_t)lub_io_fnv1a64(path, strlen(path)) & (IO_BUCKETS - 1);
+  uint32_t h = (uint32_t)content_hash(path, strlen(path)) & (IO_BUCKETS - 1);
   for (IoEntry *e = app->io_cache->buckets[h]; e; e = e->next)
     if (e->kind == kind && strcmp(e->path, path) == 0)
       return e;
@@ -280,14 +271,27 @@ static IoEntry *io_entry_get(App *app, const char *path, IoKind kind,
 
 // On export, copy the files the game read to the same relative paths in the
 // snapshot (the player uses the snapshot as the root and reads the same
-// paths).
-static void export_read(const char *path, const uint8_t *bytes, size_t len) {
+// paths), also those of cs-lib, which that player may not carry. What is under
+// a mount that the project declares is the user's, and left out. A prefix that
+// only this run was given is not there, so a game that needs it cannot be
+// shipped.
+static void export_read(const FileView *view, const char *path,
+                        const uint8_t *bytes, size_t len) {
 #ifdef __EMSCRIPTEN__
+  (void)view;
   (void)path;
   (void)bytes;
   (void)len;
 #else
-  export_record(path, bytes, len);
+  const FileMount *mount = files_mounted(view, path);
+  if (!mount || !strcmp(mount->prefix, "cs-lib")) {
+    export_record(path, bytes, len);
+  } else if (!mount->declared && export_active()) {
+    SDL_Log("export: %s was read through --mount %s, which the exported game "
+            "does not have: put the file in the game's directory",
+            path, mount->prefix);
+    export_fail();
+  }
 #endif
 }
 
@@ -357,11 +361,11 @@ static bool gltf_deps_ready(const FileView *view, const char *path,
         SDL_strlcpy(missing, dep_buf, missing_cap);
         return false;
       }
-      if (exporting() && !files_mounted(view, dep_buf)) {
+      if (exporting()) {
         size_t dep_len = 0;
         char *dep = files_read(view, dep_buf, &dep_len, NULL);
         if (dep)
-          export_read(dep_buf, (const uint8_t *)dep, dep_len);
+          export_read(view, dep_buf, (const uint8_t *)dep, dep_len);
         SDL_free(dep);
       }
     }
@@ -454,11 +458,9 @@ static void io_look(App *app, IoEntry *e, const FileView *view,
     io_keep(e, "missing");
     return;
   }
-  // The snapshot holds the game's own files: not the saves, and not what a
-  // mount gives (cs-lib is in the player, the rest is the user's)
-  if (!save && !files_mounted(view, e->path))
-    export_read(e->path, bytes, len);
-  uint64_t hash = lub_io_fnv1a64(bytes, len);
+  if (!save)
+    export_read(view, e->path, bytes, len);
+  uint64_t hash = content_hash(bytes, len);
   if (e->parsed_ok && e->hash == hash) {
     e->read = st;
     SDL_free(bytes);

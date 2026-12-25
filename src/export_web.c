@@ -8,6 +8,7 @@
 // writes the snapshot to MEMFS, and starts the player with the argument passed
 // to it (<Entry>.tcsb).
 #include "backend.h"
+#include "files.h"
 #include <SDL3/SDL.h>
 #include <stdlib.h>
 #include <string.h>
@@ -112,9 +113,11 @@ static bool base64(Buf *out, const unsigned char *in, size_t n) {
   return true;
 }
 
-// The page's loader.
-// Create the WebGPU device the player needs up front and pass it in (same as
-// web/player/main.ts).
+// web/lib/device.mjs in a pack (cmake/Pack.cmake)
+extern const unsigned char lub_web_device_pack[];
+extern const size_t lub_web_device_pack_size;
+
+// The page's loader, behind device.mjs in the same script.
 static const char k_loader_head[] =
     "(async () => {\n"
     "  const status = document.getElementById(\"status\");\n"
@@ -131,14 +134,7 @@ static const char k_loader_head[] =
     "      files[name] = all.subarray(off, off + len);\n"
     "    const url = (name, type) => URL.createObjectURL(new Blob([files[name]]"
     ", { type }));\n"
-    "    if (!navigator.gpu) throw new Error(\"this browser has no WebGPU\");\n"
-    "    const adapter = await navigator.gpu.requestAdapter();\n"
-    "    if (!adapter) throw new Error(\"no WebGPU adapter\");\n"
-    "    const features = [\"depth32float-stencil8\", \"float32-filterable\", "
-    "\"timestamp-query\"]"
-    ".filter((f) => adapter.features.has(f));\n"
-    "    const device = await adapter.requestDevice({ requiredFeatures: "
-    "features });\n"
+    "    const device = await makeDevice();\n"
     "    const M = (window.Module = {\n"
     "      canvas: document.getElementById(\"canvas\"),\n"
     "      preinitializedWebGPUDevice: device,\n"
@@ -168,6 +164,21 @@ static const char k_loader_tail[] =
     "e.message : e);\n"
     "  }\n"
     "})();\n";
+
+static bool add_device_module(Buf *page) {
+  FileSource pack;
+  FileError err;
+  size_t len = 0;
+  char *text =
+      files_pack(&pack, lub_web_device_pack, lub_web_device_pack_size, &err)
+          ? pack.ops->read(&pack, "device.mjs", &len, &err)
+          : NULL;
+  if (!text)
+    SDL_Log("export: the module that makes the WebGPU device: %s", err.text);
+  bool ok = text && buf_add(page, text, len);
+  files_free(text);
+  return ok;
+}
 
 bool export_write_web_page(const char *out_dir, const char *title,
                            const char *start) {
@@ -249,9 +260,9 @@ bool export_write_web_page(const char *out_dir, const char *title,
   ok = ok && buf_str(&page, "</script>\n<script type=\"text/plain\" "
                             "id=\"lub-data\">");
   ok = ok && base64(&page, z, (size_t)zlen);
-  ok = ok && buf_str(&page, "</script>\n<script>\n");
-  ok = ok && buf_str(&page, k_loader_head) && buf_str(&page, start) &&
-       buf_str(&page, k_loader_tail);
+  ok = ok && buf_str(&page, "</script>\n<script type=\"module\">\n");
+  ok = ok && add_device_module(&page) && buf_str(&page, k_loader_head) &&
+       buf_str(&page, start) && buf_str(&page, k_loader_tail);
   ok = ok && buf_str(&page, "</script>\n</body>\n</html>\n");
   free(z);
   if (ok) {

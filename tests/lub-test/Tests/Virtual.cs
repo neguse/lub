@@ -190,7 +190,7 @@ public static class Virtual
                 string.Join(" ", both) + $": exited with {output.ExitCode}");
         }
 
-        // --window shows the run that --virtual would hide, on a display of the test's own
+        // --window shows the run that --virtual would hide, on a display of the test's own. Its title is the name of the project
         if (site.Linux && Site.Which("Xvfb") != null && Site.Which("xwininfo") != null)
         {
             using var display = PrivateDisplay.Start(run);
@@ -200,7 +200,7 @@ public static class Virtual
                 await Once(args, display.Env, async () =>
                 {
                     var tree = await run.Must("xwininfo", ["-display", display.Name, "-root", "-tree"], timeout: TimeSpan.FromMinutes(1));
-                    shown = tree.Text.Contains("\"lub\"", StringComparison.Ordinal);
+                    shown = tree.Text.Contains("\"Game\"", StringComparison.Ordinal);
                 });
                 return shown;
             }

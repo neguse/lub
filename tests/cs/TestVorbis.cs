@@ -1,8 +1,9 @@
-// Lubx.Vorbis.Decode and Lubx.Assets.Ogg.
+// Lubx.Vorbis.Decode, Lubx.Vorbis.UseSound and Lubx.Assets.Ogg.
 // test_vorbis_decode.ogg is 22050Hz stereo, 0.2 seconds (4410 frames); the left is a 440Hz sine wave with amplitude 0.5 and the right is silent.
 // Checks the channel count, rate, and frame count of the returned PCM, and the RMS of left and right (the RMS of the sine wave is 0.5 / sqrt(2)).
 // For bytes that are not ogg, Decode is null.
 // test_vorbis_length.ogg is the same file, but its last page tells a length of 0x20000001 frames, which needs 4 GiB and 8 bytes: Decode is null.
+// test_vorbis_parts.ogg is 22050Hz stereo, 2.2 seconds: more than UseSound decodes in one frame. What is heard of it is compared by tests/c/audio_smoke.c.
 using Lub;
 using Lubx;
 
@@ -11,6 +12,15 @@ class TestVorbis : IGame
     const string OggPath = "data/test_vorbis_decode.ogg";
     const string NotOggPath = "data/test_audio_decode.wav";
     const string LengthPath = "data/test_vorbis_length.ogg";
+    const string PartsPath = "data/test_vorbis_parts.ogg";
+    const int SweepFrames = 2;
+    const float TimeoutSeconds = 20;
+
+    string phase = "decode";
+    int phaseFrame = 0;
+    float phaseSeconds = 0;
+    SoundRef song = new SoundRef(0);
+    bool isForwardOver = false;
 
     // Assembles a little endian f32 from its bits
     static float F32(Bytes bytes, int index)
@@ -26,11 +36,29 @@ class TestVorbis : IGame
 
     public void Init()
     {
+        App.Config(new ConfigOptions { ResourceSweepAfterFrames = SweepFrames });
+    }
+
+    void SetPhase(string next)
+    {
+        phase = next;
+        phaseFrame = 0;
+        phaseSeconds = 0;
     }
 
     public void Frame(float dt)
     {
         if (Check.Over()) return;
+        phaseFrame++;
+        phaseSeconds += dt;
+        Check.That(phaseSeconds < TimeoutSeconds, $"{phase}: it takes too long. voices={Audio.Info().Voices} sounds={Audio.Info().Sounds}");
+        if (phase == "decode") Decode();
+        else if (phase == "once") Once();
+        else Plays();
+    }
+
+    void Decode()
+    {
         var oggOrNull = Io.LoadBytes(OggPath).Data;
         var notOggOrNull = Io.LoadBytes(NotOggPath).Data;
         var lengthOrNull = Io.LoadBytes(LengthPath).Data;
@@ -62,7 +90,54 @@ class TestVorbis : IGame
         Check.That(Vorbis.Decode(notOgg) == null, "a wav must not decode as ogg");
         Check.That(Vorbis.Decode(length) == null, "an ogg with an impossible length must not decode");
 
-        Check.That(Assets.Ogg("vorbis-test", OggPath) != null, "Assets.Ogg did not declare a snd");
-        Check.Pass();
+        Check.That(Vorbis.UseSound("not-ogg", notOgg, 1) == null, "a wav must not be declared as ogg");
+        Check.That(Vorbis.UseSound("length", length, 1) == null, "an ogg with an impossible length must not be declared");
+        Check.That(Audio.Info().Sounds == 0, $"what can not be read left {Audio.Info().Sounds} sounds");
+        SetPhase("once");
+    }
+
+    // A song that is declared in one frame only goes away, whether or not all of it is decoded.
+    void Once()
+    {
+        if (song.Id == 0)
+        {
+            if (Io.LoadBytes(PartsPath).Data is not { } bytes) return;
+            if (Vorbis.UseSound("once", bytes, 1) is not { } declared)
+            {
+                Check.Fail("Vorbis.UseSound did not declare a sound");
+                return;
+            }
+            song = declared;
+            Check.That(Audio.Info().Sounds == 1, $"expected 1 sound, got {Audio.Info().Sounds}");
+        }
+        else if (Audio.Info().Sounds == 0)
+        {
+            SetPhase("plays");
+        }
+    }
+
+    // The song can be played from the frame that declares it on, and stays the same sound.
+    void Plays()
+    {
+        if (Assets.Ogg("song", PartsPath) is not { } declared)
+        {
+            Check.Fail($"frame {phaseFrame}: Assets.Ogg did not declare a sound");
+            return;
+        }
+        if (phaseFrame == 1) song = declared;
+        Check.That(declared == song, $"frame {phaseFrame}: the sound was {song.Id}, and is {declared.Id}");
+        Audio.Voice("forward", declared, volume: 0, pitch: 4);
+        // Starts at the end, which is decoded last
+        Audio.Voice("backward", declared, volume: 0, pitch: -4);
+        Audio.Voice("loop", declared, volume: 0, pitch: 4, loop: true);
+        if (phaseFrame == 1)
+            Check.That(Audio.VoicePlaying("forward") && Audio.VoicePlaying("backward"), "a voice does not play in the frame that declares the sound");
+        Check.That(Audio.VoicePlaying("loop"), $"frame {phaseFrame}: the loop has ended");
+        isForwardOver = isForwardOver || !Audio.VoicePlaying("forward");
+        if (!Audio.VoicePlaying("backward"))
+        {
+            Check.That(isForwardOver, "the voice that has to wait for the end of the song ended first");
+            Check.Pass();
+        }
     }
 }
