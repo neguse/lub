@@ -156,7 +156,7 @@ typedef struct FileMountDecl {
 
 // What a project declares (src/csproj.h)
 typedef struct FileProject {
-  char app[FILES_PREFIX_MAX]; // the name AppData goes under
+  char name[FILES_PATH_MAX]; // of the .csproj: Cave.csproj is Cave
   FileMountDecl mounts[FILES_MOUNTS_MAX];
   int count;
 } FileProject;

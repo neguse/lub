@@ -301,6 +301,7 @@ set(LUB_SOURCES
   src/gpu_time.c
   src/resources.c
   src/versions.c
+  src/content_hash.c
   src/physics_box2d.c
   src/physics_box3d.c
   src/shader.cpp
@@ -351,7 +352,7 @@ if(NOT LUB_WASM)
   endif()
   if(LUB_HAS_VULKAN)
     # Vulkan backend ("vulkan", Linux default; on Windows only when the SDK is detected).
-    list(APPEND LUB_SOURCES src/backend_vulkan.c)
+    list(APPEND LUB_SOURCES src/backend_vulkan.c src/memory_blocks.c)
   endif()
   if(APPLE)
     # Metal backend ("metal", macOS / iOS default).
@@ -866,14 +867,32 @@ if(NOT LUB_WASM)
   )
   target_include_directories(lub_resources_smoke PRIVATE src include)
 
+  add_executable(lub_memory_blocks_smoke
+    tests/c/memory_blocks_smoke.c
+    src/memory_blocks.c
+  )
+  target_include_directories(lub_memory_blocks_smoke PRIVATE src)
+
+  add_executable(lub_content_hash_smoke
+    tests/c/content_hash_smoke.c
+    src/content_hash.c
+  )
+  target_include_directories(lub_content_hash_smoke PRIVATE src)
+
   add_executable(lub_use_buffer_smoke tests/c/use_buffer_smoke.c)
   target_link_libraries(lub_use_buffer_smoke PRIVATE lub_objs)
+
+  add_executable(lub_audio_smoke tests/c/audio_smoke.c)
+  target_link_libraries(lub_audio_smoke PRIVATE lub_objs)
 
   add_executable(lub_gamepad_smoke tests/c/gamepad_smoke.c)
   target_link_libraries(lub_gamepad_smoke PRIVATE lub_objs)
 
   add_executable(lub_window_input_smoke tests/c/window_input_smoke.c)
   target_link_libraries(lub_window_input_smoke PRIVATE lub_objs)
+
+  add_executable(lub_app_name_smoke tests/c/app_name_smoke.c)
+  target_link_libraries(lub_app_name_smoke PRIVATE lub_objs)
 
 endif()
 

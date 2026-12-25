@@ -1,7 +1,7 @@
-// Shaders that declare textures and samplers separately.
+// Shaders that declare textures and samplers without LUB_TEXTURE2D.
 // 1. A shader that writes `Texture2D left; SamplerState left_sampler; ...` with the declarations out of order,
-//    and also has a lut read only with Load, produces the same image as LUB_TEXTURE2D. left
-//    is a REPEAT and right a CLAMP 2x1 texture, and if each texture samples with its own sampler,
+//    and also has a lut read only with Load, produces the same image as LUB_TEXTURE2D, and so does one with Sampler2D.
+//    left is a REPEAT and right a CLAMP 2x1 texture, and if each texture samples with its own sampler,
 //    the 2x1 target becomes (texel 0 of left, texel 1 of right).
 // 2. A shader that shares one sampler between 2 textures, and a shader that uses a sampler without
 //    a paired texture, produce a shader compile error instead of crashing at draw time,
@@ -14,18 +14,19 @@ class TestSeparateSampler : IGame
     static readonly List<byte> right = [0, 0, 255, 255, 255, 255, 0, 255];
     static readonly List<int> want = [255, 0, 0, 255, 255, 255, 0, 255];
     static readonly List<byte> white = [255, 255, 255, 255];
+    static readonly List<Vec4> ones = [new Vec4(1, 1, 1, 1)];
 
-    static readonly List<string> names = ["separate", "macro"];
+    static readonly List<string> names = ["separate", "combined", "macro"];
     List<string> rbs = [];
-    List<bool> requested = Lists.Repeat(false, 2);
-    List<bool> got = Lists.Repeat(false, 2);
+    List<bool> requested = Lists.Repeat(false, 3);
+    List<bool> got = Lists.Repeat(false, 3);
     int frames = 0;
     bool compared = false;
     int errStep = 0;
 
     public void Init()
     {
-        for (var i = 0; i < 2; i++)
+        for (var i = 0; i < names.Count; i++)
             rbs.Add(names[i]);
     }
 
@@ -38,8 +39,9 @@ class TestSeparateSampler : IGame
         var sharedFsOrNull = Io.LoadText("data/test_separate_sampler_shared.fs.slang").Text;
         var extraFsOrNull = Io.LoadText("data/test_separate_sampler_extra.fs.slang").Text;
         var separateFsOrNull = Io.LoadText("data/test_separate_sampler.fs.slang").Text;
+        var combinedFsOrNull = Io.LoadText("data/test_separate_sampler_combined.fs.slang").Text;
         var macroFsOrNull = Io.LoadText("data/test_separate_sampler_macro.fs.slang").Text;
-        if (vsOrNull is not { } vs || separateFsOrNull is not { } separateFs || macroFsOrNull is not { } macroFs || sharedFsOrNull is not { } sharedFs || extraFsOrNull is not { } extraFs)
+        if (vsOrNull is not { } vs || separateFsOrNull is not { } separateFs || combinedFsOrNull is not { } combinedFs || macroFsOrNull is not { } macroFs || sharedFsOrNull is not { } sharedFs || extraFsOrNull is not { } extraFs)
             return;
 
         if (compared)
@@ -57,25 +59,26 @@ class TestSeparateSampler : IGame
             return;
         }
 
-        var shSeparate = Gfx.UseShader("separate", vs, separateFs);
-        var shMacro = Gfx.UseShader("macro", vs, macroFs);
+        List<ShaderRef> shaders = [Gfx.UseShader("separate", vs, separateFs), Gfx.UseShader("combined", vs, combinedFs), Gfx.UseShader("macro", vs, macroFs)];
         var leftTex = Gfx.UseTexture("left", 2, 1, GfxPixelFormat.Rgba8, left, 1,
             new TextureOptions { Filter = GfxFilter.Nearest, Wrap = GfxWrap.Repeat });
         var rightTex = Gfx.UseTexture("right", 2, 1, GfxPixelFormat.Rgba8, right, 1,
             new TextureOptions { Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp });
         var lut = Gfx.UseTexture("lut", 1, 1, GfxPixelFormat.Rgba8, white, 1, new TextureOptions { });
+        var tints = Gfx.UseBuffer("tints", ones, 1);
 
         var pending = 0;
-        for (var i = 0; i < 2; i++)
+        for (var i = 0; i < names.Count; i++)
         {
             var rt = Gfx.UseTextureEmpty($"{names[i]}_rt", 2, 1, GfxPixelFormat.Rgba8,
                 new TextureOptions { Target = true, Filter = GfxFilter.Nearest });
             Gfx.BeginPass(new PassOptions { Target = rt, ClearColor = new Color(0.0f, 0.0f, 0.0f) });
-            Gfx.Draw(i == 0 ? shSeparate : shMacro, 3,
+            Gfx.Draw(shaders[i], 3,
                 [
                     new Binding("left", leftTex),
                     new Binding("right", rightTex),
                     new Binding("lut", lut),
+                    new Binding("tints", tints),
                 ],
                 new DrawOptions { Depth = false, Cull = GfxCull.None });
             Gfx.EndPass();

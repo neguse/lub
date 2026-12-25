@@ -84,6 +84,7 @@ static void gpu_stats_log(const char *label, uint64_t frame,
   const GpuStatCounter *f = &g_gpu_stats.counters[GPU_STAT_FENCE];
   const GpuStatCounter *st = &g_gpu_stats.counters[GPU_STAT_SURFACE_TEXTURE];
   const GpuStatCounter *sv = &g_gpu_stats.counters[GPU_STAT_SURFACE_VIEW];
+  const GpuStatCounter *m = &g_gpu_stats.counters[GPU_STAT_MEMORY];
 
   SDL_Log(
       "LUB_GPU_STATS label=%s frame=%llu backend=%s "
@@ -103,7 +104,9 @@ static void gpu_stats_log(const char *label, uint64_t frame,
       "fences_destroyed=%llu surface_textures_live=%llu "
       "surface_textures_created=%llu surface_textures_destroyed=%llu "
       "surface_views_live=%llu surface_views_created=%llu "
-      "surface_views_destroyed=%llu",
+      "surface_views_destroyed=%llu memory_live=%llu memory_created=%llu "
+      "memory_destroyed=%llu memory_bytes_live=%llu memory_bytes_created=%llu "
+      "memory_bytes_destroyed=%llu",
       label ? label : "frame", (unsigned long long)frame,
       backend_name ? backend_name : "(none)", (unsigned long long)b->live,
       (unsigned long long)b->created, (unsigned long long)b->destroyed,
@@ -124,7 +127,11 @@ static void gpu_stats_log(const char *label, uint64_t frame,
       (unsigned long long)f->created, (unsigned long long)f->destroyed,
       (unsigned long long)st->live, (unsigned long long)st->created,
       (unsigned long long)st->destroyed, (unsigned long long)sv->live,
-      (unsigned long long)sv->created, (unsigned long long)sv->destroyed);
+      (unsigned long long)sv->created, (unsigned long long)sv->destroyed,
+      (unsigned long long)m->live, (unsigned long long)m->created,
+      (unsigned long long)m->destroyed, (unsigned long long)m->live_bytes,
+      (unsigned long long)m->created_bytes,
+      (unsigned long long)m->destroyed_bytes);
 }
 
 void gpu_stats_frame(uint64_t frame, const char *backend_name) {

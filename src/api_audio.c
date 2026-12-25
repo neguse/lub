@@ -57,11 +57,10 @@ static void snd_release(App *app, struct AudioSnds *s, int32_t snd) {
     audio_snd_retire(app->audio, snd);
 }
 
-LubStatus lub_audio_keep_sound(LubContext *ctx, LubStr key, int32_t version,
-                               LubSoundRef *out) {
-  App *app = lub_api_app(ctx);
+LubStatus api_audio_keep_sound(App *app, LubStr key, int32_t version,
+                               const char *fn, LubSoundRef *out) {
   char kbuf[AUDIO_KEY_MAX];
-  if (!read_key(app, key, kbuf, "keep_sound"))
+  if (!read_key(app, key, kbuf, fn))
     return LUB_ERROR;
   struct AudioSnds *s = snds_lazy(app);
   AudioSndEntry *e = s ? snd_entry_find(s, key) : NULL;
@@ -72,20 +71,65 @@ LubStatus lub_audio_keep_sound(LubContext *ctx, LubStr key, int32_t version,
   return LUB_OK;
 }
 
+LubStatus lub_audio_keep_sound(LubContext *ctx, LubStr key, int32_t version,
+                               LubSoundRef *out) {
+  return api_audio_keep_sound(lub_api_app(ctx), key, version, "keep_sound",
+                              out);
+}
+
+// The table, with room for one more entry. A sound is made after this: without
+// an entry nothing would ever free it.
+static struct AudioSnds *snds_with_room(App *app) {
+  struct AudioSnds *s = snds_lazy(app);
+  if (!audio_lazy(app) || !s) {
+    lub_api_fail(app, "audio: state create failed");
+    return NULL;
+  }
+  if (s->n == s->cap) {
+    int cap = s->cap ? s->cap * 2 : 16;
+    AudioSndEntry *grown =
+        (AudioSndEntry *)realloc(s->e, sizeof(AudioSndEntry) * (size_t)cap);
+    if (!grown) {
+      lub_api_fail(app, "use_sound: out of memory");
+      return NULL;
+    }
+    s->e = grown;
+    s->cap = cap;
+  }
+  return s;
+}
+
+// From here on key, which api_audio_keep_sound has read, stands for the sound
+// with this id. 0: audio.c did not take it.
+static LubStatus snd_declare(App *app, struct AudioSnds *s, LubStr key,
+                             int32_t id, int32_t version, LubSoundRef *out) {
+  if (id == 0)
+    return lub_api_fail(app, "use_sound: rejected (too many sounds, or a wrong "
+                             "number of channels or rate)");
+  AudioSndEntry *e = snd_entry_find(s, key);
+  if (!e) {
+    e = &s->e[s->n++];
+    *e = (AudioSndEntry){.snd = id};
+    lub_str_copy(key, e->key, sizeof(e->key));
+    e->version.key = version_key(VERSION_SOUND, e->key);
+  } else if (e->snd != id) {
+    int32_t old = e->snd;
+    e->snd = id;
+    snd_release(app, s, old);
+  }
+  version_give(&app->versions, &e->version, version);
+  e->last_seen_frame = app->resource_frame;
+  out->id = id;
+  return LUB_OK;
+}
+
 LubStatus lub_audio_use_sound(LubContext *ctx, LubStr key,
                               const LubSampleSource *samples, int32_t channels,
                               int32_t rate, int32_t version, LubSoundRef *out) {
   App *app = lub_api_app(ctx);
-  char kbuf[AUDIO_KEY_MAX];
-  if (!read_key(app, key, kbuf, "use_sound"))
-    return LUB_ERROR;
-  AudioState *st = audio_lazy(app);
-  struct AudioSnds *s = snds_lazy(app);
-  if (!st || !s)
-    return lub_api_fail(app, "audio: state create failed");
-  if (lub_audio_keep_sound(ctx, key, version, out) == LUB_OK)
-    return LUB_OK;
-  AudioSndEntry *e = snd_entry_find(s, key);
+  LubStatus kept = api_audio_keep_sound(app, key, version, "use_sound", out);
+  if (kept != LUB_NONE)
+    return kept;
   const float *pcm = samples->of.float_list.items;
   int32_t count = samples->of.float_list.count;
   if (samples->which == LUB_SAMPLE_SOURCE_BYTES) {
@@ -102,35 +146,24 @@ LubStatus lub_audio_use_sound(LubContext *ctx, LubStr key,
     return lub_api_fail(app,
                         "use_sound: %d samples do not divide by %d channels",
                         count, channels);
-  // The sound comes last: without an entry nothing would ever free it.
-  if (!e && s->n == s->cap) {
-    int cap = s->cap ? s->cap * 2 : 16;
-    AudioSndEntry *grown =
-        (AudioSndEntry *)realloc(s->e, sizeof(AudioSndEntry) * (size_t)cap);
-    if (!grown)
-      return lub_api_fail(app, "use_sound: out of memory");
-    s->e = grown;
-    s->cap = cap;
-  }
-  int id = audio_snd_from_pcm(st, pcm, (uint32_t)(count / channels),
+  struct AudioSnds *s = snds_with_room(app);
+  if (!s)
+    return LUB_ERROR;
+  int id = audio_snd_from_pcm(app->audio, pcm, (uint32_t)(count / channels),
                               (uint32_t)channels, (uint32_t)rate);
-  if (id == 0)
-    return lub_api_fail(app, "use_sound: rejected (too many sounds, or a wrong "
-                             "number of channels or rate)");
-  if (!e) {
-    e = &s->e[s->n++];
-    *e = (AudioSndEntry){.snd = id};
-    memcpy(e->key, kbuf, sizeof(kbuf));
-    e->version.key = version_key(VERSION_SOUND, kbuf);
-  } else if (e->snd != id) {
-    int32_t old = e->snd;
-    e->snd = id;
-    snd_release(app, s, old);
+  return snd_declare(app, s, key, id, version, out);
+}
+
+LubStatus api_audio_use_source(App *app, LubStr key, const AudioForm *form,
+                               AudioSource source, int32_t version,
+                               LubSoundRef *out) {
+  struct AudioSnds *s = snds_with_room(app);
+  if (!s) {
+    source.close(source.self);
+    return LUB_ERROR;
   }
-  version_give(&app->versions, &e->version, version);
-  e->last_seen_frame = app->resource_frame;
-  out->id = id;
-  return LUB_OK;
+  int id = audio_snd_from_source(app->audio, form, source);
+  return snd_declare(app, s, key, id, version, out);
 }
 
 void api_audio_frame_end(App *app) {

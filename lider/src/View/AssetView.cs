@@ -29,6 +29,8 @@ class AssetView
     string drawn = "";
     TextureRef? drawnOn = null;
     List<float>? peaks = null;
+    // The version of the file that is no sound. Decoding is slow, also when it fails, so each contents are tried once
+    int unread = 0;
     // Size or length, or a note that it could not be read
     public string Info = "";
     public bool Played = false;
@@ -56,6 +58,7 @@ class AssetView
             path = shown;
             image = null;
             peaks = null;
+            unread = 0;
             Info = "";
             Played = false;
         }
@@ -113,13 +116,14 @@ class AssetView
         var file = Io.LoadBytes(path);
         if (file.Status == IoStatus.Error)
             Info = "読めません";
-        if (file.Data is not { } bytes)
+        if (file.Data is not { } bytes || file.Version == unread)
             return;
         var kept = Audio.KeepSound(SoundKey, file.Version);
         if (kept == null || peaks == null)
         {
             if ((path.EndsWith(".ogg") ? Vorbis.Decode(bytes) : Audio.Decode(bytes)) is not { } decoded)
             {
+                unread = file.Version;
                 Info = "読めません";
                 return;
             }

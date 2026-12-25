@@ -74,7 +74,7 @@ sealed class Tcs(IEnumerable<SourceText> library, bool goesOn = false)
         return mistakes;
     }
 
-    static Mistake Of(Parsed parsed, Error error) => new(Lines.At(parsed.File.LineStarts, error.At.Start) + 1, error.Text, parsed.File.Path);
+    static Mistake Of(Parsed parsed, Error error) => new(Lines.At(parsed.File.LineStarts, error.At.Start) + 1, error.Text, parsed.File.Path, new(error.At.Start, error.At.End));
 
     // Where the tokens of the text stand.
     public static IReadOnlyList<Span> TokensOf(string text)
@@ -128,5 +128,5 @@ sealed class Tcs(IEnumerable<SourceText> library, bool goesOn = false)
     }
 }
 
-// What tcs says about line Line, counted from 1. Line 0 is in the library.
-readonly record struct Mistake(int Line, string Text, string Path = "");
+// What tcs says about line Line, counted from 1, and about the bytes At in it. Line 0 is in the library.
+readonly record struct Mistake(int Line, string Text, string Path = "", Span At = default);

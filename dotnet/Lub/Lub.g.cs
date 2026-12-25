@@ -1372,6 +1372,14 @@ namespace Lubx {
             if (!call.Done(LubNative.lubx_vorbis_decode(call.Context, &a_file, &r_out))) return null;
             return r_out;
         }
+        public static partial SoundRef? UseSound(string key, ByteSource file, int version) {
+            using var call = LubCall.Begin();
+            LubNative.LubByteSource a_file;
+            LubConvert.In_ByteSource(call, file, out a_file);
+            SoundRef r_out = default;
+            if (!call.Done(LubNative.lubx_vorbis_use_sound(call.Context, call.Text(key), &a_file, version, &r_out))) return null;
+            return r_out;
+        }
     }
 }
 
@@ -2485,6 +2493,7 @@ internal struct LubMoverPlane3d {
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys3d_teleport(void* ctx, BodyRef3d a_body, Vec3 a_position, Quat a_rotation, byte a_wake);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_phys3d_set_target(void* ctx, BodyRef3d a_body, Vec3 a_position, Quat a_rotation, float a_seconds, byte a_wake);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lubx_vorbis_decode(void* ctx, LubNative.LubByteSource* a_file, DecodedAudio* r_out);
+[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lubx_vorbis_use_sound(void* ctx, LubNative.LubStr a_key, LubNative.LubByteSource* a_file, int a_version, SoundRef* r_out);
     }
     static unsafe class LubConvert
     {

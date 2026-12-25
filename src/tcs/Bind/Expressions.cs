@@ -13,15 +13,23 @@ static class Expressions
 
     public static Operand Read(BodyReader body, ExpressionSyntax syntax)
     {
-        var operand = ReadForm(body, syntax);
+        var operand = ReadHanded(body, syntax);
         // Only a name can stand for a Func.
         return syntax.Form is NameSyntax && operand.Form is Typed value && Inference.FuncIn(body.Table(), value.Type) != null
             ? body.Fail(syntax.At, OnlyCalled)
-            : body.Note(operand);
+            : operand;
     }
 
     // Where a Func may stand: as an argument, in front of the name of an extension method, and where somebody asks whether there is one.
-    public static Operand ReadHanded(BodyReader body, ExpressionSyntax syntax) => body.Note(ReadForm(body, syntax));
+    public static Operand ReadHanded(BodyReader body, ExpressionSyntax syntax) => body.Note(ReadForm(body, syntax) with { Writing = WritingOf(syntax.Form, syntax.At.End) });
+
+    static Writing WritingOf(ExpressionForm form, int end) => form switch
+    {
+        NumberSyntax => Writing.Number,
+        UnarySyntax x => x.Operator == UnaryOperator.Minus && x.Of.Form is NumberSyntax && x.Of.At.End == end ? Writing.Number : Writing.Tight,
+        BinarySyntax or CoalesceSyntax or ConditionalSyntax or SwitchExpressionSyntax or IsSyntax or WithSyntax => Writing.Loose,
+        _ => Writing.Tight,
+    };
 
     static Operand ReadForm(BodyReader body, ExpressionSyntax syntax)
     {
@@ -215,7 +223,7 @@ static class Expressions
 
     static Operand ReadCoalesce(BodyReader body, Place at, CoalesceSyntax syntax)
     {
-        var left = Conversions.Settle(body, Read(body, syntax.Of));
+        var left = Conversions.Settle(body, Operands.NumberOf(Read(body, syntax.Of)));
         var before = body.Here;
         var other = ReadOutcome(body, syntax.Else);
         body.Here = before.Join(body.Here);
@@ -236,7 +244,7 @@ static class Expressions
                 if (!Conversions.Can(body, right, inside) && Conversions.Can(body, right, value.Type))
                     return Operands.Of(at, value.Type, Writer.After(first, new Conditional(new IsCase(held, 1), held, Conversions.To(body, right, value.Type))));
                 if (!Conversions.Can(body, right, inside) && right.Form is Typed typed && Conversions.CanChange(body.Contents, inside, typed.Type))
-                    return Operands.Of(at, typed.Type, Writer.After(first, new Conditional(new IsCase(held, 1), Conversions.Change(body, at, content, inside, typed.Type), typed.Code)));
+                    return Operands.Of(at, typed.Type, Writer.After(first, new Conditional(new IsCase(held, 1), Conversions.Change(body, at, content, inside, typed.Type), typed.Code)), [right]);
                 var rest = Conversions.To(body, right, inside);
                 if (!Conversions.Can(body, right, inside)) return Operands.Fail(at);
                 return Operands.Of(at, inside, Writer.After(first, new Conditional(new IsCase(held, 1), content, rest)));

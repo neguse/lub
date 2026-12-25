@@ -91,6 +91,8 @@ class Constants
 
     // ---- What an operand says
 
+    public const string OnlyKnown = "this has to be known before the program runs: a literal, a const, or a calculation with them";
+
     // The value of the operand as this type, or an error.
     public static Constant? Of(BodyReader body, Operand operand, TypeId type)
     {
@@ -120,7 +122,7 @@ class Constants
             _ = Conversions.To(body, operand, type);
             return null;
         }
-        body.Wrong(operand.At, "this has to be known before the program runs: a literal, a const, or a calculation with them");
+        body.Wrong(operand.At, OnlyKnown);
         return null;
     }
 

@@ -199,3 +199,14 @@ class Held
     bool C() => this.Some is not Hit; //! Hit is a member or a local here
     int D() => this.Some switch { Hit => 1, int => 2 }; //! Hit is a member or a local here
 }
+//---- a number of another kind in a pattern, where no cast can stand
+static class Numbers
+{
+    const long Far = 5;
+    static int A(byte k) => k switch { 'a' => 1, _ => 2 }; //! a character is no byte by itself, and a pattern has no cast; write the number, or the name of a const byte
+    static int B(int n) => n switch { 5L => 1, _ => 2 }; //! a long is no int by itself, and a pattern has no cast; write the number, or the name of a const int
+    static int C(int? n) => n switch { Far => 1, _ => 2 }; //! a long is no int by itself
+    static int D(byte k) => k switch { 300 => 1, _ => 2 }; //! this number does not fit into a byte
+    static int E(byte k) => k switch { 'あ' => 1, _ => 2 }; //! does not fit into a byte
+    static int F(string text) => text switch { 'a' => 1, _ => 2 }; //! a character is a whole number here, no string
+}

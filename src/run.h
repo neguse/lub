@@ -1,32 +1,11 @@
 #pragma once
-// One run of lub that plays a game, from its command line to its exit code:
-// the options, the loop, and --control. SDL drives it (SDL_MAIN_USE_CALLBACKS),
+// One run of lub that plays a game, from its options (player_args.h) to its
+// exit code: the loop, and --control. SDL drives it (SDL_MAIN_USE_CALLBACKS),
 // so that the loop is the same where the OS or a web page owns it.
 #include "player.h"
+#include "player_args.h"
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_init.h>
-
-#define RUN_WORDS 2
-#define RUN_EXTENSIONS 8
-
-typedef struct RunOptions {
-  LubHostOpts host;
-  // What the command line has that is no option: the program, and under
-  // `lub export` the OS in front of it
-  const char *words[RUN_WORDS];
-  int word_count;
-  const char *entry;                      // --entry, NULL = none
-  const char *out;                        // -o, NULL = none
-  const char *extensions[RUN_EXTENSIONS]; // --extension
-  int extension_count;
-  bool controlled; // --control
-} RunOptions;
-
-// Reads the options from argv[first] on. What it points to stays good until the
-// process ends. false after a line that says why.
-bool run_options(RunOptions *out, int argc, char **argv, int first);
-// Adds "<prefix>=<dir>" to the lines of LubHostOpts.mounts or .defaults.
-bool run_add_line(LubStr *lines, const char *line);
 
 typedef struct RunKind {
   // The program that the options name, and the file it is from (player_new).
