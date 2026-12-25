@@ -9,12 +9,12 @@ using Lubx;
 
 class TestVorbis : IGame
 {
-    const string oggPath = "data/test_vorbis_decode.ogg";
-    const string notOggPath = "data/test_audio_decode.wav";
-    const string lengthPath = "data/test_vorbis_length.ogg";
-    const string partsPath = "data/test_vorbis_parts.ogg";
-    const int sweepFrames = 2;
-    const float timeoutSeconds = 20;
+    const string OggPath = "data/test_vorbis_decode.ogg";
+    const string NotOggPath = "data/test_audio_decode.wav";
+    const string LengthPath = "data/test_vorbis_length.ogg";
+    const string PartsPath = "data/test_vorbis_parts.ogg";
+    const int SweepFrames = 2;
+    const float TimeoutSeconds = 20;
 
     string phase = "decode";
     int phaseFrame = 0;
@@ -36,7 +36,7 @@ class TestVorbis : IGame
 
     public void Init()
     {
-        App.Config(new ConfigOptions { ResourceSweepAfterFrames = sweepFrames });
+        App.Config(new ConfigOptions { ResourceSweepAfterFrames = SweepFrames });
     }
 
     void SetPhase(string next)
@@ -51,7 +51,7 @@ class TestVorbis : IGame
         if (Check.Over()) return;
         phaseFrame++;
         phaseSeconds += dt;
-        Check.That(phaseSeconds < timeoutSeconds, $"{phase}: it takes too long. voices={Audio.Info().Voices} sounds={Audio.Info().Sounds}");
+        Check.That(phaseSeconds < TimeoutSeconds, $"{phase}: it takes too long. voices={Audio.Info().Voices} sounds={Audio.Info().Sounds}");
         if (phase == "decode") Decode();
         else if (phase == "once") Once();
         else Plays();
@@ -59,9 +59,9 @@ class TestVorbis : IGame
 
     void Decode()
     {
-        var oggOrNull = Io.LoadBytes(oggPath).Data;
-        var notOggOrNull = Io.LoadBytes(notOggPath).Data;
-        var lengthOrNull = Io.LoadBytes(lengthPath).Data;
+        var oggOrNull = Io.LoadBytes(OggPath).Data;
+        var notOggOrNull = Io.LoadBytes(NotOggPath).Data;
+        var lengthOrNull = Io.LoadBytes(LengthPath).Data;
         if (oggOrNull is not { } ogg || notOggOrNull is not { } notOgg || lengthOrNull is not { } length)
             return;
 
@@ -101,7 +101,7 @@ class TestVorbis : IGame
     {
         if (song.Id == 0)
         {
-            if (Io.LoadBytes(partsPath).Data is not { } bytes) return;
+            if (Io.LoadBytes(PartsPath).Data is not { } bytes) return;
             if (Vorbis.UseSound("once", bytes, 1) is not { } declared)
             {
                 Check.Fail("Vorbis.UseSound did not declare a sound");
@@ -119,7 +119,7 @@ class TestVorbis : IGame
     // The song can be played from the frame that declares it on, and stays the same sound.
     void Plays()
     {
-        if (Assets.Ogg("song", partsPath) is not { } declared)
+        if (Assets.Ogg("song", PartsPath) is not { } declared)
         {
             Check.Fail($"frame {phaseFrame}: Assets.Ogg did not declare a sound");
             return;

@@ -23,11 +23,11 @@ class TestAppInputChild : IGame
 
 class TestAppInput : IGame
 {
-    const int sendAt = 4;
-    // The frames that show the input of sendAt again
-    const int againAt = 6;
-    const int lastAgainAt = 7;
-    const int frames = 10;
+    const int SendAt = 4;
+    // The frames that show the input of SendAt again
+    const int AgainAt = 6;
+    const int LastAgainAt = 7;
+    const int Frames = 10;
     int frame = 0;
 
     public void Init()
@@ -45,12 +45,12 @@ class TestAppInput : IGame
             new TextureOptions { Target = true, Filter = GfxFilter.Nearest });
         var child = App.Use("child", "all.tcsb", "TestAppInputChild");
         List<InputEvent> events = [];
-        if (frame == sendAt) events.Add(new KeyDownEvent(Key.B, 0, 0, 0));
+        if (frame == SendAt) events.Add(new KeyDownEvent(Key.B, 0, 0, 0));
         // Shows a different position each frame
         var mx = 1 + frame % 4;
         var my = 2 + frame % 3;
-        var isAgain = frame >= againAt && frame <= lastAgainAt;
-        var input = new StepInput { MouseAt = new Vec2(mx, my), Events = events, Keep = frame == sendAt || isAgain ? 1 : null, Replay = isAgain ? 1 : null };
+        var isAgain = frame >= AgainAt && frame <= LastAgainAt;
+        var input = new StepInput { MouseAt = new Vec2(mx, my), Events = events, Keep = frame == SendAt || isAgain ? 1 : null, Replay = isAgain ? 1 : null };
         Check.That(App.Step(child, rt, dt, input), $"frame {frame}: Step failed");
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();
@@ -68,10 +68,10 @@ class TestAppInput : IGame
             }
         }
         frame++;
-        if (frame == frames)
+        if (frame == Frames)
             Check.Pass();
     }
 
     // 40 for each frame up to at that showed the key
-    static int Blue(int at) => at < sendAt ? 0 : 40 * (1 + Math.Clamp(at - againAt + 1, 0, lastAgainAt - againAt + 1));
+    static int Blue(int at) => at < SendAt ? 0 : 40 * (1 + Math.Clamp(at - AgainAt + 1, 0, LastAgainAt - AgainAt + 1));
 }

@@ -5,7 +5,7 @@ using Lub;
 class TestIoFiles : IGame
 {
     // .lub/ is already in gitignore. The test removes what it made
-    const string root = ".lub/io_files";
+    const string Root = ".lub/io_files";
 
     public void Init()
     {
@@ -18,27 +18,27 @@ class TestIoFiles : IGame
     public void Frame(float dt)
     {
         if (Check.Over()) return;
-        Check.That(Io.SaveText($"{root}/b.txt", "bb") == null && Io.SaveText($"{root}/a/c.txt", "c") == null, "SaveText");
-        var fileStat = Io.Stat($"{root}/b.txt");
+        Check.That(Io.SaveText($"{Root}/b.txt", "bb") == null && Io.SaveText($"{Root}/a/c.txt", "c") == null, "SaveText");
+        var fileStat = Io.Stat($"{Root}/b.txt");
         Check.That(fileStat.Kind == IoKind.File && fileStat.Size == 2, $"Stat of a file: {fileStat.Kind} {fileStat.Size}");
-        var dir = Io.Stat($"{root}/a").Kind;
+        var dir = Io.Stat($"{Root}/a").Kind;
         Check.That(dir == IoKind.Directory, $"Stat of a directory: {dir}");
-        var missingStat = Io.Stat($"{root}/missing.txt");
+        var missingStat = Io.Stat($"{Root}/missing.txt");
         Check.That(missingStat.Kind == IoKind.Missing && missingStat.Size == 0 && missingStat.Version == 0, "Stat of a missing path");
-        Check.That(Names(root) == "Directory a, File b.txt", $"ListDirectory: {Names(root)}");
-        Check.That(Io.ListDirectory($"{root}/b.txt") == null, "ListDirectory of a file is null");
+        Check.That(Names(Root) == "Directory a, File b.txt", $"ListDirectory: {Names(Root)}");
+        Check.That(Io.ListDirectory($"{Root}/b.txt") == null, "ListDirectory of a file is null");
         // The empty path is the directory of the project, as "." is
         Check.That(Names("") == Names(".") && Names("").Contains("File TestIoFiles.cs"), $"ListDirectory of the empty path: {Names("")}");
         Check.That(Io.Stat("").Kind == IoKind.Directory && Io.RealPath("") == Io.RealPath("."), "Stat and RealPath of the empty path");
         Check.That(Io.SaveText("", "x") != null && Io.SaveText(".", "x") != null && Io.Remove("") != null, "the directory of the project can not be written or removed");
-        var realOrNull = Io.RealPath($"{root}/a/c.txt");
+        var realOrNull = Io.RealPath($"{Root}/a/c.txt");
         Check.That(realOrNull is { } real && real.EndsWith("/tests/cs/.lub/io_files/a/c.txt"), $"RealPath is in the project: {realOrNull ?? ""}");
-        Check.That(Io.Remove($"{root}/a") != null, "Remove of a directory that is not empty");
-        Check.That(Io.Remove($"{root}/b.txt") == null, "Remove of a file");
-        var removed = Io.Stat($"{root}/b.txt").Kind;
+        Check.That(Io.Remove($"{Root}/a") != null, "Remove of a directory that is not empty");
+        Check.That(Io.Remove($"{Root}/b.txt") == null, "Remove of a file");
+        var removed = Io.Stat($"{Root}/b.txt").Kind;
         Check.That(removed == IoKind.Missing, "the removed file is still there");
-        Check.That(Io.Remove($"{root}/b.txt") != null, "Remove of a missing file");
-        Check.That(Io.Remove($"{root}/a/c.txt") == null && Io.Remove($"{root}/a") == null, "Remove of a file and an empty directory");
+        Check.That(Io.Remove($"{Root}/b.txt") != null, "Remove of a missing file");
+        Check.That(Io.Remove($"{Root}/a/c.txt") == null && Io.Remove($"{Root}/a") == null, "Remove of a file and an empty directory");
         // This file, by a path that leaves the project and comes back
         var outside = "../cs/TestIoFiles.cs";
         var inside = Io.Stat("TestIoFiles.cs").Kind;

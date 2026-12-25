@@ -6,9 +6,9 @@ using Lub;
 
 class TestUnboundBindings : IGame
 {
-    const int a = 200;
-    const int b = 100;
-    const int itemValue = 153;
+    const int A = 200;
+    const int B = 100;
+    const int ItemValue = 153;
 
     static readonly List<string> names = ["none", "b_only", "a_only", "no_item", "all"];
     static readonly List<bool> useA = [false, false, true, true, true];
@@ -16,9 +16,9 @@ class TestUnboundBindings : IGame
     static readonly List<bool> useItem = [false, false, false, false, true];
     // Expected value per channel.
     // -1 is not checked
-    static readonly List<int> wantR = [-1, -1, a, a, a];
-    static readonly List<int> wantG = [-1, b, -1, b, b];
-    static readonly List<int> wantB = [-1, -1, -1, -1, itemValue];
+    static readonly List<int> wantR = [-1, -1, A, A, A];
+    static readonly List<int> wantG = [-1, B, -1, B, B];
+    static readonly List<int> wantB = [-1, -1, -1, -1, ItemValue];
 
     List<string> readbacks = [];
     List<TextureRef> targets = [];
@@ -50,11 +50,11 @@ class TestUnboundBindings : IGame
         Check.That(vs != null && fs != null, "shader source missing");
         var sh = Gfx.UseShader("sh", vs ?? throw new Exception("no vs"), fs ?? throw new Exception("no fs"));
         var texOpts = new TextureOptions { Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp };
-        List<byte> pixels = [a, 0, 0, 255];
+        List<byte> pixels = [A, 0, 0, 255];
         var texA = Gfx.UseTexture("tex_a", 1, 1, GfxPixelFormat.Rgba8, pixels, 1, texOpts);
-        List<byte> pixels2 = [0, b, 0, 255];
+        List<byte> pixels2 = [0, B, 0, 255];
         var texB = Gfx.UseTexture("tex_b", 1, 1, GfxPixelFormat.Rgba8, pixels2, 1, texOpts);
-        var item = Gfx.UseBuffer("item", [0, 0, itemValue / 255.0f, 0], 1);
+        var item = Gfx.UseBuffer("item", [0, 0, ItemValue / 255.0f, 0], 1);
 
         targets.Clear();
         for (int i = 0; i < names.Count; i++)

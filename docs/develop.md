@@ -43,6 +43,7 @@ CMake のターゲットは、下のものほど多くを含む。
 | `src/tcs-runtime/`、`src/tcs-vm/` | tcs の作ったプログラムが使う C と、VM |
 | `cs-lib/` | Lub API の宣言 (`Lub.ref.cs`) とその値の型 (`lub/`)、Lubx API (`lubx/`) |
 | `tools/lub-gen/` | `Lub.ref.cs` から、C のヘッダ、VM と .NET のつなぎ、サイトの API リファレンスを書く |
+| `tools/names/` | C# の名前の付け方を調べるために、すべての C# を 1 つに入れたプロジェクト。ビルドはしない |
 | `dotnet/` | .NET でゲームを動かすところ |
 | `lider/` | エディタ。lub の上で動く TinyC# のアプリである ([lider/README.md](../lider/README.md)) |
 | `web/` | サイト lub.neguse.net と Web のプレイヤー ([web/README.md](../web/README.md)) |
@@ -87,7 +88,7 @@ commit フックが、変えたファイルを整形し、文書を調べる。�
 
 ```sh
 scripts/format.sh            # 全部のソースを整形する (clang-format、dotnet format、prettier)
-scripts/format.sh --check    # 整形されているかだけを調べる
+scripts/format.sh --check    # 整形されているかと、C# の名前の付け方を調べる
 scripts/docs-lint.sh         # 太字、切れたリンク、無いファイルの名前を調べる
 scripts/gen-api.sh --check   # 生成するファイルが宣言と合っているかを調べる
 ```

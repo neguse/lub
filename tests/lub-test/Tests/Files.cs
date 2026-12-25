@@ -181,14 +181,14 @@ public static class Files
         var original = File.ReadAllText(source);
         var random = new Random(1);
         string[] ways = ["emptied", "emptied and closed", "put aside"];
-        const int small = 30;
+        const int Small = 30;
         var lub = run.Control(run.Site.Lub, [Path.Combine(game, "Game.csproj")]);
         try
         {
             await lub.Must("""{"cmd":"run","frames":2}""", TimeSpan.FromMinutes(5));
-            for (var save = 0; save < small + ways.Length; save++)
+            for (var save = 0; save < Small + ways.Length; save++)
             {
-                if (save == small)
+                if (save == Small)
                 {
                     // Every method takes a type of Game.cs, so all of them are compiled again when it is empty
                     var big = new System.Text.StringBuilder("static class Big\n{\n");
@@ -318,14 +318,14 @@ public static class Files
     {
         var game = Path.Combine(run.Temp, "game");
         Directory.CreateDirectory(game);
-        const string mounts = """
+        const string Mounts = """
             <ItemGroup>
                 <LubMount Include="keep" Kind="AppData" />
                 <LubMount Include="work" Kind="WorkDir" />
               </ItemGroup>
             """;
         var csproj = Path.Combine(game, "Kinds.csproj");
-        File.WriteAllText(csproj, "<Project Sdk=\"Microsoft.NET.Sdk\">\n  " + mounts + "\n</Project>\n");
+        File.WriteAllText(csproj, "<Project Sdk=\"Microsoft.NET.Sdk\">\n  " + Mounts + "\n</Project>\n");
         File.WriteAllText(Path.Combine(game, "Kinds.cs"), """
             using Lub;
 

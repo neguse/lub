@@ -12,7 +12,7 @@ using Lub;
 
 class TestSaveDir : IGame
 {
-    const string path = "save/lub-test/scores.txt";
+    const string Path = "save/lub-test/scores.txt";
     string mode = "";
     int frame = 0;
     int step = 0;
@@ -48,7 +48,7 @@ class TestSaveDir : IGame
         }
         if (step == 0)
         {
-            var file = Io.LoadText(path);
+            var file = Io.LoadText(Path);
             if (file.Status == IoStatus.Pending)
             {
                 if (frame > 600)
@@ -61,8 +61,8 @@ class TestSaveDir : IGame
                 Check.Pass();
                 return;
             }
-            Save(path, "saved");
-            var savedFile = Io.LoadText(path);
+            Save(Path, "saved");
+            var savedFile = Io.LoadText(Path);
             Check.That(savedFile.Status == IoStatus.Ready && savedFile.Text == "saved", "the saved text did not round trip");
             CheckGltf();
             var outside = Io.LoadText("save/lub-test/../escape.txt").Status;
@@ -81,7 +81,7 @@ class TestSaveDir : IGame
 
     // 36 bytes: 3 vertices of VEC3 (float).
     // Make each byte of the floats ASCII so that SaveText can write it
-    const string gltfBuffer = "????????????????????????????????????";
+    const string GltfBuffer = "????????????????????????????????????";
 
     static string GltfJson(string bufferUri)
     {
@@ -103,7 +103,7 @@ class TestSaveDir : IGame
 
     static void CheckGltf()
     {
-        Save("save/lub-test/model.bin", gltfBuffer);
+        Save("save/lub-test/model.bin", GltfBuffer);
         Save("save/lub-test/model.gltf", GltfJson("model.bin"));
         var meshFile = Io.LoadGltf("save/lub-test/model.gltf");
         Check.That(IsTriangle(meshFile), $"the saved glTF must load, got {meshFile.Status} {meshFile.Error ?? "no error"}");
@@ -116,7 +116,7 @@ class TestSaveDir : IGame
         var binaryFile = Io.LoadGltf("save/lub-test/model.glb");
         Check.That(IsTriangle(binaryFile), $"the saved GLB must load, got {binaryFile.Status} {binaryFile.Error ?? "no error"}");
 
-        Save("save/lub-test-other/secret.bin", gltfBuffer);
+        Save("save/lub-test-other/secret.bin", GltfBuffer);
         List<string> uris = [
             "../lub-test-other/secret.bin",
             "sub/../model.bin",
@@ -139,7 +139,7 @@ class TestSaveDir : IGame
 
     void CheckUnavailable()
     {
-        var file = Io.LoadText(path);
+        var file = Io.LoadText(Path);
         if (file.Status == IoStatus.Pending)
         {
             if (frame > 600)
@@ -147,7 +147,7 @@ class TestSaveDir : IGame
             return;
         }
         Check.That(file.Status == IoStatus.Error && file.Error == "the save directory is not available", $"load: {file.Status} {file.Error ?? "no error"}");
-        SaveFails("save to an unavailable save directory", path, "the save directory is not available");
+        SaveFails("save to an unavailable save directory", Path, "the save directory is not available");
         Check.Pass();
     }
 

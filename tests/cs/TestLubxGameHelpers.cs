@@ -25,9 +25,9 @@ class TestLubxGameHelpersVoice
 
 class TestLubxGameHelpers : IGame
 {
-    const int sweepFrames = 2;
+    const int SweepFrames = 2;
     // The wav read by Assets.Wav
-    const string wavPath = "data/test_audio_decode.wav";
+    const string WavPath = "data/test_audio_decode.wav";
 
     int frame = 0;
     bool sizeRead = false;
@@ -156,7 +156,7 @@ class TestLubxGameHelpers : IGame
         {
             Width = 320,
             Height = 180,
-            ResourceSweepAfterFrames = sweepFrames,
+            ResourceSweepAfterFrames = SweepFrames,
         });
         CheckCamera();
         CheckRay();
@@ -182,10 +182,10 @@ class TestLubxGameHelpers : IGame
         Gfx.EndPass();
 
         // Stop declaring so that the wav and synth snds are swept
-        if (frame > 11 && frame < 11 + sweepFrames + 3)
+        if (frame > 11 && frame < 11 + SweepFrames + 3)
             return;
 
-        var handle = Assets.Wav("game_helpers_wav", wavPath);
+        var handle = Assets.Wav("game_helpers_wav", WavPath);
         if (wavHandle == null)
         {
             wavHandle = handle;
@@ -213,7 +213,7 @@ class TestLubxGameHelpers : IGame
             _ = Sfx.Synth("game_helpers_synth", 0.01f, 2, (t, u) => newVoice.Sample(t, u));
             Check.That(TestLubxGameHelpersVoice.Calls == 882, "a new version must rebuild the waveform");
         }
-        else if (frame == 11 + sweepFrames + 3)
+        else if (frame == 11 + SweepFrames + 3)
         {
             Check.That(sizeRead, "the readback did not arrive");
             Check.That(handle != null, "a swept wav must be declared again from the file");

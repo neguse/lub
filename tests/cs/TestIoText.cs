@@ -9,8 +9,8 @@ class TestIoText : IGame
 
     // Remains after the test finishes.
     // .lub/ is already in gitignore
-    const string root = ".lub/io_text";
-    const string path = ".lub/io_text/nested/scores.txt";
+    const string Root = ".lub/io_text";
+    const string Path = ".lub/io_text/nested/scores.txt";
 
     static void Save(string path, string text)
     {
@@ -35,33 +35,33 @@ class TestIoText : IGame
         if (s == 0)
         {
             var original = "得点: 123\n\0end";
-            Save(path, original);
-            var file = Io.LoadText(path);
+            Save(Path, original);
+            var file = Io.LoadText(Path);
             var text = file.Text;
             Check.That(file.Status == IoStatus.Ready && text == original, "original text did not round trip");
-            Save(path, "replacement");
-            var replacedFile = Io.LoadText(path);
+            Save(Path, "replacement");
+            var replacedFile = Io.LoadText(Path);
             var replaced = replacedFile.Text;
             Check.That(replacedFile.Status == IoStatus.Ready && replaced == "replacement" && replacedFile.Version != file.Version, "replaced text or revision");
-            Save(path, "replacement");
-            var sameFile = Io.LoadText(path);
+            Save(Path, "replacement");
+            var sameFile = Io.LoadText(Path);
             var same = sameFile.Text;
             Check.That(same == "replacement" && sameFile.Version == replacedFile.Version, "same text must keep the revision");
         }
         else if (s == 1)
         {
-            SaveFails("save to a directory", $"{root}/nested", "cannot write");
+            SaveFails("save to a directory", $"{Root}/nested", "cannot write");
         }
         else if (s == 2)
         {
-            var text = Io.LoadText(path).Text;
+            var text = Io.LoadText(Path).Text;
             Check.That(text == "replacement", "failed save must keep the file");
-            SaveFails("save to a path with NUL", $"{path}\0suffix", "invalid path");
+            SaveFails("save to a path with NUL", $"{Path}\0suffix", "invalid path");
         }
         else
         {
-            Save(path, "");
-            var emptyFile = Io.LoadText(path);
+            Save(Path, "");
+            var emptyFile = Io.LoadText(Path);
             var empty = emptyFile.Text;
             Check.That(emptyFile.Status == IoStatus.Ready && empty == "", "empty text must be ready and empty");
             Check.Pass();

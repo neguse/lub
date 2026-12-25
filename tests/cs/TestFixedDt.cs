@@ -6,7 +6,7 @@ using Lub;
 class TestFixedDt : IGame
 {
     // The measured value appears after 1 second worth of frames (80 or 60) has accumulated
-    const int fpsFrames = 100;
+    const int FpsFrames = 100;
     int frame = 0;
 
     public void Init()
@@ -24,7 +24,7 @@ class TestFixedDt : IGame
         frame++;
         // frame * dt is the exact product rounded once, as lub rounds it, so they are equal
         Check.That(Sys.Seconds() == frame * dt, $"the clock in frame {frame} must be {frame * dt}, got {Sys.Seconds()}");
-        if (frame < fpsFrames)
+        if (frame < FpsFrames)
             return;
         Check.That(Sys.ActualFps() == expectedFps, $"fps must follow the fixed dt, got {Sys.ActualFps()}");
         Check.Pass();

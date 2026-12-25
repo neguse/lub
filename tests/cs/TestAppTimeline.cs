@@ -28,11 +28,11 @@ class TestAppTimelineChild : IGame
 
 class TestAppTimeline : IGame
 {
-    const int frames = 16;
+    const int Frames = 16;
     int frame = 0;
     AppTimeline timeline = new AppTimeline { Capacity = 8, FirstSlot = 100 };
-    List<int> red = Lists.Repeat(0, frames);
-    List<int> green = Lists.Repeat(0, frames);
+    List<int> red = Lists.Repeat(0, Frames);
+    List<int> green = Lists.Repeat(0, Frames);
 
     public void Init()
     {
@@ -40,7 +40,7 @@ class TestAppTimeline : IGame
         {
             ReadbackFixedLatency = true,
         });
-        for (var i = 0; i < frames; i++) red[i] = -1;
+        for (var i = 0; i < Frames; i++) red[i] = -1;
     }
 
     // The red of frame k of the opened app when advanced without pausing (mouse x is k % 5)
@@ -84,9 +84,9 @@ class TestAppTimeline : IGame
             green[read.Id] = read.Pixels.At(1);
         }
         frame++;
-        if (frame < frames) return;
+        if (frame < Frames) return;
         // The sequence of mouse x seen by the opened app. Frames 0..7 as is; after resuming, the input of frames 11.. follows the state of frame 6
-        var xs = Lists.Repeat(0, frames);
+        var xs = Lists.Repeat(0, Frames);
         for (var k = 0; k < 8; k++) xs[k] = k % 5;
         for (var k = 0; k < 8; k++)
             Check.That(red[k] == Sum(k, xs) && green[k] == k, $"frame {k}: drew {red[k]},{green[k]}, want {Sum(k, xs)},{k}");
@@ -94,7 +94,7 @@ class TestAppTimeline : IGame
             Check.That(red[k] == red[4] && green[k] == 4, $"paused frame {k}: drew {red[k]},{green[k]}, frame 4 drew {red[4]},4");
         Check.That(red[10] == red[6] && green[10] == 6, $"paused frame 10: drew {red[10]},{green[10]}, frame 6 drew {red[6]},6");
         // After resuming: advances frames 6, 7, 8 of the opened app with the input of the opener's frames 11, 12, 13
-        for (var k = 11; k < frames - 2; k++)
+        for (var k = 11; k < Frames - 2; k++)
         {
             var childFrame = 6 + (k - 11);
             xs[childFrame] = k % 5;

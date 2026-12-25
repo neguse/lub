@@ -4,14 +4,14 @@ using Lub;
 
 class TestPhysicsSteps : IGame
 {
-    const float tick = 1.0f / 64;
-    const int ticks = 256;
+    const float Tick = 1.0f / 64;
+    const int Ticks = 256;
 
     // What changes on the way, when half of the time is over
-    const int nothing = 0;
-    const int friction = 1;
-    const int functions = 2;
-    const int noFunctions = 3;
+    const int Nothing = 0;
+    const int Friction = 1;
+    const int Functions = 2;
+    const int NoFunctions = 3;
 
     public void Init()
     {
@@ -27,19 +27,19 @@ class TestPhysicsSteps : IGame
         return asked % 100 < 50 ? 0.6f : 0.1f;
     }
 
-    static bool Mixes(int change, bool late) => change == functions && late || change == noFunctions && !late;
+    static bool Mixes(int change, bool late) => change == Functions && late || change == NoFunctions && !late;
 
-    static float Slip(int change, bool late) => change == friction && late ? 0.05f : 0.6f;
+    static float Slip(int change, bool late) => change == Friction && late ? 0.05f : 0.6f;
 
     // A pile of boxes that another one hits, and that comes to rest
     static List<BodyState2d> Run2d(string name, int perStep, int change)
     {
-        var world = Phys2d.World(name, new WorldOptions2d { FixedDt = tick, MaxSteps = 4 });
+        var world = Phys2d.World(name, new WorldOptions2d { FixedDt = Tick, MaxSteps = 4 });
         List<BodyRef2d> boxes = [];
         asked = 0;
-        for (int t = 0; t < ticks; t += perStep)
+        for (int t = 0; t < Ticks; t += perStep)
         {
-            bool late = t >= ticks / 2;
+            bool late = t >= Ticks / 2;
             Phys2d.Begin(world);
             boxes.Clear();
             var floor = Phys2d.Body(world, "floor", new BodyOptions2d { Type = Phys2dBodyType.Static, Position = new Vec2(0, -1) });
@@ -52,8 +52,8 @@ class TestPhysicsSteps : IGame
                 Phys2d.Shape(box, "box", new BoxShape2d { HalfSize = new Vec2(0.25f, 0.25f) }, new ShapeOptions { Friction = Slip(change, late) });
                 boxes.Add(box);
             }
-            if (Mixes(change, late)) Phys2d.Step(world, tick * perStep, friction: (a, b) => Mix());
-            else Phys2d.Step(world, tick * perStep);
+            if (Mixes(change, late)) Phys2d.Step(world, Tick * perStep, friction: (a, b) => Mix());
+            else Phys2d.Step(world, Tick * perStep);
         }
         List<BodyState2d> states = [];
         foreach (var box in boxes) states.Add(Phys2d.BodyState(box));
@@ -62,12 +62,12 @@ class TestPhysicsSteps : IGame
 
     static List<BodyState3d> Run3d(string name, int perStep, int change)
     {
-        var world = Phys3d.World(name, new WorldOptions3d { FixedDt = tick, MaxSteps = 4 });
+        var world = Phys3d.World(name, new WorldOptions3d { FixedDt = Tick, MaxSteps = 4 });
         List<BodyRef3d> boxes = [];
         asked = 0;
-        for (int t = 0; t < ticks; t += perStep)
+        for (int t = 0; t < Ticks; t += perStep)
         {
-            bool late = t >= ticks / 2;
+            bool late = t >= Ticks / 2;
             Phys3d.Begin(world);
             boxes.Clear();
             var floor = Phys3d.Body(world, "floor", new BodyOptions3d { Type = Phys3dBodyType.Static, Position = new Vec3(0, -1, 0) });
@@ -80,8 +80,8 @@ class TestPhysicsSteps : IGame
                 Phys3d.Shape(box, "box", new BoxShape3d { HalfSize = Vec3.Splat(0.25f) }, new ShapeOptions { Friction = Slip(change, late) });
                 boxes.Add(box);
             }
-            if (Mixes(change, late)) Phys3d.Step(world, tick * perStep, friction: (a, b) => Mix());
-            else Phys3d.Step(world, tick * perStep);
+            if (Mixes(change, late)) Phys3d.Step(world, Tick * perStep, friction: (a, b) => Mix());
+            else Phys3d.Step(world, Tick * perStep);
         }
         List<BodyState3d> states = [];
         foreach (var box in boxes) states.Add(Phys3d.BodyState(box));
@@ -95,17 +95,17 @@ class TestPhysicsSteps : IGame
     static void Hold(string what, int t, float speed, bool awake)
     {
         string at = $"{what} at {t}: {speed} m/s, awake: {awake}";
-        if (t == ticks) Check.That(awake != what.Contains("asleep") && Math.Abs(speed) < 0.01f, $"{at}, want it held");
-        if (t == 2 * ticks && !what.Contains("awake")) Check.That(Math.Abs(speed) < 0.01f, $"{at}, want it held");
-        if (t == 2 * ticks + 32) Check.That(speed > 1.4f, $"{at}, want it to slide");
+        if (t == Ticks) Check.That(awake != what.Contains("asleep") && Math.Abs(speed) < 0.01f, $"{at}, want it held");
+        if (t == 2 * Ticks && !what.Contains("awake")) Check.That(Math.Abs(speed) < 0.01f, $"{at}, want it held");
+        if (t == 2 * Ticks + 32) Check.That(speed > 1.4f, $"{at}, want it to slide");
     }
 
     static void Held2d()
     {
-        var world = Phys2d.World("held", new WorldOptions2d { Gravity = new Vec2(3, -10), FixedDt = tick });
-        for (int t = 0; t <= 2 * ticks + 32; t++)
+        var world = Phys2d.World("held", new WorldOptions2d { Gravity = new Vec2(3, -10), FixedDt = Tick });
+        for (int t = 0; t <= 2 * Ticks + 32; t++)
         {
-            float grip = t < 2 * ticks ? 1 : 0;
+            float grip = t < 2 * Ticks ? 1 : 0;
             Phys2d.Begin(world);
             var floor = Phys2d.Body(world, "floor", new BodyOptions2d { Type = Phys2dBodyType.Static, Position = new Vec2(0, -1) });
             Phys2d.Shape(floor, "box", new BoxShape2d { HalfSize = new Vec2(50, 1) }, new ShapeOptions { });
@@ -115,24 +115,24 @@ class TestPhysicsSteps : IGame
                 Phys2d.Shape(box, "box", new BoxShape2d { HalfSize = new Vec2(0.25f, 0.25f) }, new ShapeOptions { Friction = held[i] == "rough" ? grip : 0 });
                 var state = Phys2d.BodyState(box);
                 Hold($"2d {held[i]}", t, state.Velocity.X, state.Awake);
-                if (t == 2 * ticks) Phys2d.AddForce(box, new Vec2(0, 0));
+                if (t == 2 * Ticks) Phys2d.AddForce(box, new Vec2(0, 0));
             }
             // And one on a chain that loses the friction
             Phys2d.Chain(floor, "chain", [new Vec2(20, 11), new Vec2(10, 11), new Vec2(-10, 11), new Vec2(-20, 11)], new ChainOptions2d { Friction = grip });
             var above = Phys2d.Body(world, "above", new BodyOptions2d { Type = Phys2dBodyType.Dynamic, Position = new Vec2(0, 10.25f), Sleep = false });
             Phys2d.Shape(above, "box", new BoxShape2d { HalfSize = new Vec2(0.25f, 0.25f) }, new ShapeOptions { });
             Hold("2d on a chain", t, Phys2d.BodyState(above).Velocity.X, true);
-            if (t < ticks) Phys2d.Step(world, tick, friction: (a, b) => 0.8f);
-            else Phys2d.Step(world, tick);
+            if (t < Ticks) Phys2d.Step(world, Tick, friction: (a, b) => 0.8f);
+            else Phys2d.Step(world, Tick);
         }
     }
 
     static void Held3d()
     {
-        var world = Phys3d.World("held", new WorldOptions3d { Gravity = new Vec3(3, -10, 0), FixedDt = tick });
-        for (int t = 0; t <= 2 * ticks + 32; t++)
+        var world = Phys3d.World("held", new WorldOptions3d { Gravity = new Vec3(3, -10, 0), FixedDt = Tick });
+        for (int t = 0; t <= 2 * Ticks + 32; t++)
         {
-            float grip = t < 2 * ticks ? 1 : 0;
+            float grip = t < 2 * Ticks ? 1 : 0;
             Phys3d.Begin(world);
             var floor = Phys3d.Body(world, "floor", new BodyOptions3d { Type = Phys3dBodyType.Static, Position = new Vec3(0, -1, 0) });
             Phys3d.Shape(floor, "box", new BoxShape3d { HalfSize = new Vec3(50, 1, 50) }, new ShapeOptions { });
@@ -142,38 +142,38 @@ class TestPhysicsSteps : IGame
                 Phys3d.Shape(box, "box", new BoxShape3d { HalfSize = Vec3.Splat(0.25f) }, new ShapeOptions { Friction = held[i] == "rough" ? grip : 0 });
                 var state = Phys3d.BodyState(box);
                 Hold($"3d {held[i]}", t, state.Velocity.X, state.Awake);
-                if (t == 2 * ticks) Phys3d.AddForce(box, new Vec3(0, 0, 0));
+                if (t == 2 * Ticks) Phys3d.AddForce(box, new Vec3(0, 0, 0));
             }
-            if (t < ticks) Phys3d.Step(world, tick, friction: (a, b) => 0.8f);
-            else Phys3d.Step(world, tick);
+            if (t < Ticks) Phys3d.Step(world, Tick, friction: (a, b) => 0.8f);
+            else Phys3d.Step(world, Tick);
         }
     }
 
     // A box that lies on a floor falls when preSolve lets it through.
     static void Dropped()
     {
-        var world2 = Phys2d.World("dropped", new WorldOptions2d { FixedDt = tick });
-        var world3 = Phys3d.World("dropped", new WorldOptions3d { FixedDt = tick });
-        for (int t = 0; t < 2 * ticks; t++)
+        var world2 = Phys2d.World("dropped", new WorldOptions2d { FixedDt = Tick });
+        var world3 = Phys3d.World("dropped", new WorldOptions3d { FixedDt = Tick });
+        for (int t = 0; t < 2 * Ticks; t++)
         {
             Phys2d.Begin(world2);
             var floor2 = Phys2d.Body(world2, "floor", new BodyOptions2d { Type = Phys2dBodyType.Static, Position = new Vec2(0, -1) });
             Phys2d.Shape(floor2, "box", new BoxShape2d { HalfSize = new Vec2(10, 1) }, new ShapeOptions { });
             var box2 = Phys2d.Body(world2, "box", new BodyOptions2d { Type = Phys2dBodyType.Dynamic, Position = new Vec2(0, 0.25f), Sleep = false });
             Phys2d.Shape(box2, "box", new BoxShape2d { HalfSize = new Vec2(0.25f, 0.25f) }, new ShapeOptions { PreSolve = true });
-            Phys2d.Step(world2, tick, preSolve: c => t < ticks);
+            Phys2d.Step(world2, Tick, preSolve: c => t < Ticks);
 
             Phys3d.Begin(world3);
             var floor3 = Phys3d.Body(world3, "floor", new BodyOptions3d { Type = Phys3dBodyType.Static, Position = new Vec3(0, -1, 0) });
             Phys3d.Shape(floor3, "box", new BoxShape3d { HalfSize = new Vec3(10, 1, 10) }, new ShapeOptions { });
             var box3 = Phys3d.Body(world3, "box", new BodyOptions3d { Type = Phys3dBodyType.Dynamic, Position = new Vec3(0, 0.25f, 0), Sleep = false });
             Phys3d.Shape(box3, "box", new BoxShape3d { HalfSize = Vec3.Splat(0.25f) }, new ShapeOptions { PreSolve = true });
-            Phys3d.Step(world3, tick, preSolve: c => t < ticks);
+            Phys3d.Step(world3, Tick, preSolve: c => t < Ticks);
 
             float y2 = Phys2d.BodyState(box2).Position.Y;
             float y3 = Phys3d.BodyState(box3).Position.Y;
-            if (t == ticks - 1) Check.That(y2 > 0.2f && y3 > 0.2f, $"boxes on the floor are at {y2} and {y3}");
-            if (t == 2 * ticks - 1) Check.That(y2 < -5 && y3 < -5, $"boxes that are let through the floor are at {y2} and {y3}");
+            if (t == Ticks - 1) Check.That(y2 > 0.2f && y3 > 0.2f, $"boxes on the floor are at {y2} and {y3}");
+            if (t == 2 * Ticks - 1) Check.That(y2 < -5 && y3 < -5, $"boxes that are let through the floor are at {y2} and {y3}");
         }
     }
 
@@ -185,8 +185,8 @@ class TestPhysicsSteps : IGame
     public void Frame(float dt)
     {
         if (Check.Over()) return;
-        List<string> names = ["nothing changes", "the friction changes", "a function comes", "a function goes"];
-        for (int change = nothing; change <= noFunctions; change++)
+        List<string> names = ["nothing changes", "the Friction changes", "a function comes", "a function goes"];
+        for (int change = Nothing; change <= NoFunctions; change++)
         {
             int differ = 0;
             var whole2 = Run2d($"whole{change}", 4, change);

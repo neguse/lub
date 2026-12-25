@@ -208,14 +208,14 @@ public static class Backends
     /// program is what the host needs before the options to find the tests of tests/cs. A host that is one game takes no option that names or makes another program.</summary>
     private static async Task BadArgs(Run run, string exe, string[] program, bool isOneGame, IDictionary<string, string?>? env = null)
     {
-        const string needs = "lub: --backend needs <backend>[:<device>]";
+        const string Needs = "lub: --backend needs <backend>[:<device>]";
         // Without the wrong option this is a game that ends by itself
         string[] args = [.. program, "--entry", "TestBitMask", "--headless"];
         var cases = new List<(string[] Args, string Error)>
         {
-            ([.. args, "--backend"], needs),
-            ([.. args, "--backend", ""], needs),
-            ([.. args, "--backend", "-o"], needs),
+            ([.. args, "--backend"], Needs),
+            ([.. args, "--backend", ""], Needs),
+            ([.. args, "--backend", "-o"], Needs),
             ([.. args, "--backend", "nosuch", "--backend", run.Site.Backend], "lub: --backend is given twice"),
             ([.. args, "--window"], "lub: --window and --headless are opposites; give one"),
             ([.. args, "--control", "--capture", "x.png"], "lub: under --control the command run captures, not --capture"),

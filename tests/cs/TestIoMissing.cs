@@ -4,7 +4,7 @@ using Lub;
 
 class TestIoMissing : IGame
 {
-    const string missing = "data/no_such_file";
+    const string Missing = "data/no_such_file";
 
     public void Init()
     {
@@ -14,13 +14,13 @@ class TestIoMissing : IGame
     public void Frame(float dt)
     {
         if (Check.Over()) return;
-        var text = Io.LoadText($"{missing}.txt");
+        var text = Io.LoadText($"{Missing}.txt");
         Check.That(text.Text == null && text.Status == IoStatus.Error && text.Error == "missing", $"load_text: {text.Error ?? "no error"}");
-        var bytes = Io.LoadBytes($"{missing}.bin");
+        var bytes = Io.LoadBytes($"{Missing}.bin");
         Check.That(bytes.Data == null && bytes.Status == IoStatus.Error && bytes.Error == "missing", $"load_bytes: {bytes.Error ?? "no error"}");
-        var mesh = Io.LoadGltf($"{missing}.gltf");
+        var mesh = Io.LoadGltf($"{Missing}.gltf");
         Check.That(mesh.Primitives.Count == 0 && mesh.Status == IoStatus.Error && mesh.Error == "missing", $"load_gltf: {mesh.Error ?? "no error"}");
-        var png = Png.Load($"{missing}.png");
+        var png = Png.Load($"{Missing}.png");
         Check.That(png.Pixels == null && png.Status == IoStatus.Error && png.Error == "missing", $"png.load: {png.Error ?? "no error"}");
         Check.Pass();
     }
