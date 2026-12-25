@@ -46,6 +46,22 @@ public static class CsSteps
                 run.Check(created.Success, "lub printed no GPU statistics at shutdown");
                 run.Check(int.Parse(created.Groups[1].Value) is > 0 and < 100, $"the driver was asked for memory {created.Groups[1].Value} times");
             });
+            // While lub watches the files of a game, its pipelines are linked from parts. A game that is only played gets each of them whole, and draws the same
+            yield return new Test("cs.TestDrawStates.parts", ["cs", "cs-steps", "vulkan"], async run =>
+            {
+                var env = new Dictionary<string, string?> { ["LUB_GPU_STATS"] = "1" };
+                int Parts(Output output)
+                {
+                    var created = System.Text.RegularExpressions.Regex.Match(output.Text, @"label=shutdown .*pipeline_parts_created=(\d+)");
+                    run.Check(created.Success, "lub printed no count of the parts of pipelines at shutdown");
+                    return int.Parse(created.Groups[1].Value);
+                }
+                run.Check(Parts(await CsRuntime.OnVm(run, "TestDrawStates", vulkan, list.Args, env)) > 0, "the project was played without parts of pipelines");
+                string[] entry = [.. list.Args, "--entry", "TestDrawStates"];
+                run.Check(Parts(await CsRuntime.OnVm(run, "TestDrawStates", vulkan, entry, env, module: Prepare.AllTcsb(site))) == 0, "the packed game was played with parts of pipelines");
+                run.Check(Parts(await CsRuntime.OnC(run, "TestDrawStates", list.Args, env, vulkan)) == 0, "the game in C was played with parts of pipelines");
+                run.Check(Parts(await CsRuntime.OnDotnet(run, "TestDrawStates", list.Args, env, vulkan)) == 0, "the game on .NET was played with parts of pipelines");
+            });
         }
 
         if (site.Linux)

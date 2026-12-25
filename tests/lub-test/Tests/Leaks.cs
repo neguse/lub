@@ -36,9 +36,12 @@ public static class Leaks
             bool slow = Slow.Contains(name);
             yield return new Test("leak." + name, [slow ? "leak-slow" : "leak"], run => One(run, project, "vulkan:lavapipe")) { Timeout = TimeSpan.FromHours(3), OnRequest = slow };
         }
-        // The backends differ in how they send the contents of buffers to the GPU, so this one runs on each of them
-        foreach (var pair in site.Backends)
-            yield return new Test("leak.uploads." + Site.BackendOf(pair), ["leak"], run => One(run, site.Path_("tests", "leak", "uploads", "Uploads.csproj"), pair)) { Timeout = TimeSpan.FromHours(3) };
+        // The backends differ in how they send the contents of buffers to the GPU, and in what they make of a shader and when they let go of it, so these run on each of them
+        foreach (var (name, project) in new[] { ("uploads", "Uploads.csproj"), ("shader-edits", "ShaderEdits.csproj") })
+        {
+            foreach (var pair in site.Backends)
+                yield return new Test($"leak.{name}.{Site.BackendOf(pair)}", ["leak"], run => One(run, site.Path_("tests", "leak", name, project), pair)) { Timeout = TimeSpan.FromHours(3) };
+        }
     }
 
     private static async Task One(Run run, string project, string pair)

@@ -28,7 +28,8 @@ static void *open_app(App *owner, App *child, const char *path,
   game_host_set(child, &(GameHost){.debug = owner->host.debug,
                                    .call_sites = player_call_sites,
                                    .user = player,
-                                   .restarts = true});
+                                   .restarts = true,
+                                   .is_live = origin->is_live});
   return o;
 }
 
