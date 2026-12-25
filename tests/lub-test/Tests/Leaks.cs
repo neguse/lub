@@ -22,8 +22,11 @@ public static class Leaks
     private static readonly string[] Slow =
         ["12_sfb", "14_sponza", "18_coin_pusher", "19_sdf", "22_tonton", "23_crane_game", "24_baseball", "25_bowling", "26_renderer3d"];
 
-    // These run so many times as long, to be full behind half of it: the coins of 18_coin_pusher get more until frame 4500, and with them what the rasterizer holds
-    private static readonly Dictionary<string, int> Longer = new() { ["18_coin_pusher"] = 4 };
+    // These run so many times as long, to be full behind half of it:
+    // - 18_coin_pusher: the coins get more until frame 4500, and with them what the rasterizer holds
+    // - shader-edits: the compiler in the driver takes memory for every edit and gives it back, and the heap finds its size only after thousands of edits.
+    //   On a busy machine it takes more of them.
+    private static readonly Dictionary<string, int> Longer = new() { ["18_coin_pusher"] = 4, ["shader-edits"] = 4 };
 
     public static IEnumerable<Test> All(Site site)
     {
