@@ -2,8 +2,9 @@
 // frame with the new text draws with it.
 // The driver compiles what was edited once, however many kinds use it, and the rest of their pipelines is only linked anew. The counts of
 // LUB_GPU_STATS say so (../expect.txt):
-// - 33 pipelines: 8 at first, 8 after each of the 3 edits of the fragment shader, 1 after the edit of a vertex shader.
-// - 15 parts of pipelines: at first the 8 vertex shaders, the fragment shader, what the vertices are and what the pixels go to. Then 1 for each edit.
+// - 41 pipelines: 8 at first, 8 after each of the 4 edits of the fragment shader, 1 after the edit of a vertex shader.
+// - 16 parts of pipelines: at first the 8 vertex shaders, the fragment shader, the input and the output. Then 1 for each edit. The one that only declares
+//   a texture compiles to the same code, but the part binds something else.
 // The texts that are searched for are taken apart, so that each of them is in this file once.
 using Lub;
 
@@ -16,6 +17,7 @@ class Game : IGame
     // The kind whose vertex shader is edited: how much of its column it fills
     const int Edited = 3;
     const string Filled = "1.0";
+    const string Declared = "";
     const string Vs = """
         [shader("vertex")] float4 vs_main(uint vid : LUB_VERTEX_ID) : SV_Position {
           float2 corner = float2((column + (vid & 1)) / 8, (vid >> 1) * filled);
@@ -27,6 +29,7 @@ class Game : IGame
           float4 all = float4(1, 0, 0, 1);
           return all;
         }
+
         """;
 
     int frame = 0;
@@ -51,7 +54,8 @@ class Game : IGame
 
         Gfx.BeginPass(new PassOptions { Target = target });
         for (var kind = 0; kind < Kinds; kind++)
-            Gfx.Draw(Gfx.UseShader($"kind{kind}", VsOf(kind), Fs), 4, [], new DrawOptions { Primitive = GfxPrimitive.TriangleStrip, Cull = GfxCull.None, Depth = false });
+            Gfx.Draw(Gfx.UseShader($"kind{kind}", VsOf(kind), $"{Fs}{Declared}"), 4, [],
+                new DrawOptions { Primitive = GfxPrimitive.TriangleStrip, Cull = GfxCull.None, Depth = false });
         Gfx.EndPass();
         if (App.JustLoaded()) Gfx.RequestRead("colors", target, step);
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
@@ -77,9 +81,13 @@ class Game : IGame
                 break;
             case 3:
                 Expect(colors, "wwwwwwww wwwwwwww");
-                Save(new Change("Filled = ", "\"1.0\";", "\"0.5\";"));
+                Save(new Change("Declared = ", "\"\";", "\"LUB_TEXTURE2D(unused);\";"));
                 break;
             case 4:
+                Expect(colors, "wwwwwwww wwwwwwww");
+                Save(new Change("Filled = ", "\"1.0\";", "\"0.5\";"));
+                break;
+            case 5:
                 Expect(colors, "www.wwww wwwwwwww");
                 if (failed == "") Console.WriteLine("PASS");
                 App.Quit(failed == "" ? 0 : 1);

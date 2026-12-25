@@ -18,8 +18,8 @@
 //     per combination of attachment formats and a VkFramebuffer created each
 //     time a pass begins. Pipelines are created with the VkRenderPass for the
 //     same format combination and are also compatible with VkRenderPasses that
-//     differ in load op. LUB_VK_RENDER_PASS=1 draws this way on any device, and
-//     the lavapipe golden tests verify this path.
+//     differ in load op. LUB_VK_RENDER_PASS=1 draws this way on any device, as
+//     the test cs.TestDrawStates.parts does.
 //
 //   * Single graphics queue, kFramesInFlight = 2. One command buffer is open
 //     from begin_frame to end_frame; passes, copies and compute all record
@@ -3086,9 +3086,9 @@ static PipelineState vkb_pipeline_state(const PipelineDesc *d) {
   s.vertex.cull = d->cull == SGL_CULL_BACK    ? VK_CULL_MODE_BACK_BIT
                   : d->cull == SGL_CULL_FRONT ? VK_CULL_MODE_FRONT_BIT
                                               : VK_CULL_MODE_NONE;
-  if (d->has_depth) {
-    s.fragment.depth_test =
-        (d->depth_test || d->depth_write) ? VK_TRUE : VK_FALSE;
+  // What does not look at the depth has the same part in a pass without depth
+  if (d->has_depth && (d->depth_test || d->depth_write)) {
+    s.fragment.depth_test = VK_TRUE;
     s.fragment.depth_write = d->depth_write ? VK_TRUE : VK_FALSE;
     s.fragment.depth_compare =
         d->depth_test ? VK_COMPARE_OP_LESS_OR_EQUAL : VK_COMPARE_OP_ALWAYS;
