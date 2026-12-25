@@ -59,8 +59,8 @@ public static class CsSteps
                 run.Check(Parts(await CsRuntime.OnVm(run, "TestDrawStates", vulkan, list.Args, renderPass)) == 0, "a VkRenderPass was drawn with parts of pipelines");
                 string[] entry = [.. list.Args, "--entry", "TestDrawStates"];
                 run.Check(Parts(await CsRuntime.OnVm(run, "TestDrawStates", vulkan, entry, env, module: Prepare.AllTcsb(site))) == 0, "the packed game was played with parts of pipelines");
-                run.Check(Parts(await CsRuntime.OnC(run, "TestDrawStates", list.Args, env, vulkan)) == 0, "the game in C was played with parts of pipelines");
-                run.Check(Parts(await CsRuntime.OnDotnet(run, "TestDrawStates", list.Args, env, vulkan)) == 0, "the game on .NET was played with parts of pipelines");
+                run.Check(Parts(await CsRuntime.OnC(run, "TestDrawStates", list.Args, env, pair: vulkan)) == 0, "the game in C was played with parts of pipelines");
+                run.Check(Parts(await CsRuntime.OnDotnet(run, "TestDrawStates", list.Args, env, pair: vulkan)) == 0, "the game on .NET was played with parts of pipelines");
             });
         }
 
