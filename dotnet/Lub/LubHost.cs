@@ -17,11 +17,17 @@ static unsafe partial class LubNative
         public LubStr capture_path;
         public int capture_frame;
         public bool digest;
+        public bool digest_trace;
+        public int profile_every;
+        public int gpu_stats_every;
+        public bool gpu_validation;
+        public bool vulkan_render_pass;
         public bool readback_fixed_latency;
         public bool headless;
         public LubStr state_dir;
         public bool state_dir_temporary;
         public bool debug;
+        public LubStr exit_file;
         public LubStr root;
         public LubStr mounts;
         public LubStr project;

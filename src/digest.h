@@ -13,6 +13,9 @@ struct App;
 
 typedef struct DigestState {
   bool enabled;
+  // --digest-trace: also prints each value that goes in, to see from which call
+  // on the digests of two execution forms differ
+  bool is_traced;
   uint64_t h;
   // Where the value of a frame goes (--control). NULL prints a line to stdout
   void (*sink)(void *user, uint64_t frame, uint64_t hash);

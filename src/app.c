@@ -58,7 +58,6 @@ static SDL_WindowFlags window_flags_for_backend(BackendKind kind) {
 
 bool process_init(Process *proc, LubStr backend, bool headless) {
   memset(proc, 0, sizeof(*proc));
-  gpu_stats_init_from_env();
   // The host's choice is read here so that the window fits it. Without one,
   // App.Config may still choose (after the window is created).
   proc->backend.kind = LUB_DEFAULT_BACKEND;
@@ -138,7 +137,7 @@ void process_shutdown(Process *proc) {
     process_release_main(proc);
     g_backend->shutdown(proc);
   }
-  gpu_stats_shutdown(g_backend ? g_backend->name : NULL);
+  gpu_stats_shutdown(proc->frame_index, g_backend ? g_backend->name : NULL);
   if (proc->window)
     SDL_DestroyWindow(proc->window);
   proc->window = NULL;
@@ -152,7 +151,6 @@ bool app_init(App *app, Process *proc, App *opened_by) {
   app->opened_by = opened_by;
   pass_state_init(&app->pass);
   pass_state_set_app(&app->pass, app);
-  profile_state_init(&app->profile);
   res_table_init(&app->res, &proc->res_next_handle, &app->versions);
   pipeline_cache_init(&app->pip_cache);
   app->declare_epoch = 1;
@@ -189,6 +187,22 @@ void app_begin(App *app) {
 
 bool app_backend_init(App *app) {
   const BackendChoice *choice = &app->proc->backend;
+  const char *name = backend_kind_name(choice->kind);
+  bool is_vulkan =
+      choice->kind == BACKEND_VULKAN || choice->kind == BACKEND_OPENXR;
+  if (app->proc->gpu_validation && !is_vulkan &&
+      choice->kind != BACKEND_D3D12) {
+    log_error("lub: --gpu-validation needs the backend vulkan, openxr or "
+              "d3d12, not %s",
+              name);
+    return false;
+  }
+  if (app->proc->vulkan_render_pass && !is_vulkan) {
+    log_error("lub: --vulkan-render-pass needs the backend vulkan or openxr, "
+              "not %s",
+              name);
+    return false;
+  }
 #ifndef __EMSCRIPTEN__
   // App.Config may have replaced the choice process_init made
   backend_choice_set_vk_drivers(choice);

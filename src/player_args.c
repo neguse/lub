@@ -19,6 +19,11 @@ typedef enum PlayerArg {
   PLAYER_ARG_FIXED_DT,
   PLAYER_ARG_OUT, // -o of lub export
   PLAYER_ARG_DIGEST,
+  PLAYER_ARG_DIGEST_TRACE,
+  PLAYER_ARG_PROFILE,
+  PLAYER_ARG_GPU_STATS,
+  PLAYER_ARG_GPU_VALIDATION,
+  PLAYER_ARG_VULKAN_RENDER_PASS,
   PLAYER_ARG_READBACK_FIXED_LATENCY,
   PLAYER_ARG_HEADLESS,
   PLAYER_ARG_WINDOW,
@@ -27,6 +32,7 @@ typedef enum PlayerArg {
   PLAYER_ARG_DEBUG,
   PLAYER_ARG_VIRTUAL,
   PLAYER_ARG_MOUNT,
+  PLAYER_ARG_EXIT_FILE,
   PLAYER_ARG_COUNT
 } PlayerArg;
 
@@ -60,6 +66,11 @@ static const struct {
     [PLAYER_ARG_FIXED_DT] = {"--fixed-dt", "S"},
     [PLAYER_ARG_OUT] = {"-o", "DIR"},
     [PLAYER_ARG_DIGEST] = {"--digest"},
+    [PLAYER_ARG_DIGEST_TRACE] = {"--digest-trace"},
+    [PLAYER_ARG_PROFILE] = {"--profile", "N"},
+    [PLAYER_ARG_GPU_STATS] = {"--gpu-stats", "N"},
+    [PLAYER_ARG_GPU_VALIDATION] = {"--gpu-validation"},
+    [PLAYER_ARG_VULKAN_RENDER_PASS] = {"--vulkan-render-pass"},
     [PLAYER_ARG_READBACK_FIXED_LATENCY] = {"--readback-fixed-latency"},
     [PLAYER_ARG_HEADLESS] = {"--headless"},
     [PLAYER_ARG_WINDOW] = {"--window"},
@@ -68,6 +79,7 @@ static const struct {
     [PLAYER_ARG_DEBUG] = {"--debug"},
     [PLAYER_ARG_VIRTUAL] = {"--virtual"},
     [PLAYER_ARG_MOUNT] = {"--mount", "PREFIX=DIR", true},
+    [PLAYER_ARG_EXIT_FILE] = {"--exit-file", "FILE"},
 };
 
 // The device a virtual run draws with: the CPU rasterizer of the OS, so that
@@ -213,6 +225,19 @@ bool player_args_add_line(LubStr *lines, const char *line) {
   return true;
 }
 
+// The value of an option that takes a number of frames. false after a line that
+// says why.
+static bool read_frames(PlayerArg arg, const char *value, int32_t *out) {
+  char *end;
+  long frames = strtol(value, &end, 10);
+  if (*end || frames <= 0 || frames > INT32_MAX) {
+    log_error("lub: %s needs N > 0, not %s", k_options[arg].name, value);
+    return false;
+  }
+  *out = (int32_t)frames;
+  return true;
+}
+
 bool player_args_read(RunOptions *out, int argc, char **argv, int first) {
   *out = (RunOptions){0};
   LubHostOpts *host = &out->host;
@@ -256,15 +281,27 @@ bool player_args_read(RunOptions *out, int argc, char **argv, int first) {
       if (!host->capture_frame)
         host->capture_frame = 30;
       break;
-    case PLAYER_ARG_CAPTURE_FRAME: {
-      long frame = strtol(value, &end, 10);
-      if (*end || frame <= 0 || frame > INT32_MAX) {
-        log_error("lub: --capture-frame needs N > 0, not %s", value);
+    case PLAYER_ARG_CAPTURE_FRAME:
+      if (!read_frames(arg, value, &host->capture_frame))
         return false;
-      }
-      host->capture_frame = (int32_t)frame;
       break;
-    }
+    case PLAYER_ARG_PROFILE:
+      if (!read_frames(arg, value, &host->profile_every))
+        return false;
+      break;
+    case PLAYER_ARG_GPU_STATS:
+      if (!read_frames(arg, value, &host->gpu_stats_every))
+        return false;
+      break;
+    case PLAYER_ARG_GPU_VALIDATION:
+      host->gpu_validation = true;
+      break;
+    case PLAYER_ARG_VULKAN_RENDER_PASS:
+      host->vulkan_render_pass = true;
+      break;
+    case PLAYER_ARG_EXIT_FILE:
+      host->exit_file = lub_str_c(value);
+      break;
     case PLAYER_ARG_FIXED_DT:
       host->fixed_dt = strtof(value, &end);
       if (*end || !(host->fixed_dt > 0 && host->fixed_dt <= 0.25f)) {
@@ -274,6 +311,9 @@ bool player_args_read(RunOptions *out, int argc, char **argv, int first) {
       break;
     case PLAYER_ARG_DIGEST:
       host->digest = true;
+      break;
+    case PLAYER_ARG_DIGEST_TRACE:
+      host->digest = host->digest_trace = true;
       break;
     case PLAYER_ARG_READBACK_FIXED_LATENCY:
       host->readback_fixed_latency = true;
@@ -314,6 +354,10 @@ bool player_args_read(RunOptions *out, int argc, char **argv, int first) {
     host->args = (LubStr){words, (int32_t)size};
   if (out->controlled && host->capture_path.len > 0) {
     log_error("lub: under --control the command run captures, not --capture");
+    return false;
+  }
+  if (out->controlled && host->digest_trace) {
+    log_error("lub: --digest-trace writes to stdout, where --control answers");
     return false;
   }
   return true;

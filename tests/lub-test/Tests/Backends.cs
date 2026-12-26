@@ -1,8 +1,10 @@
+using System.Text.RegularExpressions;
+
 namespace LubTest.Tests;
 
 /// <summary>`lub --backend &lt;backend&gt;[:&lt;device&gt;]` names the graphics backend and the device it draws with.
 /// The chosen device is the one that draws (the adapter lub logs), and a device that is missing or does not fit the backend stops lub at startup with exit code 1, before a backend starts.
-/// --backend wins over the Backend of App.Config, which wins over the default; the environment variable LUB_BACKEND is not read.</summary>
+/// --backend wins over the Backend of App.Config, which wins over the default. The environment says nothing of it, nor of any other option.</summary>
 public static class Backends
 {
     private static readonly string[] Labels = ["cs", "cs-steps", "backend"];
@@ -114,17 +116,20 @@ public static class Backends
             var output = await run.Exec(site.Lub, ["export", site.Os, Prepare.AllTcsb(site), "--entry", "TestNamed", "-o", both]);
             run.Check(output.ExitCode == 1 && output.Text.Contains("there are several classes TestNamed : IGame", StringComparison.Ordinal), "--entry TestNamed: exported one of the two");
         });
-        // lub export draws nothing (its one frame runs without a device), so a --backend it would not use is refused rather than ignored
+        // lub export draws nothing (its one frame runs without a device), so a --backend it would not use, and what only a backend does, is an error and not ignored
         yield return new Test("backend.export", Labels, async run =>
         {
             await Prepare.Lub(run);
             await Prepare.CsTests(run);
             var noDisplay = new Dictionary<string, string?> { ["DISPLAY"] = null, ["WAYLAND_DISPLAY"] = null };
             string[] export = ["export", site.Os, Prepare.AllTcsb(site), "--entry", "TestIndexedDraw"];
+            const string DrawsNothing = "lub: export draws nothing and runs one frame, so it takes no --control, --backend, --gpu-validation or --vulkan-render-pass";
             var snapshot = Path.Combine(run.Temp, "snapshot");
             foreach (var (bad, error) in new[]
             {
-                (new[] { "-o", snapshot, "--backend", site.Backend }, "lub: export draws nothing and runs one frame, so it takes no --control and no --backend"),
+                (new[] { "-o", snapshot, "--backend", site.Backend }, DrawsNothing),
+                (["-o", snapshot, "--gpu-validation"], DrawsNothing),
+                (["-o", snapshot, "--vulkan-render-pass"], DrawsNothing),
                 (new[] { "--backend", "-o", snapshot }, "lub: --backend needs <backend>[:<device>]"),
                 ([], "usage: lub export <web|linux|windows|macos|ios|android> <entry> -o <dir>"),
             })
@@ -159,17 +164,75 @@ public static class Backends
         });
         yield return new Test("backend.config-chosen", Labels, async run =>
         {
-            var output = await WithoutFlag(run, "TestBackendConfig", null);
+            var output = await Options.Hosts(site).First().WithoutBackend(run, "TestBackendConfig");
             run.Check(output.ExitCode == 1, $"lub exited with {output.ExitCode}, not 1");
             run.Check(output.Text.Contains("backend 'openxr' cannot draw without a window", StringComparison.Ordinal), "expected the openxr of App.Config to be chosen");
         });
-        // A value that lub would refuse, were it read
-        yield return new Test("backend.env-ignored", Labels, async run =>
+        foreach (var host in Options.Hosts(site))
         {
-            var output = await WithoutFlag(run, "TestBackendConfig", new Dictionary<string, string?> { ["LUB_BACKEND"] = "nosuch" });
-            run.Check(!output.Text.Contains("nosuch", StringComparison.Ordinal), "LUB_BACKEND was read");
-            run.Check(output.Text.Contains("backend 'openxr' cannot draw without a window", StringComparison.Ordinal), "expected the openxr of App.Config to be chosen");
-        });
+            // What an option says is said by nothing else: a variable that the process inherits changes nothing. Were it read, each would leave its sign in the output, write the file, or stop lub
+            yield return new Test("backend.env-ignored." + host.Name, Labels, async run =>
+            {
+                var file = Path.Combine(run.Temp, "code");
+                var env = new Dictionary<string, string?>
+                {
+                    ["LUB_BACKEND"] = "nosuch",
+                    ["LUB_PROFILE"] = "1",
+                    ["LUB_PROFILE_START_FRAME"] = "1",
+                    ["LUB_PROFILE_FRAME"] = "2",
+                    ["LUB_PROFILE_EVERY"] = "1",
+                    ["LUB_PROFILE_LABEL"] = "env",
+                    ["LUB_GPU_STATS"] = "1",
+                    ["LUB_GPU_STATS_EVERY"] = "1",
+                    ["LUB_DIGEST_TRACE"] = "1",
+                    ["LUB_VK_DEBUG"] = "1",
+                    ["LUB_D3D12_DEBUG"] = "1",
+                    ["LUB_VK_RENDER_PASS"] = "1",
+                    ["LUB_EXIT_FILE"] = file,
+                    ["LUB_NATIVE_LIB"] = Path.Combine(run.Temp, "nosuch"),
+                };
+                var drawn = await host.Play(run, "TestBindingsDigest", ["--digest", "--", "mode=new"], site.Pair("vulkan"), env);
+                run.Check(drawn.Ok, $"exited with {drawn.ExitCode}");
+                foreach (var sign in new[] { "nosuch", "LUB_PROFILE", "LUB_GPU_STATS", "trace ", "validation layer", "debug layer", "render pass" })
+                    run.Check(!drawn.Text.Contains(sign, StringComparison.Ordinal), $"`{sign}` is in the output: a variable was read");
+                run.Check(!File.Exists(file), "LUB_EXIT_FILE was read");
+                var chosen = await host.WithoutBackend(run, "TestBackendConfig", env);
+                run.Check(chosen.Text.Contains("backend 'openxr' cannot draw without a window", StringComparison.Ordinal), "expected the openxr of App.Config to be chosen");
+            })
+            { Timeout = TimeSpan.FromHours(1) };
+            if (site.Pair("vulkan") is { } vulkan)
+            {
+                yield return new Test("backend.vulkan-render-pass." + host.Name, Labels, async run =>
+                {
+                    foreach (var (option, way) in new[] { (Array.Empty<string>(), "dynamic rendering"), (["--vulkan-render-pass"], "render pass") })
+                    {
+                        var output = await host.Play(run, "TestBindingsDigest", [.. option, "--", "mode=new"], vulkan);
+                        run.Check(output.Ok && Regex.IsMatch(output.Text, $@"vk: adapter: .*\(Vulkan [0-9.]+, {way}\b"), $"exited with {output.ExitCode}, and did not draw with {way}");
+                    }
+                })
+                { Timeout = TimeSpan.FromHours(1) };
+                // The loader looks for layers only where VK_LAYER_PATH says, so an empty directory hides those of the machine
+                yield return new Test("backend.gpu-validation-missing." + host.Name, Labels, async run =>
+                {
+                    var empty = Directory.CreateDirectory(Path.Combine(run.Temp, "empty")).FullName;
+                    var output = await host.Play(run, "TestBindingsDigest", ["--gpu-validation", "--", "mode=new"], vulkan, new Dictionary<string, string?> { ["VK_LAYER_PATH"] = empty });
+                    run.Check(output.ExitCode == 1 && output.Text.Contains("lub: --gpu-validation needs the validation layer of Vulkan (VK_LAYER_KHRONOS_validation), which is not installed", StringComparison.Ordinal),
+                        $"exited with {output.ExitCode}, and not for the layer that is not there");
+                })
+                { Timeout = TimeSpan.FromHours(1) };
+            }
+            // The layer of Vulkan is a package of its own, and the test is declared only where it is. That of D3D12 comes with the build of lub
+            if ((site.ValidationLayer ? site.Pair("vulkan") : site.Pair("d3d12")) is { } validated)
+            {
+                yield return new Test("backend.gpu-validation." + host.Name, Labels, async run =>
+                {
+                    var output = await host.Play(run, "TestBindingsDigest", ["--gpu-validation", "--", "mode=new"], validated);
+                    var line = site.Windows ? "d3d12: debug layer messages: on" : "vk: validation layer enabled";
+                    run.Check(output.Ok && output.Text.Contains(line, StringComparison.Ordinal), $"exited with {output.ExitCode}; expected the line `{line}`");
+                })
+                { Timeout = TimeSpan.FromHours(1) };
+            }
+        }
     }
 
     private static async Task Draws(Run run, string pair, string adapter)
@@ -204,7 +267,7 @@ public static class Backends
     }
 
     /// <summary>Every host (the tcs VM player, .NET execution, a tcs C game) stops at startup, with exit code 1 and the same line that says why, for an option without its value, a number that the option does not take,
-    /// an option it does not know, two that do not go together, and a --backend given twice, rather than choosing one of the two.
+    /// an option it does not know, two that do not go together, one that the backend cannot do, and a --backend given twice, rather than choosing one of the two.
     /// A value that starts with '-' is missing too: a script whose variable is unset leaves the next option where the value goes (`--backend $B --headless`).
     /// program is what the host needs before the options to find the tests of tests/cs. A host that is one game takes no option that names or makes another program.</summary>
     private static async Task BadArgs(Run run, string exe, string[] program, bool isOneGame)
@@ -220,17 +283,25 @@ public static class Backends
             ([.. args, "--backend", "nosuch", "--backend", run.Site.Backend], "lub: --backend is given twice"),
             ([.. args, "--window"], "lub: --window and --headless are opposites; give one"),
             ([.. args, "--control", "--capture", "x.png"], "lub: under --control the command run captures, not --capture"),
+            ([.. args, "--control", "--digest-trace"], "lub: --digest-trace writes to stdout, where --control answers"),
+            ([.. args, "--virtual", "--digest-trace"], "lub: --digest-trace writes to stdout, where --control answers"),
             ([.. args, "--nosuch"], "lub: unknown argument --nosuch"),
         };
+        // What only some backends can do. The game may choose the backend in Init, so lub knows it only after that
+        foreach (var other in (string[])["sdlgpu", "metal", "webgpu"])
+            cases.Add(([.. args, "--backend", other, "--gpu-validation"], $"lub: --gpu-validation needs the backend vulkan, openxr or d3d12, not {other}"));
+        foreach (var other in (string[])["sdlgpu", "metal", "webgpu", "d3d12"])
+            cases.Add(([.. args, "--backend", other, "--vulkan-render-pass"], $"lub: --vulkan-render-pass needs the backend vulkan or openxr, not {other}"));
         // Before args, where lub looks for the entry after the option
         foreach (var (option, what) in new[]
         {
             ("--entry", "CLASS"), ("--backend", "<backend>[:<device>]"), ("--fixed-dt", "S"), ("--capture", "PNG"), ("--capture-frame", "N"), ("--mount", "PREFIX=DIR"), ("--state-dir", "DIR"),
-            ("--extension", "LIB"),
+            ("--extension", "LIB"), ("--profile", "N"), ("--gpu-stats", "N"), ("--exit-file", "FILE"),
         })
             cases.Add(([option, "--digest", .. args], $"lub: {option} needs {what}"));
         foreach (var bad in (string[])["0", "0.3", "0.1s", "x"]) cases.Add(([.. args, "--fixed-dt", bad], $"lub: --fixed-dt needs 0 < S <= 0.25, not {bad}"));
-        foreach (var bad in (string[])["0", "3x", "x"]) cases.Add(([.. args, "--capture-frame", bad], $"lub: --capture-frame needs N > 0, not {bad}"));
+        foreach (var option in (string[])["--capture-frame", "--profile", "--gpu-stats"])
+            foreach (var bad in (string[])["0", "3x", "x"]) cases.Add(([.. args, option, bad], $"lub: {option} needs N > 0, not {bad}"));
         if (isOneGame)
             foreach (var other in (string[][])[["Other.csproj"], ["--extension", "x.so"], ["-o", "x"]]) cases.Add(([.. args, .. other], "lub: this is one game: it takes neither a project nor -o and --extension"));
         foreach (var (bad, error) in cases)
@@ -301,13 +372,5 @@ public static class Backends
                 $"--backend {value}: expected an error that names '{device}' and says `{reason}`");
             run.Check(!output.Text.Contains("backend selected", StringComparison.Ordinal), $"--backend {value}: a backend started");
         }
-    }
-
-    /// <summary>Runs one entry of tests/cs with --headless, without the --backend that Run.Headless adds.</summary>
-    private static async Task<Output> WithoutFlag(Run run, string entry, IDictionary<string, string?>? env)
-    {
-        await Prepare.Lub(run);
-        await Prepare.CsTests(run);
-        return await run.Exec(run.Site.Lub, [Prepare.AllTcsb(run.Site), "--entry", entry, "--headless"], env, timeout: TimeSpan.FromMinutes(10));
     }
 }

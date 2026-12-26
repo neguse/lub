@@ -69,20 +69,17 @@ public static class CsRuntime
         await Prepare.Lub(run);
         // The tests of App.Use open this module, whatever they are started from
         if (module == null) await Prepare.CsTests(run);
-        var all = new Dictionary<string, string?>(env ?? new Dictionary<string, string?>());
         bool d3d12 = Site.BackendOf(pair) == "d3d12";
         // The debug layer of D3D12 reports what the backend did wrong; an error there fails the test
-        if (d3d12) all.TryAdd("LUB_D3D12_DEBUG", "1");
+        if (d3d12) args = Run.Options(args, ["--gpu-validation"]);
         Output output;
         string[] vmArgs = [module ?? Prepare.CsProject(run.Site, entry), .. args];
         using (await OneAtATime(entry))
-            output = window ? await run.Windowed(run.Site.Lub, vmArgs, pair, all, cwd) : await run.Headless(run.Site.Lub, vmArgs, pair, all, cwd);
+            output = window ? await run.Windowed(run.Site.Lub, vmArgs, pair, env, cwd) : await run.Headless(run.Site.Lub, vmArgs, pair, env, cwd);
         run.Check(output.Ok, $"{entry} ({pair}) exited with {output.ExitCode}");
         if (d3d12)
         {
             run.Check(!System.Text.RegularExpressions.Regex.IsMatch(output.Text, @"d3d12\[[^]]*\] (CORRUPTION|ERROR):"), "the D3D12 debug layer reported errors");
-            // A debug layer that did not load reports nothing, and every test would pass unchecked
-            if (entry == "TestManyDraws") run.Check(output.Text.Contains("d3d12: debug layer messages: on", StringComparison.Ordinal), "the D3D12 debug layer did not load");
             // The GPU time of each pass is measured with timestamp queries (Sys.TakeGpuPasses)
             if (entry == "TestGpuPassTime") run.Check(output.Text.Contains("gpu pass time: timed", StringComparison.Ordinal), "d3d12 did not time the GPU passes");
         }

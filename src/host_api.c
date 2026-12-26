@@ -7,6 +7,7 @@
 #include "controller.h"
 #include "csproj.h"
 #include "game_host.h"
+#include "gpu_stats.h"
 #include "log.h"
 #include "path_util.h"
 #include "pick.h"
@@ -283,9 +284,20 @@ static bool open_state_dir(const LubHostOpts *opts) {
   return state_dir_open(dir);
 }
 
-#ifndef __EMSCRIPTEN__
-static void write_exit_file(int32_t code);
+// The file of --exit-file, or NULL. It is not in the App, because hang writes
+// it while the main thread is still in the game.
+static char *exit_file;
 
+static void write_exit_file(int32_t code) {
+  if (!exit_file)
+    return;
+  char line[32];
+  int n = SDL_snprintf(line, sizeof(line), "%d\n", (int)code);
+  if (!SDL_SaveFile(exit_file, line, (size_t)n))
+    log_error("lub: --exit-file %s: %s", exit_file, SDL_GetError());
+}
+
+#ifndef __EMSCRIPTEN__
 // A call into the game has not returned, and nothing can stop it, so the run
 // ends here, on the watchdog's thread, while the main thread is still in the
 // call. The program that drives lub reads a failed answer, not the end of
@@ -349,6 +361,7 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
   LubStr backend = {0};
   if (opts)
     backend = opts->backend;
+  gpu_stats_init(opts ? (uint64_t)opts->gpu_stats_every : 0);
   if (!proc || !app || !process_init(proc, backend, headless)) {
     free(app);
     free(proc);
@@ -390,6 +403,12 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
   }
   if (opts) {
     app->digest.enabled = opts->digest;
+    app->digest.is_traced = opts->digest_trace;
+    profile_state_init(&app->profile, (uint64_t)opts->profile_every);
+    proc->gpu_validation = opts->gpu_validation;
+    proc->vulkan_render_pass = opts->vulkan_render_pass;
+    if (opts->exit_file.len > 0)
+      exit_file = SDL_strndup(opts->exit_file.ptr, (size_t)opts->exit_file.len);
     proc->readback_fixed_latency = opts->readback_fixed_latency;
     app->readback_fixed_latency = opts->readback_fixed_latency;
     app->proc->fixed_frame_dt =
@@ -743,7 +762,7 @@ LubHostStep lub_host_frame_begin(LubContext *ctx, float *dt) {
     proc->frame_dt = 1.0 / 60.0;
   }
   proc->frame_prev_counter = now;
-  profile_frame_begin(&app->profile, app->frame_index);
+  profile_frame_begin(&app->profile);
   profile_begin_scope(&app->profile, "runtime.begin_frame");
   process_frame_begin(proc, &w, &h);
   app->main_color = proc->main_color;
@@ -772,7 +791,6 @@ LubHostStep lub_host_frame_begin(LubContext *ctx, float *dt) {
 
 void lub_host_frame_end(LubContext *ctx) {
   App *app = lub_api_app(ctx);
-  uint64_t profile_frame = app->frame_index;
   profile_end_scope(&app->profile, "game.frame");
   input_frame_clear(&app->input);
   app->nevents = 0;
@@ -789,23 +807,13 @@ void lub_host_frame_end(LubContext *ctx) {
   app_frame_end(app);
   process_frame_end(app->proc);
   profile_end_scope(&app->profile, "runtime.end_frame");
-  profile_frame_end(&app->profile, profile_frame);
+  profile_frame_end(&app->profile, app->frame_index);
   // Quit in the last frame of App.Restart ends the game, too
   app->ended = app->exporting || (app->quitting && game_host_quits(app));
 }
 
 int32_t lub_host_exit_code(LubContext *ctx) {
   return lub_api_app(ctx)->exit_code;
-}
-
-static void write_exit_file(int32_t code) {
-  const char *path = SDL_getenv("LUB_EXIT_FILE");
-  if (!path || !*path)
-    return;
-  char line[32];
-  int n = SDL_snprintf(line, sizeof(line), "%d\n", (int)code);
-  if (!SDL_SaveFile(path, line, (size_t)n))
-    log_error("LUB_EXIT_FILE %s: %s", path, SDL_GetError());
 }
 
 void lub_host_destroy(LubContext *ctx) {
@@ -816,7 +824,9 @@ void lub_host_destroy(LubContext *ctx) {
   control_end();
   watchdog_stop();
   write_exit_file(app->exit_code);
-  profile_report_at_exit(&app->profile);
+  SDL_free(exit_file);
+  exit_file = NULL;
+  profile_end(&app->profile, app->frame_index);
   ui_shutdown();
   app_shutdown(app);
   free(app);

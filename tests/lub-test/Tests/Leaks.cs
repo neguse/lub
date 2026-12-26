@@ -53,13 +53,11 @@ public static class Leaks
         await Prepare.Lub(run);
         int frames = site.LeakFrames * Longer.GetValueOrDefault(Path.GetFileName(Path.GetDirectoryName(project)!), 1);
         int tenth = Math.Max(1, frames / 10);
-        var env = new Dictionary<string, string?>();
-        env["SDL_ASSERT"] = "abort";
-        // Ten lines of statistics over the run
-        env["LUB_GPU_STATS_EVERY"] = tenth.ToString();
+        var env = new Dictionary<string, string?> { ["SDL_ASSERT"] = "abort" };
         // The resident memory and the regions after each tenth of the frames
         var held = new List<(int Frame, long Kb, int Regions)>();
-        var lub = run.Drive(site.Lub, run.GameArgs([project, "--headless", "--control", "--fixed-dt", CsRuntime.FixedDt], pair), env);
+        // Ten lines of statistics over the run
+        var lub = run.Drive(site.Lub, run.GameArgs([project, "--headless", "--control", "--fixed-dt", CsRuntime.FixedDt, "--gpu-stats", tenth.ToString()], pair), env);
         try
         {
             // The first frame waits for the first build of the sample. The test's timeout bounds the frames
