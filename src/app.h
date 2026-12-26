@@ -159,9 +159,9 @@ typedef struct App {
   // What App.TakeError gives next (malloc, NULL = nothing)
   char *error;
 
-  // The size that the game draws at, as it was last told: what Gfx.Size gave
-  // before Init, and after that by each WindowResizeEvent. Not used by an
-  // opened app
+  // The size that the game draws at (app_size), as it was last told: what
+  // Gfx.Size gave before Init, and after that by each WindowResizeEvent. The
+  // game holds on to it, so App.Save writes it with the state
   int told_w, told_h;
   // Input read by Input.* (input.h), and the events of this frame
   InputState input;
@@ -226,7 +226,7 @@ typedef struct App {
   // for the app that draws to the window (set by each frame begin), the target
   // App.Step passed for an opened app (only during App.Step, 0 otherwise).
   // main_w / main_h are its size; for an opened app, the size of the last
-  // Step, returned by Gfx.Size.
+  // Step.
   uintptr_t main_color, main_depth;
   SglPixelFormat main_fmt;
   int main_w, main_h;
@@ -258,6 +258,15 @@ bool app_init(App *app, Process *proc, App *opened_by);
 // declared by a key stay, but only those with a number of Io need not be given
 // again.
 void app_begin(App *app);
+// The size that the game draws at, which Gfx.Size returns: that of the target
+// of App.Step for an opened app, else that of the main image
+// (process_main_rect).
+void app_size(App *app, int *w, int *h);
+// Adds an event to those that Input.Events returns in the next frame.
+void app_add_event(App *app, const LubInputEvent *e);
+// Before each frame: adds the event that tells the game of the size that it
+// draws at, when that is not the one it was last told.
+void app_tell_size(App *app);
 bool app_backend_init(App *app); // call after Init has run; returns false
                                  // on backend init failure
 // A screen frame starts with process_frame_begin; after the context callbacks,

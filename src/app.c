@@ -169,8 +169,7 @@ void app_begin(App *app) {
   app->readback_fixed_latency = app->proc->readback_fixed_latency;
   if (!app->opened_by)
     app->proc->max_density = 0.0f;
-  int x = 0, y = 0;
-  process_main_rect(app->proc, &x, &y, &app->told_w, &app->told_h);
+  app_size(app, &app->told_w, &app->told_h);
   phys2d_state_shutdown(&app->phys);
   phys2d_state_init(&app->phys, &app->versions);
   phys3d_state_shutdown(&app->phys3);
@@ -185,6 +184,46 @@ void app_begin(App *app) {
     audio_master_volume(app->audio, 1.0f);
   api_input_release_mouse(app);
   versions_set_back(&app->versions, &(Versions){0});
+}
+
+void app_size(App *app, int *w, int *h) {
+  int x, y;
+  *w = app->main_w;
+  *h = app->main_h;
+  if (!app->opened_by)
+    process_main_rect(app->proc, &x, &y, w, h);
+  if (*w <= 0)
+    *w = 1280;
+  if (*h <= 0)
+    *h = 720;
+}
+
+void app_add_event(App *app, const LubInputEvent *e) {
+  if (app->nevents == app->capevents) {
+    int32_t cap = app->capevents ? app->capevents * 2 : 32;
+    LubInputEvent *events =
+        (LubInputEvent *)realloc(app->events, (size_t)cap * sizeof(*events));
+    if (!events)
+      return;
+    app->events = events;
+    app->capevents = cap;
+  }
+  app->events[app->nevents++] = *e;
+}
+
+// Many things change the size: the window, its safe area, the density cap and
+// the fixed size of App.Config, the target of App.Step, and a state that knows
+// another one. So it is compared here instead of taken from where it changes.
+void app_tell_size(App *app) {
+  int w, h;
+  app_size(app, &w, &h);
+  if (w == app->told_w && h == app->told_h)
+    return;
+  app->told_w = w;
+  app->told_h = h;
+  LubInputEvent event = {.which = LUB_INPUT_EVENT_WINDOW_RESIZE_EVENT};
+  event.of.window_resize_event = (LubWindowResizeEvent){w, h};
+  app_add_event(app, &event);
 }
 
 bool app_backend_init(App *app) {

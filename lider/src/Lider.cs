@@ -292,7 +292,7 @@ class Lider : IGame
 
     // ---- Who gets an input
 
-    // The keyboard goes to the window that has the focus, the mouse to what it points at, and the rest to the game
+    // The keyboard goes to the window that has the focus, and the mouse to what it points at
     public void TakeEvent(InputEvent e)
     {
         switch (e)
@@ -303,7 +303,8 @@ class Lider : IGame
             case MouseUpEvent mouse: MouseUp(mouse); break;
             case MouseMoveEvent mouse: MouseMove(mouse); break;
             case MouseWheelEvent mouse: MouseWheel(mouse); break;
-            case WindowResizeEvent: Game.Send(e); break;
+            // lider looks at Gfx.Size in every frame, and lub tells the game the size of its own picture
+            case WindowResizeEvent: break;
         }
     }
 
