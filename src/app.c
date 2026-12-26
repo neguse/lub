@@ -191,9 +191,9 @@ bool app_backend_init(App *app) {
   bool is_vulkan =
       choice->kind == BACKEND_VULKAN || choice->kind == BACKEND_OPENXR;
   if (app->proc->gpu_validation && !is_vulkan &&
-      choice->kind != BACKEND_D3D12) {
-    log_error("lub: --gpu-validation needs the backend vulkan, openxr or "
-              "d3d12, not %s",
+      choice->kind != BACKEND_D3D12 && choice->kind != BACKEND_SDLGPU) {
+    log_error("lub: --gpu-validation needs the backend vulkan, openxr, d3d12 "
+              "or sdlgpu, not %s",
               name);
     return false;
   }

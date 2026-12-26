@@ -182,11 +182,16 @@ static void sg_destroy_dummies(void) {
 static void sg_shutdown(Process *proc);
 
 static bool sg_init(Process *proc) {
+  // In its debug mode SDL checks how lub uses it, and turns on the validation
+  // layer of Vulkan where the machine has it. It logs which it does, and only
+  // its errors get into the log by default
+  if (proc->gpu_validation)
+    SDL_SetLogPriority(SDL_LOG_CATEGORY_GPU, SDL_LOG_PRIORITY_INFO);
   // With a Vulkan ICD chosen (sdlgpu:lavapipe), only SDL_GPU's Vulkan driver
   // may draw: if it failed, SDL would fall back to another driver, which draws
   // with the GPU instead of the ICD
   g_device = SDL_CreateGPUDevice(
-      SDL_GPU_SHADERFORMAT_SPIRV, true,
+      SDL_GPU_SHADERFORMAT_SPIRV, proc->gpu_validation,
       proc->backend.device == BACKEND_DEVICE_VK_ICD ? "vulkan" : NULL);
   if (!g_device) {
     log_error("SDL_CreateGPUDevice failed: %s", SDL_GetError());

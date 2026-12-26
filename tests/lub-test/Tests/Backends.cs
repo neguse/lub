@@ -218,17 +218,31 @@ public static class Backends
                     var output = await host.Play(run, "TestBindingsDigest", ["--gpu-validation", "--", "mode=new"], vulkan, new Dictionary<string, string?> { ["VK_LAYER_PATH"] = empty });
                     run.Check(output.ExitCode == 1 && output.Text.Contains("lub: --gpu-validation needs the validation layer of Vulkan (VK_LAYER_KHRONOS_validation), which is not installed", StringComparison.Ordinal),
                         $"exited with {output.ExitCode}, and not for the layer that is not there");
+                    // SDL has checks of its own, so it goes on without the layer
+                    if (site.Pair("sdlgpu") is not { } sdlgpu) return;
+                    output = await host.Play(run, "TestBindingsDigest", ["--gpu-validation", "--", "mode=new"], sdlgpu, new Dictionary<string, string?> { ["VK_LAYER_PATH"] = empty });
+                    run.Check(output.Ok && output.Text.Contains("Validation layers not found, continuing without validation", StringComparison.Ordinal), $"exited with {output.ExitCode}; expected SDL to go on without the layer");
                 })
                 { Timeout = TimeSpan.FromHours(1) };
             }
-            // The layer of Vulkan is a package of its own, and the test is declared only where it is. That of D3D12 comes with the build of lub
-            if ((site.ValidationLayer ? site.Pair("vulkan") : site.Pair("d3d12")) is { } validated)
+            // The layer of Vulkan is a package of its own, and the test is declared only where it is. That of D3D12 comes with the build of lub.
+            // A layer makes drawing slower, so a run that does not ask for it goes without, though the machine has it. Which layers go in, the loader of Vulkan says itself (VK_LOADER_DEBUG)
+            const string Loaded = "Insert instance layer \"VK_LAYER_KHRONOS_validation\"";
+            foreach (var (backend, lines) in new[]
             {
-                yield return new Test("backend.gpu-validation." + host.Name, Labels, async run =>
+                ("vulkan", new[] { Loaded, "vk: validation layer enabled" }), ("sdlgpu", [Loaded, "Validation layers enabled"]), ("d3d12", ["d3d12: debug layer messages: on"]),
+            })
+            {
+                if (site.Pair(backend) is not { } validated || (backend != "d3d12" && !site.ValidationLayer)) continue;
+                yield return new Test($"backend.gpu-validation.{backend}.{host.Name}", Labels, async run =>
                 {
-                    var output = await host.Play(run, "TestBindingsDigest", ["--gpu-validation", "--", "mode=new"], validated);
-                    var line = site.Windows ? "d3d12: debug layer messages: on" : "vk: validation layer enabled";
-                    run.Check(output.Ok && output.Text.Contains(line, StringComparison.Ordinal), $"exited with {output.ExitCode}; expected the line `{line}`");
+                    foreach (var (option, asked) in new[] { (Array.Empty<string>(), false), (["--gpu-validation"], true) })
+                    {
+                        var output = await host.Play(run, "TestBindingsDigest", [.. option, "--", "mode=new"], validated, new Dictionary<string, string?> { ["VK_LOADER_DEBUG"] = "layer" });
+                        run.Check(output.Ok, $"exited with {output.ExitCode}");
+                        foreach (var line in lines)
+                            run.Check(output.Text.Contains(line, StringComparison.Ordinal) == asked, $"the line `{line}` is {(asked ? "not there with" : "there without")} --gpu-validation");
+                    }
                 })
                 { Timeout = TimeSpan.FromHours(1) };
             }
@@ -288,8 +302,8 @@ public static class Backends
             ([.. args, "--nosuch"], "lub: unknown argument --nosuch"),
         };
         // What only some backends can do. The game may choose the backend in Init, so lub knows it only after that
-        foreach (var other in (string[])["sdlgpu", "metal", "webgpu"])
-            cases.Add(([.. args, "--backend", other, "--gpu-validation"], $"lub: --gpu-validation needs the backend vulkan, openxr or d3d12, not {other}"));
+        foreach (var other in (string[])["metal", "webgpu"])
+            cases.Add(([.. args, "--backend", other, "--gpu-validation"], $"lub: --gpu-validation needs the backend vulkan, openxr, d3d12 or sdlgpu, not {other}"));
         foreach (var other in (string[])["sdlgpu", "metal", "webgpu", "d3d12"])
             cases.Add(([.. args, "--backend", other, "--vulkan-render-pass"], $"lub: --vulkan-render-pass needs the backend vulkan or openxr, not {other}"));
         // Before args, where lub looks for the entry after the option

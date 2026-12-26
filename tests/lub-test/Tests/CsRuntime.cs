@@ -62,7 +62,7 @@ public static class CsRuntime
     }
 
     /// <summary>Runs one entry on the tcs VM player, drawing with the backend and device pair (with --headless unless window is set), and returns the output.
-    /// Fails unless it exits with 0 (and, on D3D12, unless the debug layer stays silent).</summary>
+    /// Fails unless it exits with 0 (and, on D3D12, unless the debug layer stays silent). SDL ends lub when it is used wrongly.</summary>
     public static async Task<Output> OnVm(Run run, string entry, string pair, IEnumerable<string> args, IDictionary<string, string?>? env = null,
         string? cwd = null, string? module = null, bool window = false)
     {
@@ -70,8 +70,12 @@ public static class CsRuntime
         // The tests of App.Use open this module, whatever they are started from
         if (module == null) await Prepare.CsTests(run);
         bool d3d12 = Site.BackendOf(pair) == "d3d12";
-        // The debug layer of D3D12 reports what the backend did wrong; an error there fails the test
-        if (d3d12) args = Run.Options(args, ["--gpu-validation"]);
+        bool sdlgpu = Site.BackendOf(pair) == "sdlgpu";
+        // The debug layer of D3D12 reports what the backend did wrong; an error there fails the test. On SDL_GPU, SDL asserts on it
+        if (d3d12 || sdlgpu) args = Run.Options(args, ["--gpu-validation"]);
+        // SDL would turn on the layer of Vulkan too. It checks what SDL does, and it makes the frames slower: on a busy machine, the 20,000 draws of TestManyDraws take longer than lub lets a frame take.
+        // The loader looks for layers only where VK_LAYER_PATH says, and there is nothing
+        if (sdlgpu) env = new Dictionary<string, string?>(env ?? new Dictionary<string, string?>()) { ["VK_LAYER_PATH"] = Path.Combine(run.Temp, "no-layers") };
         Output output;
         string[] vmArgs = [module ?? Prepare.CsProject(run.Site, entry), .. args];
         using (await OneAtATime(entry))
