@@ -140,12 +140,12 @@ jobs:
           key: ccache-linux-${{ github.sha }}
           restore-keys: ccache-linux-
 
-      # mesa-vulkan-drivers = lavapipe (CPU Vulkan); the tests draw with --headless and need no display.
+      # mesa-vulkan-drivers = lavapipe (CPU Vulkan); the tests draw with --headless and need no display. vulkan-validationlayers is for the tests of --gpu-validation.
       # Only when building SDL3 (when the deps cache misses on the key), install the X11/Wayland/audio dev headers that the SDL3 build needs.
       - name: Install system deps
         uses: ./.github/actions/apt-install
         with:
-          packages: ninja-build libvulkan-dev mesa-vulkan-drivers ${{ steps.deps-cache.outputs.cache-hit != 'true' && 'libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev libdecor-0-dev libdrm-dev libgbm-dev libgl1-mesa-dev libegl1-mesa-dev libdbus-1-dev libudev-dev' || '' }}
+          packages: ninja-build libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers ${{ steps.deps-cache.outputs.cache-hit != 'true' && 'libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev libdecor-0-dev libdrm-dev libgbm-dev libgl1-mesa-dev libegl1-mesa-dev libdbus-1-dev libudev-dev' || '' }}
 
       # Pinned-version ccache (scripts/install-ccache.sh)
       - name: Install ccache
