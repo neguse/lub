@@ -995,6 +995,7 @@ static partial class Font
 // ---------------------------------------------------------------- ui
 
 /// 開発用の UI (Dear ImGui)。
+/// 位置と大きさは `Gfx.Size` の px ではなく、PC の 1 px にあたる長さを 1 として数える。画素の細かい画面でも、文字と部品は PC と同じ大きさに見える。
 /// 毎 frame、`Render` を pass の中で 1 回呼ぶ。
 /// 値を変える部品は、いまの値を受けて新しい値を返す。
 static partial class Ui
@@ -1021,7 +1022,7 @@ static partial class Ui
     public static partial int SliderInt(string label, int value, int min, int max);
 
     /// mouse で引いて変える数。
-    /// speed は 1 px で変わる量。
+    /// speed は、mouse が 1 動くと変わる量。
     /// min と max が同じなら、範囲を決めない。
     public static partial float DragFloat(string label, float value, float speed = 1, float min = 0, float max = 0);
 
