@@ -1,6 +1,7 @@
 // The compiler that lub holds (src/compiler.h): a program from nothing, an
-// edit, a mistake and its repair, a file that goes away. It runs in the
-// directory of the repository and takes the standard library from there.
+// edit, a mistake and its repair, a file that goes away, and the white space
+// of a file. It runs in the directory of the repository and takes the standard
+// library from there.
 #include "../../src/compiler.h"
 #include <SDL3/SDL.h>
 #include <stdlib.h>
@@ -49,6 +50,42 @@ static bool is_error(const Build *build, const char *path, int line, int column,
       return true;
   }
   return false;
+}
+
+static bool formats(Compiler *formatter, const char *text, bool is_library,
+                    const char *wanted) {
+  SourceText file = {"Format.cs", text, strlen(text), is_library};
+  Build made = compiler_format(formatter, &file);
+  if (made.error_count > 0)
+    return false;
+  return wanted ? made.bytes && made.size == strlen(wanted) &&
+                      !memcmp(made.bytes, wanted, made.size)
+                : !made.bytes;
+}
+
+static void check_format(void) {
+  const char *const good = "class A\n{\n    int a = 1; // あ\n}\n";
+  Compiler *formatter = compiler_new();
+  check(formats(formatter, "  ", false, ""),
+        "a file of white space does not become empty");
+  check(formats(formatter, "class A{\n  int a=1; // あ\n}\n", false, good),
+        "a file is not formatted");
+  check(formats(formatter, good, false, NULL), "a formatted file changes");
+  check(formats(formatter, "class A{\r\n}\r\n", false, "class A\r\n{\r\n}\r\n"),
+        "the line ends are not those of the file");
+  const char *const library = "static partial class A\n{\n"
+                              "public static partial void Do( );\n}\n";
+  check(formats(formatter, library, true,
+                "static partial class A\n{\n"
+                "    public static partial void Do();\n}\n"),
+        "a file of a library is not formatted");
+  SourceText wrong = source("Wrong.cs", "class A{\n  int a=;\n}\n");
+  Build made = compiler_format(formatter, &wrong);
+  check(!made.bytes && made.error_count == 1 && made.errors[0].line == 2,
+        "a file with a mistake is formatted");
+  check(formats(formatter, "class  A { }\n", false, "class A { }\n"),
+        "nothing is formatted after a mistake");
+  compiler_free(formatter);
 }
 
 int main(void) {
@@ -111,6 +148,8 @@ int main(void) {
   build = compiler_build(compiler, &damaged, 1);
   check(!build.bytes && build.error_count == 1, "bytes that are not UTF-8");
   compiler_free(compiler);
+
+  check_format();
 
   if (failures) {
     SDL_Log("compiler_smoke: %d failure(s)", failures);

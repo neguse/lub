@@ -1,7 +1,7 @@
 static class Target
 {
-    static int One(int a,int b)
+    static int One(int a, int b)
     {
-        return a+b;
+        return a + b;
     }
 }

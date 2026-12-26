@@ -26,6 +26,7 @@ build-release-linux/lub edit /tmp/flappy/Flappy.csproj -- --active
 ```
 
 - Ctrl+S で保存すると、動いているゲームが新しいコードになる。外のエディタで保存しても同じである。
+- `.cs` は、保存するときに空白とインデントを揃える。揃えるのは lub の中の tcs で、規則は C# の標準の整形と同じである (`docs/tcs/design.md` の 11 章)。文法の間違いがあるファイルは、書いたまま保存する。undo 1 回で、揃える前に戻る。
 - `--` より後ろは lider の引数。`--active` は、起動したときからコードの窓を出し、focus をコードに置く。無ければ F1 で出す。lider が受ける引数は `src/Core/Options.cs` の先頭、key の割り当ての既定は `src/Editor/Keymap.cs` の先頭にある。
 - lub のオプション (`--virtual`、`--state-dir` など) は `docs/manual/11-export-and-run.md` にある。
 
@@ -76,7 +77,7 @@ lub は build したときの lider を中に持つ。
 `lub edit <Game>.csproj --mount lider=lider/src` で起動すると、lub は disk の `src/` の lider を動かし、lider の C# を保存するたびに lider に hot reload する。
 
 C# の IDE は `src/Lider.csproj` を開いて、.NET の C# として検査する。`dotnet build lider/src/Lider.csproj` でも同じに検査できる。
-.NET の lider に、かな漢字変換は無い。
+.NET の lider に、かな漢字変換と整形は無い。
 
 ### かな漢字変換の辞書
 
