@@ -44,7 +44,7 @@
 | `--digest-trace` | `--digest` に加えて、そのもとになる値も 1 つずつ出す。2 つの実行がどの呼び出しから違うかを探すのに使う。`--control` とは一緒に使えない |
 | `--profile N` | N フレームごとに、CPU の時間の内訳をログに出す。終わるときには、残りのフレームの分を出す |
 | `--gpu-stats N` | N フレームごとと、終わるときに、GPU にあるバッファやテクスチャなどの数をログに出す |
-| `--gpu-validation` | Vulkan の validation layer か D3D12 の debug layer を入れ、エンジンの GPU の使い方の間違いをログに出す。layer が入っていない機械と、ほかのバックエンドでは、終了コード 1 で終わる |
+| `--gpu-validation` | Vulkan の validation layer か D3D12 の debug layer を有効にし、エンジンの GPU の使い方の間違いをログに出す。layer は lub に付いていない。layer の無い機械と、ほかのバックエンドでは、終了コード 1 で終わる |
 | `--vulkan-render-pass` | Vulkan の dynamic rendering を使わず、それが無いデバイスと同じように描く。`vulkan` と `openxr` のほかでは、終了コード 1 で終わる |
 | `--exit-file FILE` | 終わるときに、終了コードを FILE に書く。終了コードを受け取れない iOS のシミュレータと web で使う |
 | `--readback-fixed-latency` | GPU から読んだ値を、いつも 2 フレーム後に届ける (`ConfigOptions` の `ReadbackFixedLatency`) |

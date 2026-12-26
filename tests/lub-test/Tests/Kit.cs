@@ -2,7 +2,7 @@ namespace LubTest.Tests;
 
 /// <summary>The release kit (the output of scripts/package-release.sh), given with --kit: the path of writing and running the template game in a place where only the kit is extracted.
 /// Nothing of the repo is used.
-/// The tests run only when chosen (--label kit), because they need the kit; the .NET execution needs the .NET SDK, and the two that render need a display or the CPU rasterizer of the OS.</summary>
+/// The tests run only when chosen (--label kit), because they need the kit; the .NET execution needs the .NET SDK, and those that draw need a display or the CPU rasterizer of the OS.</summary>
 public static class Kit
 {
     public static IEnumerable<Test> All(Site site)
@@ -41,6 +41,16 @@ public static class Kit
             run.Check(output.ExitCode == 0, $"dotnet run exited with {output.ExitCode}");
             NotEmpty(run, Path.Combine(game, "dotnet.png"));
         });
+        // The debug layer of D3D12 is not in the kit, so --gpu-validation says what is missing and ends lub
+        if (site.Windows)
+        {
+            yield return Make("gpu-validation-missing", async (run, kit) =>
+            {
+                var output = await run.Headless(Program(site, kit, "bin/lub"), ["Game.csproj", "--gpu-validation", "--capture", "game.png", "--capture-frame", "5"], cwd: Template(run, kit));
+                run.Check(output.ExitCode == 1 && output.Text.Contains("lub: --gpu-validation needs the debug layer of D3D12 (d3d12SDKLayers.dll), which is not installed", StringComparison.Ordinal),
+                    $"exited with {output.ExitCode}, and not for the layer that is not there");
+            });
+        }
         // lub edit opens the template in lider, and the game runs there: it writes a line.
         // lider's data directory (the mount liderdata) goes into a state directory of the test's own, not the user's
         yield return Make("lider", async (run, kit) =>
