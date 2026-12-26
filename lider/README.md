@@ -90,7 +90,6 @@ C# の IDE は `src/Lider.csproj` を開いて、.NET の C# として検査す�
 lub の web のサイトの入口 (`web/index.html`、`web/lider/main.ts`)。
 lub の wasm の build の `lub_edit` (lider を含む lub。`edit/lub.{js,wasm}`) を、page が `edit` の引数で起動する。ゲームの C# も、ブラウザの中の lub が読む。
 project は MEMFS の `/lider/project/` に置き、page は lider を `/lider` で起動するので、lider は project を `work/project/` (サンプルは `work/samples/<名前>/`) と見る。保存のたびに IndexedDB に写す。
-page は保存された `.cs` を整形して書き戻す。
 
 ```
 source ~/emsdk/emsdk_env.sh
@@ -100,7 +99,6 @@ cd web && npm run dev                    # http://localhost:5173/
 dotnet run -p:Web=true --project tests/lub-test -- --label web-site --web-url http://localhost:5173/   # 入口の page の検査 (../web/README.md)
 ```
 
-整形は、page の中の CSharpier (`src/tcs-format`) がする。
 `?gist=<gist の id か URL>` で開くと、公開の gist の file を project にして、ゲームだけで始まる。
 `#sample=<名前>` (メニューの「サンプル」) で開くと、lub のサンプルを project にする。
 
