@@ -20,7 +20,7 @@ class Workspace
     public List<string> Files = [];
     // List of image and sound files
     public List<string> AssetFiles = [];
-    // Copies files changed outside into windows that are not being edited (the version formatted after saving on the web)
+    // Copies files changed outside into windows that are not being edited (a file that was dropped on the page of the site)
     public bool FollowDisk = false;
     // Drafts of unsaved text
     public Drafts? Drafts = null;

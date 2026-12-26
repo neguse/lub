@@ -231,17 +231,10 @@ static bool key_arg(App *app, LubStr key, char *buf, const char *fn) {
 }
 
 LubStatus lub_gfx_size(LubContext *ctx, int32_t *out_w, int32_t *out_h) {
-  App *app = lub_api_app(ctx);
-  int x = 0, y = 0, w = 0, h = 0;
-  if (app->opened_by) {
-    // The main of an opened app is the App.Step target
-    w = app->main_w;
-    h = app->main_h;
-  } else {
-    process_main_rect(app->proc, &x, &y, &w, &h);
-  }
-  *out_w = w > 0 ? w : 1280;
-  *out_h = h > 0 ? h : 720;
+  int w, h;
+  app_size(lub_api_app(ctx), &w, &h);
+  *out_w = w;
+  *out_h = h;
   return LUB_OK;
 }
 

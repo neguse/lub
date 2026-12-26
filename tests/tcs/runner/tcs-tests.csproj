@@ -19,5 +19,9 @@
     <ProjectReference Include="../../../src/tcs/tcs.csproj" />
     <Reference Include="Microsoft.CodeAnalysis" HintPath="$(MSBuildToolsPath)/Roslyn/bincore/Microsoft.CodeAnalysis.dll" />
     <Reference Include="Microsoft.CodeAnalysis.CSharp" HintPath="$(MSBuildToolsPath)/Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll" />
+    <!-- What `dotnet format whitespace` works with -->
+    <Reference Include="Microsoft.CodeAnalysis.Workspaces" HintPath="$(MSBuildToolsPath)/DotnetTools/dotnet-format/Microsoft.CodeAnalysis.Workspaces.dll" />
+    <Reference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" HintPath="$(MSBuildToolsPath)/DotnetTools/dotnet-format/Microsoft.CodeAnalysis.CSharp.Workspaces.dll" />
+    <Reference Include="$(MSBuildToolsPath)/DotnetTools/dotnet-format/System.Composition.*.dll" />
   </ItemGroup>
 </Project>

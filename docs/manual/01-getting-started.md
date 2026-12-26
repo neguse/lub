@@ -38,6 +38,7 @@ cd mygame
 ```
 
 `lub Game.csproj` で動かしたまま、好きなエディタで `Game.cs` を開き、`Gravity` の値を変えて保存してみるとよい。
+lider で `.cs` を保存すると、空白とインデントも揃う ([整形](02-csharp.md#整形))。
 
 ## ゲームのディレクトリ
 

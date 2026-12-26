@@ -13,6 +13,7 @@ namespace TcsTests;
 //   standard/*.cs cases like those of refuse/, whose titles begin with the clauses of the C# standard that they show (tools/tcs-spec). One without
 //                 a `//!` is taken like a file of accept/
 //   programs/*.cs cases like those of refuse/ and standard/, of several files: a line `//-- name.cs` begins one
+//   format/*.cs   what tcs format makes of a file, and Roslyn too (Whitespace)
 //   run/*.cs      programs that print: taken like those of accept/. run/run.sh runs them
 //   the repo      all TinyC# in it: tcs reads the tree that the C# compiler reads, and takes itself, the engine with lubx, and every game as it
 //                 takes a file of accept/. A game is a folder with a .csproj, with all that stands in it and below, and with the same of
@@ -35,6 +36,8 @@ namespace TcsTests;
 //   pack          made-up programs with every kind of instruction and type: what Pack writes is read back as the same
 //   names         a game with a type for each name that stands in the library, the engine and lubx: they mean what they meant, to tcs and to C#
 //   the library   what docs/tcs/language.md says about names of .NET and about calls in an initial value is what tcs and the libraries have
+//   tcs format    leaves the repo as it is, and brings all TinyC# of the above whose white space was damaged to what `dotnet format whitespace` makes of
+//                 it, without another change (Whitespace)
 //   docs/manual   the C# in the pages, as a part of a game, is taken like a file of accept/, but for the lines that say which error they give (Block)
 //   the errors    each text of an error in Parse and Bind stands in an error that one of the above expects (Said)
 //
@@ -195,6 +198,34 @@ static class Program
                 if (Unsound.Difference(tcs, words, body) is { } difference) Fail(name, difference);
             }
             ));
+        foreach (var file in Files(Path.Combine(tests, "format"), ""))
+            foreach (var (title, before, after, inCSharp) in Whitespace.Examples(file))
+                all.Add(($"{file.NameIn(tests)}: {title}", name =>
+                {
+                    if (Whitespace.Wrong(before, after, inCSharp) is { } wrong) Fail(name, wrong);
+                }
+                ));
+        void Format(string title, SourceText[] files, int damages) => all.Add(($"format {title}", name =>
+        {
+            foreach (var file in files)
+            {
+                if (Whitespace.Difference(file) is { } difference) Fail($"{name} {file.Path}", difference);
+                for (var seed = 0; seed < damages; seed++)
+                    if (Whitespace.Difference(file, seed) is { } other) Fail($"{name} {file.Path} damage {seed}", other);
+            }
+        }
+        ));
+        foreach (var file in repo.Concat(accept))
+            all.Add(($"format {file.NameIn(root)}", name =>
+            {
+                if ((Whitespace.Change(file) ?? Whitespace.Change(Windows(file))) is { } change) Fail(name, change);
+            }
+            ));
+        foreach (var file in repo) Format($"{file.NameIn(root)} with damages", [file], 4);
+        foreach (var (title, files) in right) Format(title, files, 4);
+        foreach (var file in accept) Format(file.NameIn(tests), [file], 40);
+        foreach (var seeds in Enumerable.Range(0, Written).Chunk(100))
+            Format($"written by the grammar with {seeds[0]} and on", [.. seeds.Select(seed => grammar.Write(seed)).Where(file => Tcs.Read(file.Text, file.IsLibrary).Errors.Count == 0 && Whitespace.IsClear(file))], 2);
         for (var i = 0; i < MadeUp; i++)
         {
             var seed = i;
@@ -236,6 +267,7 @@ static class Program
                 {
                     if (block.Expected.Count == 0)
                         foreach (var file in block.Files) Same(name, file, grammar);
+                    if (Tcs.Read(block.Whole.Text, false).Errors.Count == 0 && Whitespace.Change(block.Whole) is { } change) Fail(name, change);
                     Play(name, block.Files, block.Expected, tcsWithEngine, csharpWithEngine.Value);
                 }
                 ));

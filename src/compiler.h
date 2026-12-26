@@ -48,3 +48,9 @@ bool compiler_is_new(const Compiler *compiler);
 // until the next one.
 Build compiler_build(Compiler *compiler, const SourceText *changed,
                      int32_t count);
+
+// The text of a file with its white space as `tcs format` has it. NULL bytes
+// without errors: the text stays as it is. It asks nothing of a program that
+// was built, and what builds one is better not kept waiting: format with a
+// compiler of its own.
+Build compiler_format(Compiler *compiler, const SourceText *file);

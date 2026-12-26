@@ -15,11 +15,9 @@ Runs the full local gate:
   the fast commit gate (scripts/pre-commit.sh), the Release build, all tests
   (tests/lub-test), and then the WASM build, the site, and the tests of both
   in a headless browser.
-Needs emsdk in ~/emsdk, and the .NET workload
-wasm-tools.
+Needs emsdk in ~/emsdk.
 
-npm ci and the formatter of the site are skipped when what they are made of
-is unchanged since the last time.
+npm ci is skipped when what it is made of is unchanged since the last time.
 EOF
     exit 0
     ;;
@@ -101,14 +99,6 @@ if [[ -f "$npm_stamp" && "$(cat "$npm_stamp")" == "$npm_hash" ]]; then
 else
   run npm --prefix web ci
   printf '%s\n' "$npm_hash" >"$npm_stamp"
-fi
-
-format_stamp="web/format-assets/dotnet.js"
-if [[ -f "$format_stamp" && -z "$(find src/tcs-format global.json web/scripts/gen-format.mjs \( -name bin -o -name obj \) -prune -o -type f -newer "$format_stamp" -print -quit)" ]]; then
-  echo
-  echo "==> gen-format skipped (src/tcs-format unchanged)"
-else
-  run_timed npm --prefix web run gen-format
 fi
 
 run npm --prefix web run build

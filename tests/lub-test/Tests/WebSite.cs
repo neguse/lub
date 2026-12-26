@@ -11,7 +11,7 @@ namespace LubTest.Tests;
 ///   L3. A save: when a project file (Render.cs) is rewritten in MEMFS, the running game is reloaded, not started again, and draws the change.
 ///   L4. A compile error: for a file that does not compile lub says what is wrong, and the running game does not change.
 ///   L5. The fix: a file that compiles again is reloaded, and the background color changes.
-///   L10. Formatting: a .cs saved with squeezed whitespace is formatted by the page (src/tcs-format) and written back, and the game is built once for it.
+///   L10. Formatting: a .cs with squeezed whitespace that is opened in lider and saved with Ctrl+S is written formatted, and the game is built once for it.
 ///   L6. Reopening a failing project: after a file that does not compile is saved and the page is reloaded, lider starts, lub says what is wrong, and fixing the file starts the game.
 ///   L7. Side by side: Alt+D while editing makes lider run the version being edited (`lider: draft state copied`), and two games appear on the left and the right, showing the same scene.
 ///   L8. Samples: the old lider page (lider.html#sample=17_flappy) moves to the entry keeping the hash, the lub sample becomes the project and starts, and an edit to it is applied.
@@ -20,7 +20,7 @@ namespace LubTest.Tests;
 /// The site must be served first (cd web &amp;&amp; npm run preview, or npm run dev), and its address given with --web-url. Built only with -p:Web=true.</summary>
 public static class WebSite
 {
-    // Time limit for startup (loading tcs and the formatting runtime, compiling the project), and from a save until it is compiled and applied
+    // Time limit for startup (loading lub, compiling the project), and from a save until it is compiled and applied
     private static readonly TimeSpan ReadyLimit = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan ApplyLimit = TimeSpan.FromMinutes(1);
     private const string Source = "/lider/project/Render.cs";
@@ -159,14 +159,20 @@ public static class WebSite
         entry.Check("L5 the game draws the fix", magentaNow > 0.3, "magenta " + EntryPage.Pct(magentaNow));
 
         // L10
-        entry.Check("L10 the formatter runs", await entry.WaitLog(0, t => t == "[lider] formatter ready", ReadyLimit) >= 0);
+        from = entry.Count();
+        await WriteSource(Edit("0.7f,0,0.7f"));
+        await entry.WaitLog(from, Reloaded("Render.cs"), ApplyLimit);
+        await page.Keyboard.PressAsync("F1");
+        await page.Keyboard.PressAsync("Control+p");
+        await page.Keyboard.TypeAsync("Render.cs");
+        await page.Keyboard.PressAsync("Enter");
         from = entry.Count();
         var saved = DateTime.Now;
-        await WriteSource(Edit("0.7f,0,0.7f"));
+        await page.Keyboard.PressAsync("Control+s");
         at = await entry.WaitLog(from, Reloaded("Render.cs"), ApplyLimit);
         var took = DateTime.Now - saved;
         var formatted = await ReadSource();
-        entry.Check("L10 the page formats the saved source", formatted.Contains("new Color(0.7f, 0, 0.7f)", StringComparison.Ordinal),
+        entry.Check("L10 a save formats the source", at >= 0 && formatted == Edit("0.7f, 0, 0.7f"),
             formatted.Split('\n').FirstOrDefault(l => l.Contains("Background =", StringComparison.Ordinal)) ?? "");
         // A second build would come within a few looks at the files
         await Task.Delay(2000);

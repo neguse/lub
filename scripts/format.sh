@@ -64,10 +64,10 @@ prettier() {
 }
 
 # In a git pathspec `*` crosses `/`.
-# tests/tcs/refuse, tests/tcs/standard and tests/tcs/programs hold programs that are wrong on purpose, some of them in how they are laid out, and several in one file. lider/tests/follow formats its Target.cs itself.
+# tests/tcs/refuse, tests/tcs/standard and tests/tcs/programs hold programs that are wrong on purpose, some of them in how they are laid out, and several in one file. tests/tcs/format shows what formatting changes.
 mapfile -d '' C_FILES < <(git_files '*.c' '*.cc' '*.cpp' '*.h' '*.hpp' '*.m')
 mapfile -d '' SLANG_FILES < <(git_files '*.slang')
-mapfile -d '' CS_FILES < <(git_files '*.cs' ':!:tests/tcs/refuse/*' ':!:tests/tcs/standard/*' ':!:tests/tcs/programs/*' ':!:lider/tests/follow/Target.cs')
+mapfile -d '' CS_FILES < <(git_files '*.cs' ':!:tests/tcs/refuse/*' ':!:tests/tcs/standard/*' ':!:tests/tcs/programs/*' ':!:tests/tcs/format/*')
 mapfile -d '' WEB_FILES < <(git_files \
     'web/*.html' \
     'web/*.json' \

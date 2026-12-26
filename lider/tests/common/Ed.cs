@@ -73,8 +73,8 @@ static class Ed
     }
 
     public static string Read(string path) => Io.LoadText(path).Text ?? "";
-    public static void Save(DocView view) => editor.Save(view.Doc);
-    public static void SaveAs(DocView view, string path) => editor.SaveAs(view.Doc, path);
+    public static void Save(DocView view) => editor.Save(view);
+    public static void SaveAs(DocView view, string path) => editor.SaveAs(view, path);
     // Why the last file could not be written or deleted ("" if it could)
     public static string Notice() => editor.Notice;
     public static int DeletedCount() => editor.Deleted.Count;
@@ -158,7 +158,7 @@ static class Ed
 
     public static void SaveFile(Document doc)
     {
-        editor.Save(doc.View.Doc);
+        editor.Save(doc.View);
         _ = doc.Sync();
     }
 
@@ -179,10 +179,14 @@ static class Ed
     public static string Path(DocView view) => view.Doc.Path;
     public static int LineCount(DocView view) => view.Doc.Lines.Count;
     public static string Line(DocView view, int line) => line >= 1 && line <= view.Doc.Lines.Count ? view.Doc.Lines[line - 1] : "";
+    // All of it, with a line break behind each line
+    public static string AllText(DocView view) => view.Doc.Lines.Select(line => $"{line}\n").Join("");
     public static string Selection(DocView view) => view.Doc.SelectedText();
     public static int CursorLine(DocView view) => view.Doc.Selected().Line1;
     public static int CursorCol(DocView view) => view.Doc.Selected().Col1;
     public static void SetCursor(DocView view, int line, int col) => view.Doc.SetCaret(line, col);
+    // Selects up to (line, col), where the cursor stands then
+    public static void Select(DocView view, int line, int col, int line2, int col2) => view.Doc.SetSelection(line, col, line2, col2);
     public static void Insert(DocView view, string text) => view.Doc.TextInput(text);
     public static bool Dirty(DocView view) => view.Doc.IsDirty();
     public static int ChangeId(DocView view) => view.Doc.ChangeId();
@@ -193,6 +197,12 @@ static class Ed
 
     public static void CheckCursor(DocView view, int line, int col) =>
         Test.Check(CursorLine(view) == line && CursorCol(view) == col, $"cursor at {CursorLine(view)}:{CursorCol(view)}, want {line}:{col}");
+
+    public static void CheckSelection(DocView view, int line, int col, int line2, int col2)
+    {
+        var (l1, c1, l2, c2) = view.Doc.GetSelection(false);
+        Test.Check(l1 == line && c1 == col && l2 == line2 && c2 == col2, $"selected {l1}:{c1} from {l2}:{c2}, want {line}:{col} from {line2}:{col2} in '{AllText(view)}'");
+    }
 
     // ---- What is drawn
 
