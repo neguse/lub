@@ -98,6 +98,7 @@
     "TestWindowSize",
     "TestMaxPixelDensity",
     "TestMaxPixelDensityLimit",
+    "TestUiDensity",
     "TestBindingsImmediate",
     "TestBindingsShaderSwap",
     "TestBindingsRecreate",
@@ -191,7 +192,8 @@
       "TestDispatchAfterReadback",
       "TestComputeUniformBlock",
       "TestAudio",
-      "TestMaxPixelDensity"
+      "TestMaxPixelDensity",
+      "TestUiDensity"
     ]
   },
   "_ios": "Tests run in the app on the iOS simulator: capture is compared with the Linux golden within a tolerance, exit is judged by the exit code the app writes"

@@ -763,7 +763,12 @@ LubHostStep lub_host_frame_begin(LubContext *ctx, float *dt) {
   app->exporting = export_active();
 #endif
   app->declare_epoch++;
-  ui_new_frame(app, (float)proc->frame_dt, w, h);
+  float sx = 1.0f, sy = 1.0f;
+  // A picture of a fixed size is the same on every machine, with all that is
+  // drawn in it
+  if (proc->fixed_w <= 0)
+    picture_scale(proc, &sx, &sy);
+  ui_new_frame(app, (float)proc->frame_dt, w, h, sx, sy);
   pick_frame_begin(app);
   profile_begin_scope(&app->profile, "game.frame");
   *dt = (float)proc->frame_dt;
