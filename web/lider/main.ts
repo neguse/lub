@@ -2,7 +2,6 @@
 // lider is in the editor, lub_edit of the lub wasm build (wasm/edit/lub.{js,wasm}), which the page starts as `lub edit <the project's .csproj> -- <lider's arguments>` (lider/src/Core/Options.cs).
 // The game (project) is a directory with a .csproj in MEMFS, under HOME. lub builds it with the tcs inside of it.
 // HOME is work/ to lider, so lider names the project, the drafts and the file to open by work/<path from HOME>.
-// A .cs file that lider saves is formatted by the page before lub builds from it (formatSaves).
 // Project files are copied to IndexedDB on every save, and the next open starts from there.
 // Opening with ?gist=<gist id or URL> makes the files of the public gist the project and starts with only the game, without showing lider (F1 to edit).
 // That project is copied to a per-gist key and is not written to the regular project.
@@ -14,7 +13,6 @@ import { controlRefuse } from "../lib/control";
 import { makeDevice } from "../lib/device.mjs";
 import { initSlang } from "../lib/slang-bridge";
 import { startLub } from "../lib/start";
-import { formatCs } from "../lib/format";
 import templateCsproj from "../../templates/game/Game.csproj?raw";
 
 const BASE = import.meta.env.BASE_URL;
@@ -37,8 +35,6 @@ const DRAFTS = `${HOME}/${DRAFTS_DIR}`;
 const FLAPPY = "samples/flappy/";
 const EMPTY = "samples/empty/";
 const POLL_MS = 50;
-// Number of columns that fit in the window (leaving room on the right to show values)
-const FORMAT_WIDTH = 88;
 const DB_NAME = "lider";
 const DB_STORE = "projects";
 // Called without authentication, so the number of calls per IP per hour is limited
@@ -416,50 +412,6 @@ function draftTimes(FS: any, files: Files) {
   );
 }
 
-// Formats the .cs files that lider saves, before lub builds the game from them, so that a save is one build. lider takes the formatted text over (--follow-disk).
-// lub asks filesReady before it looks for changed files (src/watch.c). While a file is with the formatter the answer is no.
-// A file saved before the formatter is loaded, or where it does not run, stays as it was typed.
-function formatSaves(m: any) {
-  // The version (mtime) of each file that needs no formatting
-  const seen = mtimes(m.FS);
-  let runs = false;
-  let formatting = 0;
-  formatCs("", FORMAT_WIDTH).then(
-    () => {
-      runs = true;
-      console.log("[lider] formatter ready");
-    },
-    (e) => console.warn("[lider] 整形できないので、整形しない:", e),
-  );
-  m.filesReady = () => {
-    const now = mtimes(m.FS);
-    for (const [p, t] of now) {
-      if (seen.get(p) === t) continue;
-      seen.set(p, t);
-      if (!runs || !isSource(p)) continue;
-      formatting++;
-      format(m, p, seen).finally(() => formatting--);
-    }
-    for (const p of [...seen.keys()]) if (!now.has(p)) seen.delete(p);
-    return formatting === 0;
-  };
-}
-
-async function format(m: any, path: string, seen: Map<string, number>) {
-  const file = `${GAME}/${path}`;
-  const read = () => m.FS.readFile(file, { encoding: "utf8" });
-  try {
-    const text = read();
-    const formatted = await formatCs(text, FORMAT_WIDTH);
-    // What was saved in the meantime is newer, and filesReady sees it
-    if (formatted === text || read() !== text) return;
-    m.FS.writeFile(file, formatted);
-    seen.set(path, mtime(m.FS, file));
-  } catch (e) {
-    console.warn(`[lider] ${path} を整形できない:`, e);
-  }
-}
-
 function template(tree: Files, prefix: string): Files {
   return new Map(
     [...tree]
@@ -611,6 +563,7 @@ function bindTools(
     for (const file of Array.from(e.dataTransfer?.files ?? [])) {
       if (file.name.endsWith(".zip")) await importZip(file, keys);
       else if (m) {
+        // A window that shows the file takes the new text over (--follow-disk)
         writeFile(
           m.FS,
           `${GAME}/${file.name}`,
@@ -707,7 +660,6 @@ async function main() {
   );
   canvas.focus();
   persist(m.FS, keys);
-  formatSaves(m);
   if (gist) showHint();
   say("ready");
 }

@@ -5,7 +5,7 @@
 - `index.html` (`lider/main.ts`): サイトの入口。ブラウザの中でエディタ (lider、`../lider/`) を動かす。
   lider は lub のエディタの wasm (`build/wasm/edit/lub.js`。lub の wasm の build の `lub_edit`) に入っていて、page はそれを `edit` の引数で起動する。
   ゲームの C# も、page の中の lub が読む。
-  project は MEMFS に置き、保存のたびに IndexedDB に写す。保存された `.cs` は、lub がそれを読む前に page が整形する (下の「保存と整形」)。
+  project は MEMFS に置き、保存のたびに IndexedDB に写す。
   右下のメニューから、Doc の page、サンプル (`#sample=<名前>`)、zip の保存と読み込みを開く。`?gist=<id か URL>` で公開の gist を開く。
 - `player.html` (`player/main.ts`): エディタを通らない tcs VM の player (`build/wasm/vm/lub.js`)。`tests/cs` の検査が使う。
   page を開いて postMessage で `.tcsb` と、ゲームが読む file を渡すと起動する (下の「player の page を動かす」)。
@@ -27,15 +27,7 @@ cmake --build build/wasm -j
 cmake --build build/wasm --target lub_edit  # 要 rustup の wasm32-unknown-emscripten と dotnet
 # 3. slang-wasm (web/public/slang/…) … シェーダコンパイラ
 npm run fetch-slang                     # postinstall でも走る
-# 4. C# の整形 (web/format-assets/) … 要 dotnet SDK + wasm-tools workload
-npm run gen-format
 ```
-
-## 保存と整形
-
-整形は CSharpier が、.NET の wasm として worker の中でする (`src/tcs-format`、`lib/format-worker.ts`)。
-lub は、変わったファイルを見に行く前に `Module.filesReady` を呼ぶ (`src/watch.c`)。page はそこで保存されたファイルに気づき、整形して書き戻すまで `false` を返す。だから、1 回の保存でゲームが作り直されるのは 1 回だけで、使われるのは整形した後のソースである。
-整形の用意ができる前に保存したファイルは、そのまま使われる。
 
 ## shader と MEMFS
 
@@ -82,7 +74,6 @@ const png = window.FS.readFile("/ten.png");
 npm run dev               # Vite dev server (http://localhost:5173/)
 npm run build             # 本番ビルド -> dist/
 npm run gen-api           # docs サイト用 API reference JSON を再生成 (dev/build にも組み込み済)
-npm run gen-format        # C# の整形を作り直す (src/tcs-format を変えたとき)
 npm run format            # prettier (format:check は CI 用)
 npm run deploy            # build + cf deploy
 npm run deploy:check      # dist/ を Cloudflare に置けるか調べる (ファイルは送らない)
@@ -100,7 +91,7 @@ dotnet run -p:Web=true --project tests/lub-test -- --label web-site --web-url ht
 
 | label | file | 中身 |
 | --- | --- | --- |
-| `web-site` | `Tests/WebSite.cs` | 入口の page。起動、保存した編集の反映、通らない build の診断、通らない project での起動、並べる表示、サンプル、メニューと Doc の page、保存した .cs の整形、同じ origin の 404 |
+| `web-site` | `Tests/WebSite.cs` | 入口の page。起動、保存した編集の反映、通らない build の診断、通らない project での起動、並べる表示、サンプル、メニューと Doc の page、エディタで保存した .cs の整形、同じ origin の 404 |
 | `web-site` | `Tests/WebXr.cs` | 入口の page の lider を XR で。両目の絵とその色とずれ、見つめた窓の focus、両手の trigger と grip と stick とボタン、画面のキーボード、XR の始まりと終わり。headset は page に入れる偽物 (`Web/mock-headset.js`) |
 | `web` | `Tests/Web.cs` | `tests/cs` の test を全部 player の page で走らせ、終了コードを確かめる。走らせない test とその理由は `tests/cs/tests.json` の `webSkip` |
 | `web-export` | `Tests/WebExport.cs` | `lub export web` が書いた page を 1 枚だけで開き、テストが PASS を出すこと、ブラウザの console の error に出る行、shader の cache と写した file を確かめる。web の player (`build/wasm/vm/`) が要る |
