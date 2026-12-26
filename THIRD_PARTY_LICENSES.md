@@ -44,6 +44,7 @@ lub bundles or links the following third-party components.
 | Component | Path | License | Source |
 |-----------|------|---------|--------|
 | Lite XL 2.1.8 (doc、選択、検索、keymap、色分け、あいまいな一致の振る舞いを C# に写したもの) | lider/src/Editor/、lider/src/Core/Cells.cs | MIT | https://github.com/lite-xl/lite-xl |
+| Roslyn (空白とインデントの整形の振る舞いを TinyC# に写したもの) | src/tcs/Formatting/ | MIT | https://github.com/dotnet/roslyn |
 
 ## Bundled sample assets
 

@@ -93,6 +93,8 @@ scripts/docs-lint.sh         # 太字、切れたリンク、無いファイル�
 scripts/gen-api.sh --check   # 生成するファイルが宣言と合っているかを調べる
 ```
 
+TinyC# のファイルは、`scripts/tcs.sh format <file>...` でも、`lub edit` で保存しても、`dotnet format` と同じ形になる ([tcs の設計](tcs/design.md#11-整形))。
+
 ## テスト
 
 テストは全部、ランナー `tests/lub-test` で動かす。先に `scripts/build-release.sh` で lub をビルドしておく。

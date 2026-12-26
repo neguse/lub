@@ -5,9 +5,10 @@ namespace TcsTests;
 //   csharp members      what stands in a class of a game
 //   csharp statements   what stands in Frame of that class
 //
+// Written out as a file, it is formatted.
 // A line that ends in `// error: text` gives one error with that text in it, and no other line gives any.
 // A file with the class of a game begins a program, and a block knows the types of the files above it that belong to the same one.
-record Block(string Title, SourceText[] Files, IReadOnlyList<Mistake> Expected)
+record Block(string Title, SourceText[] Files, IReadOnlyList<Mistake> Expected, SourceText Whole)
 {
     const string Fence = "```";
     const string Mark = "// error: ";
@@ -18,6 +19,14 @@ record Block(string Title, SourceText[] Files, IReadOnlyList<Mistake> Expected)
         ["csharp"] = ("", ""),
         ["csharp members"] = (Begin, "}"),
         ["csharp statements"] = ($"{Begin} void Frame(float dt) {{", "} }"),
+    };
+
+    // The same with lines of its own for what stands around it.
+    static readonly Dictionary<string, (string Before, string After, int Levels)> Outside = new()
+    {
+        ["csharp"] = ("", "", 0),
+        ["csharp members"] = ("class Piece\n{\n", "}\n", 1),
+        ["csharp statements"] = ("class Piece\n{\n    void Frame(float dt)\n    {\n", "    }\n}\n", 2),
     };
 
     // What its lines say about errors.
@@ -41,7 +50,9 @@ record Block(string Title, SourceText[] Files, IReadOnlyList<Mistake> Expected)
             // The lines keep the numbers that they have in the page.
             var own = Enumerable.Repeat("", start).Append(around.Before).Concat(lines[(start + 1)..i]).Append(around.After);
             var file = page with { Text = string.Join('\n', own) };
-            yield return new($"line {start + 1}", [.. above, file], ErrorsIn(file));
+            var (before, after, levels) = Outside[what];
+            var inside = lines[(start + 1)..i].Select(line => line == "" ? "\n" : $"{new string(' ', 4 * levels)}{line}\n");
+            yield return new($"line {start + 1}", [.. above, file], ErrorsIn(file), page with { Text = $"{before}{string.Concat(inside)}{after}" });
             if (what == "csharp") above.Add(file);
         }
     }

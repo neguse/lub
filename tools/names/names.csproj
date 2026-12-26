@@ -8,6 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../**/*.cs" Exclude="../../**/.*/**;../../build*/**;../../third_party/**;../../**/bin/**;../../**/obj/**;../../**/node_modules/**;../../**/*.g.cs;
-      ../../tests/tcs/accept/**;../../tests/tcs/programs/**;../../tests/tcs/props/**;../../tests/tcs/refuse/**;../../tests/tcs/run/**;../../tests/tcs/standard/**;../../tests/tcs/vm/**" />
+      ../../tests/tcs/accept/**;../../tests/tcs/format/**;../../tests/tcs/programs/**;../../tests/tcs/props/**;../../tests/tcs/refuse/**;../../tests/tcs/run/**;../../tests/tcs/standard/**;../../tests/tcs/vm/**" />
   </ItemGroup>
 </Project>
