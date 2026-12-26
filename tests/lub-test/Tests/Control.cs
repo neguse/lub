@@ -658,7 +658,7 @@ public static class Control
     {
         var dir = Talking(run);
         var exe = await Prepare.GameOnDotnet(run, "control", Path.Combine(dir, "Game.csproj"));
-        await SameAsVm(run, dir, "the game on .NET", () => run.Control(exe, [], Prepare.NativeLib(run.Site), dir), "System.DivideByZeroException: Attempted to divide by zero.");
+        await SameAsVm(run, dir, "the game on .NET", () => run.Control(exe, [], cwd: dir), "System.DivideByZeroException: Attempted to divide by zero.");
     }
 
     /// <summary>The template game made with tcs c, driven with --virtual. Beyond what every mode does, a bug in a function that the engine calls and a frame that never ends

@@ -46,15 +46,15 @@ static class LubLibrary
 {
     internal const string Name = "lub";
 
-    // The library stands where the project says (Lub.props), or where LUB_NATIVE_LIB says for a test.
+    // The library stands in the directory that the project was built with (Game.props). A program that was carried to where that directory is not finds it as .NET finds any library, beside itself.
     internal static void Find()
     {
         NativeLibrary.SetDllImportResolver(typeof(LubLibrary).Assembly, (name, assembly, path) =>
         {
-            if (name != Name) return 0;
-            if (System.Environment.GetEnvironmentVariable("LUB_NATIVE_LIB") is { Length: > 0 } given) return NativeLibrary.Load(Path.GetFullPath(given));
+            if (name != Name || System.AppContext.GetData("Lub.NativeDir") is not string { Length: > 0 } directory) return 0;
             var file = System.OperatingSystem.IsWindows() ? "lub.dll" : System.OperatingSystem.IsMacOS() ? "liblub.dylib" : "liblub.so";
-            return System.AppContext.GetData("Lub.NativeDir") is string { Length: > 0 } directory ? NativeLibrary.Load(Path.Combine(directory, file)) : 0;
+            var built = Path.Combine(directory, file);
+            return File.Exists(built) ? NativeLibrary.Load(built) : 0;
         });
     }
 }

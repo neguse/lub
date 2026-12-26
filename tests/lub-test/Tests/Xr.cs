@@ -128,7 +128,7 @@ public static class Xr
             var drivers = string.Join(':', Directory.GetFiles("/usr/share/vulkan/icd.d", "lvp_icd*.json"));
             return new Runtime(dir,
                 ["--backend", "openxr", "--state-dir", Path.Combine(dir, "state")],
-                new Dictionary<string, string?>(Prepare.NativeLib(site))
+                new Dictionary<string, string?>
                 {
                     ["XR_RUNTIME_JSON"] = manifest,
                     ["VK_DRIVER_FILES"] = drivers,

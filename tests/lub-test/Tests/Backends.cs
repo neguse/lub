@@ -53,15 +53,15 @@ public static class Backends
         // .NET execution shares the C runtime with the tcs VM player, so it is run on one OS
         if (site.Linux)
         {
-            yield return new Test("backend.entry.dotnet", Labels, async run => await Entries(run, await Prepare.CsTestsOnDotnet(run), [], Prepare.NativeLib(run.Site)));
+            yield return new Test("backend.entry.dotnet", Labels, async run => await Entries(run, await Prepare.CsTestsOnDotnet(run), []));
             yield return new Test("backend.entry.c", Labels, async run => await Entries(run, await Prepare.CsTestsInC(run), [])) { Timeout = TimeSpan.FromHours(1) };
             yield return new Test("backend.app-args.dotnet", Labels, async run =>
             {
-                await AppArgs(run, await Prepare.CsTestsOnDotnet(run), ["--entry", "TestArgs"], Prepare.NativeLib(run.Site));
+                await AppArgs(run, await Prepare.CsTestsOnDotnet(run), ["--entry", "TestArgs"]);
             });
             yield return new Test("backend.args.dotnet", Labels, async run =>
             {
-                await BadArgs(run, await Prepare.CsTestsOnDotnet(run), [], isOneGame: true, Prepare.NativeLib(run.Site));
+                await BadArgs(run, await Prepare.CsTestsOnDotnet(run), [], isOneGame: true);
             });
             yield return new Test("backend.args.c", Labels, async run => await BadArgs(run, await Prepare.CsTestsInC(run), [], isOneGame: true)) { Timeout = TimeSpan.FromHours(1) };
         }
@@ -207,7 +207,7 @@ public static class Backends
     /// an option it does not know, two that do not go together, and a --backend given twice, rather than choosing one of the two.
     /// A value that starts with '-' is missing too: a script whose variable is unset leaves the next option where the value goes (`--backend $B --headless`).
     /// program is what the host needs before the options to find the tests of tests/cs. A host that is one game takes no option that names or makes another program.</summary>
-    private static async Task BadArgs(Run run, string exe, string[] program, bool isOneGame, IDictionary<string, string?>? env = null)
+    private static async Task BadArgs(Run run, string exe, string[] program, bool isOneGame)
     {
         const string Needs = "lub: --backend needs <backend>[:<device>]";
         // Without the wrong option this is a game that ends by itself
@@ -235,7 +235,7 @@ public static class Backends
             foreach (var other in (string[][])[["Other.csproj"], ["--extension", "x.so"], ["-o", "x"]]) cases.Add(([.. args, .. other], "lub: this is one game: it takes neither a project nor -o and --extension"));
         foreach (var (bad, error) in cases)
         {
-            var output = await run.Exec(exe, bad, env, run.Temp, TimeSpan.FromMinutes(10));
+            var output = await run.Exec(exe, bad, cwd: run.Temp, timeout: TimeSpan.FromMinutes(10));
             var shown = string.Join(" ", bad.Select(a => a.Length == 0 ? "''" : a));
             run.Check(output.ExitCode == 1, $"{shown}: exited with {output.ExitCode}, not 1");
             // On macOS the time and the process are in front of what lub logs
@@ -245,24 +245,24 @@ public static class Backends
 
     /// <summary>What follows "--" reaches the game as App.Args as it is, an empty one and one that looks like an option of lub included, and lub does not read it
     /// (the --headless and --backend of Headless go before the "--"). args start TestArgs of tests/cs.</summary>
-    private static async Task AppArgs(Run run, string exe, string[] args, IDictionary<string, string?>? env = null)
+    private static async Task AppArgs(Run run, string exe, string[] args)
     {
-        var output = await run.Headless(exe, [.. args, "--", "one", "two words", "", "--window"], env: env);
+        var output = await run.Headless(exe, [.. args, "--", "one", "two words", "", "--window"]);
         run.Check(output.Ok, $"exited with {output.ExitCode}");
         run.Check(output.Stdout.Contains("args: [one] [two words] [] [--window]\n", StringComparison.Ordinal), "the game did not get its arguments as given");
-        var none = await run.Headless(exe, args, env: env);
+        var none = await run.Headless(exe, args);
         run.Check(none.Ok && none.Stdout.Contains("args:\n", StringComparison.Ordinal), "a game run without \"--\" got arguments");
     }
 
     /// <summary>--entry names the class with its namespace, or without where only one is called so (tests/cs/NamedNorth.cs, NamedSouth.cs). A class that has no namespace comes first.</summary>
-    private static async Task Entries(Run run, string exe, string[] args, IDictionary<string, string?>? env = null)
+    private static async Task Entries(Run run, string exe, string[] args)
     {
         foreach (var (entry, game) in new[]
         {
             ("North.TestNamed", "North.TestNamed"), ("South.TestNamed", "South.TestNamed"), ("TestNamedAlone", "South.TestNamedAlone"),
             ("South.TestArgs", "South.TestArgs"), ("TestArgs", null),
         })
-            await Runs(run, exe, [.. args, "--entry", entry], game, env);
+            await Runs(run, exe, [.. args, "--entry", entry], game);
         foreach (var (entry, error, isAny) in new[]
         {
             ("TestNamed", "there are several classes TestNamed : IGame, and --entry says which one to run: ", false),
@@ -271,7 +271,7 @@ public static class Backends
             ("testnamedalone", "there is no class testnamedalone : IGame. The games of the program: ", true),
         })
         {
-            var output = await run.Headless(exe, [.. args, "--entry", entry], env: env);
+            var output = await run.Headless(exe, [.. args, "--entry", entry]);
             var line = output.Text.Split('\n').FirstOrDefault(line => line.Contains(error, StringComparison.Ordinal)) ?? "";
             run.Check(output.ExitCode == 1 && line != "", $"--entry {entry}: expected exit code 1 and `{error}`, got {output.ExitCode}");
             var named = line[(line.IndexOf(error, StringComparison.Ordinal) + error.Length)..].Split(", ");
@@ -280,9 +280,9 @@ public static class Backends
     }
 
     /// <summary>The class of NamedNorth.cs or NamedSouth.cs says that it is the one, or with null none of them does.</summary>
-    private static async Task Runs(Run run, string exe, string[] args, string? game, IDictionary<string, string?>? env = null)
+    private static async Task Runs(Run run, string exe, string[] args, string? game)
     {
-        var output = await run.Headless(exe, args, env: env);
+        var output = await run.Headless(exe, args);
         var named = output.Stdout.Split('\n').Where(line => line.StartsWith("named: ", StringComparison.Ordinal)).ToList();
         run.Check(output.Ok && named.SequenceEqual(game == null ? [] : ["named: " + game]), $"{string.Join(" ", args)}: exited with {output.ExitCode}, and {string.Join(", ", named)} runs, not {game}");
     }

@@ -115,11 +115,9 @@ public static class CsRuntime
     public static async Task<Output> OnDotnet(Run run, string entry, IEnumerable<string> args, IDictionary<string, string?>? env = null, bool window = false, string? pair = null)
     {
         var tests = await Prepare.CsTestsOnDotnet(run);
-        var all = new Dictionary<string, string?>(Prepare.NativeLib(run.Site));
-        foreach (var (key, value) in env ?? new Dictionary<string, string?>()) all[key] = value;
         Output output;
         using (await OneAtATime(entry))
-            output = await InTestsDirectory(run, tests, entry, args, all, window, pair);
+            output = await InTestsDirectory(run, tests, entry, args, env, window, pair);
         run.Check(output.Ok, $"{entry} (.NET) exited with {output.ExitCode}");
         return output;
     }

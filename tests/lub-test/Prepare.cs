@@ -101,14 +101,14 @@ public static class Prepare
         return exe;
     }
 
-    /// <summary>The program of a .csproj on .NET, built into build-dotnet/&lt;name&gt;/: an executable, which starts the game. It needs NativeLib in its environment.</summary>
+    /// <summary>The program of a .csproj on .NET, built into build-dotnet/&lt;name&gt;/: an executable, which starts the game. It calls the shared library of the lub build of the run.</summary>
     public static async Task<string> GameOnDotnet(Run run, string name, string project)
     {
         var site = run.Site;
         var build = site.Path_("build-dotnet", name);
         await Target(run, "lub_shared");
         // A sample takes no warnings here either: its .csproj leaves them to the IDE
-        await site.Need("dotnet:" + name, () => run.Must("dotnet", ["build", project, "-warnaserror", "-p:LubRoot=" + site.Root.Replace('\\', '/'), "-nologo", "-v", "q", "-o", build], timeout: TimeSpan.FromMinutes(20)));
+        await site.Need("dotnet:" + name, () => run.Must("dotnet", ["build", project, "-warnaserror", "-p:LubRoot=" + site.Root.Replace('\\', '/'), "-p:LubNativeDir=" + site.Build.Replace('\\', '/'), "-nologo", "-v", "q", "-o", build], timeout: TimeSpan.FromMinutes(20)));
         var program = Path.GetFileNameWithoutExtension(project);
         return Path.Combine(build, site.Windows ? program + ".exe" : program);
     }
@@ -121,10 +121,4 @@ public static class Prepare
     }
 
     public static Task<string> CsTestsOnDotnet(Run run) => GameOnDotnet(run, "tests", CsProject(run.Site, "TestFixedDt"));
-
-    /// <summary>The shared library that .NET execution calls (the facade P/Invokes it), as LUB_NATIVE_LIB.</summary>
-    public static Dictionary<string, string?> NativeLib(Site site) => new()
-    {
-        ["LUB_NATIVE_LIB"] = Path.Combine(site.Build, site.Windows ? "lub.dll" : site.Mac ? "liblub.dylib" : "liblub.so"),
-    };
 }
