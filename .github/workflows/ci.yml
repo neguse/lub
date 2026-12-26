@@ -4,7 +4,6 @@
 #
 # Caches are keyed by the content of their inputs, and the same inputs reuse the same entry:
 #   - Install directory of third-party libraries (SDL, Box2D, Box3D, OpenXR loader) <build>/deps/ (scripts/deps-cache-key.sh, cmake/LubDeps.cmake)
-#   - the formatter of the site (content key: hash of the src/tcs-format tree)
 #   - slang prebuilt, emsdk, playwright browsers, npm
 # lub's own source changes with every PR, so compiles are cached with ccache (Linux, macOS, Windows, web).
 # master pushes create the cache and PRs read it (actions/cache branch scope).
@@ -545,7 +544,6 @@ jobs:
   # The site builds production only once, and deploy publishes as is the dist (web-dist) that the downstream web-verify and web-export checked.
   # Supply of the prerequisite assets (web/README.md):
   #   - lub player wasm: built in this job with emsdk
-  #   - the formatter (src/tcs-format, .NET as wasm): content key cache, published with dotnet only on a miss
   web-build:
     runs-on: ubuntu-26.04
     timeout-minutes: 120
@@ -561,10 +559,6 @@ jobs:
       - name: Submodules
         shell: bash
         run: git submodule update --init --depth 1 --jobs 8 third_party/SDL third_party/box2d third_party/box3d third_party/openxr third_party/jamo
-
-      - name: Formatter cache key
-        id: format
-        run: echo "sha=$(git rev-parse HEAD:src/tcs-format)" >> "$GITHUB_OUTPUT"
 
       # emsdk is placed at a fixed path (~/emsdk).
       # The setup-emsdk action extracts to a random temp path on every run, so the compiler path changes and the deps key (cmake/LubDeps.cmake) no longer matches.
@@ -608,7 +602,7 @@ jobs:
         shell: bash
         run: bash scripts/install-ccache.sh
 
-      # For tcs, which makes the C of itself and the module of lider in the editor, and for the formatter
+      # For tcs, which makes the C of itself and the module of lider in the editor
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
@@ -688,24 +682,6 @@ jobs:
       - name: npm ci (postinstall が slang-wasm を fetch)
         working-directory: web
         run: npm ci
-
-      # The formatter depends only on src/tcs-format, so PRs that do not touch it take it from the cache and skip the dotnet workload, too.
-      - name: Cache the formatter
-        id: format-cache
-        uses: actions/cache@v4
-        with:
-          path: web/format-assets
-          key: format-${{ steps.format.outputs.sha }}-${{ hashFiles('web/scripts/gen-format.mjs', 'global.json') }}
-
-      # Workloads are installed per SDK version. Run inside the repo so they go into the SDK that the root global.json selects.
-      - name: Install wasm-tools workload
-        if: steps.format-cache.outputs.cache-hit != 'true'
-        run: dotnet workload install wasm-tools
-
-      - name: Build the formatter
-        if: steps.format-cache.outputs.cache-hit != 'true'
-        working-directory: web
-        run: npm run gen-format
 
       - name: Build site
         working-directory: web

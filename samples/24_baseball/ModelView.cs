@@ -65,8 +65,7 @@ class ModelView
 
     void DrawWindow()
     {
-        var (width, height) = Gfx.Size();
-        Ui.SetNextWindow(12, 12, Math.Min(290, width - 24), Math.Min(332, height - 24));
+        Ui.SetNextWindow(12, 12, 290, 332);
         if (Ui.BeginWindow("Baseball model [F2]"))
         {
             Ui.Text("Match paused / same meshes and poses");

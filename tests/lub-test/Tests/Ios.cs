@@ -128,7 +128,7 @@ public static class Ios
     {
         var mark = Path.Combine(_data!, "tmp", name + ".exit");
         File.Delete(mark);
-        // Every iPhone has more than one px for a unit of its coordinates (TestMaxPixelDensity)
+        // Every iPhone has more than one px for a unit of its coordinates (TestMaxPixelDensity, TestUiDensity)
         await Launch(run, [Entry(), "--entry", name, "--exit-file", mark, "--", "dense"], mark);
         run.Check(File.Exists(mark) && File.ReadAllText(mark).Trim() == "0", "the test did not write exit code 0");
     }

@@ -139,10 +139,6 @@ export default defineConfig({
         });
         serveDir(base + "samples", resolve(import.meta.dirname, "../samples"));
         serveDir(base + "cs-lib", resolve(import.meta.dirname, "../cs-lib"));
-        serveDir(
-          base + "format",
-          resolve(import.meta.dirname, "format-assets"),
-        );
         serveDir(base + "wasm", resolve(import.meta.dirname, "../build/wasm"));
         // Files of the entry page are returned as they are (the same bytes as the build copy)
         function serveFiles(prefix: string, files: () => Map<string, string>) {
@@ -186,7 +182,6 @@ export default defineConfig({
           recursive: true,
           filter: noArtifacts,
         });
-        cpSync("format-assets", "dist/format", { recursive: true });
         // tcs VM player, and the editor (lub with lider) of the entry page
         for (const dir of ["vm", "edit"]) {
           mkdirSync(`dist/wasm/${dir}`, { recursive: true });

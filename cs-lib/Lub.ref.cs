@@ -108,6 +108,7 @@ class StepInput
     public Vec2? MouseAt = null;
     /// 開いた app の `Input.Events` が返す event。
     /// この app の `Input.Events` をそのまま渡すか、位置を target に合わせて書き換えてから渡す。
+    /// `WindowResizeEvent` は渡しても届かない。開いた app には、`Step` の target の大きさを lub が伝える。
     public List<InputEvent> Events = [];
     /// true なら、XR の間、開いた app は `Xr.View` の眼に直に描ける (この app が眼に描く前に Step すれば、この app は `GfxLoadAction.Load` で描き足せる)。
     /// false なら、開いた app からは XR が動いていないように見える。
@@ -211,6 +212,7 @@ static partial class App
 
     /// 開いた app を 1 frame 進める。
     /// app の `Gfx.MainTex` への描画は target に入り、`Gfx.Size` は target の大きさを返す。
+    /// それが app の知っている大きさと違えば、この frame に `WindowResizeEvent` が届く。別の大きさのときに書いた控えを `Load` した後も届く。
     /// target は `Target = true` で宣言した color の texture。
     /// `Frame` の中で、pass の外から呼ぶ。
     /// 進めた frame が最後まで動いたら true。
@@ -993,6 +995,7 @@ static partial class Font
 // ---------------------------------------------------------------- ui
 
 /// 開発用の UI (Dear ImGui)。
+/// 位置と大きさは `Gfx.Size` の px ではなく、PC の 1 px にあたる長さを 1 として数える。画素の細かい画面でも、文字と部品は PC と同じ大きさに見える。
 /// 毎 frame、`Render` を pass の中で 1 回呼ぶ。
 /// 値を変える部品は、いまの値を受けて新しい値を返す。
 static partial class Ui
@@ -1019,7 +1022,7 @@ static partial class Ui
     public static partial int SliderInt(string label, int value, int min, int max);
 
     /// mouse で引いて変える数。
-    /// speed は 1 px で変わる量。
+    /// speed は、mouse が 1 動くと変わる量。
     /// min と max が同じなら、範囲を決めない。
     public static partial float DragFloat(string label, float value, float speed = 1, float min = 0, float max = 0);
 

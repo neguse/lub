@@ -6,6 +6,8 @@ namespace LubTest.Tests;
 /// - The counts of live GPU resources are the same halfway and at the end (these counts are the same on every run).
 /// - The resident memory of the process does not grow from the middle frame of the run to the last one by more than a limit.
 ///   A run of a sample first grows while it warms up, then stays flat.
+///   MALLOC_PERTURB_ makes glibc write on all memory that it gives out, so a page of the heap counts from then on. Otherwise it would count only from when somebody writes on it,
+///   and a run that gives back all that it takes would go on growing for thousands of frames.
 ///   lub runs the frames under --control, a tenth of them per command, and the memory is read while lub waits for the next command,
 ///   so a reading belongs to a frame, not to a share of the wall time (the build of the sample before the first frame and the warm-up take a share that changes with the load of the machine).
 /// - The memory regions of the process (the lines of /proc/&lt;pid&gt;/maps), read at the same frames, do not grow either.
@@ -24,8 +26,8 @@ public static class Leaks
 
     // These run so many times as long, to be full behind half of it:
     // - 18_coin_pusher: the coins get more until frame 4500, and with them what the rasterizer holds
-    // - shader-edits: the compiler in the driver takes memory for every edit and gives it back, and the heap finds its size only after thousands of edits.
-    //   On a busy machine it takes more of them.
+    // - shader-edits: the compiler in the driver takes memory for every edit and gives it back. How much it holds at a time depends on what its threads do at the same time,
+    //   so for thousands of edits the heap may still have to become a little larger than ever before
     private static readonly Dictionary<string, int> Longer = new() { ["18_coin_pusher"] = 4, ["shader-edits"] = 4 };
 
     public static IEnumerable<Test> All(Site site)
@@ -53,7 +55,7 @@ public static class Leaks
         await Prepare.Lub(run);
         int frames = site.LeakFrames * Longer.GetValueOrDefault(Path.GetFileName(Path.GetDirectoryName(project)!), 1);
         int tenth = Math.Max(1, frames / 10);
-        var env = new Dictionary<string, string?> { ["SDL_ASSERT"] = "abort" };
+        var env = new Dictionary<string, string?> { ["SDL_ASSERT"] = "abort", ["MALLOC_PERTURB_"] = "1" };
         // The resident memory and the regions after each tenth of the frames
         var held = new List<(int Frame, long Kb, int Regions)>();
         // Ten lines of statistics over the run

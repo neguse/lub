@@ -512,7 +512,7 @@ endif()
 
 # lider (lider/), the editor that `lub edit` runs (src/launch_edit.c), is part of the players that compile: the native lub, and on the web lub_edit.
 # lub_editor carries it: a pack (cmake/Pack.cmake) of its module, which tcs on .NET makes as it makes the C of tcs above, its project (the mounts it declares)
-# and its font; and jamo, the kana-kanji conversion it calls (Rust, built with cargo; src/jamo_extension.c).
+# and its font; what it asks of tcs (src/tcs_extension.c); and jamo, the kana-kanji conversion it calls (Rust, built with cargo; src/jamo_extension.c).
 # Its dictionary is not in the pack: jamo maps it from a file, and it is made from mozc, outside this build (lider/scripts/build-dict.sh).
 if(LUB_HAS_COMPILER AND NOT LUB_GAME_C)
   set(JAMO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/jamo")
@@ -576,12 +576,12 @@ if(LUB_HAS_COMPILER AND NOT LUB_GAME_C)
 
   # On the web, only the editor builds it (rustup's wasm32-unknown-emscripten and the tcs compiler), so a plain web build needs neither
   if(LUB_WASM)
-    add_library(lub_editor STATIC EXCLUDE_FROM_ALL src/jamo_extension.c "${LIDER_PACK_C}")
+    add_library(lub_editor STATIC EXCLUDE_FROM_ALL src/jamo_extension.c src/tcs_extension.c "${LIDER_PACK_C}")
   else()
-    add_library(lub_editor STATIC src/jamo_extension.c "${LIDER_PACK_C}")
+    add_library(lub_editor STATIC src/jamo_extension.c src/tcs_extension.c "${LIDER_PACK_C}")
   endif()
   add_dependencies(lub_editor lub_jamo)
-  set_source_files_properties(src/jamo_extension.c PROPERTIES COMPILE_DEFINITIONS LUB_EXTENSION_LINKED)
+  set_source_files_properties(src/jamo_extension.c src/tcs_extension.c PROPERTIES COMPILE_DEFINITIONS LUB_EXTENSION_LINKED)
   target_include_directories(lub_editor PRIVATE "${JAMO_ROOT}/jamo-core/include")
   target_link_libraries(lub_editor PUBLIC ${LUB_LIVE_PLAYER} "${JAMO_LIB}")
   target_compile_definitions(lub_editor INTERFACE LUB_EDITOR=1)

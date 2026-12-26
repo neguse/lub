@@ -155,7 +155,7 @@ public static class WebExport
         }
     }
 
-    // Writes the size it draws at and the resize that told of it, and where the mouse is pressed. The key R makes it anew, and it does not call App.Config again
+    // Writes the size it draws at and the resize that told of it, where the mouse goes down, and when the button of its UI is pressed. The key R makes it anew, and it does not call App.Config again
     private const string Watches = """
         using Lub;
 
@@ -175,7 +175,7 @@ public static class WebExport
                 foreach (var e in Input.Events())
                 {
                     if (e is WindowResizeEvent resized) told = $", resized to {resized.Width}x{resized.Height}";
-                    if (e is MouseDownEvent down) Console.WriteLine($"pressed at {down.Position.X},{down.Position.Y}");
+                    if (e is MouseDownEvent down) Console.WriteLine($"down at {down.Position.X},{down.Position.Y}");
                     if (e is KeyDownEvent key && key.Key == Key.R)
                     {
                         if (Io.SaveText("save/watches/anew.txt", "yes") is { } error) Console.WriteLine(error);
@@ -186,6 +186,13 @@ public static class WebExport
                 if (w != width || h != height || told != "") Console.WriteLine($"size {w}x{h}{told}");
                 width = w;
                 height = h;
+                // The button begins at 98,47: behind the padding of the window, and below its title
+                Ui.SetNextWindow(90, 20, 100, 60);
+                if (Ui.BeginWindow("ui") && Ui.Button("button")) Console.WriteLine("pressed the button");
+                Ui.EndWindow();
+                Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
+                Ui.Render();
+                Gfx.EndPass();
             }
         }
         """;
@@ -199,19 +206,24 @@ public static class WebExport
         {
             var page = await context.NewPageAsync();
             var said = new List<string>();
+            var errors = new List<string>();
             page.Console += (_, m) =>
             {
                 run.Log($"[{m.Type}] {m.Text}");
-                lock (said) said.Add(m.Text);
+                lock (said) (m.Type == "error" ? errors : said).Add(m.Text);
             };
-            page.PageError += (_, e) => run.Log("[pageerror] " + e);
+            page.PageError += (_, e) =>
+            {
+                run.Log("[pageerror] " + e);
+                lock (said) errors.Add(e);
+            };
             // Waits for a line of the game, and then for the canvas, which is the picture stretched over its box
             async Task Expect(string what, string line, int x, int y, int w, int h)
             {
                 for (var end = DateTime.Now.AddSeconds(60); ; await Task.Delay(50))
                 {
                     string last;
-                    lock (said) last = said.LastOrDefault(l => l.StartsWith("size ", StringComparison.Ordinal) || l.StartsWith("pressed ", StringComparison.Ordinal)) ?? "nothing";
+                    lock (said) last = said.LastOrDefault(l => l.StartsWith("size ", StringComparison.Ordinal) || l.StartsWith("down ", StringComparison.Ordinal) || l.StartsWith("pressed ", StringComparison.Ordinal)) ?? "nothing";
                     var canvas = await page.EvaluateAsync<string>("""
                         () => {
                           const c = document.getElementById("canvas"), r = c.getBoundingClientRect(), all = document.documentElement;
@@ -225,6 +237,15 @@ public static class WebExport
             }
             string Size(int w, int h) => $"size {w * density}x{h * density}";
             string Resized(int w, int h) => $"{Size(w, h)}, resized to {w * density}x{h * density}";
+            // Presses the button of the UI, whose place in the picture is the same whatever its density is
+            async Task Press(string what, int x, int y, int w, int h)
+            {
+                await page.Mouse.MoveAsync(x + 100, y + 50);
+                await page.Mouse.DownAsync();
+                await Expect(what, $"down at {100 * density},{50 * density}", x, y, w, h);
+                await page.Mouse.UpAsync();
+                await Expect(what, "pressed the button", x, y, w, h);
+            }
 
             // What a notch and the home bar cover
             var browser = await context.NewCDPSessionAsync(page);
@@ -234,20 +255,17 @@ public static class WebExport
             await page.GotoAsync(url);
             // Until App.Config the game draws with all pixels of the display
             await Expect("at the start", density == 3 ? Size(390, 844) : Resized(390, 844), 0, 0, 390, 844);
-            await page.Mouse.ClickAsync(100, 50);
-            await Expect("pressed", $"pressed at {100 * density},{50 * density}", 0, 0, 390, 844);
+            await Press("pressed", 0, 0, 390, 844);
             await Cover(47, 0, 34);
             await Expect("below a notch", Resized(390, 763), 0, 47, 390, 763);
-            await page.Mouse.ClickAsync(100, 97);
-            await Expect("pressed below the notch", $"pressed at {100 * density},{50 * density}", 0, 47, 390, 763);
+            await Press("pressed below the notch", 0, 47, 390, 763);
             await Cover(0, 47, 21);
             await page.SetViewportSizeAsync(844, 390);
             await Expect("turned on its side", Resized(750, 369), 47, 0, 750, 369);
             // The page may lay the canvas out anew at any time
             await page.EvaluateAsync("() => { const c = document.getElementById('canvas'); c.style.width = '400px'; c.style.height = '200px'; }");
             await Expect("laid out by the page", Resized(400, 200), 47, 0, 400, 200);
-            await page.Mouse.ClickAsync(147, 50);
-            await Expect("pressed in the new box", $"pressed at {100 * density},{50 * density}", 47, 0, 400, 200);
+            await Press("pressed in the new box", 47, 0, 400, 200);
             // The settings of the last App.Config are gone
             density = 3;
             await page.Keyboard.PressAsync("r");
@@ -256,6 +274,8 @@ public static class WebExport
             density = 1;
             await browser.SendAsync("Emulation.setDeviceMetricsOverride", new() { ["width"] = 844, ["height"] = 390, ["deviceScaleFactor"] = 1, ["mobile"] = false });
             await Expect("on another display", Resized(400, 200), 47, 0, 400, 200);
+            await Press("pressed on the other display", 47, 0, 400, 200);
+            lock (said) run.Check(errors.Count == 0, "errors of a page that runs well: " + string.Join(" | ", errors));
         }
         finally
         {

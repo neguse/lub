@@ -25,9 +25,9 @@ public static class Web
     private sealed record Report(List<string> Log, List<string> GpuErrors, int DestroyedBuffers, int DestroyedTextures, int CaptureBytes);
 
     /// <summary>One opening of the page: launch arguments after the common ones, words for the game (App.Args), a script inserted before the page's own,
-    /// the expected exit code, and a further check of what the page reported (null if it passes).</summary>
+    /// the expected exit code, a further check of what the page reported (null if it passes), and the pixels that the display has for a unit of CSS.</summary>
     private sealed record Launch(string Label = "", string[]? Args = null, string[]? Words = null, string? Init = null,
-        int ExitCode = 0, Func<Report, string?>? Check = null, string? Entry = null);
+        int ExitCode = 0, Func<Report, string?>? Check = null, string? Entry = null, int Density = 1);
 
     private static readonly string[] FixedDt = ["--fixed-dt", CsRuntime.FixedDt];
 
@@ -49,6 +49,7 @@ public static class Web
         ["TestBufferRecordingOrder"] = [new(Check: Destroys)],
         // The GPU time of a pass is measured with timestamp-query (the swiftshader of chromium has it)
         ["TestGpuPassTime"] = [new(Check: r => r.Log.Any(l => l.Contains("gpu pass time: timed", StringComparison.Ordinal)) ? null : "the GPU pass times were not measured")],
+        ["TestUiDensity"] = [new(Words: ["dense"], Density: 3)],
         ["TestGamepad"] = [new(Init: "mock-gamepad.js")],
         ["TestKeyMods"] = [new(Init: "mock-remapped-ctrl.js")],
         // A saving page and a reading page are opened in order: the files in save/ persist across pages (IndexedDB is shared by the pages of one browser context).
@@ -194,6 +195,9 @@ public static class Web
         };
         try
         {
+            if (launch.Density != 1)
+                await (await context.NewCDPSessionAsync(page)).SendAsync("Emulation.setDeviceMetricsOverride",
+                    new() { ["width"] = Small.Width, ["height"] = Small.Height, ["deviceScaleFactor"] = launch.Density, ["mobile"] = false });
             await page.AddInitScriptAsync(Script(site, "instrument.js"));
             if (launch.Init != null) await page.AddInitScriptAsync(Script(site, launch.Init));
             await page.GotoAsync(site.WebUrl!.TrimEnd('/') + "/player.html", new() { WaitUntil = WaitUntilState.Load });

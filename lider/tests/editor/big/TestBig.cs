@@ -2,7 +2,7 @@
 //   - The end is shown, which needs the colors of all lines in front of it
 //   - Select all and copy, paste at the end, undo of that
 //   - Delete all, undo of that
-//   - A line break in the middle, and a change of every line on disk
+//   - A line break in the middle, and a save that formats every line
 using Lub;
 using LiderEditor;
 
@@ -38,31 +38,30 @@ class TestBig : IGame
         switch (stage)
         {
             case 0:
-                path = Ed.Write("big.csx", TextOf("a"));
+                path = Ed.Write("big.csx", TextOf());
                 break;
             case 1:
                 view = Ed.Open(path);
-                Check("opening", from, LineCount, 7, "        a[7] = 7 * 2;");
-                Ed.FollowDisk(view);
+                Check("opening", from, LineCount, 7, "        class A7 { int a = 7 * 2; }");
                 break;
             case 2:
                 Ed.ScrollToTop(view, LineCount - 5);
                 _ = Ed.Draw(view);
-                Check("showing the end", from, LineCount, 7, "        a[7] = 7 * 2;");
+                Check("showing the end", from, LineCount, 7, "        class A7 { int a = 7 * 2; }");
                 break;
             case 3:
                 Ed.Ctrl(Key.A);
                 Ed.Ctrl(Key.C);
-                Check("copying all", from, LineCount, 7, "        a[7] = 7 * 2;");
+                Check("copying all", from, LineCount, 7, "        class A7 { int a = 7 * 2; }");
                 Ed.SetCursor(view, LineCount + 1, 1);
                 break;
             case 4:
                 Ed.Ctrl(Key.V);
-                Check("pasting all", from, LineCount * 2 - 1, LineCount + 6, "        a[7] = 7 * 2;");
+                Check("pasting all", from, LineCount * 2 - 1, LineCount + 6, "        class A7 { int a = 7 * 2; }");
                 break;
             case 5:
                 Ed.Ctrl(Key.Z);
-                Check("undoing the paste", from, LineCount, LineCount, $"        a[{LineCount}] = {LineCount} * 2;");
+                Check("undoing the paste", from, LineCount, LineCount, $"        class A{LineCount} {{ int a = {LineCount} * 2; }}");
                 Test.Check(!Ed.Dirty(view), "the text is not that of the file again");
                 Ed.Ctrl(Key.A);
                 break;
@@ -72,28 +71,26 @@ class TestBig : IGame
                 break;
             case 7:
                 Ed.Ctrl(Key.Z);
-                Check("undoing the deletion", from, LineCount, 7, "        a[7] = 7 * 2;");
+                Check("undoing the deletion", from, LineCount, 7, "        class A7 { int a = 7 * 2; }");
                 Ed.SetCursor(view, 7, 9);
                 break;
             case 8:
                 Ed.Press(Key.Enter);
-                Check("a line break", from, LineCount + 1, 8, "        a[7] = 7 * 2;");
-                Ed.Save(view);
-                _ = Io.SaveText(path, TextOf("other"));
+                Check("a line break", from, LineCount + 1, 8, "        class A7 { int a = 7 * 2; }");
                 break;
             default:
-                Ed.FollowDisk(view);
-                Check("a change of all lines on disk", from, LineCount, 7, "        other[7] = 7 * 2;");
+                Ed.SaveAs(view, "big.cs");
+                Check("a save that formats all lines", from, LineCount + 1, 8, "class A7 { int a = 7 * 2; }");
                 Test.Pass();
                 break;
         }
     }
 
-    static string TextOf(string word)
+    static string TextOf()
     {
         List<string> lines = [];
         for (var i = 1; i <= LineCount; i++)
-            lines.Add($"        {word}[{i}] = {i} * 2;\n");
+            lines.Add($"        class A{i} {{ int a = {i} * 2; }}\n");
         return lines.Join("");
     }
 
