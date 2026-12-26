@@ -40,9 +40,10 @@ typedef struct OpenApp {
 typedef struct StateSlot {
   int32_t slot;
   // What App.Save has written, of the player of the opener (NULL if none), and
-  // what the version numbers of the app stood for then
+  // what the version numbers of the app stood for and which size it knew then
   void *state;
   Versions versions;
+  int told_w, told_h;
   // Input written by StepInput.Keep (NULL if none)
   InputState *input;
   LubInputEvent *events;
@@ -98,6 +99,7 @@ static bool open_app_frame(App *owner, OpenApp *o, float dt, bool closes) {
     open_app_restart(owner, o);
   child->quitting = closes || child->quit_requested ||
                     child->restart_requested || child->restart_by_opener;
+  app_tell_size(child);
   child->in_init = false;
   child->stopped = false;
   child->declare_epoch++;
@@ -421,18 +423,21 @@ LubStatus lub_app_step(LubContext *ctx, LubAppRef ref, LubTextureRef target,
     child->xr_vp[i] = input->eyes[i].view_projection;
   }
   step_input(&child->input, shown, input);
-  if (!events_copy(&child->events, events, nevents))
-    return lub_api_fail(app, "app_step: out of memory");
-  child->nevents = nevents;
+  child->nevents = 0;
+  for (int32_t i = 0; i < nevents; ++i)
+    // The size of another window. app_tell_size tells the app of its own
+    if (events[i].which != LUB_INPUT_EVENT_WINDOW_RESIZE_EVENT)
+      app_add_event(child, &events[i]);
   if (input->has_keep) {
     StateSlot *st = state_get(app->open_apps, input->keep);
     if (st && !st->input)
       st->input = (InputState *)malloc(sizeof(InputState));
     // Not from `events`, which are those of this slot when it is replayed too
-    if (!st || !st->input || !events_copy(&st->events, child->events, nevents))
+    if (!st || !st->input ||
+        !events_copy(&st->events, child->events, child->nevents))
       return lub_api_fail(app, "app_step: out of memory");
     *st->input = child->input;
-    st->nevents = nevents;
+    st->nevents = child->nevents;
   }
 
   child->xr_hidden = !input->xr;
@@ -506,6 +511,8 @@ LubStatus lub_app_save(LubContext *ctx, LubAppRef ref, int32_t slot,
         app->host.apps->drop(st->state);
       st->state = state;
       versions_copy(&st->versions, &o->app->versions);
+      st->told_w = o->app->told_w;
+      st->told_h = o->app->told_h;
       return LUB_NONE;
     }
   }
@@ -527,6 +534,8 @@ LubStatus lub_app_load(LubContext *ctx, LubAppRef ref, int32_t slot,
     open_app_update(app, o);
     if (app->host.apps->load(o->player, st->state, error, sizeof(error))) {
       versions_set_back(&o->app->versions, &st->versions);
+      o->app->told_w = st->told_w;
+      o->app->told_h = st->told_h;
       return LUB_NONE;
     }
   }

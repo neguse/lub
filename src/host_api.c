@@ -578,24 +578,11 @@ static bool os_input_event(App *app, const SDL_Event *e, InputEvent *out) {
   }
 }
 
-static void add_event(App *app, const LubInputEvent *e) {
-  if (app->nevents == app->capevents) {
-    int32_t cap = app->capevents ? app->capevents * 2 : 32;
-    LubInputEvent *events =
-        (LubInputEvent *)realloc(app->events, (size_t)cap * sizeof(*events));
-    if (!events)
-      return;
-    app->events = events;
-    app->capevents = cap;
-  }
-  app->events[app->nevents++] = *e;
-}
-
 void game_host_input(App *app, const InputEvent *e) {
   input_fold(&app->input, e);
   LubInputEvent event;
   if (input_event(e, &event))
-    add_event(app, &event);
+    app_add_event(app, &event);
 }
 
 void game_host_sdl_event(App *app, const SDL_Event *e) {
@@ -609,21 +596,6 @@ void game_host_sdl_event(App *app, const SDL_Event *e) {
   } else if (e->type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
     app->proc->pending_resize = true;
   }
-}
-
-// The size that the game draws at also changes with the safe area, and it is
-// not that of the window with a density cap or a fixed size, so it is compared
-// here instead of taken from the events of SDL.
-static void tell_resize(App *app) {
-  int x = 0, y = 0, w = 0, h = 0;
-  process_main_rect(app->proc, &x, &y, &w, &h);
-  if (w == app->told_w && h == app->told_h)
-    return;
-  app->told_w = w;
-  app->told_h = h;
-  LubInputEvent event = {.which = LUB_INPUT_EVENT_WINDOW_RESIZE_EVENT};
-  event.of.window_resize_event = (LubWindowResizeEvent){w, h};
-  add_event(app, &event);
 }
 
 #ifdef __EMSCRIPTEN__
@@ -728,7 +700,7 @@ LubHostStep lub_host_frame_begin(LubContext *ctx, float *dt) {
   }
   if (process_frame_waits_for_gpu(proc) || app_frame_waits_for_gpu(app))
     return LUB_HOST_WAIT;
-  tell_resize(app);
+  app_tell_size(app);
   if (!proc->controlled)
     gamepad_axes_settle(app);
   uint64_t now = SDL_GetPerformanceCounter();
