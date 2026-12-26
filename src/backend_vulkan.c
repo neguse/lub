@@ -18,7 +18,7 @@
 //     per combination of attachment formats and a VkFramebuffer created each
 //     time a pass begins. Pipelines are created with the VkRenderPass for the
 //     same format combination and are also compatible with VkRenderPasses that
-//     differ in load op. LUB_VK_RENDER_PASS=1 draws this way on any device, as
+//     differ in load op. --vulkan-render-pass draws this way on any device, as
 //     the test cs.TestDrawStates.parts does.
 //
 //   * Single graphics queue, kFramesInFlight = 2. One command buffer is open
@@ -1402,7 +1402,7 @@ static bool vkb_device_support(VkPhysicalDevice dev, uint32_t api,
       {VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME, UINT32_MAX, PARTS},
       {VK_EXT_GRAPHICS_PIPELINE_LIBRARY_EXTENSION_NAME, UINT32_MAX, PARTS},
   };
-  bool has[USES] = {true, getenv("LUB_VK_RENDER_PASS") == NULL, true};
+  bool has[USES] = {true, !g.proc->vulkan_render_pass, true};
   for (size_t i = 0; i < SDL_arraysize(wanted); ++i) {
     bool found = api >= wanted[i].core;
     for (uint32_t j = 0; j < n && !found; ++j)
@@ -1622,11 +1622,10 @@ static bool vkb_init(Process *proc) {
   }
 #endif
 
-  bool want_debug = getenv("LUB_VK_DEBUG") != NULL;
+  bool want_debug = proc->gpu_validation;
 #if !defined(NDEBUG)
   want_debug = true;
 #endif
-  // Validation layer only when it's actually installed.
   bool have_validation = false;
   if (want_debug) {
     uint32_t nl = 0;
@@ -1639,6 +1638,12 @@ static bool vkb_init(Process *proc) {
       if (strcmp(layers[i].layerName, "VK_LAYER_KHRONOS_validation") == 0)
         have_validation = true;
     }
+  }
+  // A debug build goes on without the layer, as nobody asked for it
+  if (proc->gpu_validation && !have_validation) {
+    log_error("lub: --gpu-validation needs the validation layer of Vulkan "
+              "(VK_LAYER_KHRONOS_validation), which is not installed");
+    return false;
   }
 
   // The window's surface; neither with XR nor without a window

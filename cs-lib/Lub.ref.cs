@@ -141,7 +141,7 @@ static partial class App
 
     /// 終わるよう求める。
     /// code は process の終了コード (0 が成功)。`App.Use` で開いた app なら、`AppStatus` の ExitCode として開いた側に届く。
-    /// 環境変数 LUB_EXIT_FILE があれば、終わるときにその file へ終了コードを書く (終了コードを受け取れない iOS simulator と web 用)。
+    /// `--exit-file` を付けて動かすと、終わるときにその file へ終了コードを書く (終了コードを受け取れない iOS simulator と web 用)。
     public static partial void Quit(int code = 0);
 
     /// この frame が、終わる前の最後の frame か。
@@ -1253,8 +1253,8 @@ static partial class Sys
     public static partial List<GpuPass> TakeGpuPasses(AppRef app);
 }
 
-/// CPU の時間を区切りごとに測る (環境変数 LUB_PROFILE=1 で動く)。
-/// 結果はログに出る。
+/// CPU の時間を区切りごとに測る (`--profile N` を付けたときに動く)。
+/// 結果は N frame ごとと、終わるときにログに出る。
 static partial class Profiler
 {
     /// 区切りを始める。

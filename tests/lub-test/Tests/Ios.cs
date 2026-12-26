@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 namespace LubTest.Tests;
 
 /// <summary>The tests/cs tests meant for iOS, run in the player app on the iOS simulator (build-ios/lub.app, built by scripts/build-ios.sh before the tests; the macOS lub too).
-/// simctl does not report the exit status of the app, so the app writes it to the file named by LUB_EXIT_FILE, and how the app ended is read from the log of SpringBoard.
+/// simctl does not report the exit status of the app, so the app writes it to the file that --exit-file names, and how the app ended is read from the log of SpringBoard.
 /// Captures are compared with the Linux goldens within a tolerance, as on macOS. They size the Metal drawable to the requested ConfigOptions dimensions (default 1280x720)
 /// rather than Retina window pixels, so the comparison does not depend on the display scaling.
 /// The app has no shader compiler: its shaders come from the caches that `lub export ios` writes, one snapshot per test.
@@ -116,7 +116,7 @@ public static class Ios
     {
         var png = Path.Combine(_data!, "tmp", name + ".png");
         File.Delete(png);
-        await Launch(run, new Dictionary<string, string?>(), [Entry(), "--entry", name, "--capture", png, "--capture-frame", "30", "--fixed-dt", CsRuntime.FixedDt], null);
+        await Launch(run, [Entry(), "--entry", name, "--capture", png, "--capture-frame", "30", "--fixed-dt", CsRuntime.FixedDt], null);
         run.Check(File.Exists(png), "no capture was written");
         var golden = run.Site.Path_("tests", "golden", name + "_sdlgpu.png");
         var (same, metrics) = PngDiff.Compare(png, golden);
@@ -129,7 +129,7 @@ public static class Ios
         var mark = Path.Combine(_data!, "tmp", name + ".exit");
         File.Delete(mark);
         // Every iPhone has more than one px for a unit of its coordinates (TestMaxPixelDensity, TestUiDensity)
-        await Launch(run, new Dictionary<string, string?> { ["SIMCTL_CHILD_LUB_EXIT_FILE"] = mark }, [Entry(), "--entry", name, "--", "dense"], mark);
+        await Launch(run, [Entry(), "--entry", name, "--exit-file", mark, "--", "dense"], mark);
         run.Check(File.Exists(mark) && File.ReadAllText(mark).Trim() == "0", "the test did not write exit code 0");
     }
 
@@ -138,7 +138,7 @@ public static class Ios
 
     /// <summary>Launches the app and waits until it ends. How it ended is only in the log of SpringBoard ("Process exited: ... voluntary", or the signal or watchdog that ended it):
     /// the test fails unless the app exited by itself. On failure, what is known about the launch goes to the log.</summary>
-    private static async Task Launch(Run run, Dictionary<string, string?> env, string[] args, string? mark)
+    private static async Task Launch(Run run, string[] args, string? mark)
     {
         var since = DateTime.Now;
         string? failure = null;
@@ -146,7 +146,7 @@ public static class Ios
         string exitLine = "";
         try
         {
-            launched = await run.Exec("xcrun", ["simctl", "launch", "--console-pty", _device!, Bundle, .. run.GameArgs(args, null)], env, timeout: TimeSpan.FromMinutes(2));
+            launched = await run.Exec("xcrun", ["simctl", "launch", "--console-pty", _device!, Bundle, .. run.GameArgs(args, null)], timeout: TimeSpan.FromMinutes(2));
         }
         catch (TestFailed)
         {

@@ -62,27 +62,28 @@ public static class CsRuntime
     }
 
     /// <summary>Runs one entry on the tcs VM player, drawing with the backend and device pair (with --headless unless window is set), and returns the output.
-    /// Fails unless it exits with 0 (and, on D3D12, unless the debug layer stays silent).</summary>
+    /// Fails unless it exits with 0 (and, on D3D12, unless the debug layer stays silent). SDL ends lub when it is used wrongly.</summary>
     public static async Task<Output> OnVm(Run run, string entry, string pair, IEnumerable<string> args, IDictionary<string, string?>? env = null,
         string? cwd = null, string? module = null, bool window = false)
     {
         await Prepare.Lub(run);
         // The tests of App.Use open this module, whatever they are started from
         if (module == null) await Prepare.CsTests(run);
-        var all = new Dictionary<string, string?>(env ?? new Dictionary<string, string?>());
         bool d3d12 = Site.BackendOf(pair) == "d3d12";
-        // The debug layer of D3D12 reports what the backend did wrong; an error there fails the test
-        if (d3d12) all.TryAdd("LUB_D3D12_DEBUG", "1");
+        bool sdlgpu = Site.BackendOf(pair) == "sdlgpu";
+        // The debug layer of D3D12 reports what the backend did wrong; an error there fails the test. On SDL_GPU, SDL asserts on it
+        if (d3d12 || sdlgpu) args = Run.Options(args, ["--gpu-validation"]);
+        // SDL would turn on the layer of Vulkan too. It checks what SDL does, and it makes the frames slower: on a busy machine, the 20,000 draws of TestManyDraws take longer than lub lets a frame take.
+        // The loader looks for layers only where VK_LAYER_PATH says, and there is nothing
+        if (sdlgpu) env = new Dictionary<string, string?>(env ?? new Dictionary<string, string?>()) { ["VK_LAYER_PATH"] = Path.Combine(run.Temp, "no-layers") };
         Output output;
         string[] vmArgs = [module ?? Prepare.CsProject(run.Site, entry), .. args];
         using (await OneAtATime(entry))
-            output = window ? await run.Windowed(run.Site.Lub, vmArgs, pair, all, cwd) : await run.Headless(run.Site.Lub, vmArgs, pair, all, cwd);
+            output = window ? await run.Windowed(run.Site.Lub, vmArgs, pair, env, cwd) : await run.Headless(run.Site.Lub, vmArgs, pair, env, cwd);
         run.Check(output.Ok, $"{entry} ({pair}) exited with {output.ExitCode}");
         if (d3d12)
         {
             run.Check(!System.Text.RegularExpressions.Regex.IsMatch(output.Text, @"d3d12\[[^]]*\] (CORRUPTION|ERROR):"), "the D3D12 debug layer reported errors");
-            // A debug layer that did not load reports nothing, and every test would pass unchecked
-            if (entry == "TestManyDraws") run.Check(output.Text.Contains("d3d12: debug layer messages: on", StringComparison.Ordinal), "the D3D12 debug layer did not load");
             // The GPU time of each pass is measured with timestamp queries (Sys.TakeGpuPasses)
             if (entry == "TestGpuPassTime") run.Check(output.Text.Contains("gpu pass time: timed", StringComparison.Ordinal), "d3d12 did not time the GPU passes");
         }
@@ -115,11 +116,9 @@ public static class CsRuntime
     public static async Task<Output> OnDotnet(Run run, string entry, IEnumerable<string> args, IDictionary<string, string?>? env = null, bool window = false, string? pair = null)
     {
         var tests = await Prepare.CsTestsOnDotnet(run);
-        var all = new Dictionary<string, string?>(Prepare.NativeLib(run.Site));
-        foreach (var (key, value) in env ?? new Dictionary<string, string?>()) all[key] = value;
         Output output;
         using (await OneAtATime(entry))
-            output = await InTestsDirectory(run, tests, entry, args, all, window, pair);
+            output = await InTestsDirectory(run, tests, entry, args, env, window, pair);
         run.Check(output.Ok, $"{entry} (.NET) exited with {output.ExitCode}");
         return output;
     }

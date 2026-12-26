@@ -93,9 +93,11 @@ SDL_AppResult launch_export(RunOptions *options) {
               "-o <dir>");
     return SDL_APP_FAILURE;
   }
-  if (options->controlled || options->host.backend.len > 0) {
+  if (options->controlled || options->host.backend.len > 0 ||
+      options->host.gpu_validation || options->host.vulkan_render_pass) {
     log_error("lub: export draws nothing and runs one frame, so it takes no "
-              "--control and no --backend");
+              "--control, --backend, --gpu-validation or "
+              "--vulkan-render-pass");
     return SDL_APP_FAILURE;
   }
   // What is left of another export would be shipped too

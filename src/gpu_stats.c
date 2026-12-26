@@ -1,8 +1,6 @@
 #include "gpu_stats.h"
 #include "pixel_format.h"
 #include <SDL3/SDL.h>
-#include <stdbool.h>
-#include <stdlib.h>
 #include <string.h>
 
 typedef struct GpuStatCounter {
@@ -15,34 +13,15 @@ typedef struct GpuStatCounter {
 } GpuStatCounter;
 
 typedef struct GpuStatsState {
-  bool enabled;
-  uint64_t every;
+  uint64_t every; // --gpu-stats. 0: nothing is logged
   GpuStatCounter counters[GPU_STAT_KIND_COUNT];
 } GpuStatsState;
 
 static GpuStatsState g_gpu_stats;
 
-static bool env_flag(const char *name) {
-  const char *s = SDL_getenv(name);
-  return s && s[0] && SDL_strcmp(s, "0") != 0 &&
-         SDL_strcasecmp(s, "false") != 0;
-}
-
-static uint64_t env_u64(const char *name, uint64_t fallback) {
-  const char *s = SDL_getenv(name);
-  if (!s || !s[0])
-    return fallback;
-  char *end = NULL;
-  unsigned long long v = strtoull(s, &end, 10);
-  return end != s ? (uint64_t)v : fallback;
-}
-
-void gpu_stats_init_from_env(void) {
+void gpu_stats_init(uint64_t every) {
   memset(&g_gpu_stats, 0, sizeof(g_gpu_stats));
-  g_gpu_stats.every = env_u64("LUB_GPU_STATS_EVERY", 0);
-  g_gpu_stats.enabled = env_flag("LUB_GPU_STATS") || g_gpu_stats.every > 0;
-  if (g_gpu_stats.enabled && g_gpu_stats.every == 0)
-    g_gpu_stats.every = 300;
+  g_gpu_stats.every = every;
 }
 
 void gpu_stats_create(GpuStatKind kind, uint64_t bytes) {
@@ -140,15 +119,11 @@ static void gpu_stats_log(const char *label, uint64_t frame,
 }
 
 void gpu_stats_frame(uint64_t frame, const char *backend_name) {
-  if (!g_gpu_stats.enabled || g_gpu_stats.every == 0)
-    return;
-  if (frame == 0 || frame % g_gpu_stats.every != 0)
-    return;
-  gpu_stats_log("frame", frame, backend_name);
+  if (g_gpu_stats.every && frame % g_gpu_stats.every == 0)
+    gpu_stats_log("frame", frame, backend_name);
 }
 
-void gpu_stats_shutdown(const char *backend_name) {
-  if (!g_gpu_stats.enabled)
-    return;
-  gpu_stats_log("shutdown", 0, backend_name);
+void gpu_stats_shutdown(uint64_t frame, const char *backend_name) {
+  if (g_gpu_stats.every)
+    gpu_stats_log("shutdown", frame, backend_name);
 }

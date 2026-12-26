@@ -5,7 +5,7 @@
 // Only scores of a Release build on a real GPU can be compared.
 // More words after --: target-fps=60 (below this, fewer sprites come), burst=1 (how many come at a time),
 // max=200000 (how many there can be), and instanced=0 (six vertices for each sprite, and not one instance).
-// Where the time of the CPU goes: LUB_PROFILE=1 LUB_PROFILE_START_FRAME=3300 LUB_PROFILE_FRAME=3600 before the command.
+// Where the time of the CPU goes: --profile 300 before the --. The lines with frame=3600 are of the 300 frames up to the score.
 using Lub;
 using Lubx;
 

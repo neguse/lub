@@ -1,7 +1,7 @@
 // Eight kinds of things with a vertex shader each, and one fragment shader for all of them. The game saves its own source while it runs, and the first
 // frame with the new text draws with it.
 // The driver compiles what was edited once, however many kinds use it, and the rest of their pipelines is only linked anew. The counts of
-// LUB_GPU_STATS say so (../expect.txt):
+// --gpu-stats say so (../expect.txt):
 // - 41 pipelines: 8 at first, 8 after each of the 4 edits of the fragment shader, 1 after the edit of a vertex shader.
 // - 16 parts of pipelines: at first the 8 vertex shaders, the fragment shader, the input and the output. Then 1 for each edit. The one that only declares
 //   a texture compiles to the same code, but the part binds something else.

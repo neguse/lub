@@ -12,7 +12,7 @@
 //     ID3D12SDKConfiguration1::CreateDeviceFactory and fall back to inbox
 //     D3D12 if unavailable (Windows 10 1909+). -DLUB_FETCH_WARP=ON copies
 //     NuGet d3d10warp.dll next to the exe for testing newer WARP (CI golden
-//     uses inbox WARP). Debug builds or LUB_D3D12_DEBUG=1 enable the debug
+//     uses inbox WARP). Debug builds or --gpu-validation enable the debug
 //     layer and drain ID3D12InfoQueue warnings/errors to SDL_Log each frame
 //     and at shutdown.
 //   * Shaders (SHADER_TARGET_D3D12): Slang compiles VS+FS linked into one
@@ -328,7 +328,7 @@ void dx_set_descriptor_heaps();
 void dx_reset_bound_state();
 void dx_table_cache_reset(TableCache &c, bool shrink);
 
-// Dump pending debug-layer messages (no-op without LUB_D3D12_DEBUG), each
+// Dump pending debug-layer messages (no-op without the debug layer), each
 // with its severity.
 void dx_log_debug_messages(const char *context) {
   static const char *const kSeverity[] = {"CORRUPTION", "ERROR", "WARNING",
@@ -660,7 +660,7 @@ bool dx_init(Process *proc) {
   g.proc = proc;
 
   UINT factory_flags = 0;
-  bool want_debug = getenv("LUB_D3D12_DEBUG") != nullptr;
+  bool want_debug = proc->gpu_validation;
 #if !defined(NDEBUG)
   want_debug = true;
 #endif
@@ -708,6 +708,10 @@ bool dx_init(Process *proc) {
       filter.DenyList.pSeverityList = deny;
       g.info_queue->PushStorageFilter(&filter);
       SDL_Log("d3d12: debug layer messages: on");
+    } else if (proc->gpu_validation) {
+      log_error("lub: --gpu-validation needs the debug layer of D3D12 "
+                "(d3d12SDKLayers.dll), which is not installed");
+      return false;
     } else {
       SDL_Log("d3d12: debug layer messages: unavailable");
     }

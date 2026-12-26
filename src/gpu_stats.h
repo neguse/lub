@@ -22,11 +22,13 @@ typedef enum GpuStatKind {
   GPU_STAT_KIND_COUNT,
 } GpuStatKind;
 
-void gpu_stats_init_from_env(void);
+// every: --gpu-stats, 0 without it
+void gpu_stats_init(uint64_t every);
 void gpu_stats_create(GpuStatKind kind, uint64_t bytes);
 void gpu_stats_destroy(GpuStatKind kind, uint64_t bytes);
+// frame: the number of the last frame, the first being 1
 void gpu_stats_frame(uint64_t frame, const char *backend_name);
-void gpu_stats_shutdown(const char *backend_name);
+void gpu_stats_shutdown(uint64_t frame, const char *backend_name);
 uint64_t gpu_stats_image_bytes(SglPixelFormat fmt, int w, int h);
 
 #ifdef __cplusplus

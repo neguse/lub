@@ -93,6 +93,9 @@ public sealed class Site
     /// <summary>Whether Mesa lavapipe (the CPU Vulkan the Linux captures are defined by) is installed.</summary>
     public bool Lavapipe { get; } = Directory.Exists("/usr/share/vulkan/icd.d") && Directory.GetFiles("/usr/share/vulkan/icd.d", "lvp_icd*.json").Length > 0;
 
+    /// <summary>Whether the validation layer of Vulkan (what --gpu-validation turns on) is installed.</summary>
+    public bool ValidationLayer { get; } = File.Exists("/usr/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json");
+
     /// <summary>The manifest of the SwiftShader Vulkan ICD that Chrome brings (Google Chrome, or a Chromium of Playwright). null if there is none.</summary>
     public string? SwiftShader { get; } = OperatingSystem.IsLinux()
         ? new[] { "/opt/google/chrome" }

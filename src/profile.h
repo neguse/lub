@@ -1,15 +1,10 @@
-// Built-in CPU profiler controlled by environment variables:
-//   LUB_PROFILE=1              Enable profiling
-//   LUB_PROFILE_START_FRAME=N  First frame to record
-//   LUB_PROFILE_FRAME=N        Print once at end of frame N
-//   LUB_PROFILE_EVERY=N        Print every N measured frames
-//   LUB_PROFILE_LABEL=STR      Label on printed lines (default: "exit" on exit)
+// Built-in CPU profiler (--profile N). After every N frames it logs one
+// LUB_PROFILE line, and a LUB_PROFILE_SCOPE line for each scope in them; at the
+// end of the run, the same for the frames that are left.
 //
 // Runtime always records: runtime.begin_frame, game.frame,
 // runtime.pass_guard, runtime.end_frame. Game code adds scopes via
-// Profiler.BeginScope / EndScope / Report. Prints LUB_PROFILE and
-// LUB_PROFILE_SCOPE lines; if the run ends before FRAME/EVERY fires, flushes
-// once at exit.
+// Profiler.BeginScope / EndScope.
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
@@ -32,16 +27,9 @@ typedef struct ProfileStackEntry {
 } ProfileStackEntry;
 
 typedef struct ProfileState {
-  bool enabled;
-  bool recording;
-  bool report_frame_done;
-  bool
-      reported; // Whether a FRAME / EVERY report has been emitted at least once
-  uint64_t start_frame;
-  uint64_t report_frame;
-  uint64_t report_every;
-  char report_label[LUB_PROFILE_NAME_LEN];
-  uint64_t frames;
+  uint64_t every;  // --profile. 0: nothing is measured
+  bool in_frame;   // scopes count only from the begin of a frame to its end
+  uint64_t frames; // since the last report, as all below
   uint64_t frame_start_ns;
   uint64_t frame_total_ns;
   uint64_t frame_max_ns;
@@ -51,14 +39,11 @@ typedef struct ProfileState {
   ProfileStackEntry stack[LUB_PROFILE_STACK_MAX];
 } ProfileState;
 
-void profile_state_init(ProfileState *p);
-void profile_reset(ProfileState *p);
-void profile_frame_begin(ProfileState *p, uint64_t frame_index);
-void profile_frame_end(ProfileState *p, uint64_t frame_index);
+void profile_state_init(ProfileState *p, uint64_t every);
+void profile_frame_begin(ProfileState *p);
+// frame: the number of the frame, the first being 1
+void profile_frame_end(ProfileState *p, uint64_t frame);
 void profile_begin_scope(ProfileState *p, const char *name);
 void profile_end_scope(ProfileState *p, const char *name);
-void profile_report(ProfileState *p, const char *label);
-// Call at exit.
-// If no FRAME / EVERY report has ever been emitted, emits one with label `exit`
-// (or LUB_PROFILE_LABEL if set).
-void profile_report_at_exit(ProfileState *p);
+// The end of the run. frame: the number of the last frame
+void profile_end(ProfileState *p, uint64_t frame);

@@ -41,11 +41,16 @@
 | `--virtual` | `--control` と、いつも同じ結果になるためのオプションをまとめて付ける |
 | `--debug` | デバッガで止められるように、`Init` と `Frame` にかかる時間を見張らない |
 | `--digest` | エンジンの関数の呼び出しを、フレームごとに 1 つの値にまとめて出す。2 つの実行を比べるのに使う |
+| `--digest-trace` | `--digest` に加えて、そのもとになる値も 1 つずつ出す。2 つの実行がどの呼び出しから違うかを探すのに使う。`--control` とは一緒に使えない |
+| `--profile N` | N フレームごとに、CPU の時間の内訳をログに出す。終わるときには、残りのフレームの分を出す |
+| `--gpu-stats N` | N フレームごとと、終わるときに、GPU にあるバッファやテクスチャなどの数をログに出す |
+| `--gpu-validation` | エンジンの GPU の使い方を検査し、間違いをログに出す。`vulkan` と `openxr` は Vulkan の validation layer で、`d3d12` は D3D12 の debug layer で検査する。layer は lub に付いておらず、layer の無い機械では終了コード 1 で終わる。`sdlgpu` は SDL が検査し、Vulkan の layer があればそれも使う。ほかのバックエンドでは終了コード 1 で終わる |
+| `--vulkan-render-pass` | Vulkan の dynamic rendering を使わず、それが無いデバイスと同じように描く。`vulkan` と `openxr` のほかでは、終了コード 1 で終わる |
+| `--exit-file FILE` | 終わるときに、終了コードを FILE に書く。終了コードを受け取れない iOS のシミュレータと web で使う |
 | `--readback-fixed-latency` | GPU から読んだ値を、いつも 2 フレーム後に届ける (`ConfigOptions` の `ReadbackFixedLatency`) |
 
 - `--` より後ろは lub が読まず、ゲームが `App.Args()` で受け取る。`lub Game.csproj -- --level 3` なら `["--level", "3"]` になる。
 - 値の足りないオプション、2 回書いたオプション (`--mount` と `--extension` を除く)、知らないオプションがあれば、理由を出して終了コード 1 で終わる。
-- 環境変数 `LUB_PROFILE=1` を付けて動かすと、CPU の時間の内訳をログに出す。
 
 ## グラフィックスバックエンドとデバイス
 

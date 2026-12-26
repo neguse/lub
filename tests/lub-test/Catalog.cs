@@ -13,6 +13,7 @@ public static class Catalog
         tests.AddRange(Tests.Sound.All(site));
         tests.AddRange(Tests.Samples.All(site));
         tests.AddRange(Tests.Backends.All(site));
+        tests.AddRange(Tests.Options.All(site));
         tests.AddRange(Tests.Golden.All(site));
         tests.AddRange(Tests.Kit.All(site));
 #if WEB

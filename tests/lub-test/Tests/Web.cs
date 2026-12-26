@@ -7,7 +7,7 @@ namespace LubTest.Tests;
 
 /// <summary>The tests/cs tests on the web player page (player.html), opened in headless chromium with WebGPU on swiftshader.
 /// The list is tests/cs/tests.json: the web runs all of runtime, visual and special, except webSkip.
-/// Pass or fail is the exit code, as on native. The page returns no exit code, so the value the runtime wrote to the file named by LUB_EXIT_FILE (in MEMFS) is read.
+/// Pass or fail is the exit code, as on native. The page returns no exit code, so the value the runtime wrote to the file that --exit-file names (in MEMFS) is read.
 /// Even with exit code 0, a WebGPU validation error or a page error fails the test.
 /// The visual tests capture the same frame as the native golden and end; the picture is checked by the native golden tests.
 /// The site must be served first (cd web &amp;&amp; npm run preview, or npm run dev), and its address given with --web-url.
@@ -86,6 +86,10 @@ public static class Web
         }
         // The judging works: a player that fails to start writes exit code 1 (so a 0 is not read as a pass)
         yield return new Test("web.TestMissingEntry", ["web"], run => One(run, "TestMissingEntry", common, [new(ExitCode: 1)])) { Timeout = TimeSpan.FromMinutes(10) };
+        // What WebGPU cannot do ends the player there too
+        yield return new Test("web.backend-options", ["web"], run => One(run, "TestIndexedDraw", common,
+            [.. new[] { "--gpu-validation", "--vulkan-render-pass" }.Select(option => new Launch(option, [option], ExitCode: 1,
+                Check: r => r.Log.Any(l => l.Contains($"lub: {option} needs the backend vulkan", StringComparison.Ordinal) && l.Contains("not webgpu", StringComparison.Ordinal)) ? null : "no line says that WebGPU cannot do it"))])) { Timeout = TimeSpan.FromMinutes(10) };
     }
 
     private static readonly SemaphoreSlim Starting = new(1, 1);
@@ -198,11 +202,10 @@ public static class Web
             if (launch.Init != null) await page.AddInitScriptAsync(Script(site, launch.Init));
             await page.GotoAsync(site.WebUrl!.TrimEnd('/') + "/player.html", new() { WaitUntil = WaitUntilState.Load });
             var entry = launch.Entry ?? name;
-            string[] argv = ["tests/cs/all.tcsb", "--entry", entry, .. common, .. launch.Args ?? [], .. launch.Words is { } words ? ["--", .. words] : Array.Empty<string>()];
-            var env = new Dictionary<string, string> { ["LUB_EXIT_FILE"] = ExitFile };
+            string[] argv = ["tests/cs/all.tcsb", "--entry", entry, "--exit-file", ExitFile, .. common, .. launch.Args ?? [], .. launch.Words is { } words ? ["--", .. words] : Array.Empty<string>()];
             // The module stays base64 (the page decodes .tcsb itself); the other files become bytes here
             await page.EvaluateAsync("""
-                ({ files, entry, argv, env }) => {
+                ({ files, entry, argv }) => {
                   const decoded = {};
                   for (const [path, content] of Object.entries(files)) {
                     if (path.endsWith(".tcsb")) { decoded[path] = content; continue; }
@@ -211,9 +214,9 @@ public static class Web
                     for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
                     decoded[path] = bytes;
                   }
-                  window.postMessage({ type: "setFiles", files: decoded, entry, argv, env }, "*");
+                  window.postMessage({ type: "setFiles", files: decoded, entry, argv }, "*");
                 }
-                """, new { files = _files, entry, argv, env });
+                """, new { files = _files, entry, argv });
             const string readExit = "(file) => { try { return window.FS.readFile(file, { encoding: 'utf8' }); } catch { return null; } }";
             var exited = page.WaitForFunctionAsync(readExit, ExitFile, new() { PollingInterval = 50, Timeout = 60000 });
             await Task.WhenAny(exited, failed.Task);

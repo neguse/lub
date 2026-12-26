@@ -101,6 +101,8 @@ typedef struct Process {
   // --readback-fixed-latency: App.readback_fixed_latency whatever the game's
   // Config says
   bool readback_fixed_latency;
+  // --gpu-validation and --vulkan-render-pass, which the backend reads in init
+  bool gpu_validation, vulkan_render_pass;
   // Set when the window is closed or the XR session ends (App.Quit uses the
   // App's quit_requested)
   bool quit_requested;
@@ -140,7 +142,7 @@ typedef struct App {
   // frames without a VM), so nothing is swept while the code is being fixed.
   int64_t resource_frame;
 
-  DigestState digest;  // --digest (host opts)
+  DigestState digest;  // --digest, --digest-trace (host opts)
   bool quit_requested; // Set by App.Quit
   bool captures_mouse; // Input.CaptureMouse
   int32_t exit_code;   // Quit code (0 = success)

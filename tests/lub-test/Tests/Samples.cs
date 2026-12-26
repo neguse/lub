@@ -87,7 +87,7 @@ public static class Samples
         Directory.CreateDirectory(dir);
         // Without a project the paths of a game go to the directory it is started in
         var lub = run.Drive(program, run.GameArgs([.. game, "--control", "--headless", "--digest", "--readback-fixed-latency", "--fixed-dt", CsRuntime.FixedDt,
-            "--state-dir", Path.Combine(dir, "state")], null), Prepare.NativeLib(run.Site), Path.GetDirectoryName(project));
+            "--state-dir", Path.Combine(dir, "state")], null), cwd: Path.GetDirectoryName(project));
         try
         {
             var at = Pictures(Path.GetFileName(Path.GetDirectoryName(project)!));

@@ -41,6 +41,22 @@ typedef struct LubHostOpts {
   // Prints a digest of each frame (the structure of draws and resource
   // declarations) to stdout.
   bool digest;
+  // With digest, prints each value that goes into it too. Not with
+  // lub_host_control, whose answers go to stdout.
+  bool digest_trace;
+  // If > 0, logs after every so many frames, and at the end of the run for the
+  // frames that are left, where the CPU spent their time.
+  int32_t profile_every;
+  // If > 0, logs after every so many frames, and at the end of the run, how
+  // many resources the GPU holds.
+  int32_t gpu_stats_every;
+  // Turns on the validation layer of Vulkan or the debug layer of D3D12.
+  // Without the layer on this machine, or with a backend that has none,
+  // lub_host_start fails.
+  bool gpu_validation;
+  // Draws with VkRenderPass, as on a device without dynamic rendering. With a
+  // backend that does not draw with Vulkan, lub_host_start fails.
+  bool vulkan_render_pass;
   // Turns on ReadbackFixedLatency of the game's Config.
   bool readback_fixed_latency;
   // Shows no window, opens no audio device, reads no OS input and connects to
@@ -59,6 +75,9 @@ typedef struct LubHostOpts {
   // marks and that has not returned in 10 seconds ends the process with exit
   // code 1.
   bool debug;
+  // The file that gets the exit code when the run ends, for whoever starts lub
+  // and cannot receive the code (the iOS simulator, the web). len 0 = none.
+  LubStr exit_file;
   // The directory the game's relative paths go to (src/files.h): the
   // directory of its project. len 0 = the working directory at the start.
   LubStr root;
@@ -152,9 +171,8 @@ LUB_API void lub_host_wrote(LubContext *ctx, LubStr text);
 // The exit code passed to Quit (0 if there was no Quit).
 LUB_API int32_t lub_host_exit_code(LubContext *ctx);
 
-// Shuts down the runtime and SDL and discards the context.
-// If env LUB_EXIT_FILE is set, writes the exit code to that file (for the iOS
-// simulator and the web, which cannot receive the exit code).
+// Writes the exit code to LubHostOpts.exit_file, shuts down the runtime and SDL
+// and discards the context.
 LUB_API void lub_host_destroy(LubContext *ctx);
 
 #ifdef __cplusplus
