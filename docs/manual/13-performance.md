@@ -89,4 +89,24 @@ class Game : IGame
 
 - `lub edit` で開き、コマンド `inspector:load` を選ぶと、ゲームのどの行が CPU と GPU の時間を使い、どの行がオブジェクトを作っているかが並ぶ。数えている間は、ゲームは遅くなる。
 - Linux では、`lub Game.csproj` や `lub edit` で動かしている間の GPU の時間は、書き出したゲームより少し長い。保存したシェーダがすぐ映るように、頂点シェーダとフラグメントシェーダを別々にコンパイルするからである。書き出したゲームでは、2 つをまとめて最適化する。
-- `lub Game.csproj --profile 300` で動かすと、`Frame` の中と外で CPU の時間をどう使ったかが、300 フレームごとと、終わるときにログに出る。
+- `lub Game.csproj --profile 300` で動かすと、`Frame` の中と外で CPU の時間をどう使ったかと、描き先ごとに GPU の時間をどう使ったかが、300 フレームごとと、終わるときにログに出る。
+
+`--profile` は、GPU の時間を、描き先 1 つにつき 1 行で出す。
+
+```text
+LUB_PROFILE_PASS label=every target=main calls=300 draws=600 timed=300 total_ms=612.480 avg_ms=2.042 max_ms=2.913 pct=12.2
+```
+
+| 名前 | 意味 |
+| --- | --- |
+| `target` | 描き先。テクスチャは key、`Gfx.MainTex` は `main`、XR の眼は `xr0` と `xr1` |
+| `calls` | その描き先の pass の数 |
+| `draws` | その pass の中で描いた回数 |
+| `timed` | `calls` のうち、GPU の時間を測れた数 |
+| `total_ms`、`avg_ms`、`max_ms` | 測れた pass の時間の合計、平均、一番長いもの |
+| `pct` | 合計が、フレームの時間の合計の何 % か |
+
+- GPU の時間を測れないとき (`sdlgpu` など) は、行が `timed=0` で終わる。
+- GPU は、CPU がフレームを終えた後に描き終わる。行に入るのは、その行までのフレームの間に時間が届いた pass である。ゲームが終わる直前の数フレームの pass は、どの行にも入らない。
+- 1 フレームの 65 個目からの pass は、数えない。
+- `App.Use` で開いたゲームの pass も入る。描き先の名前が同じなら、1 行にまとまる。

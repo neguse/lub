@@ -8,6 +8,7 @@
 #include "csproj.h"
 #include "game_host.h"
 #include "gpu_stats.h"
+#include "gpu_time.h"
 #include "log.h"
 #include "path_util.h"
 #include "pick.h"
@@ -429,6 +430,8 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
     app->digest.enabled = opts->digest;
     app->digest.is_traced = opts->digest_trace;
     profile_state_init(&app->profile, (uint64_t)opts->profile_every);
+    if (opts->profile_every > 0)
+      gpu_time_profile(&app->profile);
     proc->gpu_validation = opts->gpu_validation;
     proc->vulkan_render_pass = opts->vulkan_render_pass;
     if (opts->exit_file.len > 0)
@@ -835,6 +838,7 @@ void lub_host_destroy(LubContext *ctx) {
   SDL_free(exit_file);
   exit_file = NULL;
   profile_end(&app->profile, app->frame_index);
+  gpu_time_profile(NULL);
   ui_shutdown();
   app_shutdown(app);
   free(app);

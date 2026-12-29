@@ -13,8 +13,9 @@
 #define GPU_TIME_KEEP 4096
 
 typedef struct GpuPassRec {
-  // The app that began the pass (used to separate them when taking. Only
-  // compared, never dereferenced)
+  // The app that began the pass and takes it (used to separate them when
+  // taking. Only compared, never dereferenced). NULL if it was not counting, or
+  // no longer exists: the pass is only for g_profile
   const App *owner;
   char site[160];
   char target[64];
@@ -41,8 +42,9 @@ typedef struct GpuDoneList {
 } GpuDoneList;
 
 // Number of apps that are counting (App.gpu_time_on). If there is at least one,
-// the backend prepares timestamps
+// or g_profile, the backend prepares timestamps
 static int g_on;
+static ProfileState *g_profile;
 static GpuFrame g_frames[GPU_TIME_FRAMES];
 static GpuPassRec *g_cur; // The pass being recorded (NULL if none)
 static uint32_t g_cur_index;
@@ -54,20 +56,24 @@ void gpu_time_enable(App *app, bool on) {
   if (on != app->gpu_time_on)
     g_on += on ? 1 : -1;
   app->gpu_time_on = on;
-  g_cur = NULL;
 }
 
-bool gpu_time_enabled(void) { return g_on > 0; }
+void gpu_time_profile(ProfileState *p) { g_profile = p; }
+
+bool gpu_time_enabled(void) { return g_on > 0 || g_profile; }
 
 static void copy_str(char *dst, size_t cap, const char *src) {
   SDL_strlcpy(dst, src ? src : "", cap);
 }
 
+static bool counts(const App *app) {
+  return app->gpu_time_on && app->proc->frame_index >= app->gpu_time_from;
+}
+
 // A pass without a render target name is a pass internal to lub (the Gfx.Pick
 // redraw)
 static bool wants(App *app, const char *target) {
-  return app->gpu_time_on && app->proc->in_frame && target &&
-         app->proc->frame_index >= app->gpu_time_from;
+  return (g_profile || counts(app)) && app->proc->in_frame && target;
 }
 
 bool gpu_time_wants_pass(App *app) { return wants(app, app->pass.label); }
@@ -78,8 +84,10 @@ void gpu_time_pass_begin(App *app, const char *target) {
   g_cur = NULL;
   if (!wants(app, target))
     return;
+  bool is_counted = counts(app);
+  // Finding the line takes time, and --profile does not tell it
   char site[sizeof(g_cur->site)] = "";
-  if (app->host.debug && app->host.debug->profile_site)
+  if (is_counted && app->host.debug && app->host.debug->profile_site)
     app->host.debug->profile_site(app, site, sizeof site);
   GpuFrame *f = &g_frames[app->proc->frame_index % GPU_TIME_FRAMES];
   if (f->used && f->frame != app->proc->frame_index)
@@ -94,7 +102,7 @@ void gpu_time_pass_begin(App *app, const char *target) {
     return;
   g_cur_index = f->n++;
   g_cur = &f->passes[g_cur_index];
-  g_cur->owner = app;
+  g_cur->owner = is_counted ? app : NULL;
   copy_str(g_cur->site, sizeof g_cur->site, site);
   copy_str(g_cur->target, sizeof g_cur->target, target);
   g_cur->draws = 0;
@@ -139,10 +147,12 @@ static void flush(GpuFrame *f, const uint64_t *ns, uint32_t count) {
     uint64_t b = ns && 2 * i < count ? ns[2 * i] : GPU_TIME_NONE;
     uint64_t e = ns && 2 * i + 1 < count ? ns[2 * i + 1] : GPU_TIME_NONE;
     bool timed = b != GPU_TIME_NONE && e != GPU_TIME_NONE && e >= b;
-    // Drop passes whose app no longer exists
-    if (f->passes[i].owner)
-      push_done(&f->passes[i], timed,
-                timed ? (float)((double)(e - b) / 1e9) : 0);
+    uint64_t took = timed ? e - b : 0;
+    const GpuPassRec *pass = &f->passes[i];
+    if (g_profile)
+      profile_pass(g_profile, pass->target, pass->draws, timed, took);
+    if (pass->owner)
+      push_done(pass, timed, (float)((double)took / 1e9));
   }
   f->used = false;
   f->n = 0;

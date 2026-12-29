@@ -1,7 +1,7 @@
 // Per-pass GPU time and draw count while Sys.ProfileLines is counting (Sys.TakeGpuPasses).
 // Every frame draws a pass that issues 2 draws to MainTex, and checks that from 6 frames after counting starts, a pass with target main and 2 draws arrives.
-// The time is 0 or more on backends that can measure it (vulkan, d3d12, webgpu with timestamp-query) and -1 on backends that cannot, and it prints which one as "gpu pass time: timed" / "untimed" (CI checks timed on d3d12 and web).
-// Even on backends that can measure, passes of frames processed before their timestamps arrive come as -1 (more of them the further the GPU lags), so wait up to WaitFrames until a measured pass arrives.
+// The time is 0 or more on backends that can measure it (vulkan, d3d12, metal where the device samples counters at stage boundaries, webgpu with timestamp-query) and null on backends that cannot, and it prints which one as "gpu pass time: timed" / "untimed" (CI checks timed on d3d12 and web).
+// Even on backends that can measure, passes of frames processed before their timestamps arrive come as null (more of them the further the GPU lags), so wait up to WaitFrames until a measured pass arrives.
 using Lub;
 
 class TestGpuPassTime : IGame
