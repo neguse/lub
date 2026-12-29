@@ -26,7 +26,7 @@ class ConfigOptions
 {
     /// GPU backend と、描く device の組。
     /// `lub --backend` と同じ `<backend>[:<device>]` の形で書く。
-    /// backend は native では "d3d12" (Windows の既定)、"vulkan" (Linux の既定。Windows は Vulkan SDK がある build だけ)、"metal" (macOS と iOS の既定)、"sdlgpu"、"openxr"。
+    /// backend は native では "d3d12" (Windows の既定)、"vulkan" (Linux と Android の既定。Windows は Vulkan SDK がある build だけ)、"metal" (macOS と iOS の既定)、"sdlgpu"、"openxr"。
     /// device を省くとその機械の GPU で描く。
     /// 見つからない device や、backend に合わない device は error になる。
     /// "default" は `--backend` の組か、その機械の既定。
@@ -34,14 +34,14 @@ class ConfigOptions
     /// web は webgpu だけで、この値は使わない。
     public string Backend = "default";
     /// PC のウィンドウの幅 (px)。
-    /// iPhone と web のウィンドウは画面いっぱいで、`--capture`、`--control`、`--headless` で描く絵の幅にだけ使う。
+    /// スマホと web のウィンドウは画面いっぱいで、`--capture`、`--control`、`--headless` で描く絵の幅にだけ使う。
     public int Width = 1280;
     /// PC のウィンドウの高さ (px)。
-    /// iPhone と web のウィンドウは画面いっぱいで、`--capture`、`--control`、`--headless` で描く絵の高さにだけ使う。
+    /// スマホと web のウィンドウは画面いっぱいで、`--capture`、`--control`、`--headless` で描く絵の高さにだけ使う。
     public int Height = 720;
     /// 画素の密度の上限 (1 以上)。
     /// null なら、画面にある画素を全部描く。
-    /// iPhone、Mac の Retina、スマホの web では、PC の 1 px にあたる所に、縦にも横にも 2 から 3 px ある。
+    /// スマホと Mac の Retina では、PC の 1 px にあたる所に、縦にも横にも 2 から 3 px ほどある。
     /// 2 にすると、3 px ある画面でも 2 px ずつ描き、絵を画面の大きさに引き伸ばす。
     /// `Gfx.Size` とマウスの位置は、描いた絵の px になる。
     public float? MaxPixelDensity = null;

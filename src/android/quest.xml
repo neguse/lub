@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Manifest for the Android player (scripts/build-android.sh fills in @...@).
-     Launches as a Meta Quest VR app. -->
+<!-- Manifest of the Android player for Meta Quest, where it is a VR app (scripts/build-android.sh fills in @...@). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="@PACKAGE@"
     android:installLocation="auto">
@@ -33,7 +32,7 @@
     </queries>
 
     <application
-        android:label="@LABEL@"
+        android:label="@LABEL@"@ICON@
         android:allowBackup="false"
         android:extractNativeLibs="true"
         android:hasCode="true">

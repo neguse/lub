@@ -121,11 +121,14 @@ static bool same_stamp(const char *a, size_t a_len, const char *b,
 }
 
 bool android_prepare(void) {
+#ifdef LUB_HAS_OPENXR
   // When the Activity stops, the OpenXR session goes to STOPPING, and the
   // runtime needs a frame loop to handle it. If SDL blocks in event handling
   // while paused, the session cannot end, so keep the loop running without
-  // blocking.
+  // blocking. On a phone SDL blocks, and the game stands still in the
+  // background.
   SDL_SetHint(SDL_HINT_ANDROID_BLOCK_ON_PAUSE, "0");
+#endif
   const char *internal = SDL_GetAndroidInternalStoragePath();
   if (!internal) {
     log_error("android: no internal storage: %s", SDL_GetError());

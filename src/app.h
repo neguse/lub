@@ -30,8 +30,8 @@ typedef struct Process {
   // device is opened.
   SDL_Window *window;
   int cfg_w, cfg_h; // Width / Height from App.Config. 0 = keep the default
-  // MaxPixelDensity from App.Config: the most pixels drawn for a unit of window
-  // coordinates. 0 = as many as the display has
+  // MaxPixelDensity from App.Config: the most pixels drawn for a unit of the
+  // UI. 0 = as many as the display has
   float max_density;
   // > 0: the main image has this size instead of the window's drawable. Set
   // by lub_host_start without a window, and for --capture and --control: a
@@ -304,6 +304,6 @@ void process_picture_size(Process *proc, int *w, int *h);
 // (x = y = 0).
 void process_main_rect(Process *proc, int *x, int *y, int *w, int *h);
 
-// Pixels of the main image for a unit of the UI, which counts in window
-// coordinates.
+// Pixels of the main image for a unit of the UI, which is as large as a pixel
+// of a PC is on every display.
 void process_ui_scale(Process *proc, float *sx, float *sy);

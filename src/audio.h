@@ -55,6 +55,8 @@ typedef struct AudioInfo {
 AudioDevice *audio_device_create(void);
 // After the last AudioState.
 void audio_device_destroy(AudioDevice *dev);
+// While it rests it is silent, and its voices stay where they are.
+void audio_device_rest(AudioDevice *dev, bool rests);
 
 // App owns create/destroy. device: NULL for one that is never heard.
 AudioState *audio_state_create(AudioDevice *device);

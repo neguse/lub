@@ -118,12 +118,28 @@ static void picture_scale(Process *proc, float *sx, float *sy) {
   *sy = known ? (float)h / (float)wh : 1.0f;
 }
 
+// Window coordinates for a unit of the UI. They are the same, except on an
+// Android phone, where SDL gives the window in pixels.
+static float window_unit(Process *proc) {
+#if defined(SDL_PLATFORM_ANDROID) && !defined(LUB_HAS_OPENXR)
+  float scale = SDL_GetWindowDisplayScale(proc->window);
+  return scale > 0.0f ? scale : 1.0f;
+#else
+  (void)proc;
+  return 1.0f;
+#endif
+}
+
 void process_ui_scale(Process *proc, float *sx, float *sy) {
   *sx = *sy = 1.0f;
   // A picture of a fixed size is the same on every machine, with all that is
   // drawn in it
-  if (proc->fixed_w <= 0)
-    picture_scale(proc, sx, sy);
+  if (proc->fixed_w > 0 || !proc->window)
+    return;
+  picture_scale(proc, sx, sy);
+  float unit = window_unit(proc);
+  *sx *= unit;
+  *sy *= unit;
 }
 
 // Maps a point in window coordinates to main image pixels: main = window * s -
@@ -491,8 +507,9 @@ void process_picture_size(Process *proc, int *w, int *h) {
   SDL_GetWindowSizeInPixels(proc->window, w, h);
   int ww = 0, wh = 0;
   if (proc->max_density > 0.0f && SDL_GetWindowSize(proc->window, &ww, &wh)) {
-    *w = SDL_min(*w, (int)SDL_lroundf((float)ww * proc->max_density));
-    *h = SDL_min(*h, (int)SDL_lroundf((float)wh * proc->max_density));
+    float density = proc->max_density / window_unit(proc);
+    *w = SDL_min(*w, (int)SDL_lroundf((float)ww * density));
+    *h = SDL_min(*h, (int)SDL_lroundf((float)wh * density));
   }
 }
 
@@ -623,6 +640,15 @@ void game_host_sdl_event(App *app, const SDL_Event *e) {
   } else if (e->type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
     app->proc->pending_resize = true;
   }
+#if defined(SDL_PLATFORM_ANDROID) && !defined(LUB_HAS_OPENXR)
+  // In the background SDL runs no frames, and nobody but lub can silence what
+  // plays
+  else if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND) {
+    audio_device_rest(app->proc->audio_device, true);
+  } else if (e->type == SDL_EVENT_DID_ENTER_FOREGROUND) {
+    audio_device_rest(app->proc->audio_device, false);
+  }
+#endif
 }
 
 #ifdef __EMSCRIPTEN__

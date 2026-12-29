@@ -23,7 +23,7 @@ const RenderBackend *g_backend = NULL;
 #elif defined(_WIN32)
 #define LUB_DEFAULT_BACKEND BACKEND_D3D12
 #elif defined(__ANDROID__) && defined(LUB_HAS_OPENXR)
-// The Android player is for VR headsets (Meta Quest)
+// The Android player with OpenXR is for VR headsets (Meta Quest)
 #define LUB_DEFAULT_BACKEND BACKEND_OPENXR
 #elif defined(__linux__)
 #define LUB_DEFAULT_BACKEND BACKEND_VULKAN
@@ -47,9 +47,9 @@ static SDL_WindowFlags window_flags_for_backend(BackendKind kind) {
     flags |= SDL_WINDOW_METAL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
   else if (kind != BACKEND_D3D12)
     flags |= SDL_WINDOW_VULKAN;
-#ifdef SDL_PLATFORM_IOS
-  // On iPhone, the window always covers the whole screen.
-  // Making it fullscreen hides the status bar.
+#if defined(SDL_PLATFORM_IOS) || defined(SDL_PLATFORM_ANDROID)
+  // On a phone, the window always covers the whole screen.
+  // Making it fullscreen hides the bars of the system.
   flags |= SDL_WINDOW_FULLSCREEN;
 #endif
   return flags;

@@ -47,8 +47,13 @@
 //   * D3D-style clip conventions via negative viewport height; front face
 //     stays clockwise to match the d3d12 backend.
 //   * The main pass draws into the process's main image. With a window,
-//     end_frame acquires a swapchain image, blits the main image into it and
-//     presents it; without one (--headless) there is no surface or swapchain.
+//     end_frame acquires a swapchain image, blits the main image to its place
+//     there (process_main_rect) and presents it. Around that place the window
+//     is black. Without a window (--headless) there is no surface or
+//     swapchain.
+//     The system can take the surface of a window away (a phone does when the
+//     game goes to the background). Nothing is presented then until the window
+//     has one again.
 #include "app.h"
 #include "backend.h"
 #include "gpu_stats.h"
@@ -354,7 +359,15 @@ typedef struct VkbState {
   uint32_t sc_count;
   uint32_t bb_index;
   int sw_w, sw_h;
+  // The picture that fills the window (process_picture_size), and where in it
+  // the main image begins (process_main_rect)
+  int picture_w, picture_h;
+  int main_x, main_y;
   bool need_recreate;
+  bool surface_lost;
+  // The system turns the pictures on their way to the screen, as on a phone
+  // that is held sideways
+  bool sc_turned;
 
   // What SGL_PF_DEPTH24_STENCIL8 maps to on this device.
   VkFormat depth24_fmt;
@@ -1241,13 +1254,47 @@ static void vkb_destroy_swapchain_sems(void) {
   g.sc_count = 0;
 }
 
-static bool vkb_create_swapchain(void) {
-  VkSurfaceCapabilitiesKHR caps;
-  if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g.phys, g.surface, &caps) !=
-      VK_SUCCESS) {
-    log_error("vk: surface caps query failed");
+static void vkb_destroy_swapchain(void) {
+  vkb_destroy_swapchain_sems();
+  if (g.swapchain)
+    vkDestroySwapchainKHR(g.device, g.swapchain, NULL);
+  g.swapchain = VK_NULL_HANDLE;
+}
+
+// Takes what a call on the surface or the swapchain returned. True when the
+// call did its work.
+static bool vkb_surface_ok(const char *call, VkResult r) {
+  switch (r) {
+  case VK_SUCCESS:
+    return true;
+  case VK_SUBOPTIMAL_KHR:
+    // The system says it of every picture that it turns, and a new swapchain
+    // would change nothing
+    if (!g.sc_turned)
+      g.need_recreate = true;
+    return true;
+  case VK_ERROR_OUT_OF_DATE_KHR:
+    g.need_recreate = true;
+    return false;
+  case VK_ERROR_SURFACE_LOST_KHR:
+    SDL_Log("vk: the window lost its surface");
+    g.surface_lost = true;
+    return false;
+  case VK_TIMEOUT:
+  case VK_NOT_READY:
+    return false;
+  default:
+    log_error("vk: %s failed (%d)", call, (int)r);
     return false;
   }
+}
+
+static bool vkb_create_swapchain(void) {
+  VkSurfaceCapabilitiesKHR caps;
+  if (!vkb_surface_ok(
+          "vkGetPhysicalDeviceSurfaceCapabilitiesKHR",
+          vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g.phys, g.surface, &caps)))
+    return false;
   VkExtent2D extent = caps.currentExtent;
   if (extent.width == 0xFFFFFFFFu) {
     int w = 0, h = 0;
@@ -1292,6 +1339,12 @@ static bool vkb_create_swapchain(void) {
   // end_frame blits the main image into it
   VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 
+  // The main image is upright, so the system turns it where that is needed
+  VkSurfaceTransformFlagBitsKHR transform =
+      (caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR)
+          ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
+          : caps.currentTransform;
+
   VkSwapchainKHR old = g.swapchain;
   VkSwapchainCreateInfoKHR sci = {
       .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
@@ -1303,17 +1356,16 @@ static bool vkb_create_swapchain(void) {
       .imageArrayLayers = 1,
       .imageUsage = usage,
       .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE,
-      .preTransform = caps.currentTransform,
+      .preTransform = transform,
       .compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
       .presentMode = VK_PRESENT_MODE_FIFO_KHR,
       .clipped = VK_TRUE,
       .oldSwapchain = old,
   };
   VkSwapchainKHR sc;
-  if (vkCreateSwapchainKHR(g.device, &sci, NULL, &sc) != VK_SUCCESS) {
-    log_error("vk: vkCreateSwapchainKHR failed");
+  if (!vkb_surface_ok("vkCreateSwapchainKHR",
+                      vkCreateSwapchainKHR(g.device, &sci, NULL, &sc)))
     return false;
-  }
   vkb_destroy_swapchain_sems();
   if (old)
     vkDestroySwapchainKHR(g.device, old, NULL);
@@ -1338,12 +1390,27 @@ static bool vkb_create_swapchain(void) {
   }
   g.sw_w = (int)extent.width;
   g.sw_h = (int)extent.height;
+  g.sc_turned = transform != caps.currentTransform;
   return true;
 }
 
 static bool vkb_recreate_swapchain(void) {
   vkb_wait_idle();
   return vkb_create_swapchain();
+}
+
+static void vkb_renew_surface(void) {
+  if (g.surface) {
+    vkb_wait_idle();
+    vkb_destroy_swapchain();
+    vkDestroySurfaceKHR(g.instance, g.surface, NULL);
+    g.surface = VK_NULL_HANDLE;
+  }
+  // The window has none to give until the game is seen again
+  if (!SDL_Vulkan_CreateSurface(g.proc->window, g.instance, NULL, &g.surface))
+    return;
+  g.surface_lost = false;
+  g.need_recreate = true;
 }
 
 // --- vtable: lifecycle
@@ -1975,9 +2042,7 @@ static void vkb_shutdown(Process *proc) {
     vkDestroyCommandPool(g.device, g.oneshot_pool, NULL);
   for (int i = 0; i < g.n_render_passes; ++i)
     vkDestroyRenderPass(g.device, g.render_passes[i].pass, NULL);
-  vkb_destroy_swapchain_sems();
-  if (g.swapchain)
-    vkDestroySwapchainKHR(g.device, g.swapchain, NULL);
+  vkb_destroy_swapchain();
   if (g.timeline)
     vkDestroySemaphore(g.device, g.timeline, NULL);
   if (g.ts_pool)
@@ -2053,6 +2118,8 @@ static bool vkb_timestamp(Process *proc, uint32_t index) {
 }
 
 static void vkb_begin_frame(Process *proc, int *out_w, int *out_h) {
+  if (g.surface_lost)
+    vkb_renew_surface();
   if (g.surface && (proc->pending_resize || g.need_recreate)) {
     proc->pending_resize = false;
     g.need_recreate = false;
@@ -2100,44 +2167,55 @@ static void vkb_begin_frame(Process *proc, int *out_w, int *out_h) {
   if (g.xr && !lubxr_begin_frame())
     proc->quit_requested = true;
 #endif
-  if (g.swapchain || g.xr) {
-    if (out_w)
-      *out_w = g.sw_w;
-    if (out_h)
-      *out_h = g.sw_h;
+  if (g.xr) {
+    *out_w = g.sw_w;
+    *out_h = g.sw_h;
+  } else if (g.swapchain) {
+    process_picture_size(proc, &g.picture_w, &g.picture_h);
+    process_main_rect(proc, &g.main_x, &g.main_y, out_w, out_h);
   }
 }
 
 // Acquires a swapchain image and records the blit of the main image into it.
 // false when there is none to present this frame.
 static bool vkb_blit_to_swapchain(VkCommandBuffer cmd, VkbImage *main) {
-  if (!g.swapchain || g.need_recreate || !main)
+  if (!g.swapchain || g.need_recreate || g.surface_lost || !main)
     return false;
   VkResult r = vkAcquireNextImageKHR(g.device, g.swapchain, KACQUIRE_TIMEOUT_NS,
                                      g.frames[g.slot].acquire_sem,
                                      VK_NULL_HANDLE, &g.bb_index);
-  if (r == VK_SUBOPTIMAL_KHR || r == VK_ERROR_OUT_OF_DATE_KHR)
-    g.need_recreate = true;
-  if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) {
-    if (r != VK_TIMEOUT && r != VK_NOT_READY && r != VK_ERROR_OUT_OF_DATE_KHR)
-      log_error("vk: vkAcquireNextImageKHR failed (%d)", (int)r);
+  if (!vkb_surface_ok("vkAcquireNextImageKHR", r))
     return false;
-  }
   VkImage sc = g.sc_images[g.bb_index];
   vkb_image_barrier(cmd, main->img, VK_IMAGE_ASPECT_COLOR_BIT, main->layout,
                     VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
   main->layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-  // Present leaves the contents undefined, and the blit writes all of it
+  // Present leaves the contents undefined
   vkb_image_barrier(cmd, sc, VK_IMAGE_ASPECT_COLOR_BIT,
                     VK_IMAGE_LAYOUT_UNDEFINED,
                     VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-  // The extents differ only while the window is being resized, or when the
-  // main image has a fixed size (Process.fixed_w)
+  if (main->w != g.picture_w || main->h != g.picture_h) {
+    VkClearColorValue black = {.float32 = {0, 0, 0, 1}};
+    VkImageSubresourceRange all = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    vkCmdClearColorImage(cmd, sc, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black,
+                         1, &all);
+    vkb_image_barrier(cmd, sc, VK_IMAGE_ASPECT_COLOR_BIT,
+                      VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                      VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+  }
+  // The picture has the size of the window but for a density cap, a fixed size
+  // and a window that is being resized
+  float sx = (float)g.sw_w / (float)g.picture_w;
+  float sy = (float)g.sw_h / (float)g.picture_h;
+  VkOffset3D from = {SDL_lroundf((float)g.main_x * sx),
+                     SDL_lroundf((float)g.main_y * sy), 0};
+  VkOffset3D to = {SDL_lroundf((float)(g.main_x + main->w) * sx),
+                   SDL_lroundf((float)(g.main_y + main->h) * sy), 1};
   VkImageBlit blit = {
       .srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
       .srcOffsets = {{0, 0, 0}, {main->w, main->h, 1}},
       .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
-      .dstOffsets = {{0, 0, 0}, {g.sw_w, g.sw_h, 1}},
+      .dstOffsets = {from, to},
   };
   vkCmdBlitImage(cmd, main->img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, sc,
                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit,
@@ -2173,11 +2251,7 @@ static void vkb_end_frame(Process *proc) {
         .pSwapchains = &g.swapchain,
         .pImageIndices = &g.bb_index,
     };
-    VkResult r = vkQueuePresentKHR(g.queue, &pi);
-    if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR)
-      g.need_recreate = true;
-    else if (r != VK_SUCCESS)
-      log_error("vk: vkQueuePresentKHR failed (%d)", (int)r);
+    vkb_surface_ok("vkQueuePresentKHR", vkQueuePresentKHR(g.queue, &pi));
   }
 
 #if defined(LUB_HAS_OPENXR)

@@ -61,11 +61,13 @@ static Uint64 plays_ms(AudioState *st) {
   return SDL_GetTicks() - start;
 }
 
-static void play(AudioState *st) {
-  int snd = audio_snd_from_pcm(st, silence, SECONDS * RATE, 1, RATE);
+static void play_seconds(AudioState *st, int seconds) {
+  int snd = audio_snd_from_pcm(st, silence, seconds * RATE, 1, RATE);
   CHECK(snd);
   audio_play(st, snd, 1, 1, 0);
 }
+
+static void play(AudioState *st) { play_seconds(st, SECONDS); }
 
 static void takes_the_voices_where_they_are(void) {
   service_answers(false);
@@ -104,6 +106,35 @@ static void takes_the_voices_where_they_are(void) {
     audio_state_destroy(brief);
   }
   audio_state_destroy(other);
+  audio_device_destroy(dev);
+}
+
+// While the game is in the background nothing is heard, and the voices go on
+// from where they were.
+static void rests(void) {
+  service_answers(false);
+  AudioDevice *dev = audio_device_create();
+  AudioState *st = audio_state_create(dev);
+  play_seconds(st, 1);
+  // The device opens in the background
+  audio_device_rest(dev, true);
+  service_answers(true);
+  CHECK(opens(st));
+  SDL_Delay(1500);
+  CHECK(info(st).active_voices == 1);
+  audio_device_rest(dev, false);
+  Uint64 rest = plays_ms(st);
+  CHECK(rest > 250 && rest < SECONDS * 1000 / 2);
+
+  // It is open already, and lub ends while it rests
+  audio_device_rest(dev, true);
+  audio_device_rest(dev, false);
+  audio_device_rest(dev, true);
+  SDL_Delay(100);
+  play_seconds(st, 1);
+  SDL_Delay(1500);
+  CHECK(info(st).active_voices == 1);
+  audio_state_destroy(st);
   audio_device_destroy(dev);
 }
 
@@ -152,6 +183,7 @@ int main(void) {
     return 1;
   }
   takes_the_voices_where_they_are();
+  rests();
   ends_without_it();
   ends_unused();
   if (!failures)
