@@ -56,6 +56,10 @@ prelude_for_target(ShaderTargetBackend target) {
   // passes and the pipeline only turns up invalid (black screen) on web: use
   // LUB_SAMPLE_LOD for any sample reached after a branch/loop.
   //
+  // LUB_GATHER is the red of the 4 texels that a linear sample would mix: lower
+  // left, lower right, upper right, upper left. It has no level, so it is legal
+  // after a branch, too.
+  //
   // LUB_VERTEX_ID / LUB_INSTANCE_ID are the per-draw vertex and instance
   // index (vertex pulling). On SPIR-V Slang lowers SV_VertexID to
   // VertexIndex - BaseVertex, which needs the DrawParameters capability that
@@ -66,6 +70,7 @@ prelude_for_target(ShaderTargetBackend target) {
     return "#define LUB_TEXTURE2D(n) Sampler2D<float4> n\n"
            "#define LUB_SAMPLE(t, uv) t.Sample(uv)\n"
            "#define LUB_SAMPLE_LOD(t, uv) t.SampleLevel(uv, 0.0)\n"
+           "#define LUB_GATHER(t, uv) t.Gather(uv)\n"
            "#define LUB_VERTEX_ID SV_VulkanVertexID\n"
            "#define LUB_INSTANCE_ID SV_VulkanInstanceID\n";
   }
@@ -74,6 +79,7 @@ prelude_for_target(ShaderTargetBackend target) {
   return "#define LUB_TEXTURE2D(n) Texture2D n; SamplerState n##_smp\n"
          "#define LUB_SAMPLE(t, uv) t.Sample(t##_smp, uv)\n"
          "#define LUB_SAMPLE_LOD(t, uv) t.SampleLevel(t##_smp, uv, 0.0)\n"
+         "#define LUB_GATHER(t, uv) t.Gather(t##_smp, uv)\n"
          "#define LUB_VERTEX_ID SV_VertexID\n"
          "#define LUB_INSTANCE_ID SV_InstanceID\n";
 }
