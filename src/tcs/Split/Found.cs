@@ -21,6 +21,8 @@ class Found
     public required TypeId Buffers;
     public required int Fill; // what a list of the GPU calls in the end
     public required int Sample;
+    public required int Ddx; // how much a number of a pixel grows to the next pixel, to the right and down
+    public required int Ddy;
     public required HashSet<int> Items; // the functions that read an item of a list of the GPU
     public required HashSet<int> Counts; // and those that tell how many there are
     public required int BitsOf; // externals
@@ -64,6 +66,8 @@ class Found
             Buffers = TypeOf(program, "TinySystem.List<Lub.BufferRef>"),
             Fill = fill,
             Sample = FunctionOf(program, "Lub.Gpu.Sample") ?? -1, // only in a program that calls it
+            Ddx = FunctionOf(program, "Lub.Gpu.Ddx") ?? -1,
+            Ddy = FunctionOf(program, "Lub.Gpu.Ddy") ?? -1,
             Items = items,
             Counts = counts,
             BitsOf = ExternalOf(program, "TinySystem_Bits_OfFloat"),

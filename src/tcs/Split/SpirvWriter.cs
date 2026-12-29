@@ -275,11 +275,10 @@ class SpirvWriter
             case EnumNumber x: return Id(x.Of);
             case CallExternal x: return Called(x);
             case Call x:
-                return x.Function switch
-                {
-                    Found.ReadNumber => Make1(Of(Known.Int), 61, NumberAt(Of(Known.List, WhichOf(x)), Id(x.Arguments[1]))),
-                    _ => Sample(x),
-                };
+                if (x.Function == Found.ReadNumber) return Make1(Of(Known.Int), 61, NumberAt(Of(Known.List, WhichOf(x)), Id(x.Arguments[1])));
+                if (x.Function == Found.Ddx) return Make1(Of(Known.Float), 207, Id(x.Arguments[0]));
+                if (x.Function == Found.Ddy) return Make1(Of(Known.Float), 208, Id(x.Arguments[0]));
+                return Sample(x);
             default: throw new Exception("this is not in a stage");
         }
     }

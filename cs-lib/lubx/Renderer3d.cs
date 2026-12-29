@@ -98,8 +98,6 @@ class Renderer3d
     /// 途中の絵を、画面にそのまま出す。
     public Renderer3dDebugView DebugView = Renderer3dDebugView.Off;
 
-    // The passes that make a picture from pictures. All renderers share them.
-    static readonly Fill SsaoFill = new Fill { Key = "lubx/renderer3d/ssao", Source = Renderer3dShaders.SsaoFs };
     static readonly Vec4 All = new Vec4(0, 0, 1, 1);
 
     Renderer3dView? view = null;
@@ -138,7 +136,7 @@ class Renderer3d
         if (mesh.Vb is not { } vb || !mesh.Ready()) return;
         var o = options ?? new Draw3dOptions { };
         draws.Add(new Renderer3dDraw(
-            vb, mesh.Ib, mesh.IndexCount, mesh.Skinned, model, o.Tint, o.Blend, o.Bones, o.Shader, o.Textures));
+            vb, mesh.VertexCount, mesh.Ib, mesh.IndexCount, mesh.Skinned, model, o.Tint, o.Blend, o.Bones, o.Shader, o.Textures));
     }
 
     /// 集めたものを画面に描く。
@@ -156,19 +154,17 @@ class Renderer3d
             throw new Exception($"RenderScale must be more than 0 and at most 2, but it is {RenderScale}");
         var w = Math.Max(1, (int)Math.Round(v.Area.W * RenderScale));
         var h = Math.Max(1, (int)Math.Round(v.Area.H * RenderScale));
-        var litStatic = Gfx.UseShader($"{Key}/lit_s", Renderer3dShaders.LitStaticVs, Renderer3dShaders.LitFs);
-        var litSkinned = Gfx.UseShader($"{Key}/lit_k", Renderer3dShaders.LitSkinnedVs, Renderer3dShaders.LitFs);
-        var shadowStatic =
-            Gfx.UseShader($"{Key}/sh_s", Renderer3dShaders.ShadowStaticVs, Renderer3dShaders.ShadowFs);
-        var shadowSkinned =
-            Gfx.UseShader($"{Key}/sh_k", Renderer3dShaders.ShadowSkinnedVs, Renderer3dShaders.ShadowFs);
-
         var hdr = Image("hdr", w, h, GfxPixelFormat.Rgba16f);
         var depth = Image("depth", w, h, GfxPixelFormat.Depth32f);
         var shadowMap = Image("sm", Shadow.Size, Shadow.Size, GfxPixelFormat.Depth32f);
 
         var toLight = LightViewProj();
-        if (Shadow.Enabled) ShadowPass(shadowMap, toLight, shadowStatic, shadowSkinned);
+        if (Shadow.Enabled) ShadowPass(shadowMap, toLight);
+        var toward = LightDir();
+        var lighting = new Renderer3dLighting(
+            toward, new Vec3(Light.Color.R, Light.Color.G, Light.Color.B) * Light.Intensity,
+            new Vec3(Sky.Top.R, Sky.Top.G, Sky.Top.B), Sky.Intensity, new Vec3(Sky.Bottom.R, Sky.Bottom.G, Sky.Bottom.B),
+            v.Eye, Shadow.Enabled ? shadowMap : null, 1f / Shadow.Size, Shadow.Bias);
 
         Gfx.BeginPass(new PassOptions
         {
@@ -179,11 +175,11 @@ class Renderer3d
         // What is behind a translucent thing has to be there first
         foreach (var d in draws)
         {
-            if (d.Blend == null) DrawLit(d, v, toLight, shadowMap, d.Skinned ? litSkinned : litStatic);
+            if (d.Blend == null) DrawLit(d, v, toLight, shadowMap, lighting);
         }
         foreach (var d in draws)
         {
-            if (d.Blend != null) DrawLit(d, v, toLight, shadowMap, d.Skinned ? litSkinned : litStatic);
+            if (d.Blend != null) DrawLit(d, v, toLight, shadowMap, lighting);
         }
         Gfx.EndPass();
 
@@ -196,12 +192,9 @@ class Renderer3d
             var aoW = Math.Max(1, w / 2);
             var aoH = Math.Max(1, h / 2);
             var image = Image("ao", aoW, aoH, GfxPixelFormat.R8);
-            SsaoFill.Draw(image,
-                [
-                    new Binding("depth_tex", depth),
-                    new Binding("pp", fromDepth),
-                    new Binding("ao_p", new Vec4(Ssao.Radius, Ssao.Strength, 1f / aoW, 1f / aoH)),
-                ]);
+            Over(image, false);
+            Gpu.Draw(6, i => Renderer3dPasses.Whole(i, All), uv => Renderer3dPasses.Ssao(depth, uv, fromDepth, Ssao.Radius, Ssao.Strength), Flat());
+            Gfx.EndPass();
             ao = image;
         }
         var bloom = Bloom.Enabled ? BloomPass(hdr, w, h) : null;
@@ -244,25 +237,80 @@ class Renderer3d
     TextureRef Image(string name, int w, int h, GfxPixelFormat format) =>
         Assets.RenderTarget($"{Key}/{name}", w, h, format);
 
-    void ShadowPass(TextureRef shadowMap, Mat4 toLight, ShaderRef forStatic, ShaderRef forSkinned)
+    void ShadowPass(TextureRef shadowMap, Mat4 toLight)
     {
         Gfx.BeginPass(new PassOptions { DepthTarget = shadowMap });
+        var options = new DrawOptions { Cull = GfxCull.None };
         foreach (var d in draws)
         {
             if (d.Blend != null) continue;
-            List<Binding> bindings = [
-                new Binding("verts", d.Vb),
-                new Binding("light_mvp", toLight),
-                new Binding("model", d.Model),
-            ];
-            if (d.Ib is { } indices) bindings.Add(new Binding("indices", indices));
-            if (d.Skinned) bindings.Add(new Binding("bones", d.Bones ?? RestingBones()));
-            Gfx.Draw(d.Skinned ? forSkinned : forStatic, d.Count, bindings, new DrawOptions { Cull = GfxCull.None });
+            var model = d.Model;
+            if (d.Skinned && d.Ib is { } skinnedIndices)
+            {
+                var corners = new GpuList<SkinnedCorner>(d.Vb, d.Vertices, false, []);
+                var which = new GpuList<int>(skinnedIndices, d.Count, false, []);
+                var bones = MatricesOf(d.Bones);
+                Gpu.Draw(d.Count, i => Renderer3dPasses.ShadowCorner(Renderer3dPasses.SkinnedAt(corners.At(which.At(i)), bones), model, toLight), passed => Renderer3dPasses.Nothing(passed), options);
+            }
+            else if (d.Ib is { } indices)
+            {
+                var corners = new GpuList<MeshCorner>(d.Vb, d.Vertices, false, []);
+                var which = new GpuList<int>(indices, d.Count, false, []);
+                Gpu.Draw(d.Count, i => Renderer3dPasses.ShadowCorner(corners.At(which.At(i)).At, model, toLight), passed => Renderer3dPasses.Nothing(passed), options);
+            }
+            else
+            {
+                var corners = new GpuList<MeshCorner>(d.Vb, d.Vertices, false, []);
+                Gpu.Draw(d.Count, i => Renderer3dPasses.ShadowCorner(corners.At(i).At, model, toLight), passed => Renderer3dPasses.Nothing(passed), options);
+            }
         }
         Gfx.EndPass();
     }
 
-    void DrawLit(Renderer3dDraw d, Renderer3dView v, Mat4 toLight, TextureRef shadowMap, ShaderRef lit)
+    void DrawLit(Renderer3dDraw d, Renderer3dView v, Mat4 toLight, TextureRef shadowMap, Renderer3dLighting lighting)
+    {
+        if (d.Shader is { } own) DrawOwn(d, v, toLight, shadowMap, own);
+        else
+        {
+            var (model, toScreen, tint) = (d.Model, v.ViewProj * d.Model, d.Tint);
+            var options = new DrawOptions { Cull = GfxCull.None, Blend = d.Blend, DepthWrite = d.Blend == null };
+            if (d.Skinned && d.Ib is { } skinnedIndices)
+            {
+                var corners = new GpuList<SkinnedCorner>(d.Vb, d.Vertices, false, []);
+                var which = new GpuList<int>(skinnedIndices, d.Count, false, []);
+                var bones = MatricesOf(d.Bones);
+                Gpu.Draw(d.Count, i => SkinnedLit(corners.At(which.At(i)), bones, toScreen, model, toLight, tint), passed => Renderer3dPasses.LitPixel(passed, lighting), options);
+            }
+            else if (d.Ib is { } indices)
+            {
+                var corners = new GpuList<MeshCorner>(d.Vb, d.Vertices, false, []);
+                var which = new GpuList<int>(indices, d.Count, false, []);
+                Gpu.Draw(d.Count, i => StaticLit(corners.At(which.At(i)), toScreen, model, toLight, tint), passed => Renderer3dPasses.LitPixel(passed, lighting), options);
+            }
+            else
+            {
+                var corners = new GpuList<MeshCorner>(d.Vb, d.Vertices, false, []);
+                Gpu.Draw(d.Count, i => StaticLit(corners.At(i), toScreen, model, toLight, tint), passed => Renderer3dPasses.LitPixel(passed, lighting), options);
+            }
+        }
+    }
+
+    static Corner<Renderer3dLit> StaticLit(MeshCorner corner, Mat4 toScreen, Mat4 model, Mat4 toLight, Color tint) =>
+        Renderer3dPasses.LitCorner(corner.At, corner.Normal, corner, toScreen, model, toLight, tint);
+
+    static Corner<Renderer3dLit> SkinnedLit(SkinnedCorner corner, List<Mat4> bones, Mat4 toScreen, Mat4 model, Mat4 toLight, Color tint) =>
+        Renderer3dPasses.LitCorner(Renderer3dPasses.SkinnedAt(corner, bones), Renderer3dPasses.SkinnedNormal(corner, bones), corner.Corner, toScreen, model, toLight, tint);
+
+    // The matrices of the bones, as `Bones.Pack` laid them out. Without them nothing moves.
+    static List<Mat4> MatricesOf(List<float>? packed)
+    {
+        List<Mat4> bones = [];
+        for (var i = 0; i < Bones.Max; i++) bones.Add(packed is { } there ? Mat4.FromList(there, i * 16) : Mat4.Identity);
+        return bones;
+    }
+
+    // With a shader of the game.
+    void DrawOwn(Renderer3dDraw d, Renderer3dView v, Mat4 toLight, TextureRef shadowMap, ShaderRef own)
     {
         var dir = LightDir();
         List<Binding> bindings = [
@@ -283,7 +331,7 @@ class Renderer3d
         if (d.Ib is { } indices) bindings.Add(new Binding("indices", indices));
         if (d.Skinned) bindings.Add(new Binding("bones", d.Bones ?? RestingBones()));
         foreach (var (name, texture) in d.Textures.Pairs()) bindings.Add(new Binding(name, texture));
-        Gfx.Draw(d.Shader ?? lit, d.Count, bindings,
+        Gfx.Draw(own, d.Count, bindings,
             new DrawOptions { Cull = GfxCull.None, Blend = d.Blend, DepthWrite = d.Blend == null });
     }
 
@@ -468,5 +516,5 @@ record struct Renderer3dView(Vec3 Eye, Mat4 Proj, Mat4 ViewProj, Rect Area, int 
 
 /// `Renderer3d.Draw` が覚えた 1 つ。
 record struct Renderer3dDraw(
-    BufferRef Vb, BufferRef? Ib, int Count, bool Skinned, Mat4 Model, Color Tint, Blend? Blend,
+    BufferRef Vb, int Vertices, BufferRef? Ib, int Count, bool Skinned, Mat4 Model, Color Tint, Blend? Blend,
     List<float>? Bones, ShaderRef? Shader, Dictionary<string, TextureRef> Textures);

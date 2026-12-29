@@ -2378,8 +2378,9 @@ static void vkb_set_scissor(int x, int y, int w, int h) {
 static VkBufferUsageFlags vkb_buffer_usage(SglBufferType type) {
   VkBufferUsageFlags u =
       VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+  // A shader also reads the indices as a list of numbers.
   if (type == SGL_BUFFER_INDEX)
-    u |= VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
+    u |= VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
   if (type == SGL_BUFFER_STORAGE)
     u |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
   if (type == SGL_BUFFER_UNIFORM)

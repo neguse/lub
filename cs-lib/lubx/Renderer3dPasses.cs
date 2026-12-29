@@ -3,9 +3,118 @@ namespace Lubx;
 using Lub;
 using TinySystem;
 
+// A corner of a mesh with bones. `MeshLayout.PositionNormalColorSkin`: Skin is a bone and its weight, twice.
+record struct SkinnedCorner(MeshCorner Corner, Vec4 Skin);
+
+// What a corner of a lit mesh passes on to its pixels: the normal and the place in the world, the place as the light sees it, and what it is made of.
+record struct Renderer3dLit(Vec3 Normal, Vec3 At, Vec4 ToLight, Vec2 MetalRough, Color Albedo);
+
+// The light of a frame. Toward has the length 1, Color is times the intensity, Texel is the size of a texel of the shadow map.
+record struct Renderer3dLighting(Vec3 Toward, Vec3 Color, Vec3 Sky, float SkyIntensity, Vec3 Ground, Vec3 Eye, TextureRef? ShadowMap, float Texel, float Bias);
+
 // What the passes of `Renderer3d` calculate on the GPU.
 static class Renderer3dPasses
 {
+    // ---- Meshes
+
+    // Where the two bones of a corner put it.
+    public static Vec3 SkinnedAt(SkinnedCorner corner, List<Mat4> bones)
+    {
+        var p = Vec4.FromVec3(corner.Corner.At, 1);
+        return (bones[(int)corner.Skin.X] * p * corner.Skin.Y + bones[(int)corner.Skin.Z] * p * corner.Skin.W).Xyz();
+    }
+
+    public static Vec3 SkinnedNormal(SkinnedCorner corner, List<Mat4> bones) =>
+        bones[(int)corner.Skin.X].MulDir(corner.Corner.Normal) * corner.Skin.Y + bones[(int)corner.Skin.Z].MulDir(corner.Corner.Normal) * corner.Skin.W;
+
+    // For the shadow map, which is only depth.
+    public static Corner<float> ShadowCorner(Vec3 at, Mat4 model, Mat4 toLight) => new Corner<float>(toLight * (model * Vec4.FromVec3(at, 1)), 0);
+
+    public static Color? Nothing(float passed) => new Color(0, 0, 0, 0);
+
+    // `at` and `normal` are those of the corner, after the bones.
+    public static Corner<Renderer3dLit> LitCorner(Vec3 at, Vec3 normal, MeshCorner corner, Mat4 toScreen, Mat4 model, Mat4 toLight, Color tint)
+    {
+        var world = model * Vec4.FromVec3(at, 1);
+        // The colors are sRGB, and light is added up in linear values
+        var srgb = corner.Color * new Vec3(tint.R, tint.G, tint.B);
+        var albedo = new Color(Math.Pow(srgb.X, 2.2f), Math.Pow(srgb.Y, 2.2f), Math.Pow(srgb.Z, 2.2f), tint.A);
+        return new Corner<Renderer3dLit>(toScreen * Vec4.FromVec3(at, 1), new Renderer3dLit((model * Vec4.FromVec3(normal, 0)).Xyz(), world.Xyz(), toLight * world, corner.MetalRough, albedo));
+    }
+
+    static Vec3 Ddx(Vec3 v) => new Vec3(Gpu.Ddx(v.X), Gpu.Ddx(v.Y), Gpu.Ddx(v.Z));
+
+    static Vec3 Ddy(Vec3 v) => new Vec3(Gpu.Ddy(v.X), Gpu.Ddy(v.Y), Gpu.Ddy(v.Z));
+
+    // How the depth that the light sees grows along the shadow map, from the pixels next to this one.
+    // To be called before anything that not every pixel does, so that the pixels next to this one have calculated it too.
+    static Vec2 ShadowSlope(Vec4 toLight)
+    {
+        var p = new Vec3(toLight.X / toLight.W * 0.5f + 0.5f, toLight.Y / toLight.W * -0.5f + 0.5f, toLight.Z / toLight.W);
+        var dx = Ddx(p);
+        var dy = Ddy(p);
+        var det = dx.X * dy.Y - dx.Y * dy.X;
+        if (Math.Abs(det) < 1e-15f) return Vec2.Zero;
+        return new Vec2(dx.Z * dy.Y - dy.Z * dx.Y, dx.X * dy.Z - dy.X * dx.Z) / det;
+    }
+
+    // How much of the light arrives: 3 x 3 texels of the shadow map, by where between them the place is. The weights of the 4 x 4 that are read sum to 9.
+    static float Shine(TextureRef map, Vec4 toLight, Vec2 slope, float texel, float bias)
+    {
+        var ndc = new Vec3(toLight.X / toLight.W, toLight.Y / toLight.W, toLight.Z / toLight.W);
+        // The shadow map has y downward
+        var uv = new Vec2(ndc.X * 0.5f + 0.5f, 1 - (ndc.Y * 0.5f + 0.5f));
+        if (uv.X < 0 || uv.X > 1 || uv.Y < 0 || uv.Y > 1 || ndc.Z < 0 || ndc.Z > 1) return 1;
+        // The middle of a texel that is read lies where the depth of the receiving place is
+        var coord = uv / texel - Vec2.Splat(0.5f);
+        var first = new Vec2(Math.Floor(coord.X), Math.Floor(coord.Y));
+        var part = coord - first;
+        var lit = 0f;
+        for (var y = -1; y <= 2; y++)
+        {
+            for (var x = -1; x <= 2; x++)
+            {
+                var at = ((first + new Vec2(x, y) + Vec2.Splat(0.5f)) * texel).Clamp(Vec2.Splat(texel * 0.5f), Vec2.Splat(1 - texel * 0.5f));
+                var closest = Gpu.Sample(map, at).R;
+                var receiver = ndc.Z + slope.Dot(at - uv);
+                var wx = x == -1 ? 1 - part.X : x == 2 ? part.X : 1;
+                var wy = y == -1 ? 1 - part.Y : y == 2 ? part.Y : 1;
+                if (receiver - bias <= closest) lit += wx * wy;
+            }
+        }
+        return lit / 9;
+    }
+
+    // One light with a shadow, and light from the sky and the ground. The result is not cut off at 1.
+    public static Color? LitPixel(Renderer3dLit i, Renderer3dLighting light)
+    {
+        var n = i.Normal.Normalize();
+        var l = light.Toward;
+        var (metal, rough) = (i.MetalRough.X, i.MetalRough.Y);
+        var ndl = n.Dot(l);
+        var slope = ShadowSlope(i.ToLight);
+        // The light itself reaches only the side that faces it. The back has the light from around.
+        var shine = 0f;
+        if (ndl > 0) shine = light.ShadowMap is { } map ? Shine(map, i.ToLight, slope, light.Texel, light.Bias) : 1;
+        var up = n.Y * 0.5f + 0.5f;
+        var around = light.Ground.Lerp(light.Sky, up) * light.SkyIntensity;
+        var highlight = Math.Max(n.Dot((l + (light.Eye - i.At).Normalize()).Normalize()), 0);
+        var albedo = new Vec3(i.Albedo.R, i.Albedo.G, i.Albedo.B);
+
+        // Not a metal: Lambert, the light from around, and a highlight that the roughness takes away
+        var direct = light.Color * MathUtil.Saturate(ndl) * shine;
+        var plain = albedo * (direct + around) + light.Color * (Math.Pow(highlight, 32) * (1 - rough) * 0.5f * shine);
+
+        // A metal: what is around it, from the ground up to the sky, and a strong highlight
+        var metallic = (light.Ground * 0.8f).Lerp(light.Sky * 1.6f, up) * albedo.Lerp(Vec3.Splat(1), 0.5f);
+        metallic = metallic + light.Color * Math.Pow(highlight, 64) * (1 - rough) * 1.2f * shine;
+
+        var c = plain.Lerp(metallic, metal);
+        return new Color(c.X, c.Y, c.Z, i.Albedo.A);
+    }
+
+    // ---- From pictures to pictures
+
     // Two triangles over an area of the target, which is 1 x 1. They pass on the uv, which is (0, 0) at the top left of the area.
     public static Corner<Vec2> Whole(int i, Vec4 area)
     {
@@ -53,6 +162,36 @@ static class Renderer3dPasses
     // How far along the view the thing at uv is. `fromDepth` is M00, M11, M22 and M23 of the projection.
     // The inverse of the LH projection: z = M23 / (depth - M22), and depth - M22 is always negative.
     static float ViewZ(TextureRef depth, Vec2 uv, Vec4 fromDepth) => fromDepth.W / Math.Min(Gpu.Sample(depth, uv).R - fromDepth.Z, -1e-6f);
+
+    // Where the thing at uv is, as the camera sees it: x to the right, y up, z into the screen.
+    static Vec3 ViewAt(TextureRef depth, Vec2 uv, Vec4 fromDepth)
+    {
+        var z = ViewZ(depth, uv, fromDepth);
+        return new Vec3((uv.X * 2 - 1) * z / fromDepth.X, (1 - uv.Y * 2) * z / fromDepth.Y, z);
+    }
+
+    // How much the things close by hide the light from around. The place and the normal come from the depth.
+    public static Color? Ssao(TextureRef depth, Vec2 uv, Vec4 fromDepth, float radius, float strength)
+    {
+        var p = ViewAt(depth, uv, fromDepth);
+        // Down the screen is toward -y, so this normal faces the camera, and what stands in front of the surface counts
+        var n = Ddx(p).Cross(Ddy(p)).Normalize();
+        // 12 points on a spiral, as far out as the radius is on the screen
+        var reach = radius / p.Z * fromDepth.Y * 0.5f;
+        var hidden = 0f;
+        for (var k = 0; k < 12; k++)
+        {
+            var r = Math.Sqrt((k + 0.5f) / 12) * reach;
+            // The golden angle
+            var a = k * 2.399963f;
+            var to = ViewAt(depth, uv + new Vec2(Math.Cos(a) * r, Math.Sin(a) * r), fromDepth) - p;
+            var far = to.Length();
+            // Only what stands out in front, within the radius
+            hidden += MathUtil.Saturate(n.Dot(to / Math.Max(far, 1e-6f)) - 0.02f) * MathUtil.Saturate(1 - far / radius);
+        }
+        var ao = 1 - MathUtil.Saturate(hidden / 12 * 2.2f) * strength;
+        return new Color(ao, ao, ao, 1);
+    }
 
     // The scene with ao, bloom, outline and fog. `fog` is its color and its density, `outline` its color and the difference of depth that it needs.
     // ao darkens all of the light, also the direct one: ao for the ambient light alone needs a pass of depth before the scene is lit.

@@ -708,7 +708,7 @@ class Cutter
     {
         if (staying.GetOrNull(number) is { } known) return known;
         staying[number] = false;
-        var does = number == Found.Sample || Found.Items.Contains(number) || Found.Counts.Contains(number) || FactsOf(number).Calls.Any(call => IsStaying(call));
+        var does = number == Found.Sample || IsGrowth(number) || Found.Items.Contains(number) || Found.Counts.Contains(number) || FactsOf(number).Calls.Any(call => IsStaying(call));
         staying[number] = does;
         return does;
     }
@@ -716,6 +716,7 @@ class Cutter
     Held CallOf(int number, List<Held> arguments, TypeId type)
     {
         if (number == Found.Sample) return Sample(arguments, type);
+        if (IsGrowth(number)) return Growth(number, arguments[0]);
         if (Found.Items.Contains(number)) return ItemOnGpu(arguments[0], arguments[1], type);
         if (Found.Counts.Contains(number)) return CountOnGpu(arguments[0], Program.Functions[number]);
         if (IsChanging(number)) return Refuse($"{Program.Functions[number].Name} changes something");
@@ -790,6 +791,15 @@ class Cutter
         code = outer;
         Write(new Loop(frame.Exit, body, []));
         return result;
+    }
+
+    bool IsGrowth(int number) => number >= 0 && (number == Found.Ddx || number == Found.Ddy);
+
+    // The GPU takes the difference to the pixel next to this one. It is calculated here, where every pixel of the triangle comes by.
+    Held Growth(int number, Held of)
+    {
+        if (stage.Kind != StageKind.Pixels) return Refuse("only a pixel has a pixel next to it");
+        return new Later(KeptNumber(new Call(number, [Number(of)], Types.Float)));
     }
 
     Held Sample(List<Held> arguments, TypeId type)

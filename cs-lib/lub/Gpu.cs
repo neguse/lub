@@ -80,6 +80,12 @@ static class Gpu
     public static V Mix<V>(V a, V b, V c, float ofA, float ofB, float ofC) => a;
 
     public static Color Sample(TextureRef texture, Vec2 uv) => throw new Exception("only in a function that runs on the GPU");
+
+    /// How much x grows from this pixel to the next one to the right. Only in a function of pixels.
+    public static float Ddx(float x) => throw new Exception("only in a function that runs on the GPU");
+
+    /// How much x grows from this pixel to the next one below.
+    public static float Ddy(float x) => throw new Exception("only in a function that runs on the GPU");
 }
 
 // What a pixel becomes. Without a Depth it lies on its triangle.

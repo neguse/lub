@@ -1,6 +1,7 @@
 # Throwaway. compare.py [frames] [name...]: draws the programs that use Renderer3d with the cs-lib of BASE (Renderer3d in Slang) and with the cs-lib of
-# the checkout, by the same lub, and counts the pixels that differ. LUB names another lub, BACKENDS other backends (separated by commas).
-import os, subprocess, sys, json, glob
+# the checkout, by the same lub, and counts the pixels that differ. LUB names another lub, BACKENDS other backends (separated by commas), ORDER=slang leaves the
+# matrix products of BASE as they are.
+import os, subprocess, sys, json, glob, shutil
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 from PIL import Image
@@ -25,12 +26,36 @@ def differ(a, b):
     if x.shape!=y.shape: return f'sizes {x.shape} and {y.shape}'
     d=np.abs(x-y).max(axis=2); n=d.size
     return f'{(d==0).sum():8d} equal, {(d==1).sum():6d} off by 1, {(d>1).sum():6d} by more (most {d.max():3d}) of {n}; colors in the picture {len(np.unique(y.reshape(-1,3),axis=0))}'
+# Slang leaves the order in which a matrix times a vector is added up to the driver. Where two faces lie in one plane, the last bit of the depth decides
+# which one shows, so the pictures differ there for no other reason. This writes the products of BASE in the order of `Mat4 * Vec4`.
+ROWS="""
+        float4 rows(float4x4 m, float4 v) {
+          return float4(m[0][0] * v.x + m[0][1] * v.y + m[0][2] * v.z + m[0][3] * v.w,
+                        m[1][0] * v.x + m[1][1] * v.y + m[1][2] * v.z + m[1][3] * v.w,
+                        m[2][0] * v.x + m[2][1] * v.y + m[2][2] * v.z + m[2][3] * v.w,
+                        m[3][0] * v.x + m[3][1] * v.y + m[3][2] * v.z + m[3][3] * v.w);
+        }
+        float3 rows3(float4x4 m, float3 v) {
+          return float3(m[0][0] * v.x + m[0][1] * v.y + m[0][2] * v.z,
+                        m[1][0] * v.x + m[1][1] * v.y + m[1][2] * v.z,
+                        m[2][0] * v.x + m[2][1] * v.y + m[2][2] * v.z);
+        }
+"""
+def in_rows(base):
+    to=base+'-rows'
+    if os.path.isdir(to): return to
+    shutil.copytree(base, to); p=to+'/cs-lib/lubx/Renderer3dShaders.cs'; s=open(p).read()
+    for bone in ['j0','j1']: s=s.replace(f'mul((float3x3)u.bones[{bone}], i.normal)', f'rows3(u.bones[{bone}], i.normal)')
+    s=s.replace('mul(','rows('); mark='StructuredBuffer<V> verts;\n'
+    assert s.count(mark)==2; s=s.replace(mark, mark+ROWS); open(p,'w').write(s)
+    return to
 def main():
     args=sys.argv[1:]; frames=int(args.pop(0)) if args and args[0].isdigit() else 30
     programs=[p for p in PROGRAMS if not args or any(a in p for a in args)]
     os.makedirs(RUN+'/home', exist_ok=True); os.makedirs(OUT, exist_ok=True); base=f'{RUN}/base-{BASE}'
     if not os.path.isdir(base):
         os.makedirs(base); subprocess.run(f'git -C {REPO} archive {BASE} cs-lib | tar -x -C {base}', shell=True, check=True)
+    if os.environ.get('ORDER','rows')=='rows': base=in_rows(base)
     jobs=[(p,b) for p in programs for b in BACKENDS]
     def one(job):
         p,b=job; old,e1=draw(p, base+'/cs-lib', 'slang', b, frames); new,e2=draw(p, REPO+'/cs-lib', 'cs', b, frames)

@@ -26,6 +26,8 @@ class Mesh3d
     public BufferRef? Vb = null;
     public BufferRef? Ib = null;
     public int IndexCount = 0;
+    /// 頂点の数。
+    public int VertexCount = 0;
     /// 骨があるか。
     public bool Skinned = false;
 
@@ -70,6 +72,7 @@ class Mesh3d
         IndexCount = data.Indices.Count;
         source = null;
         verts = Mesh.Interleave(data, Skinned ? MeshLayout.PositionNormalColorSkin : MeshLayout.PositionNormalColor);
+        VertexCount = verts.Count / (Skinned ? 20 : 16);
         meshes += 1;
         version = meshes;
         vbKey = $"{Key}/vb";
@@ -84,6 +87,7 @@ class Mesh3d
         source = null;
         Skinned = false;
         IndexCount = corners.Most;
+        VertexCount = corners.Most;
         Vb = corners.Buffer;
         Ib = null;
     }

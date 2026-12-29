@@ -1462,7 +1462,8 @@ LubStatus lub_gfx_draw(LubContext *ctx, LubShaderRef shader, int32_t count,
       bind.ibuf = bb->buf;
       bind.ibuf_offset = bb->offset;
       bind.ibuf_bytes = bb->bytes;
-    } else if (bb->type == SGL_BUFFER_STORAGE &&
+    } else if ((bb->type == SGL_BUFFER_STORAGE ||
+                bb->type == SGL_BUFFER_INDEX) &&
                refl_storage_buf_index(&sh->u.sh.refl, bb->name, &sbi)) {
       if (bb->frame_range &&
           check_frame_range(app, "draw", &sh->u.sh.refl, bb) != LUB_OK)
