@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- To lub this file says where the game is and what its class is called: lub Game.csproj
+       dotnet builds the game with it for .NET, and an IDE checks and completes its C#.
+       LubRoot is the checkout of lub or the extracted release kit. Change it when you copy this directory elsewhere. -->
+  <PropertyGroup>
+    <LubRoot Condition="'$(LubRoot)' == ''">$(MSBuildThisFileDirectory)../..</LubRoot>
+  </PropertyGroup>
+  <Import Project="$(LubRoot)/dotnet/Lub/Game.props" />
+</Project>

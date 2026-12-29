@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- To lub this file says where the game is and what its class is called: lub samples/19_sdf/Sdf19.csproj
+       dotnet builds the game with it for .NET, and an IDE checks and completes its C#. ../Directory.Build.props has the settings. -->
+</Project>
