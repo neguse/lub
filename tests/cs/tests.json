@@ -57,6 +57,7 @@
     "TestReadbackNoWait",
     "TestVertexTexture",
     "TestSeparateSampler",
+    "TestGather",
     "TestArenaNestedCall",
     "TestGfxInInitBuffer",
     "TestGfxInInitPass",

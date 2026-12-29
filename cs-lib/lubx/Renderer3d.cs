@@ -102,8 +102,7 @@ class Renderer3d
     static readonly Fill SsaoFill = new Fill { Key = "lubx/renderer3d/ssao", Source = Renderer3dShaders.SsaoFs };
     static readonly Fill BrightFill = new Fill { Key = "lubx/renderer3d/bright", Source = Renderer3dShaders.BrightFs };
     static readonly Fill TentFill = new Fill { Key = "lubx/renderer3d/tent", Source = Renderer3dShaders.TentFs };
-    static readonly Fill CompositeFill = new Fill { Key = "lubx/renderer3d/composite", Source = Renderer3dShaders.CompositeFs };
-    static readonly Fill TonemapFill = new Fill { Key = "lubx/renderer3d/tonemap", Source = Renderer3dShaders.TonemapFs };
+    static readonly Fill FinishFill = new Fill { Key = "lubx/renderer3d/finish", Source = Renderer3dShaders.FinishFs };
     static readonly Fill FxaaFill = new Fill { Key = "lubx/renderer3d/fxaa", Source = Renderer3dShaders.FxaaFs };
     static readonly Fill PlainFill = new Fill { Key = "lubx/renderer3d/plain", Source = Renderer3dShaders.PresentFs };
 
@@ -211,9 +210,9 @@ class Renderer3d
         }
         var bloom = Bloom.Enabled ? BloomPass(hdr, w, h) : null;
 
-        var post = Image("post", w, h, GfxPixelFormat.Rgba16f);
+        var ldr = Image("ldr", w, h, GfxPixelFormat.Rgba8);
         var pixel = new Vec4(1f / w, 1f / h, 0, 0);
-        CompositeFill.Draw(post,
+        FinishFill.Draw(ldr,
             [
                 new Binding("scene", hdr),
                 // An image has to be there even when the shader does not read it
@@ -226,12 +225,6 @@ class Renderer3d
                 new Binding("fog_col", Fog is { } fog ? LinearWith(fog.Color, fog.Density) : Vec4.Zero),
                 new Binding("ol", Outline is { } line ? LinearWith(line.Color, line.Threshold) : new Vec4(0, 0, 0, 1)),
                 new Binding("px", pixel),
-            ]);
-
-        var ldr = Image("ldr", w, h, GfxPixelFormat.Rgba8);
-        TonemapFill.Draw(ldr,
-            [
-                new Binding("scene", post),
                 new Binding("grade", new Vec4(Exposure, Vignette, Dither ? 1 : 0, h)),
             ]);
 

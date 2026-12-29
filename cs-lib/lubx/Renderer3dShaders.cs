@@ -205,18 +205,22 @@ static class Renderer3dShaders
           // Align the center of the texel being read with the position of the receiving surface's depth.
           float2 coord = uv / texel - 0.5f;
           float2 base = floor(coord), fracUv = frac(coord);
-          float lit = 0.0f;
           // Interpolate the 3x3 PCF according to the position.
           // The 4x4 weights sum to 9.
-          for (int y = -1; y <= 2; ++y)
-            for (int x = -1; x <= 2; ++x) {
-              float2 sampleUv = (base + float2(float(x), float(y)) + 0.5f) * texel;
-              sampleUv = clamp(sampleUv, texel * 0.5f, 1.0f - texel * 0.5f);
-              float closest = LUB_SAMPLE_LOD(shadow_map, sampleUv).r;
-              float receiver = ndc.z + dot(dz, sampleUv - uv);
-              float wx = x == -1 ? 1.0f - fracUv.x : (x == 2 ? fracUv.x : 1.0f);
-              float wy = y == -1 ? 1.0f - fracUv.y : (y == 2 ? fracUv.y : 1.0f);
-              lit += receiver - f.shadow_p.y <= closest ? wx * wy : 0.0f;
+          // A mobile GPU is slow to read 16 texels one by one, so each gather reads 2x2 of them: the lower left, lower right, upper right and upper left one.
+          float2 slope = dz * texel;
+          float4 across = slope.x * float4(0.0f, 1.0f, 1.0f, 0.0f) + slope.y * float4(1.0f, 1.0f, 0.0f, 0.0f);
+          // The receiver at the upper left of the 4x4 texels
+          float first = ndc.z - f.shadow_p.y - dot(slope, fracUv + 1.0f);
+          float lit = 0.0f;
+          for (int y = 0; y < 2; ++y)
+            for (int x = 0; x < 2; ++x) {
+              float2 quad = 2.0f * float2(float(x), float(y));
+              float4 closest = LUB_GATHER(shadow_map, (base + quad) * texel);
+              float4 receiver = first + dot(slope, quad) + across;
+              float2 wx = x == 0 ? float2(1.0f - fracUv.x, 1.0f) : float2(1.0f, fracUv.x);
+              float2 wy = y == 0 ? float2(1.0f - fracUv.y, 1.0f) : float2(1.0f, fracUv.y);
+              lit += dot(step(receiver, closest), wx.xyyx * wy.yyxx);
             }
           return lit / 9.0f;
         }
@@ -349,9 +353,11 @@ static class Renderer3dShaders
         }
         """;
 
-    // The scene with ao, bloom, outline and fog.
+    // The finished picture: the scene with ao, bloom, outline and fog, in the colors of the screen.
+    // One pass and not one for each step: a mobile GPU is slow to write and read a whole image.
     // ao darkens all of the light, also the direct one: ao for the ambient light alone needs a pass of depth before the scene is lit.
-    public const string CompositeFs = """
+    // The tone mapping is AgX, a fit in a few terms: from light of any strength to the colors of the screen.
+    public const string FinishFs = """
         LUB_TEXTURE2D(scene);
         LUB_TEXTURE2D(ao_tex);
         LUB_TEXTURE2D(bloom_tex);
@@ -362,6 +368,7 @@ static class Renderer3dShaders
           float4 fog_col; // rgb, w = density
           float4 ol;      // rgb = outline color, w = depth threshold (view)
           float4 px;      // x = 1/w, y = 1/h
+          float4 grade;   // x = exposure (stops), y = vignette, z = dither, w = screen height
         };
         ConstantBuffer<FsU> f;
         struct FSIn {
@@ -373,14 +380,22 @@ static class Renderer3dShaders
           return f.pp.w / min(d - f.pp.z, -1e-6f);
         }
 
+        float3 agx_contrast(float3 x) {
+          float3 x2 = x * x;
+          float3 x4 = x2 * x2;
+          return 15.5f * x4 * x2 - 40.14f * x4 * x + 31.96f * x4 - 6.868f * x2 * x +
+                 0.4298f * x2 + 0.1191f * x - 0.00232f;
+        }
+
         [shader("fragment")] float4 fs_main(FSIn i) : SV_Target {
           float3 c = LUB_SAMPLE_LOD(scene, i.uv).rgb;
           if (f.en.x > 0.5f)
             c *= LUB_SAMPLE_LOD(ao_tex, i.uv).r;
-          c += LUB_SAMPLE_LOD(bloom_tex, i.uv).rgb * f.en.y;
-          float vz = view_z(i.uv);
+          if (f.en.y > 0.0f)
+            c += LUB_SAMPLE_LOD(bloom_tex, i.uv).rgb * f.en.y;
           if (f.en.w > 0.5f) {
             // depth edge detection (4 neighbors)
+            float vz = view_z(i.uv);
             float2 t = f.px.xy;
             float zn = view_z(i.uv + float2(0.0f, -t.y));
             float zs = view_z(i.uv + float2(0.0f, t.y));
@@ -391,33 +406,9 @@ static class Renderer3dShaders
             c = lerp(c, f.ol.rgb, saturate(o) * 0.85f);
           }
           if (f.en.z > 0.5f) {
-            float fogf = 1.0f - exp2(-vz * f.fog_col.w);
+            float fogf = 1.0f - exp2(-view_z(i.uv) * f.fog_col.w);
             c = lerp(c, f.fog_col.rgb, saturate(fogf));
           }
-          return float4(c, 1.0f);
-        }
-        """;
-
-    // AgX, a fit in a few terms: from light of any strength to the colors of the screen.
-    public const string TonemapFs = """
-        LUB_TEXTURE2D(scene);
-        struct FsU {
-          float4 grade; // x = exposure (stops), y = vignette, z = dither, w = screen height
-        };
-        ConstantBuffer<FsU> f;
-        struct FSIn {
-          float2 uv : TEXCOORD0;
-        };
-
-        float3 agx_contrast(float3 x) {
-          float3 x2 = x * x;
-          float3 x4 = x2 * x2;
-          return 15.5f * x4 * x2 - 40.14f * x4 * x + 31.96f * x4 - 6.868f * x2 * x +
-                 0.4298f * x2 + 0.1191f * x - 0.00232f;
-        }
-
-        [shader("fragment")] float4 fs_main(FSIn i) : SV_Target {
-          float3 c = LUB_SAMPLE_LOD(scene, i.uv).rgb;
           c *= exp2(f.grade.x);
           // AgX inset matrix
           float3 v = float3(0.842479f * c.r + 0.0784336f * c.g + 0.0792237f * c.b,
