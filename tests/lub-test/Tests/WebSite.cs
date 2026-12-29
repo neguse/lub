@@ -76,6 +76,9 @@ public static class WebSite
         for (var end = DateTime.Now + ReadyLimit; first < 0 && DateTime.Now < end; await Task.Delay(250)) first = await DashAt("intro-start");
         entry.Check("the deck is drawn", first >= 0, "status: " + await page.Locator("#status").TextContentAsync());
         if (first < 0) throw new TestFailed("the deck did not start");
+        // A game gives its name to its window when it starts, and on the web that is the title of the page
+        title = await page.TitleAsync();
+        entry.Check("the page keeps its title when the game runs", title == "lub in Motion", title);
         int last = await Press("End", "intro-end", dash => dash > first);
         entry.Check("the last page is another", last > first, $"dashes at {first} and {last}");
         int home = await Press("Home", "intro-home", dash => dash == first);
