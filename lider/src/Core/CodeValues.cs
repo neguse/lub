@@ -1,6 +1,7 @@
 // The values that stand in a line of TinyC# and can be changed with the mouse: numbers, and the colors, vectors, quaternions and angles that are made of nothing but numbers.
 // The tokens are enough to find them. Bytes of a line count from 0.
 using Lub;
+using LiderEditor;
 
 namespace LiderCore;
 
@@ -12,9 +13,9 @@ enum ValueKind { Number, Vector, Quaternion, Angle, Color }
 // A value: where it stands from its first byte to its last (`new Vec3(0, 1, 0)`), and in that its numbers (`0, 1, 0`), of which First is the first in the line
 record struct CodeValue(ValueKind Kind, int Start, int End, int From, int To, int First);
 
-// The parentheses of `Name(…)` or `new Name(…)`, which begins at Start: where they stand, the call around it, and its numbers.
+// The parentheses of `Name(…)` or `new Name(…)`, which begins at Start: where they stand, and its numbers.
 // IsPlain tells whether every argument is a number
-record struct CodeCall(string Name, bool IsNew, int Start, int Open, int Close, int? Around, int First, int Count, bool IsPlain);
+record struct CodeCall(string Name, bool IsNew, int Start, int Open, int Close, int First, int Count, bool IsPlain);
 
 // A number that the line gives to a field or a variable: to all of it (Part is ""), or to a part like ".X". Value is written as Sys.InspectSet reads it
 record struct GivenNumber(string Name, string Part, string Value);
@@ -61,7 +62,7 @@ class LineValues
                 Numbers.Add(number);
             else if (token.Text == "(")
             {
-                calls.Add(CallAt(words, starts, i, open.Count > 0 ? open[open.Count - 1] : null));
+                calls.Add(CallAt(words, starts, i));
                 open.Add(calls.Count - 1);
             }
             else if (token.Text == ")" && open.Count > 0)
@@ -104,14 +105,14 @@ class LineValues
     };
 
     // The call whose ( is words[i]
-    CodeCall CallAt(List<Token> words, List<int> starts, int i, int? around)
+    CodeCall CallAt(List<Token> words, List<int> starts, int i)
     {
         var isNamed = i > 0 && words[i - 1].Kind == TokenKind.Name;
         var isNew = isNamed && i > 1 && words[i - 2].Text == "new";
         // Color.Hex( is a call of Color
         var isOfColor = isNamed && i > 2 && words[i - 1].Text == "Hex" && words[i - 2].Text == "." && words[i - 3].Text == "Color";
         var start = starts[isOfColor ? i - 3 : isNew ? i - 2 : isNamed ? i - 1 : i];
-        return new CodeCall(isOfColor ? "Color.Hex" : isNamed ? words[i - 1].Text : "", isNew, start, starts[i], Line.ByteCount(), around, Numbers.Count, 0, false);
+        return new CodeCall(isOfColor ? "Color.Hex" : isNamed ? words[i - 1].Text : "", isNew, start, starts[i], Line.ByteCount(), Numbers.Count, 0, false);
     }
 
     void Close(int nth, int at)
@@ -305,37 +306,19 @@ class LineValues
     static readonly List<string> VectorParts = [".X", ".Y", ".Z", ".W"];
     static readonly List<string> ColorParts = [".R", ".G", ".B", ".A"];
 
-    // What number nth of the line (from 1) is called to the user: what the statement gives a value to, the call that takes the number, and its part of a vector
+    // What number nth of the line (from 1) is called to the user
     public static string NameOf(List<string> lines, int line, int nth)
     {
         var values = Of(lines[line - 1], LineState.Code);
-        if (values.CallOf(nth) is not { } call)
-            return HeadOf(lines, line);
-        if (call.Name == "Vec3" && call.IsNew)
-            return $"{values.NameIn(lines, line, call.Around)}.{Axes[Math.Min(2, values.ArgumentOf(call, nth))]}";
-        return values.NameIn(lines, line, values.calls.IndexOrNull(one => one == call));
+        if (!values.IsInVector(nth) || values.CallOf(nth) is not { } call)
+            return NameAt(lines, line, values.Numbers[nth].Start);
+        var whole = NameAt(lines, line, call.Start);
+        var part = (call.Name == "Color" ? "rgba" : "xyzw").Slice(Math.Min(3, values.ArgumentOf(call, nth)), 1);
+        return whole == "" ? part : $"{whole}.{part}";
     }
 
     // What a color, a vector or a quaternion of the line (from 1) is called as a whole
-    public static string NameOfWhole(List<string> lines, int line, CodeValue whole)
-    {
-        var values = Of(lines[line - 1], LineState.Code);
-        return values.NameIn(lines, line, values.calls.FirstOrNull(call => call.Start == whole.Start) is { } call ? call.Around : null);
-    }
-
-    static readonly List<string> Axes = ["x", "y", "z"];
-
-    // What the statement makes, and the call number nth that does something to it (null: none)
-    string NameIn(List<string> lines, int line, int? nth)
-    {
-        var head = HeadOf(lines, line);
-        if (nth is not { } at || calls[at].Name == "")
-            return head;
-        var name = head == "" ? calls[at].Name : $"{head} {calls[at].Name}";
-        var first = Line.Slice(calls[at].Open + 1);
-        var about = first.Slice(0, Lexer.NameEnd(first, 0));
-        return about == "" || about == "new" || about == "Color" || Lexer.IsDigit(about.ByteAt(0)) ? name : $"{name} {about}";
-    }
+    public static string NameOfWhole(List<string> lines, int line, CodeValue whole) => NameAt(lines, line, whole.Start);
 
     // Which argument of the call number nth stands in, from 0
     int ArgumentOf(CodeCall call, int nth)
@@ -347,20 +330,72 @@ class LineValues
         return inside.SplitBy(",").Count - 1;
     }
 
-    // To what the statement on the line gives a value. A line of a chain begins with a point
-    static string HeadOf(List<string> lines, int line)
+    // What the value at byte start of the line (from 1) is called: the nearest name to the left that is given something, and the call that takes the value on the way there.
+    // What is closed on that way has nothing to do with the value. A line of a chain begins with a point, and goes on with the one above it
+    static string NameAt(List<string> lines, int line, int start)
     {
+        var call = "";
+        var about = "";
+        var depth = 0;
         for (var i = line; i > 0; i--)
         {
-            List<Token> tokens = [];
-            _ = Lexer.Read(lines[i - 1], LineState.Code, tokens);
-            var words = tokens.Where(token => token.Kind != TokenKind.Space && token.Kind != TokenKind.Comment);
-            for (var k = 1; k < words.Count; k++)
-                if (words[k].Text == "=" && words[k - 1].Kind == TokenKind.Name)
-                    return words[k - 1].Text;
+            var words = WordsOf(i == line ? lines[i - 1].Slice(0, start) : lines[i - 1]);
+            if (i == line && NameBefore(words) is { } right)
+                return right;
+            for (var k = words.Count - 1; k >= 0; k--)
+            {
+                var text = words[k].Text;
+                if (text == ")" || text == "]" || text == "}")
+                    depth++;
+                else if (depth > 0)
+                    depth -= text == "(" || text == "[" || text == "{" ? 1 : 0;
+                else if (text == ";")
+                    return Together("", call, about);
+                else if (text == "(" && call == "" && k > 0 && IsNamed(words[k - 1]))
+                {
+                    call = words[k - 1].Text;
+                    about = k + 1 < words.Count && IsNamed(words[k + 1]) && words[k + 1].Text != "Color" ? words[k + 1].Text : "";
+                }
+                else if (text == "=" && GivenBy(words, k) is { } name)
+                    return Together(name, call, about);
+            }
             if (words.Count == 0 || words[0].Text != ".")
-                return "";
+                break;
         }
-        return "";
+        return Together("", call, about);
+    }
+
+    static string Together(string name, string call, string about)
+    {
+        List<string> parts = [name, call, about == name ? "" : about];
+        return parts.Where(part => part != "").Join(" ");
+    }
+
+    // The tokens that say something
+    static List<Token> WordsOf(string line)
+    {
+        List<Token> tokens = [];
+        _ = Lexer.Read(line, LineState.Code, tokens);
+        return tokens.Where(token => token.Kind != TokenKind.Space && token.Kind != TokenKind.Comment);
+    }
+
+    static bool IsNamed(Token token) => token.Kind == TokenKind.Name && !CSharpSyntax.IsKeyword(token.Text);
+
+    // The name to which the = at words[k] gives something, `Name =` or `Name +=`. null for one that compares, and for =>
+    static string? GivenBy(List<Token> words, int k)
+    {
+        if (k + 1 < words.Count && (words[k + 1].Text == "=" || words[k + 1].Text == ">"))
+            return null;
+        var i = k > 0 && "+-*/%&|^".Contains(words[k - 1].Text) ? k - 2 : k - 1;
+        return i >= 0 && IsNamed(words[i]) ? words[i].Text : null;
+    }
+
+    // The name that gets what comes right behind words, or is compared with it: `Name =`, `Name <=`. null if they end otherwise
+    static string? NameBefore(List<Token> words)
+    {
+        var i = words.Count - 1;
+        while (i >= 0 && "=<>!".Contains(words[i].Text))
+            i--;
+        return i >= 0 && i < words.Count - 1 && IsNamed(words[i]) ? words[i].Text : null;
     }
 }

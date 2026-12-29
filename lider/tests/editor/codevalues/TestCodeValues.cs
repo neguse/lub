@@ -169,6 +169,39 @@ class TestCodeValues : IGame
         Name(["var body = Sdf.Sphere(0.46f)", "    .Move(new Vec3(0, 0.5f, 0))"], 1, "body Move.y");
         Name(["Key(Width, 0.5f);"], 0, "Key Width");
         Name(["Draw();", "return 0.5f;"], 0, "");
+        Name(["return new Vec3(0, 1, 0);"], 1, "y");
+        // The nearest name counts, not the first one of the line
+        Name(["public float Speed = 3, Turn = 0.5f;"], 1, "Turn");
+        Name(["bool waving = true; Color Paint = new Color(0.9f, 0.3f, 0.2f);"], 1, "Paint.g");
+        Name(["var light = new Light { Power = 3, Way = new Vec3(0, 1, 0) };"], 0, "Power");
+        Name(["var light = new Light { Power = 3, Way = new Vec3(0, 1, 0) };"], 2, "Way.y");
+        Name(["case 3: size = 0.5f;"], 0, "");
+        Name(["if (near) { size = 2; Shake(0.3f); }"], 1, "Shake");
+        // What is closed before the value has nothing to do with it, and neither has a call around the name
+        Name(["Draw(new Box { Size = 0.4f }, 0.7f);"], 0, "Size");
+        Name(["Draw(new Box { Size = 0.4f }, 0.7f);"], 1, "Draw");
+        Name(["bool waves = true; var body = new Box { Size = 0.4f }", "    .Move(0.5f)"], 0, "body Move");
+        Name(["speed = Math.Clamp(speed + 0.5f, 0, 3);"], 2, "speed Clamp");
+        Name(["speed = (0.5f + Foo((near + 3) * 2));"], 0, "speed");
+        Name(["speed = (0.5f + Foo((near + 3) * 2));"], 1, "speed Foo");
+        // What it is compared with, and what it is added to
+        Name(["for (var i = 0; i < 10; i += 2)"], 1, "i");
+        Name(["for (var i = 0; i < 10; i += 2)"], 2, "i");
+        Name(["if (x == 3 || body.Size >= 0.5f)"], 0, "x");
+        Name(["if (x == 3 || body.Size >= 0.5f)"], 1, "Size");
+        Name(["speed += dt * 0.5f;"], 0, "speed");
+        Name(["size = x == y ? 3 : 4;"], 1, "size");
+        Name(["Func<float> grow = () => 0.5f;"], 0, "grow");
+        Whole(["bool waving = true; Color Paint = new Color(0.9f, 0.3f, 0.2f);"], "Paint");
+        Whole(["var sky = new Sky { Height = 3, Top = Color.Hex(0x3366FF) };"], "Top");
+        Whole(["Draw(at, new Color(1, 0, 0));"], "Draw at");
+    }
+
+    // The name of the first color
+    static void Whole(List<string> lines, string want)
+    {
+        var got = LineValues.NameOfWhole(lines, lines.Count, Read(lines[lines.Count - 1]).Colors[0]);
+        Test.Check(got == want, $"the color of '{lines[lines.Count - 1]}' is called '{got}', want '{want}'");
     }
 
     static void Like(string was, double value, int digits, string want)

@@ -112,6 +112,8 @@ static class CSharpSyntax
     static readonly HashSet<string> literals = ["true", "false", "null"];
     const string Operators = "+-=/*^%<>!~|&?:";
 
+    public static bool IsKeyword(string name) => keywords.Contains(name);
+
     // Adds the colored parts of a line to parts. before is what the previous line left open
     public static void Color(string line, LineState before, List<ColoredText> parts)
     {
