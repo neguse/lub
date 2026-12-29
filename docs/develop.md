@@ -238,7 +238,11 @@ Android のアプリも、同じ C から作る。shader のコンパイラは A
 
 ```sh
 build/lub export android templates/game/Game.csproj -o /tmp/game-data
-bash scripts/build-android.sh --game /tmp/game.c --assets /tmp/game-data --package com.example.game --label Game -o /tmp/game.apk
+bash scripts/build-android.sh --device phone --game /tmp/game.c --assets /tmp/game-data --package com.example.game --label Game -o /tmp/game.apk
+adb install -r /tmp/game.apk
 ```
+
+`--device` は、スマホとタブレットなら `phone`、Meta Quest なら `quest` にする。
+スマホの画面の向きは `--orientation` で、アイコンは `--icon` で決める。
 
 Android の SDK と NDK の場所は `ANDROID_HOME` で渡す。要る版は、`scripts/build-android.sh` の始めに書いてある。

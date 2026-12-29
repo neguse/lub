@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Manifest of the Android player for phones and tablets (scripts/build-android.sh fills in @...@). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="@PACKAGE@"
+    android:installLocation="auto">
+
+    <!-- Vulkan 1.1 (lub's Vulkan backend runs on 1.1 + KHR extensions) -->
+    <uses-feature
+        android:name="android.hardware.vulkan.version"
+        android:version="0x401000"
+        android:required="true" />
+
+    <application
+        android:label="@LABEL@"@ICON@
+        android:allowBackup="false"
+        android:extractNativeLibs="true"
+        android:hasCode="true">
+        <!-- The window follows this and not screenOrientation, which SDL replaces when it makes the window.
+             SDL takes the value as its hint SDL_HINT_ORIENTATIONS. -->
+        <meta-data
+            android:name="SDL_ENV.SDL_ORIENTATIONS"
+            android:value="@SDL_ORIENTATIONS@" />
+        <activity
+            android:name="lub.PhoneActivity"
+            android:exported="true"
+            android:launchMode="singleInstance"
+            android:alwaysRetainTaskState="true"
+            android:screenOrientation="@SCREEN_ORIENTATION@"
+            android:configChanges="layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|density|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

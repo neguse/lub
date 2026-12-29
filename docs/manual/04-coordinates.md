@@ -39,7 +39,7 @@ var (width, height) = Gfx.Size();
 var mouse = Input.MousePos() * new Vec2(1280f / width, 720f / height);
 ```
 
-縦横の比が違えば、描いたものは伸びて映る。iPhone と Web では、ウィンドウの比は端末とその向きで決まる ([動かし方と配り方](11-export-and-run.md) の「画面の大きさ」)。
+縦横の比が違えば、描いたものは伸びて映る。スマホと Web では、ウィンドウの比は端末とその向きで決まる ([動かし方と配り方](11-export-and-run.md) の「画面の大きさ」)。
 どの画面でも形を保つには、`LogicalW` と `LogicalH` を毎フレーム、ウィンドウと同じ比にする。次の書き方では、1280 × 720 がいつも画面に入り、余った右か下には、その外側が映る。
 
 ```csharp members

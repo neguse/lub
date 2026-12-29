@@ -217,12 +217,16 @@ enum {
   DEVICE_LEFT, // lub ended while it was opening. Its thread frees it
 };
 
+// What the thread of the device has to do with it
+enum { DEVICE_PLAYS = 0, DEVICE_RESTS, DEVICE_ENDS };
+
 struct AudioDevice {
   SDL_AtomicInt state;
+  SDL_AtomicInt task;
   SDL_Mutex *lock;     // Of the list, and held while the list is mixed
   AudioState *heard;   // The first of those that it mixes, linked by next
   SDL_Thread *thread;  // Opens and closes it (game thread only)
-  SDL_Semaphore *ends; // Posted when lub ends. NULL until a thread needs it
+  SDL_Semaphore *told; // Posted behind task. NULL until a thread needs it
   ma_context context;
   ma_device ma;
 };
@@ -277,8 +281,8 @@ static void device_close(AudioDevice *dev) {
 
 static void device_free(AudioDevice *dev) {
   // SDL on Windows can destroy none, not even NULL, before it has created one
-  if (dev->ends)
-    SDL_DestroySemaphore(dev->ends);
+  if (dev->told)
+    SDL_DestroySemaphore(dev->told);
   SDL_DestroyMutex(dev->lock);
   free(dev);
 }
@@ -302,6 +306,23 @@ static bool device_opened(AudioDevice *dev, bool is_open) {
 // the lock outlives them.
 static SDL_Mutex *one_at_a_time;
 
+// Does what dev->task says until that is the end.
+static void device_work(AudioDevice *dev) {
+  bool rests = false;
+  int task;
+  while ((task = SDL_GetAtomicInt(&dev->task)) != DEVICE_ENDS) {
+    if (rests != (task == DEVICE_RESTS)) {
+      rests = !rests;
+      ma_result result =
+          rests ? ma_device_stop(&dev->ma) : ma_device_start(&dev->ma);
+      if (result != MA_SUCCESS)
+        log_error("audio: the device does not %s: %s", rests ? "stop" : "start",
+                  ma_result_description(result));
+    }
+    SDL_WaitSemaphore(dev->told);
+  }
+}
+
 // The same thread opens and closes the device, as COM demands on Windows.
 static int SDLCALL device_life(void *data) {
   AudioDevice *dev = (AudioDevice *)data;
@@ -311,7 +332,7 @@ static int SDLCALL device_life(void *data) {
   bool is_left = !device_opened(dev, is_open);
   if (is_open) {
     if (!is_left)
-      SDL_WaitSemaphore(dev->ends);
+      device_work(dev);
     SDL_LockMutex(one_at_a_time);
     device_close(dev);
     SDL_UnlockMutex(one_at_a_time);
@@ -334,9 +355,9 @@ static void device_begin(AudioDevice *dev) {
   SDL_WaitThread(dev->thread, NULL); // Of a try that failed: it is done
   if (!one_at_a_time)
     one_at_a_time = SDL_CreateMutex();
-  if (!dev->ends)
-    dev->ends = SDL_CreateSemaphore(0);
-  dev->thread = one_at_a_time && dev->ends
+  if (!dev->told)
+    dev->told = SDL_CreateSemaphore(0);
+  dev->thread = one_at_a_time && dev->told
                     ? SDL_CreateThread(device_life, "lub audio", dev)
                     : NULL;
   if (!dev->thread)
@@ -355,6 +376,17 @@ AudioDevice *audio_device_create(void) {
   return NULL;
 }
 
+static void device_tell(AudioDevice *dev, int task) {
+  SDL_SetAtomicInt(&dev->task, task);
+  if (dev->told)
+    SDL_SignalSemaphore(dev->told);
+}
+
+void audio_device_rest(AudioDevice *dev, bool rests) {
+  if (dev)
+    device_tell(dev, rests ? DEVICE_RESTS : DEVICE_PLAYS);
+}
+
 void audio_device_destroy(AudioDevice *dev) {
   if (!dev)
     return;
@@ -365,7 +397,7 @@ void audio_device_destroy(AudioDevice *dev) {
     return;
   }
   if (thread) {
-    SDL_SignalSemaphore(dev->ends);
+    device_tell(dev, DEVICE_ENDS);
     SDL_WaitThread(thread, NULL);
   } else if (SDL_GetAtomicInt(&dev->state) == DEVICE_OPEN) {
     device_close(dev);
