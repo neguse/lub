@@ -12,6 +12,9 @@ class Document
     public List<string> LiveLines = [];
     // The content of the file with these lines (null if there was no file)
     string? liveContent = null;
+    // The file as it was read last from the disk, and its text
+    FileStat? fileSeen = null;
+    string? file = null;
     int changeId = 0;
     // Incremented whenever the text or LiveLines changes (the window boards and search reload on it)
     public int Revision = 0;
@@ -67,7 +70,7 @@ class Document
     // Returns the fields whose initial value changed with it and is not taken over by running objects ("Type.Field")
     public List<string> Reloaded(DeclarationReader reader)
     {
-        if (Io.LoadText(Path()).Text is not { } text || text == liveContent)
+        if (OnDisk() is not { } text || text == liveContent)
             return [];
         liveContent = text;
         var lines = Doc.SplitFile(text).Lines;
@@ -76,6 +79,18 @@ class Document
         Landed++;
         Revision++;
         return changed;
+    }
+
+    // The text of the file. The game can take in new source in every frame, so only a file that has changed is read again
+    string? OnDisk()
+    {
+        var now = Io.Stat(Path());
+        if (now != fileSeen)
+        {
+            fileSeen = now;
+            file = Io.LoadText(Path()).Text;
+        }
+        return file;
     }
 
     // Text line → LiveLines line (-1 for changed and added lines). Rebuilt when the text or LiveLines changes

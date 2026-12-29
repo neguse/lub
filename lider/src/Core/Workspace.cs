@@ -315,14 +315,24 @@ class Workspace
     // The game took in saved source. started tells whether it started over with it, notes what it could not keep
     public void Reloaded(bool started, List<ReloadNote> notes)
     {
-        ReloadNotes = notes;
-        InitChanged = [];
+        List<string> changed = [];
         foreach (var doc in Docs)
             foreach (var name in doc.Reloaded(ReaderOf(doc.Path())))
                 if (!started)
-                    InitChanged.Add(name);
-        ErrorsVersion++;
+                    changed.Add(name);
+        if (changed.Join("\n") != InitChanged.Join("\n") || !AreSame(notes, ReloadNotes))
+            ErrorsVersion++;
+        InitChanged = changed;
+        ReloadNotes = notes;
         TakeErrors([]);
+    }
+
+    static bool AreSame(List<ReloadNote> a, List<ReloadNote> b)
+    {
+        for (var i = 0; i < a.Count && i < b.Count; i++)
+            if (a[i] != b[i])
+                return false;
+        return a.Count == b.Count;
     }
 
     // Fields whose initial value changed with the last reload ("Type.Field"): the running objects keep the value they had
