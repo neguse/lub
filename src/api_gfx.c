@@ -314,12 +314,13 @@ static LubStatus use_buffer(App *app, const char *fn, LubStr key,
   // If Gfx.Pick uses it to replay this frame's draws, hand it over and create a
   // new one
   bool taken = e->u.buf.h != 0 && pick_take_buffer(app, e->u.buf.h);
-  // Without data the game writes all of it, so the old one will do
+  // The GPU writes all of a buffer that it makes, so the old one will do.
+  // An empty one holds 0, so it is made anew.
   if (e->u.buf.h != 0 && e->u.buf.type == type && !data && !taken &&
-      e->u.buf.size_bytes == bytes) {
+      version != VERSION_EMPTY && e->u.buf.size_bytes == bytes) {
     cap = e->u.buf.capacity_bytes;
   } else if (e->u.buf.h != 0 && e->u.buf.type == type && data && !taken &&
-      (bytes == cap || (resizable && bytes < cap && bytes >= cap / 4))) {
+             (bytes == cap || (resizable && bytes < cap && bytes >= cap / 4))) {
     g_backend->update_buffer(e->u.buf.h, data, bytes);
   } else {
     if (e->u.buf.h != 0 && !taken)
@@ -784,7 +785,8 @@ static LubStatus use_shader(App *app, const char *fn, LubStr key, LubStr first,
   ShaderReflection refl;
   uint64_t times_from = SDL_GetTicksNS(); // throwaway
   BackendShader made = make_shader(app, e, &refl, err, sizeof(err));
-  SDL_Log("times: shader %.2f ms", (double)(SDL_GetTicksNS() - times_from) / 1e6);
+  SDL_Log("times: shader %.2f ms",
+          (double)(SDL_GetTicksNS() - times_from) / 1e6);
   if (!made && e->u.sh.h) {
     log_error("%s: recompile failed for key '%s': %s (keeping old)", fn, kbuf,
               err);
@@ -1713,7 +1715,8 @@ LubStatus lub_gfx_dispatch(LubContext *ctx, LubShaderRef shader, int32_t x,
     }
   }
   if (x && y && z) {
-    gpu_time_pass_begin(app, "dispatch"); // throwaway: so that its time is counted
+    gpu_time_pass_begin(app,
+                        "dispatch"); // throwaway: so that its time is counted
     g_backend->dispatch(app->proc, &dd);
     gpu_time_pass_end(app);
   }
