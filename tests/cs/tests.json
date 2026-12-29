@@ -79,6 +79,7 @@
     "TestMeshParts",
     "TestSdfSkin",
     "TestBufferRecordingOrder",
+    "TestLoadPasses",
     "TestUpdateOrder",
     "TestManyUploads",
     "TestBufferInts",
