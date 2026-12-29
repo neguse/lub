@@ -41,6 +41,21 @@
 | 欠けた画素 | `sdf/words.sh` |
 | 関数が答える距離と、いまの木の距離。関数が書き出す木と、手で書いた木 | `sdf/same.sh` |
 
+## `Renderer3d` と `samples/12_sfb` を C# の関数で書いた版
+
+| 確かめること | 命令 |
+| --- | --- |
+| Slang で書いた版と絵が同じ | `python3 r3d/compare.py`。30 フレーム目を、2 つの device で比べる。名前を足すと、その program だけを比べる |
+| `12_sfb` の絵が、どの pass から違うか | `python3 r3d/compare.py 30 12_sfb` の後、`python3 r3d/stops.py`。`FOLDED=1` を付けると、下の 2 つ目の違いを消して比べる |
+| SSAO の乱数の式の、途中の値 | `r3d/stops.py` の後、`python3 r3d/probe.py '<Slang の 1 行>' '<C# の 1 行>'` |
+| hot reload。Slang の版と C# の版を、1 回ずつ交互に保存する | `python3 r3d/hot.py 6` |
+
+`r3d/compare.py` は、Slang で書いた版 (script の `BASE` の commit) を `r3d/run/` に取り出して動かす。
+そのままでは、計算の最後の 1 bit の違いが絵に出る所が 2 つあるので、既定では次のように揃えてから比べる。`ORDER=slang` を付けると、揃えない。
+
+- Slang の `mul(行列, ベクトル)` は、足す順を driver が決める。同じ平面に 2 枚の面がある所では、depth の最後の 1 bit でどちらが見えるかが変わる。Slang の版の積を、`Mat4 * Vec4` と同じ順に書き直す。
+- driver は、シェーダの定数同士を先に掛け合わせる (`(x * 1920) * 0.1031` を `x * 197.952` にする)。C# の数は値として GPU に渡るので、GPU は書いた順に計算する。`12_sfb` の SSAO は、乱数に見える式でこの違いを大きくする。C# の版の写しで、その式を driver の畳み方に書き直す。
+
 ## 正しさ
 
 | 確かめること | 命令 |
