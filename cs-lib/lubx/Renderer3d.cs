@@ -78,9 +78,10 @@ class Renderer3d
     /// なだらかな色に縞が出ないように、細かい粒を混ぜる。
     public bool Dither = true;
 
-    /// 途中の絵を、縦にも横にも画面の何倍の px で描くか (2 まで)。描いた絵は、画面の大きさに直して出す。
+    /// 途中の絵を、縦にも横にも画面の何倍の px で描くか。描いた絵は、画面の大きさに直して出す。
     /// 2 にすると、画面の 1 px より細い線や小さい文字も欠けずに残り、GPU の仕事はおよそ 4 倍になる。
     /// 1 より小さくすると、絵は粗くなり、GPU の仕事は減る。
+    /// 0 以下と、2 より大きい値は error になる。
     public float RenderScale = 1;
 
     /// 画面の中の、描く範囲 (`Gfx.Size` と同じ px)。
@@ -155,6 +156,9 @@ class Renderer3d
     // Forward and not deferred: with one light there is little to save, and a mobile GPU is slow to write and read the extra images.
     void Render(Renderer3dView v)
     {
+        // The last pass reads 2 x 2 px of the picture at a time, one time for each px of the screen, so it would skip a part of a finer picture
+        if (!(RenderScale > 0 && RenderScale <= 2))
+            throw new Exception($"RenderScale must be more than 0 and at most 2, but it is {RenderScale}");
         var w = Math.Max(1, (int)Math.Round(v.Area.W * RenderScale));
         var h = Math.Max(1, (int)Math.Round(v.Area.H * RenderScale));
         var litStatic = Gfx.UseShader($"{Key}/lit_s", Renderer3dShaders.LitStaticVs, Renderer3dShaders.LitFs);
