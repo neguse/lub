@@ -2,6 +2,7 @@
 // The scene is drawn once into textures that hold the lit color, the normal and the position of what each pixel shows,
 // and every pass after that fills a texture from the ones before it. Frame lists the passes: shadows, geometry, ambient occlusion (SSAO), fog,
 // bloom, outlines, water with reflections, depth of field, motion blur, one effect of your choice, and color grading.
+// What the GPU does in each of them is a function in Effects.cs.
 //
 // Run: lub samples/12_sfb/Sfb12.csproj
 // Drag to look around, W A S D to move, E and Q to go up and down.
@@ -12,11 +13,12 @@
 using Lub;
 using Lubx;
 
-// The same as V in data/12_mat.vs.slang, and as MeshLayout.PositionNormalUv
+// The same as MeshLayout.PositionNormalUv
 record struct HeroVertex(Vec3 Position, float Pad0, Vec3 Normal, float Pad1, Vec2 Uv, Vec2 Pad2);
 
 // The one thing in the scene that has textures. Its vertices are where the model was made, and Pose brings them into the scene.
-record struct Hero(List<Binding> Buffers, int Count, Mat4 Pose);
+// The GPU keeps the vertices. Order tells which of them the corners of the triangles are.
+record struct Hero(GpuList<HeroVertex> Vertices, GpuList<int> Order, Mat4 Pose);
 
 class Sfb12 : IGame
 {
@@ -47,20 +49,6 @@ class Sfb12 : IGame
     // From the world to the screen, in the frame before. The motion blur needs it.
     Mat4? lastViewProj = null;
 
-    // Each of these fills a texture from others, with a shader that runs for every pixel
-    Fill ssao = new Fill { Key = "sfb_ssao", Path = "data/12_ssao.fs.slang" };
-    Fill fog = new Fill { Key = "sfb_fog", Path = "data/12_fog.fs.slang" };
-    Fill bright = new Fill { Key = "sfb_bright", Path = "data/12_bright.fs.slang" };
-    Fill blurX = new Fill { Key = "sfb_blurh", Path = "data/12_blur_h.fs.slang" };
-    Fill blurY = new Fill { Key = "sfb_blurv", Path = "data/12_blur_v.fs.slang" };
-    Fill combine = new Fill { Key = "sfb_combine", Path = "data/12_combine.fs.slang" };
-    Fill outline = new Fill { Key = "sfb_outline", Path = "data/12_outline.fs.slang" };
-    Fill water = new Fill { Key = "sfb_water", Path = "data/12_water.fs.slang" };
-    Fill dof = new Fill { Key = "sfb_dof", Path = "data/12_dof.fs.slang" };
-    Fill motion = new Fill { Key = "sfb_motion", Path = "data/12_motion.fs.slang" };
-    Fill effect = new Fill { Key = "sfb_screen", Path = "data/12_screen.fs.slang" };
-    Fill grade = new Fill { Key = "sfb_grade", Path = "data/12_grade.fs.slang" };
-    Fill copy = new Fill { Key = "sfb_copy", Path = "data/12_copy.fs.slang" };
     List<HeroVertex> sphere = [];
     // Pixels: the colors and the bumps of the hero, the direction in which the water flows, its ripples, and the colors after the grading
     List<byte> checker = [];
@@ -123,11 +111,6 @@ class Sfb12 : IGame
     public void Frame(float dt)
     {
         time += dt;
-        if (Assets.Shader("sfb_gbuf", "data/12_gbuffer.vs.slang", "data/12_gbuffer.fs.slang") is not { } drawThings) return;
-        if (Assets.Shader("sfb_mat", "data/12_mat.vs.slang", "data/12_mat.fs.slang") is not { } drawHero) return;
-        if (Assets.Shader("sfb_shflat", "data/12_shadow_flat.vs.slang", "data/12_shadow.fs.slang") is not { } castThings) return;
-        if (Assets.Shader("sfb_shhero", "data/12_shadow_hero.vs.slang", "data/12_shadow.fs.slang") is not { } castHero) return;
-
         var (width, height) = Gfx.Size();
         var color = Assets.RenderTarget("sfb_gColor", width, height, GfxPixelFormat.Rgba8);
         var normal = Assets.RenderTarget("sfb_gNormal", width, height, GfxPixelFormat.Rgba16f, GfxFilter.Nearest);
@@ -141,12 +124,11 @@ class Sfb12 : IGame
         var blurred = Assets.RenderTarget("sfb_bloomA", width, height, GfxPixelFormat.Rgba8);
         var halfBlurred = Assets.RenderTarget("sfb_bloomB", width, height, GfxPixelFormat.Rgba8);
 
+        // The things move, so their mesh is made in every frame. The GPU reads it from these lists.
         var things = Mesh.PartsMesh(Things());
-        List<Binding> thingsBuffers = [
-            new Binding("verts", Gfx.FrameData(Mesh.Interleave(things, MeshLayout.PositionNormalColor))),
-            new Binding("indices", Gfx.FrameIndices(things.Indices)),
-        ];
+        var (thingPlaces, thingNormals, thingColors, thingOrder) = (things.Positions, things.Normals, things.Colors, things.Indices);
         var hero = DeclareHero();
+        var (heroVertices, heroOrder, pose) = (hero.Vertices, hero.Order, hero.Pose);
         var checkerTexture = DeclareTexture("sfb_albedo", TextureSize, checker, GfxWrap.Repeat);
         var bumpsTexture = DeclareTexture("sfb_normalmap", TextureSize, bumps, GfxWrap.Repeat);
         var flowTexture = DeclareTexture("sfb_flow", TextureSize, flow, GfxWrap.Repeat);
@@ -159,14 +141,15 @@ class Sfb12 : IGame
         var proj = Mat4.PerspectiveLh(MathUtil.Radians(52), (float)width / height, 0.1f, 40);
         var viewProj = proj * toView;
         var middle = new Vec3(0.1f, 0.3f, 0);
-        var toSun = new Binding("light_mvp", Mat4.OrthoLh(5.5f, 5.5f, 0.1f, 12) * Mat4.LookAtLh(middle + Sun * 6, middle, Vec3.Up));
+        var toSun = Mat4.OrthoLh(5.5f, 5.5f, 0.1f, 12) * Mat4.LookAtLh(middle + Sun * 6, middle, Vec3.Up);
 
         // The shadow map: how far from the sun the nearest surface is
         Gfx.BeginPass(new PassOptions { Target = shadow, DepthTarget = shadowDepth, ClearColor = Color.White, ClearDepth = 1 });
-        Gfx.Draw(castThings, things.Indices.Count, [.. thingsBuffers, toSun], Solid);
-        Gfx.Draw(castHero, hero.Count, [.. hero.Buffers, toSun, new Binding("model", hero.Pose)], Solid);
+        Gpu.Draw(thingOrder.Count, i => Effects.Cast(Vec4.FromVec3(thingPlaces[thingOrder[i]], 1), toSun), depth => Effects.Packed(depth), Solid);
+        Gpu.Draw(heroOrder.Most, i => Effects.Cast(pose * Vec4.FromVec3(heroVertices.At(heroOrder.At(i)).Position, 1), toSun), depth => Effects.Packed(depth), Solid);
         Gfx.EndPass();
 
+        // The scene, into three textures at once: a pixel becomes a Surface
         Gfx.BeginPass(new PassOptions
         {
             Target = color,
@@ -179,65 +162,47 @@ class Sfb12 : IGame
             DepthTarget = depth,
             ClearDepth = 1,
         });
-        List<Binding> seen =
-        [
-            new Binding("shadow_map", shadow),
-            new Binding("proj", proj),
-            new Binding("view", toView),
-            toSun,
-            new Binding("light_dir_view", Vec4.FromVec3(toView.MulDir(Sun).Normalize(), 0)),
-        ];
-        Gfx.Draw(drawThings, things.Indices.Count, [.. thingsBuffers, .. seen], Solid);
-        List<Binding> material =
-        [
-            new Binding("albedo", checkerTexture),
-            new Binding("normalmap", bumpsTexture),
-            new Binding("model", hero.Pose),
-        ];
-        Gfx.Draw(drawHero, hero.Count, [.. hero.Buffers, .. material, .. seen], Solid);
+        var sun = toView.MulDir(Sun).Normalize();
+        var texel = 1f / ShadowSize;
+        Gpu.DrawWith(
+            thingOrder.Count,
+            Gpu.Corners(i => Effects.ThingCorner(thingPlaces[thingOrder[i]], thingNormals[thingOrder[i]], thingColors[thingOrder[i]], toView, proj, toSun)),
+            Gpu.TargetPixels<SeenThing, Surface>(seen => Effects.ThingSurface(seen, sun, shadow, texel)),
+            Solid);
+        Gpu.DrawWith(
+            heroOrder.Most,
+            Gpu.Corners(i => Effects.HeroCorner(heroVertices.At(heroOrder.At(i)), pose, toView, proj, toSun)),
+            Gpu.TargetPixels<SeenHero, Surface>(seen => Effects.HeroSurface(seen, sun, shadow, texel, checkerTexture, bumpsTexture)),
+            Solid);
         Gfx.EndPass();
 
-        var scenePosition = new Binding("gpos", position);
-        ssao.Draw(a,
-        [
-            new Binding("scene", color),
-            new Binding("gnormal", normal),
-            scenePosition,
-            new Binding("params", new Vec4(proj.M00, proj.M11, 0, 0)),
-        ]);
-        fog.Draw(b, [new Binding("scene", a), scenePosition]);
+        var lens = new Vec2(proj.M00, proj.M11);
+        var pixel = new Vec2(1f / width, 1f / height);
+        var (across, down) = (new Vec2(pixel.X, 0), new Vec2(0, pixel.Y));
+        Fill.Paint(a, Gpu.Pixels<Vec2>(uv => Effects.Ssao(color, normal, position, lens, uv)));
+        Fill.Paint(b, Gpu.Pixels<Vec2>(uv => Effects.Fog(a, position, uv)));
 
         // Bloom: what is bright is blurred and added again
-        bright.Draw(blurred, [new Binding("scene", b)]);
-        blurX.Draw(halfBlurred, [new Binding("scene", blurred)]);
-        blurY.Draw(blurred, [new Binding("scene", halfBlurred)]);
-        combine.Draw(a, [new Binding("scene", b), new Binding("bloom", blurred)]);
-        outline.Draw(b, [new Binding("scene", a), new Binding("gnormal", normal), scenePosition]);
+        Fill.Paint(blurred, Gpu.Pixels<Vec2>(uv => Effects.Bright(b, uv)));
+        Fill.Paint(halfBlurred, Gpu.Pixels<Vec2>(uv => Effects.Blur(blurred, across, uv)));
+        Fill.Paint(blurred, Gpu.Pixels<Vec2>(uv => Effects.Blur(halfBlurred, down, uv)));
+        Fill.Paint(a, Gpu.Pixels<Vec2>(uv => Effects.WithBloom(b, blurred, uv)));
+        Fill.Paint(b, Gpu.Pixels<Vec2>(uv => Effects.Outline(a, normal, position, pixel, uv)));
 
-        if (hasWater)
-        {
-            water.Draw(a,
-            [
-                new Binding("scene", b),
-                scenePosition,
-                new Binding("flowmap", flowTexture),
-                new Binding("waternormal", ripplesTexture),
-                .. RowBindings("ir", toWorld).Take(3),
-                new Binding("params", new Vec4(time, WaterY, proj.M00, proj.M11)),
-            ]);
-        }
-        else copy.Draw(a, [new Binding("scene", b)]);
+        if (hasWater) Fill.Paint(a, Gpu.Pixels<Vec2>(uv => Effects.Water(b, position, flowTexture, ripplesTexture, toWorld, time, WaterY, lens, uv)));
+        else Fill.Paint(a, Gpu.Pixels<Vec2>(uv => Effects.Copy(b, uv)));
 
         // Depth of field: the farther something is from the distance in focus, the more of the blurred picture it gets
-        blurX.Draw(halfBlurred, [new Binding("scene", a)]);
-        blurY.Draw(blurred, [new Binding("scene", halfBlurred)]);
-        dof.Draw(b, [new Binding("scene", a), new Binding("blurred", blurred), scenePosition]);
+        Fill.Paint(halfBlurred, Gpu.Pixels<Vec2>(uv => Effects.Blur(a, across, uv)));
+        Fill.Paint(blurred, Gpu.Pixels<Vec2>(uv => Effects.Blur(halfBlurred, down, uv)));
+        Fill.Paint(b, Gpu.Pixels<Vec2>(uv => Effects.Focused(a, blurred, position, uv)));
 
         var picture = b;
         var free = a;
         if (lastViewProj is { } last && last != viewProj)
         {
-            motion.Draw(a, [new Binding("scene", b), scenePosition, .. RowBindings("r", last * toWorld)]);
+            var toBefore = last * toWorld;
+            Fill.Paint(a, Gpu.Pixels<Vec2>(uv => Effects.Smeared(b, position, toBefore, uv)));
             picture = a;
             free = b;
         }
@@ -250,11 +215,10 @@ class Sfb12 : IGame
             8 => shadow,
             _ => picture,
         };
-        // The second number is how wide the color fringes are
-        effect.Draw(free, [new Binding("scene", shown), new Binding("params", new Vec4(mode, 0.004f, 0, 0))]);
+        // The number is how wide the color fringes are
+        Fill.Paint(free, Gpu.Pixels<Vec2>(uv => Effects.Toy(shown, mode, 0.004f, pixel, uv)));
         // How much grain there is, how much the table changes the colors, and the gamma
-        grade.Draw(Gfx.MainTex,
-            [new Binding("scene", free), new Binding("lut", lutTexture), new Binding("params", new Vec4(time, 0.025f, 0.65f, 2.2f))]);
+        Fill.Paint(Gfx.MainTex, Gpu.Pixels<Vec2>(uv => Effects.Graded(free, lutTexture, time, 0.025f, 0.65f, 2.2f, uv)));
     }
 
     // --- Camera ---
@@ -321,11 +285,15 @@ class Sfb12 : IGame
                 var mesh = file.Primitives[0].Mesh;
                 var vertices = Gfx.UseBuffer("sfb_hero", Mesh.Interleave(mesh, MeshLayout.PositionNormalUv), file.Version);
                 var indices = Gfx.UseIndices("sfb_heroIdx", mesh.Indices, file.Version);
-                return new Hero([new Binding("verts", vertices), new Binding("indices", indices)], mesh.Indices.Count,
+                return new Hero(new GpuList<HeroVertex>(vertices, mesh.Positions.Count, false, []), new GpuList<int>(indices, mesh.Indices.Count, false, []),
                     Mat4.ScaleTrans(8.5f, new Vec3(0.1f, 0, -0.7f)));
             }
         }
-        return new Hero([new Binding("verts", Gfx.UseBuffer("sfb_hero", sphere, 1))], sphere.Count, Mat4.Identity);
+        // The triangles of the sphere stand one after the other
+        List<int> order = [];
+        for (var i = 0; i < sphere.Count; i++) order.Add(i);
+        return new Hero(new GpuList<HeroVertex>(Gfx.UseBuffer("sfb_hero", sphere, 1), sphere.Count, false, []),
+            new GpuList<int>(Gfx.UseIndices("sfb_heroIdx", order, 1), order.Count, false, []), Mat4.Identity);
     }
 
     static List<HeroVertex> Sphere(Vec3 center, float radius)
@@ -417,13 +385,4 @@ class Sfb12 : IGame
     static TextureRef DeclareTexture(string key, int height, List<byte> pixels, GfxWrap wrap) =>
         Gfx.UseTexture(key, pixels.Count / 4 / height, height, GfxPixelFormat.Rgba8, pixels, 1,
             new TextureOptions { Filter = GfxFilter.Linear, Wrap = wrap });
-
-    // The rows of m as four values, name0 to name3.
-    static List<Binding> RowBindings(string name, Mat4 m) =>
-    [
-        new Binding($"{name}0", new Vec4(m.M00, m.M01, m.M02, m.M03)),
-        new Binding($"{name}1", new Vec4(m.M10, m.M11, m.M12, m.M13)),
-        new Binding($"{name}2", new Vec4(m.M20, m.M21, m.M22, m.M23)),
-        new Binding($"{name}3", new Vec4(m.M30, m.M31, m.M32, m.M33)),
-    ];
 }
