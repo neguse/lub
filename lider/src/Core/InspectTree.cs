@@ -186,16 +186,16 @@ class InspectTree
     // The roots. The class of the game comes once, with its object and with its static fields
     static List<InspectRoot> Roots(GameVersion game)
     {
-        List<InspectRoot> roots = [];
+        Dictionary<string, InspectRoot> roots = [];
         foreach (var n in game.Inspect("", 0, 1000))
         {
             var name = ClassOf(n.Id != "" ? n.Type : n.Name);
-            if (roots.FirstOrNull(known => known.Name == name) is { } same)
+            if (roots.GetOrNull(name) is { } same)
                 same.Paths.Add(n.Path);
             else
-                roots.Add(new InspectRoot(name, [n.Path]));
+                roots[name] = new InspectRoot(name, [n.Path]);
         }
-        return roots;
+        return roots.Pairs().Select(root => root.Value);
     }
 
     void AddRoot(Walk walk, InspectRoot top)

@@ -56,10 +56,10 @@ record struct Reply(Question Question, string Text);
 
 union Answer(ChosenCommand, Reply);
 
-// Declarations of one file and the version when it was read
+// Declarations of one file and the version when it was read (that of Io.Stat, or the revision of its window)
 class ScannedFile
 {
-    public int Version = -1;
+    public int Version = 0;
     public int Revision = -1;
     // Version that changed while typing, and the time it was noticed
     public int ChangedRevision = -1;
@@ -112,8 +112,8 @@ class Search
     public int Selected = 0;
     public List<SearchItem> Results = [];
     Dictionary<string, ScannedFile> scanned = [];
-    // The same files in the order they were read, for Find
-    List<ScannedFile> files = [];
+    // The first declaration of each name, for Find
+    Dictionary<string, SearchItem> byName = [];
     // The tab that had focus before the search, and the tab opened temporarily by selection
     Document? origin = null;
     Document? opened = null;
@@ -182,15 +182,8 @@ class Search
         return name;
     }
 
-    // The declaration of a type or of a Type.Member. Called every frame, so it allocates nothing
-    public SearchItem? Find(string name)
-    {
-        foreach (var file in files)
-            foreach (var item in file.Items)
-                if (item.Text == name)
-                    return item;
-        return null;
-    }
+    // The declaration of a type or of a Type.Member. Called every frame for each class in the inspector, so it neither searches nor allocates
+    public SearchItem? Find(string name) => byName.GetOrNull(name);
 
     // Jumps to line line of path (from 0; -1 just opens the file)
     public void GoToPlace(Workspace w, string path, int line)
@@ -257,10 +250,20 @@ class Search
         if (dirty)
         {
             dirty = false;
+            ListNames();
             Filter(w);
         }
         if (jumpWord is { } jw && !pending)
             TryJump(w, jw);
+    }
+
+    void ListNames()
+    {
+        byName = [];
+        foreach (var (_, file) in scanned.Pairs())
+            foreach (var item in file.Items)
+                if (!byName.ContainsKey(item.Text))
+                    byName[item.Text] = item;
     }
 
     // If exactly one declaration has exactly the name word, jumps there. If there is none or several, leaves the search open
@@ -289,18 +292,29 @@ class Search
             return known;
         var file = new ScannedFile { };
         scanned[path] = file;
-        files.Add(file);
         return file;
     }
 
     bool Scan(Workspace w, string path)
     {
         var file = FileAt(path);
-        List<string> lines = [];
+        if (NewLines(w, path, file) is not { } lines)
+            return false;
+        file.Items.Clear();
+        file.Declarations = w.ReaderOf(path).Read(lines);
+        foreach (var d in file.Declarations)
+            file.Items.Add(new SearchItem { Text = d.Name, Path = path, Line = d.Line, Where = $"{w.Relative(path)}:{d.Line + 1}" });
+        return true;
+    }
+
+    // The lines to read the declarations of the file from (null if they were read already).
+    // All the sources of a game are asked for in every frame. They are megabytes, so a text is only made of a file that has changed
+    List<string>? NewLines(Workspace w, string path, ScannedFile file)
+    {
         if (w.DocAt(path) is { } doc)
         {
             if (file.Revision == doc.Revision)
-                return false;
+                return null;
             // While the search is not shown, does not reload until typing finishes (does not wait on the first read)
             if (file.ChangedRevision != doc.Revision)
             {
@@ -308,25 +322,20 @@ class Search
                 file.ChangedAt = Sys.Seconds();
             }
             if (!Shown && !forced && file.Revision >= 0 && Sys.Seconds() - file.ChangedAt < QuietSeconds)
-                return false;
+                return null;
             file.Revision = doc.Revision;
-            lines = doc.Lines();
+            return doc.Lines();
         }
-        else
-        {
-            var loaded = Io.LoadText(path);
-            if (loaded.Status == IoStatus.Pending)
-                pending = true;
-            if (loaded.Status != IoStatus.Ready || loaded.Text is not { } text || loaded.Version == file.Version)
-                return false;
-            file.Version = loaded.Version;
-            lines = TextBuffer.Lines(text);
-        }
-        file.Items.Clear();
-        file.Declarations = w.ReaderOf(path).Read(lines);
-        foreach (var d in file.Declarations)
-            file.Items.Add(new SearchItem { Text = d.Name, Path = path, Line = d.Line, Where = $"{w.Relative(path)}:{d.Line + 1}" });
-        return true;
+        var version = Io.Stat(path).Version;
+        if (version != 0 && version == file.Version)
+            return null;
+        var loaded = Io.LoadText(path);
+        if (loaded.Status == IoStatus.Pending)
+            pending = true;
+        if (loaded.Status != IoStatus.Ready || loaded.Text is not { } text)
+            return null;
+        file.Version = version;
+        return TextBuffer.Lines(text);
     }
 
     // Keeps up to MaxResults, highest score first. If the text is empty, lists only files

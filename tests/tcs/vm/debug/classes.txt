@@ -1,0 +1,66 @@
+==== the classes that have statics, each once and in the order of the first ones, also when an edit puts one behind those of another class
+namespace Cave;
+static class Shop
+{
+    public static int score = 2;
+}
+static class Shops
+{
+    public static int score = 3;
+}
+static class Game
+{
+    static int score = 1;
+    static void Main() => Console.WriteLine($"{score} {Shop.score} {Shops.score}");
+}
+----
+namespace Cave;
+static class Shop
+{
+    public static int score = 2;
+    public static List<int> open = [];
+}
+static class Shops
+{
+    public static int score = 3;
+}
+static class Empty
+{
+    public static int Of() => 4;
+}
+static class Game
+{
+    static int score = 1;
+    static int lives = 3;
+    static void Main() => Console.WriteLine($"{score} {lives} {Shop.score} {Shop.open.Count} {Shops.score} {Empty.Of()}");
+}
+----
+namespace Cave;
+static class Shops
+{
+    public static int score = 3;
+}
+static class Game
+{
+    static int lives = 3;
+    static void Main() => Console.WriteLine($"{Shops.score} {lives}");
+}
+----
+> inside
+Cave.Shop has 1 in Cave.cs
+Cave.Shops has 1 in Cave.cs
+Cave.Game has 1 in Cave.cs
+> edit
+> inside
+Cave.Shop has 2 in Cave.cs
+Cave.Shops has 1 in Cave.cs
+Cave.Game has 2 in Cave.cs
+> inside Cave.Shop
+Cave.Shop.score = 2 (int)
+Cave.Shop.open = [0] (TinySystem.List<int>)
+> inside Cave.Shops
+Cave.Shops.score = 3 (int)
+> edit
+> inside
+Cave.Shops has 1 in Cave.cs
+Cave.Game has 1 in Cave.cs
