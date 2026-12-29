@@ -146,6 +146,7 @@ scripts/tcs-test.sh                                              # 名前の一�
 | テスト | 先にすること |
 | --- | --- |
 | lider のかな漢字変換 | `lider/scripts/build-dict.sh lider/data` で辞書を作る |
+| ウィンドウとマウス (`--label window`) | Linux で、`Xvfb`、`libXtst`、`libXi` を入れる。無ければ、何も試さずに通る |
 | Web (`--label web` など) | [web/README.md](../web/README.md) を見る |
 | iOS のシミュレータ (`--label ios`) | macOS で `scripts/build-ios.sh` を動かす |
 | 配布物 (`--label kit --kit <ファイル>`) | `scripts/package-release.sh` で配布物を作る |

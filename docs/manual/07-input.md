@@ -41,7 +41,9 @@ void Move(float dt)
 
 スマホの画面に触れた指は、1 本目がマウスの左ボタンとして届く。だから、クリックで遊べるゲームは、そのままタッチでも遊べる。
 
-一人称視点のように、向きを変えるだけにマウスを使うときは、`Input.CaptureMouse(true)` でカーソルを隠し、`Input.MouseDelta()` を読む。Web では、頼んだ後に次のクリックかキーで始まる。
+一人称視点のように、向きを変えるだけにマウスを使うときは、`Input.CaptureMouse(true)` でカーソルを隠し、`Input.MouseDelta()` を読む。隠している間、`Input.MousePos()` は隠した所のまま変わらない。`Input.CaptureMouse(false)` で解除すると、カーソルは隠した所に出る。
+
+Web では、クリックかキーを受けたフレームで隠す。ほかのときに頼むと、次のクリックかキーで始まる。
 
 ```csharp members
 float yaw = 0;

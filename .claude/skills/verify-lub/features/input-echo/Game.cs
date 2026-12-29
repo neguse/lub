@@ -1,4 +1,5 @@
 // Prints each input event it gets, but for the moves of the mouse, and quits on Escape: the game of features/os-input.md.
+// C hides the cursor and shows it again, and prints where the mouse is.
 using Lub;
 
 class Game : IGame
@@ -8,6 +9,11 @@ class Game : IGame
     public void Frame(float dt)
     {
         foreach (var e in Input.Events()) Print(e);
+        if (Input.KeyPressed(Key.C))
+        {
+            Input.CaptureMouse(!Input.MouseCaptured());
+            Console.WriteLine($"MouseCaptured {Input.MouseCaptured()}, MousePos {Input.MousePos().X},{Input.MousePos().Y}");
+        }
         if (Input.KeyPressed(Key.Escape)) App.Quit();
 
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.05f, 0.05f, 0.15f) });
