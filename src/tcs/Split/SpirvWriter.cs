@@ -274,11 +274,12 @@ class SpirvWriter
                 return Make(TypeOf(Types.Of(x.Then)), 169, [condition, then, Id(x.Else)]);
             case EnumNumber x: return Id(x.Of);
             case CallExternal x: return Called(x);
-            case Call x: return x.Function switch
-            {
-                Found.ReadNumber => Make1(Of(Known.Int), 61, NumberAt(Of(Known.List, WhichOf(x)), Id(x.Arguments[1]))),
-                _ => Sample(x),
-            };
+            case Call x:
+                return x.Function switch
+                {
+                    Found.ReadNumber => Make1(Of(Known.Int), 61, NumberAt(Of(Known.List, WhichOf(x)), Id(x.Arguments[1]))),
+                    _ => Sample(x),
+                };
             default: throw new Exception("this is not in a stage");
         }
     }
@@ -567,7 +568,7 @@ class SpirvWriter
         var inputs = Stage.Kind switch { StageKind.Corners => 3, StageKind.Pixels => 1 + Stage.Mixed.Count + Stage.Whole.Count, StageKind.Items => 2 };
         for (var i = 0; i < Stage.Locals.Count; i++) values.Add(0);
         for (var i = 0; i < Stage.Lists.Count; i++) _ = Of(Known.List, i);
-        if (Stage.IsForItems()) 
+        if (Stage.IsForItems())
         {
             var at = Make1(Of(Known.Three), 61, Between(Input, Of(Known.Three), 11, 28));
             var column = Make1(Of(Known.Int), 124, Make2(Of(Known.Uint), 81, at, 0));
