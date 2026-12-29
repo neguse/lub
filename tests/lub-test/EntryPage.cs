@@ -5,7 +5,7 @@ using Microsoft.Playwright;
 
 namespace LubTest;
 
-/// <summary>The entry page of the site (index.html, the page that runs lider), opened in a browser context of its own: its status, what it printed to the console, pictures of its canvas,
+/// <summary>The entry page of the site (index.html, the page that runs lider), or a page that a test goes to from there, opened in a browser context of its own: its status, what it printed to the console, pictures of its canvas,
 /// and the checks a test makes on it. A failed check does not stop the test, so that one run shows all that is wrong; Finish then fails it.</summary>
 public sealed class EntryPage : IAsyncDisposable
 {
@@ -18,6 +18,7 @@ public sealed class EntryPage : IAsyncDisposable
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     // Lines printed to the console, such as what lub says of a build
     private readonly List<string> _logs = [];
+    private readonly List<string> _errors = [];
     private readonly List<string> _missing = [];
     private readonly List<string> _failures = [];
 
@@ -35,9 +36,15 @@ public sealed class EntryPage : IAsyncDisposable
         entry.Page.Console += (_, m) =>
         {
             lock (entry._logs) entry._logs.Add(m.Text);
-            if (m.Type == "error") run.Log("[console error] " + m.Text);
+            if (m.Type != "error") return;
+            run.Log("[console error] " + m.Text);
+            lock (entry._errors) entry._errors.Add(m.Text);
         };
-        entry.Page.PageError += (_, e) => run.Log("[pageerror] " + e);
+        entry.Page.PageError += (_, e) =>
+        {
+            run.Log("[pageerror] " + e);
+            lock (entry._errors) entry._errors.Add(e);
+        };
         context.Response += (_, r) =>
         {
             if (r.Status == 404 && r.Url.StartsWith(origin, StringComparison.Ordinal)) lock (entry._missing) entry._missing.Add(r.Url);
@@ -63,6 +70,13 @@ public sealed class EntryPage : IAsyncDisposable
     public string[] Missing()
     {
         lock (_missing) return [.. _missing];
+    }
+
+    /// <summary>What the page threw, and the lines it printed to the console as errors.
+    /// The browser prints one for each file it can not get. Those of the site are in Missing, so they are left out here.</summary>
+    public string[] Errors()
+    {
+        lock (_errors) return [.. _errors.Where(e => !e.StartsWith("Failed to load resource", StringComparison.Ordinal))];
     }
 
     // ---- The console

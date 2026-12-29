@@ -197,6 +197,21 @@ jobs:
       - name: Build
         run: bash scripts/build-release.sh
 
+      # The lub that web-build and web-export write pages with, and the shared libraries it loads. They wait for it, so it comes before the tests.
+      # The shared libraries are found via RUNPATH (absolute paths in the checkout), so put them back at the same path.
+      # Of the slang prebuilt, lub loads only the compiler library.
+      - name: Upload lub for web-build and web-export
+        if: matrix.part == 'runtime'
+        uses: actions/upload-artifact@v4
+        with:
+          name: lub-linux
+          path: |
+            build-release-linux/lub
+            build-release-linux/deps/lib/libSDL3.so.0
+            build-release-linux/deps/lib/libopenxr_loader.so.1
+            third_party/slang/lib/libslang-compiler.so.*
+          retention-days: 1
+
       - name: Tests (${{ matrix.part }})
         run: dotnet run --project tests/lub-test -- --logs "${RUNNER_TEMP}/lub-test-tmp" --backend sdlgpu:lavapipe --backend vulkan:lavapipe ${{ matrix.select }}
 
@@ -211,21 +226,6 @@ jobs:
         with:
           path: ~/.ccache
           key: ccache-linux-${{ github.sha }}
-
-      # The lub that web-export uses to write pages, and the shared libraries it loads.
-      # The shared libraries are found via RUNPATH (absolute paths in the checkout), so put them back at the same path.
-      # Of the slang prebuilt, lub loads only the compiler library.
-      - name: Upload lub for web-export
-        if: matrix.part == 'runtime'
-        uses: actions/upload-artifact@v4
-        with:
-          name: lub-linux
-          path: |
-            build-release-linux/lub
-            build-release-linux/deps/lib/libSDL3.so.0
-            build-release-linux/deps/lib/libopenxr_loader.so.1
-            third_party/slang/lib/libslang-compiler.so.*
-          retention-days: 1
 
       - name: Upload the files of failed tests
         if: failure()
@@ -544,9 +544,14 @@ jobs:
   # The site builds production only once, and deploy publishes as is the dist (web-dist) that the downstream web-verify and web-export checked.
   # Supply of the prerequisite assets (web/README.md):
   #   - lub player wasm: built in this job with emsdk
+  #   - lub, which writes the page of the introduction: built by the linux job
   web-build:
     runs-on: ubuntu-26.04
     timeout-minutes: 120
+    # Read this run's artifact list to wait for the linux artifact
+    permissions:
+      contents: read
+      actions: read
     env:
       EMSDK_VERSION: 5.0.2
       CCACHE_MAXSIZE: 500M
@@ -683,6 +688,19 @@ jobs:
         working-directory: web
         run: npm ci
 
+      - name: Install the Vulkan loader
+        uses: ./.github/actions/apt-install
+        with:
+          packages: libvulkan1
+
+      # The build of the site writes the page of the introduction with lub export web (web/vite.config.ts), with the player built above
+      - name: Wait for lub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/ci-fetch-artifact.sh lub-linux . '^linux \(runtime\)$'
+          chmod +x build-release-linux/lub
+
       - name: Build site
         working-directory: web
         run: npm run build
@@ -794,8 +812,8 @@ jobs:
           done
           dotnet run -p:Web=true --project tests/lub-test -- --logs "${RUNNER_TEMP}/lub-test-tmp" --label web --web-url http://localhost:4173/ --shard ${{ matrix.shard }}
 
-      # Site entry (lider): startup, applying saved edits, diagnostics, side-by-side view, samples, menu and Doc pages, formatting of saved .cs files (tests/lub-test/Tests/WebSite.cs), and lider in XR with a mock headset (tests/lub-test/Tests/WebXr.cs)
-      - name: Verify entry page
+      # Site entry (lider): startup, applying saved edits, diagnostics, side-by-side view, samples, menu and Doc pages, formatting of saved .cs files, and the introduction (tests/lub-test/Tests/WebSite.cs), and lider in XR with a mock headset (tests/lub-test/Tests/WebXr.cs)
+      - name: Verify the entry page and the introduction
         if: matrix.page == 'lider'
         run: |
           (cd web && npm run preview -- --port 4176) &
