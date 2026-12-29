@@ -60,6 +60,10 @@ class CodePanels
     public FieldMark? MarkAt(WindowHit hit) => Of(hit.Window).MarkAt(hit.Px().X, hit.Px().Y);
     public FieldValue? ValueAt(WindowHit hit) => Of(hit.Window).ValueAt(hit.Px().X, hit.Px().Y);
 
+    // The number of the text at which hit points (null if there is none, or a question is in front of the text)
+    public ValuePlace? NumberAt(Workspace w, WindowHit hit) =>
+        w.Editor.Asks() && w.Editor.Window == hit.Window.Code().View() ? null : Of(hit.Window).NumberAt(hit.Px().X, hit.Px().Y);
+
     // Tells the hints what can be done at hit
     public void Hint(HintContext c, OpenGame game, WindowHit hit)
     {

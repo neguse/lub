@@ -312,12 +312,14 @@ class Workspace
         return reader;
     }
 
-    // The game took in saved source. started tells whether it started over with it, notes what it could not keep
-    public void Reloaded(bool started, List<ReloadNote> notes)
+    // The game took in source. started tells whether it started over with it, notes what it could not keep.
+    // given gives the text that it runs in the place of the file with a path (null if it runs the file)
+    public void Reloaded(bool started, List<ReloadNote> notes, Func<string, string?> given)
     {
         List<string> changed = [];
+        notes = notes.Where(note => !Docs.Any(doc => doc.Quiet is { } quiet && quiet.Field != "" && quiet.Field == note.Declared));
         foreach (var doc in Docs)
-            foreach (var name in doc.Reloaded(ReaderOf(doc.Path())))
+            foreach (var name in doc.Reloaded(ReaderOf(doc.Path()), given(doc.Path())))
                 if (!started)
                     changed.Add(name);
         if (changed.Join("\n") != InitChanged.Join("\n") || !AreSame(notes, ReloadNotes))
@@ -630,7 +632,7 @@ class Workspace
     public void Type(Key key, int typed, int plain, Func<string, bool> run)
     {
         // Modifier key state comes through SetMods (lub knows which physical keys are modifier keys)
-        if (key == Key.LeftShift || key == Key.RightShift || key == Key.LeftCtrl || key == Key.RightCtrl || key == Key.LeftAlt || key == Key.RightAlt)
+        if (Keymap.IsModifier(key))
             return;
         if (key == Key.Escape && ShownAsset != "" && !Editor.Modal())
         {

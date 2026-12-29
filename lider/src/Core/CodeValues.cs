@@ -287,6 +287,17 @@ class LineValues
         return given;
     }
 
+    // The names, with their part, to which this line gives another number than line was did
+    public List<string> ChangedFrom(LineValues was)
+    {
+        List<string> names = [];
+        var before = was.Gives();
+        foreach (var number in Gives())
+            if (!before.Contains(number))
+                names.Add($"{number.Name}{number.Part}");
+        return names;
+    }
+
     static readonly List<string> VectorParts = [".X", ".Y", ".Z", ".W"];
     static readonly List<string> ColorParts = [".R", ".G", ".B", ".A"];
 

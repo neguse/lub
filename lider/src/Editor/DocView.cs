@@ -226,6 +226,13 @@ class DocView
         return xoffset + Metrics.CellW / 2 < x && x <= xoffset + Metrics.CellW ? end + 1 : end;
     }
 
+    // The line at y px (null if there is none, as between lines that are kept apart)
+    public int? LineAt(float y)
+    {
+        var line = LastLineAbove(y - ContentOffsetY() - Style.PaddingY, LineHeight());
+        return line > 0 && y < LineY(line) + LineHeight() ? line : null;
+    }
+
     public (int Line, int Col) ResolvePixelPosition(float x, float y)
     {
         // The last line whose top edge is at most y (within empty lines, the line above)

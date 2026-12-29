@@ -7,14 +7,25 @@ class Fonts
 {
     const string Ttf = "data/UDEVGothic-Regular.ttf";
     const float Px = 15;
+    const float SmallPx = 10.5f;
 
     // By density
     Dictionary<int, MonoText> made = [];
+    Dictionary<int, MonoText> small = [];
 
     MonoText Of(int density)
     {
         var text = made.GetOrNull(density) ?? MonoText.Make(density == 1 ? "lider_mono" : $"lider_mono_{density}", Ttf, Px, density);
         made[density] = text;
+        return text;
+    }
+
+    // For the numbers along the scale of a handle, as dense as OnPanels
+    public MonoText Small(bool unrolled)
+    {
+        var density = OnPanels(unrolled).Density;
+        var text = small.GetOrNull(density) ?? MonoText.Make($"lider_small_{density}", Ttf, SmallPx, density);
+        small[density] = text;
         return text;
     }
 

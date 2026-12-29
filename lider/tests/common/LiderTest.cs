@@ -184,6 +184,57 @@ class LiderTest
     public void DragEdge(Vec3 to) => lider.Edges.Drag(lider.Stage, new Ray(new Vec3(0, 0, 0), to));
     public void EndEdge() => lider.Edges.Release();
 
+    // ---- The handles of the numbers in the code
+
+    // What was pressed last (null if nothing is open), and whether it is pulled
+    public OpenValue? Opened() => lider.Handles.Opened;
+    public bool Pulling() => lider.Handles.Holding();
+    // What of it can be pressed
+    public List<Spot> Spots() => lider.Handles.View.Spots;
+
+    // Px of the middle of part, in the first line of the focused file that has line in it
+    public Vec2 TextPx(string line, string part)
+    {
+        var view = FocusFile().View;
+        var at = Test.LineWith(FocusFile().Lines(), line);
+        Test.Check(at >= 0, $"no line has '{line}'");
+        var col = FocusFile().Text(at).IndexOrNull(part) ?? throw new Exception($"no '{part}' in '{line}'");
+        return HandleView.PxOf(lider.Stage, FocusWindow(), (view.ColX(at + 1, col + 1) + view.ColX(at + 1, col + part.ByteCount() + 1)) * 0.5f, view.LineY(at + 1) + view.LineHeight() * 0.5f);
+    }
+
+    public void ClickText(string line, string part)
+    {
+        var at = TextPx(line, part);
+        Click(at.X, at.Y);
+    }
+
+    // Px of the middle of the nth thing of that kind
+    public Vec2 SpotPx(SpotKind kind, int nth = 0)
+    {
+        var spot = Spots().FirstOrNull(spot => spot.Kind == kind && spot.Nth == nth) ?? throw new Exception($"there is no {kind} {nth}");
+        return new Vec2(spot.At.X + spot.At.W * 0.5f, spot.At.Y + spot.At.H * 0.5f) * lider.Handles.View.Zoom;
+    }
+
+    public void PressSpot(SpotKind kind, int nth = 0)
+    {
+        var at = SpotPx(kind, nth);
+        MouseDown(at.X, at.Y);
+    }
+
+    // The mouse goes by so many px, but stays where it was, as when it is hidden
+    public void Drag(float dx, float dy)
+    {
+        lider.TakeEvent(new MouseMoveEvent(new Vec2(1, 1), new Vec2(dx, dy)));
+    }
+
+    // Pulls a scale by so many steps
+    public void DragSteps(float steps) => Drag(steps * lider.Handles.View.PxPerStep() * lider.Handles.View.Zoom, 0);
+
+    // The button of the mouse goes up somewhere
+    public void LetGo() => MouseUp(1, 1);
+    // Another window of the system gets the focus
+    public void LoseFocus() => lider.Handles.Step(Work(), false, false);
+
     // ---- The search, the on-screen keyboard, the keys
 
     public Search Search() => lider.Search;

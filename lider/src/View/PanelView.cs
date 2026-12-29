@@ -852,6 +852,21 @@ class PanelView
         return null;
     }
 
+    // The number of the text at (x, y) px in the panel
+    public ValuePlace? NumberAt(float x, float y)
+    {
+        var view = Doc.View;
+        if (x < view.GutterWidth() || view.LineAt(y) is not { } line || IsCovered(line))
+            return null;
+        // A press beside the number that puts the cursor at its end is one on the number: many are only a character wide
+        var beside = view.Metrics.CellW * 0.45f;
+        var numbers = view.Doc.ValuesOf(line).Numbers;
+        for (var i = 0; i < numbers.Count; i++)
+            if (x >= view.ColX(line, numbers[i].Start + 1) - beside && x < view.ColX(line, numbers[i].End + 1) + beside)
+                return new ValuePlace(line, i);
+        return null;
+    }
+
     // Class line mark at (x, y) px in the panel
     public FieldMark? MarkAt(float x, float y)
     {

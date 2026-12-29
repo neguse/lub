@@ -49,13 +49,13 @@ class TestFollow : IGame
         Test.Check(doc.Saved > saved, "not treated as a save");
         Test.Check(doc.Text(2).ByteAt(doc.Col()) == 'b', $"the cursor moved to column {doc.Col()}");
 
-        w.Reloaded(false, []);
+        w.Reloaded(false, [], path => null);
         Test.Check(!doc.Differs(), $"the game runs '{doc.LiveLines.Join("|")}'");
         var told = w.ErrorsVersion;
-        w.Reloaded(false, []);
+        w.Reloaded(false, [], path => null);
         Test.Check(w.ErrorsVersion == told, "a reload with nothing to tell redraws the windows");
-        w.Reloaded(false, [new ReloadNote("Target", 0, "Target", "a note")]);
-        w.Reloaded(false, []);
+        w.Reloaded(false, [new ReloadNote("Target", 0, "Target", "a note")], path => null);
+        w.Reloaded(false, [], path => null);
         Test.Check(w.ErrorsVersion == told + 2, $"a note that came and went counts as {w.ErrorsVersion - told} changes, want 2");
 
         // Not copied into a window that is being edited
@@ -65,7 +65,7 @@ class TestFollow : IGame
         _ = Io.SaveText(path, Emptied);
         Follow(w);
         Test.Check(doc.Lines().Join("\n") == typed, "overwrote a dirty window");
-        w.Reloaded(false, []);
+        w.Reloaded(false, [], path => null);
         Test.Check(doc.LiveLines.Join("\n") == "static class Target\n{\n}", $"the game runs '{doc.LiveLines.Join("|")}'");
         Test.Check(doc.LineChanged(0) && !doc.LineChanged(1) && doc.LineChanged(3), "the typed line and those that are gone from the file are not the changed ones");
 

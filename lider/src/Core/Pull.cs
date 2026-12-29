@@ -30,6 +30,14 @@ class Dial
         return new Dial { Nth = nth, First = number.Text, FirstValue = number.Value, IsWhole = values.IsWhole(nth), Digits = values.DigitsOf(nth), Value = number.Value, Text = number.Text };
     }
 
+    // The number that stood there first
+    public string Back()
+    {
+        Value = FirstValue;
+        Text = First;
+        return First;
+    }
+
     int FinestDigit() => IsWhole ? 0 : Math.Max(Finest, NumberText.DigitsOf(First));
 
     // Something else than this has written the number
