@@ -19,9 +19,12 @@
 #include <errno.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/system_properties.h>
 #include <unistd.h>
 
 #define MANIFEST "lub-files.txt"
+#define ARGS_PROPERTY "debug.lub.args"
+#define SPACES " \t\r\n"
 
 static bool make_parents(char *path) {
   for (char *p = path + 1; *p; ++p) {
@@ -118,6 +121,32 @@ static bool same_stamp(const char *a, size_t a_len, const char *b,
   size_t n = a_end ? (size_t)(a_end - a) : a_len;
   size_t m = b_end ? (size_t)(b_end - b) : b_len;
   return n > 0 && n == m && memcmp(a, b, n) == 0;
+}
+
+// A property that begins with debug. can be written through adb, and by no app.
+// The extras of the intent that starts the app could come from any app on the
+// device, and an option can name a file that lub writes.
+char **android_args(int *argc, char **argv) {
+  static char text[PROP_VALUE_MAX];
+  if (__system_property_get(ARGS_PROPERTY, text) <= 0)
+    return argv;
+  // The property stays set until the device restarts, so whoever forgot it
+  // reads here why the game runs differently
+  SDL_Log("android: options from " ARGS_PROPERTY ": %s", text);
+  // A word and the space behind it take at least two characters. NULL ends argv
+  size_t most = (size_t)*argc + sizeof(text) / 2 + 1;
+  char **all = (char **)SDL_malloc(most * sizeof(*all));
+  if (!all)
+    return argv;
+  int count = *argc;
+  memcpy(all, argv, (size_t)count * sizeof(*all));
+  char *save = NULL;
+  for (char *word = SDL_strtok_r(text, SPACES, &save); word;
+       word = SDL_strtok_r(NULL, SPACES, &save))
+    all[count++] = word;
+  all[count] = NULL;
+  *argc = count;
+  return all;
 }
 
 bool android_prepare(void) {

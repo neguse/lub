@@ -42,7 +42,7 @@
 | `--debug` | デバッガで止められるように、`Init` と `Frame` にかかる時間を見張らない |
 | `--digest` | エンジンの関数の呼び出しを、フレームごとに 1 つの値にまとめて出す。2 つの実行を比べるのに使う |
 | `--digest-trace` | `--digest` に加えて、そのもとになる値も 1 つずつ出す。2 つの実行がどの呼び出しから違うかを探すのに使う。`--control` とは一緒に使えない |
-| `--profile N` | N フレームごとに、CPU の時間の内訳をログに出す。終わるときには、残りのフレームの分を出す |
+| `--profile N` | N フレームごとに、CPU の時間の内訳と、描き先ごとの GPU の時間をログに出す ([速さの目安](13-performance.md))。終わるときには、残りのフレームの分を出す |
 | `--gpu-stats N` | N フレームごとと、終わるときに、GPU にあるバッファやテクスチャなどの数をログに出す |
 | `--gpu-validation` | エンジンの GPU の使い方を検査し、間違いをログに出す。`vulkan` と `openxr` は Vulkan の validation layer で、`d3d12` は D3D12 の debug layer で検査する。layer は lub に付いておらず、layer の無い機械では終了コード 1 で終わる。`sdlgpu` は SDL が検査し、Vulkan の layer があればそれも使う。ほかのバックエンドでは終了コード 1 で終わる |
 | `--vulkan-render-pass` | Vulkan の dynamic rendering を使わず、それが無いデバイスと同じように描く。`vulkan` と `openxr` のほかでは、終了コード 1 で終わる |
@@ -251,6 +251,21 @@ void ReadAll()
 デスクトップでは、`dist` に `lub` の実行ファイルと、その隣にある共有ライブラリを置く。`lub` を引数なしで起動すると、隣の `.tcsb` が始まる。
 
 Web では、`index.html` を開くか、サーバに置く。WebGPU の使えるブラウザ (Chrome、Edge、Safari、Firefox) で動く。
+
+## Android でオプションを付ける
+
+Android のゲームには、`adb` でつないだ PC から、`debug.lub.args` にオプションを書いて渡す。アプリは作り直さなくてよい。
+
+```sh
+adb shell "setprop debug.lub.args '--profile 120'"
+adb shell am start -S -n com.example.game/lub.PhoneActivity
+adb logcat -s SDL/APP
+```
+
+- オプションは、次に起動したときに効く。`am start -S` は、動いているゲームを止めてから起動する。`com.example.game` には、そのアプリの package を書く。Quest では、`lub.PhoneActivity` の代わりに `org.libsdl.app.SDLActivity` と書く。
+- `lub Game.csproj` のオプションのうち、使えないのは `--extension` だけである。全部で 91 文字まで書ける。空白で区切るので、空白のある値は書けない。
+- 消すか、端末を再起動するまで、その端末で起動する lub のアプリの全部に効く。消すときは `adb shell "setprop debug.lub.args ''"` とする。
+- `debug.lub.args` から受け取ったオプションは、起動したときにログに出る。
 
 ## 画面の大きさ
 

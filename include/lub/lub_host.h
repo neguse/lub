@@ -45,7 +45,7 @@ typedef struct LubHostOpts {
   // lub_host_control, whose answers go to stdout.
   bool digest_trace;
   // If > 0, logs after every so many frames, and at the end of the run for the
-  // frames that are left, where the CPU spent their time.
+  // frames that are left, where the CPU and the GPU spent their time.
   int32_t profile_every;
   // If > 0, logs after every so many frames, and at the end of the run, how
   // many resources the GPU holds.

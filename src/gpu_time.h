@@ -9,17 +9,20 @@ extern "C" {
 
 struct App;
 struct Process;
+struct ProfileState;
 
-// Per-pass GPU time and draw count while cost is being counted
-// (Sys.TakeGpuPasses). pass.c reports the start and end of passes, and the code
-// that issues draws reports draws. Backends that can measure timestamps write
-// them before and after each pass and return them through gpu_time_resolved
-// after the GPU finishes that frame. Passes on backends that cannot measure are
-// output with time -1 at the end of the frame. Counting is per app
-// (Sys.ProfileLines); passes a counting app begins with Gfx.BeginPass are
-// recorded (excluding passes internal to lub), and if the debug hook (tcs VM
-// player) returns the current --trace line, that is recorded too. If counting
-// starts mid-frame, recording starts with the next frame's passes.
+// Per-pass GPU time and draw count. pass.c reports the start and end of passes,
+// and the code that issues draws reports draws. Backends that can measure
+// timestamps write them before and after each pass and return them through
+// gpu_time_resolved after the GPU finishes that frame. Passes on backends that
+// cannot measure are output without a time at the end of the frame. Recorded
+// are passes begun with Gfx.BeginPass (excluding passes internal to lub), for
+// two receivers that do not see each other:
+// - The app that began the pass, while it is counting (Sys.ProfileLines), takes
+//   it with Sys.TakeGpuPasses. If the debug hook (tcs VM player) returns the
+//   current --trace line, that is recorded too. If counting starts mid-frame,
+//   recording starts with the next frame's passes.
+// - --profile (gpu_time_profile) gets the passes of every app.
 
 // Maximum number of passes recorded per frame. Backend timestamp indices are 2i
 // before pass i and 2i + 1 after it
@@ -29,6 +32,9 @@ struct Process;
 #define GPU_TIME_NONE UINT64_MAX
 
 void gpu_time_enable(struct App *app, bool on);
+// From here on, every pass of the process goes to p, too (profile_pass). NULL
+// ends it
+void gpu_time_profile(struct ProfileState *p);
 bool gpu_time_enabled(void);
 // Whether to record the pass being started (pass.c calls this before the
 // backend's begin_pass and stores it in PassBeginDesc.timed. Used by backends
