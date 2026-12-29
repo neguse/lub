@@ -50,7 +50,10 @@
 | SSAO の乱数の式の、途中の値 | `r3d/stops.py` の後、`python3 r3d/probe.py '<Slang の 1 行>' '<C# の 1 行>'` |
 | hot reload。Slang の版と C# の版を、1 回ずつ交互に保存する | `python3 r3d/hot.py 6` |
 | フレームの時間。Slang の版と C# の版を、100 フレームずつ交互に動かす | `python3 r3d/frame.py 5` |
-| pass ごとの GPU の時間。同じく交互に動かす | `python3 r3d/passes.py 5` |
+| pass ごとの GPU の時間。同じく交互に動かす | `python3 r3d/passes.py 5`。`ROUND=20` で 1 回の番を 20 フレームに、`SIZE=240x180` でゲームの大きさを変える。`GAMES=slang=base,cs=,sat==<cs-lib の写し>` で、library の写しや別の lub も同じ番で動かす |
+| driver (RADV) が shader ごとに作った命令の数と cost の見積もり | `RADV_DEBUG=nir,shaderstats MESA_SHADER_CACHE_DISABLE=true` を付けて lub を動かし、標準エラーを file に取る。`python3 r3d/shaderstats.py <file>...` |
+| その中で、どの演算が増えたか | `python3 r3d/nirops.py <Slang の file> <C# の file> 6:6`。数は、それぞれの file で何番目の shader か |
+| pass ごとに、頂点と pixel の shader が動いた回数 | `python3 r3d/count-patch.py <checkout>` で backend に数える code を足して build し、`LUB_COUNT=60` を付けて動かす。足した code は commit しない |
 
 `r3d/compare.py` は、Slang で書いた版 (script の `BASE` の commit) を `r3d/run/` に取り出して動かす。
 そのままでは、計算の最後の 1 bit の違いが絵に出る所が 2 つあるので、既定では次のように揃えてから比べる。`ORDER=slang` を付けると、揃えない。
