@@ -887,10 +887,6 @@ static void look_at_locals(Path *path, int32_t frame, int32_t from,
   }
 }
 
-static bool is_same_class(const char *name, const char *other, size_t length) {
-  return class_in(other) == length && memcmp(name, other, length) == 0;
-}
-
 // The statics that no class has are the games.
 static void look_at_games(Path *path, int32_t *from, int32_t *count,
                           Texts *texts, TcsTakeNode take, void *context) {
@@ -908,36 +904,80 @@ static void look_at_games(Path *path, int32_t *from, int32_t *count,
   }
 }
 
-static void look_at_classes(Path *path, int32_t from, int32_t count,
-                            Texts *texts, TcsTakeNode take, void *context) {
-  const TcsProgram *program = path->heap->program;
-  look_at_games(path, &from, &count, texts, take, context);
-  for (int32_t i = 0; i < program->static_count && count > 0; i++) {
+// A class that has statics.
+typedef struct Class {
+  const TcsStatic *first;
+  size_t length; // of the name of the class, with which that of `first` begins
+  int32_t inside;
+} Class;
+
+// All of them, in the order of their first statics.
+typedef struct Classes {
+  Class *all;
+  int32_t count;
+  int32_t *rows; // by the hash of the name: a number + 1, or 0
+  uint32_t space;
+} Classes;
+
+static int32_t *row_of(const Classes *classes, const char *name,
+                       size_t length) {
+  uint32_t at = 2166136261u;
+  for (size_t i = 0; i < length; i++)
+    at = (at ^ (uint8_t)name[i]) * 16777619u;
+  for (;; at++) {
+    int32_t *row = &classes->rows[at & (classes->space - 1)];
+    const Class *one = &classes->all[*row ? *row - 1 : 0];
+    if (*row == 0 ||
+        (one->length == length && memcmp(one->first->name, name, length) == 0))
+      return row;
+  }
+}
+
+// lider asks for the classes in every frame, and a big game has thousands of
+// statics. So none of them is compared with all the others.
+static Classes classes_of(const TcsProgram *program) {
+  Classes classes = {.space = 16};
+  while (classes.space < (uint32_t)program->static_count * 2)
+    classes.space *= 2;
+  classes.all = calloc((size_t)program->static_count + 1, sizeof(Class));
+  classes.rows = calloc(classes.space, sizeof(int32_t));
+  if (!classes.all || !classes.rows)
+    return classes;
+  for (int32_t i = 0; i < program->static_count; i++) {
     const TcsStatic *one = &program->statics[i];
     size_t length = class_in(one->name);
     if (length == 0)
       continue;
-    bool is_first = true;
-    int32_t inside = 0;
-    for (int32_t k = 0; k < program->static_count; k++)
-      if (is_same_class(one->name, program->statics[k].name, length)) {
-        is_first &= k >= i;
-        inside++;
-      }
-    if (!is_first || from-- > 0)
-      continue;
+    int32_t *row = row_of(&classes, one->name, length);
+    if (*row == 0) {
+      classes.all[classes.count++] = (Class){one, length, 0};
+      *row = classes.count;
+    }
+    classes.all[*row - 1].inside++;
+  }
+  return classes;
+}
+
+static void look_at_classes(Path *path, int32_t from, int32_t count,
+                            Texts *texts, TcsTakeNode take, void *context) {
+  look_at_games(path, &from, &count, texts, take, context);
+  Classes classes = classes_of(path->heap->program);
+  for (int32_t i = from > 0 ? from : 0; i < classes.count && count > 0; i++) {
+    const Class *one = &classes.all[i];
     count--;
     texts->name.size = 0;
-    put(&texts->name, one->name, length);
+    put(&texts->name, one->first->name, one->length);
     put_last(texts, 0);
     TcsNode node = {.path = text_of(&texts->path),
                     .name = text_of(&texts->name),
                     .text = "",
                     .type = "",
-                    .count = inside,
-                    .file = one->file};
+                    .count = one->inside,
+                    .file = one->first->file};
     take(context, &node);
   }
+  free(classes.all);
+  free(classes.rows);
 }
 
 static bool look_at_statics(Path *path, const char *name, int32_t from,
@@ -948,7 +988,7 @@ static bool look_at_statics(Path *path, const char *name, int32_t from,
   bool is_found = false;
   for (int32_t i = 0; i < program->static_count; i++) {
     const TcsStatic *one = &program->statics[i];
-    if (!is_same_class(name, one->name, length))
+    if (strncmp(one->name, name, length) != 0 || class_in(one->name) != length)
       continue;
     is_found = true;
     if (from-- > 0 || count <= 0)

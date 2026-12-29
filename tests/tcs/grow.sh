@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/tcs/grow.sh [part of a name]: whether a program of twice the size costs tcs twice the work, once with a module for the VM and once with C at its
-# end, and the VM that takes the module, for each way in which a program gets big.
+# end, and the VM that takes the module and lists its classes, for each way in which a program gets big.
 # What takes the square of it is too slow just where a game has much data. All of it has to do with a small stack, whatever the size: lub compiles in its
 # main thread, and Windows gives that one 1 MB.
 # Then the largest object and the largest statics that tcs lets through, for which the VM has to have room.
