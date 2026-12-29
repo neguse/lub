@@ -47,11 +47,11 @@ public static class WebSite
         var title = await page.TitleAsync();
         entry.Check("the page has its title", title == "lub in Motion", title);
 
-        // At the bottom of the deck is a dot for each page, and the one of the page that is shown is orange. Its place in the picture, or -1
-        async Task<int> Dot(string name)
+        // At the bottom of the deck is a dash for each page, and the one of the page that is shown is orange. Its place in the picture, or -1
+        async Task<int> DashAt(string name)
         {
             var png = await entry.Shot(name);
-            // A dot is longer than a spark that flies by
+            // A dash is longer than a spark that flies by
             int y = png.Height * 858 / 900, longest = png.Width / 64, middle = -1;
             for (int x = 0, lit = 0; x < png.Width; x++)
             {
@@ -63,23 +63,23 @@ public static class WebSite
             }
             return middle;
         }
-        // Presses a key and waits until the dot is where test wants it. Where it is then
+        // Presses a key and waits until the dash is where test wants it. Where it is then
         async Task<int> Press(string key, string name, Func<int, bool> test)
         {
             await page.Keyboard.PressAsync(key);
-            int dot = await Dot(name);
-            for (var end = DateTime.Now.AddSeconds(20); !test(dot) && DateTime.Now < end; await Task.Delay(100)) dot = await Dot(name);
-            return dot;
+            int dash = await DashAt(name);
+            for (var end = DateTime.Now.AddSeconds(20); !test(dash) && DateTime.Now < end; await Task.Delay(100)) dash = await DashAt(name);
+            return dash;
         }
 
-        int first = await Dot("intro-start");
-        for (var end = DateTime.Now + ReadyLimit; first < 0 && DateTime.Now < end; await Task.Delay(250)) first = await Dot("intro-start");
+        int first = await DashAt("intro-start");
+        for (var end = DateTime.Now + ReadyLimit; first < 0 && DateTime.Now < end; await Task.Delay(250)) first = await DashAt("intro-start");
         entry.Check("the deck is drawn", first >= 0, "status: " + await page.Locator("#status").TextContentAsync());
         if (first < 0) throw new TestFailed("the deck did not start");
-        int last = await Press("End", "intro-end", dot => dot > first);
-        entry.Check("the last page is another", last > first, $"dots at {first} and {last}");
-        int home = await Press("Home", "intro-home", dot => dot == first);
-        entry.Check("back to the first page", home == first, $"dot at {home}");
+        int last = await Press("End", "intro-end", dash => dash > first);
+        entry.Check("the last page is another", last > first, $"dashes at {first} and {last}");
+        int home = await Press("Home", "intro-home", dash => dash == first);
+        entry.Check("back to the first page", home == first, $"dash at {home}");
 
         List<int> pages = [first];
         // More presses than there are stops of the camera: some pages have several
@@ -88,8 +88,8 @@ public static class WebSite
             await page.Keyboard.PressAsync("ArrowRight");
             // What comes late on a page is drawn, too
             await Task.Delay(1500);
-            int dot = await Dot($"intro-{i:00}");
-            if (dot != pages[^1]) pages.Add(dot);
+            int dash = await DashAt($"intro-{i:00}");
+            if (dash != pages[^1]) pages.Add(dash);
         }
         entry.Check("the right key goes through the pages in their order", pages.Count > 2 && pages[^1] == last && pages.SequenceEqual(pages.Order()), string.Join(" ", pages));
 

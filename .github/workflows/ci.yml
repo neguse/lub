@@ -693,7 +693,6 @@ jobs:
         with:
           packages: libvulkan1
 
-      # The build of the site writes the page of the introduction with lub export web (web/vite.config.ts), with the player built above
       - name: Wait for lub
         env:
           GH_TOKEN: ${{ github.token }}

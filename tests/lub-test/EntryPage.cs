@@ -37,8 +37,10 @@ public sealed class EntryPage : IAsyncDisposable
         {
             lock (entry._logs) entry._logs.Add(m.Text);
             if (m.Type != "error") return;
-            run.Log("[console error] " + m.Text);
-            lock (entry._errors) entry._errors.Add(m.Text);
+            run.Log($"[console error] {m.Text} ({m.Location})");
+            // The browser asks for the icon of the site by itself, and the site has none
+            if (m.Location.StartsWith(origin + "/favicon.ico", StringComparison.Ordinal)) return;
+            lock (entry._errors) entry._errors.Add($"{m.Text} ({m.Location})");
         };
         entry.Page.PageError += (_, e) =>
         {
@@ -72,11 +74,10 @@ public sealed class EntryPage : IAsyncDisposable
         lock (_missing) return [.. _missing];
     }
 
-    /// <summary>What the page threw, and the lines it printed to the console as errors.
-    /// The browser prints one for each file it can not get. Those of the site are in Missing, so they are left out here.</summary>
+    /// <summary>What the page threw, and the lines that the console has as errors: those of the page, and one from the browser for each file it can not get.</summary>
     public string[] Errors()
     {
-        lock (_errors) return [.. _errors.Where(e => !e.StartsWith("Failed to load resource", StringComparison.Ordinal))];
+        lock (_errors) return [.. _errors];
     }
 
     // ---- The console
