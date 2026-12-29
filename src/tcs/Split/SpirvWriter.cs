@@ -687,10 +687,12 @@ class SpirvWriter
             Give(Stage.Mixed, Of(Known.Four), Float(0), 0, false);
             Give(Stage.Whole, Of(Known.Four, 1), Int(0), (Stage.Mixed.Count + 3) / 4, true);
         }
-        if (Stage.IsForCorners() || Stage.HasColor)
+        if (Stage.IsForCorners()) Put2(code, 62, Between(Output, Of(Known.Four), 11, 0), Make(Of(Known.Four), 80, result));
+        else if (Stage.HasColor)
         {
-            var at = Stage.IsForCorners() ? Between(Output, Of(Known.Four), 11, 0) : Between(Output, Of(Known.Four), 30, 0);
-            Put2(code, 62, at, Make(Of(Known.Four), 80, result));
+            // Four numbers for each target of the pass
+            for (var target = 0; target * 4 < result.Count; target++)
+                Put2(code, 62, Between(Output, Of(Known.Four), 30, target), Make(Of(Known.Four), 80, result.Skip(target * 4).Take(4)));
         }
         if (Stage.Depth is { } depth) Put2(code, 62, Between(Output, Of(Known.Float), 11, 22), Id(depth));
         code.Add(1 << 16 | 253);

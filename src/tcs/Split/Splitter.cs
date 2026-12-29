@@ -82,6 +82,7 @@ class Splitter
         if (name.StartsWith("Lub.Gpu.Corners")) return Taking.Corners;
         if (name.StartsWith("Lub.Gpu.ManyCorners")) return Taking.ManyCorners;
         if (name.StartsWith("Lub.Gpu.Pixels") || name.StartsWith("Lub.Gpu.DeepPixels")) return Taking.Pixels;
+        if (name.StartsWith("Lub.Gpu.TargetPixels")) return Taking.TargetPixels;
         if (name.StartsWith("Lub.Gpu.DepthOnly")) return Taking.DepthOnly;
         if (!name.StartsWith("Lub.Gpu.Draw") || name.StartsWith("Lub.Gpu.DrawWith")) return Taking.Nothing;
         return name.StartsWith("Lub.Gpu.DrawMany") ? Taking.DrawMany : Taking.Draw;
@@ -125,7 +126,7 @@ class Splitter
     }
 }
 
-enum Taking { Nothing, Draw, DrawMany, Corners, ManyCorners, Pixels, DepthOnly, Fill, Collect }
+enum Taking { Nothing, Draw, DrawMany, Corners, ManyCorners, Pixels, TargetPixels, DepthOnly, Fill, Collect }
 
 // Goes through one function that hands functions to the GPU.
 class DrawWriter
@@ -234,7 +235,7 @@ class DrawWriter
             return null;
         }
         List<Expression> given = [];
-        List<int> signature = [made.Function, taking switch { Taking.Corners => 0, Taking.ManyCorners => 1, Taking.Pixels => 2, _ => 3 }];
+        List<int> signature = [made.Function, taking switch { Taking.Corners => 0, Taking.ManyCorners => 1, Taking.Pixels => 2, Taking.TargetPixels => 3, _ => 4 }];
         foreach (var keep in made.Keeps) signature.Add(Give(given, keep, 0));
         foreach (var one in given) signature.Add(Types.Of(one).Number);
         var taken = Taken.GetOrNull(key) is { } known && IsFresh(known, signature) ? known : TakeStage(key, signature, given, made, taking, at);
@@ -265,7 +266,7 @@ class DrawWriter
         for (var i = 0; i < function.Keeps.Count; i++) keeps.Add(Given(cut, signature[2 + i], function.Keeps[i]));
         var isCorners = (taking == Taking.Corners || taking == Taking.ManyCorners);
         if (isCorners) cut.CutCorners(Number, at, new Fun(function.Function, keeps), taking == Taking.ManyCorners);
-        else cut.CutPixels(Number, at, new Fun(function.Function, keeps), taking == Taking.Pixels);
+        else cut.CutPixels(Number, at, new Fun(function.Function, keeps), taking);
         var made = new Taken { Signature = signature, Cut = cut, Text = cut.Wrong == null ? new SpirvWriter { Stage = isCorners ? cut.Corners : cut.Pixels, Found = Found }.Write() : "" };
         Taken[key] = made;
         return made;

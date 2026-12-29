@@ -80,6 +80,13 @@ static class Gpu
         throw new Exception("only the compiler of tcs makes a function for the GPU");
     }
 
+    /// The same for a pass with more targets than one: `pixel` gives a record with a part for each of them, in their order. A part is a Color or a Vec4.
+    public static GpuPixels<V> TargetPixels<V, P>(Func<V, P?> pixel) where P : struct
+    {
+        Split.Keep();
+        throw new Exception("only the compiler of tcs makes a function for the GPU");
+    }
+
     /// For a draw that leaves the colors as they are and only tells how far away things are, as a shadow map needs it. `isThere` tells whether a pixel is drawn.
     public static GpuPixels<V> DepthOnly<V>(Func<V, bool> isThere)
     {
