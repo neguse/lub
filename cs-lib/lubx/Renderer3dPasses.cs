@@ -61,11 +61,10 @@ static class Renderer3dPasses
 
     /// 光がどれだけ届くか (影の中は 0、外は 1)。toLight は `Renderer3dLit.ToLight`。
     /// 隣の pixel との差を使うので、pixel によって通らない所 (`if` の中) より前に呼ぶ。
-    public static float Shadow(Vec4 toLight, Renderer3dLighting light)
-    {
-        var slope = ShadowSlope(toLight);
-        return light.ShadowMap is { } map ? Shine(map, toLight, slope, light.Texel, light.Bias) : 1;
-    }
+    public static float Shadow(Vec4 toLight, Renderer3dLighting light) => ShadowAt(toLight, ShadowSlope(toLight), light);
+
+    // The same with a slope that is already there, so that it may be called in a place that not every pixel goes through.
+    static float ShadowAt(Vec4 toLight, Vec2 slope, Renderer3dLighting light) => light.ShadowMap is { } map ? Shine(map, toLight, slope, light.Texel, light.Bias) : 1;
 
     // How much of the light arrives: 3 x 3 texels of the shadow map, by where between them the place is. The weights of the 4 x 4 that are read sum to 9.
     static float Shine(TextureRef map, Vec4 toLight, Vec2 slope, float texel, float bias)
@@ -101,9 +100,9 @@ static class Renderer3dPasses
         var l = light.Toward;
         var (metal, rough) = (i.MetalRough.X, i.MetalRough.Y);
         var ndl = n.Dot(l);
-        // The light itself reaches only the side that faces it. The back has the light from around.
-        var shadow = Shadow(i.ToLight, light);
-        var shine = ndl > 0 ? shadow : 0;
+        // The light itself reaches only the side that faces it, and only there the shadow map is read. The back has the light from around.
+        var slope = ShadowSlope(i.ToLight);
+        var shine = ndl > 0 ? ShadowAt(i.ToLight, slope, light) : 0;
         var up = n.Y * 0.5f + 0.5f;
         var around = light.Ground.Lerp(light.Sky, up) * light.SkyIntensity;
         var highlight = Math.Max(n.Dot((l + (light.Eye - i.At).Normalize()).Normalize()), 0);
