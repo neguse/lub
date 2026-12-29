@@ -98,19 +98,6 @@ void version_drop(Versions *all, const Version *v) {
   --all->count;
 }
 
-void versions_copy(Versions *to, const Versions *from) {
-  size_t bytes = from->space * sizeof(Meaning);
-  if (to->space != from->space) {
-    versions_free(to);
-    to->all = bytes ? (Meaning *)malloc(bytes) : NULL;
-  }
-  if (!to->all)
-    return;
-  memcpy(to->all, from->all, bytes);
-  to->count = from->count;
-  to->space = from->space;
-}
-
 void versions_set_back(Versions *all, const Versions *saved) {
   ++all->turn;
   for (uint32_t i = 0; i < all->space; ++i) {

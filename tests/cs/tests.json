@@ -112,6 +112,7 @@
     "TestGpuPassTime",
     "TestOpenApp",
     "TestAppState",
+    "TestAppSavedBytes",
     "TestAppVersions",
     "TestAppRestart",
     "TestAppInput",
@@ -120,6 +121,7 @@
     "TestAppObserve",
     "TestInspectSet",
     "TestAppTimeline",
+    "TestAppTimelineBytes",
     "TestClearDepth",
     "TestAppPick"
   ],
@@ -159,6 +161,7 @@
   "dotnetSkip": {
     "TestOpenApp": "App.Use is not available on .NET",
     "TestAppState": "App.Use is not available on .NET",
+    "TestAppSavedBytes": "App.Use is not available on .NET",
     "TestAppVersions": "App.Use is not available on .NET",
     "TestAppRestart": "App.Use is not available on .NET",
     "TestAppInput": "App.Use is not available on .NET",
@@ -168,6 +171,7 @@
     "TestAssetsUnread": "App.Use is not available on .NET",
     "TestInspectSet": "App.Use is not available on .NET",
     "TestAppTimeline": "App.Use is not available on .NET",
+    "TestAppTimelineBytes": "App.Use is not available on .NET",
     "TestRenderer3dRenderScale": "App.Use is not available on .NET",
     "TestAppPick": "App.Use is not available on .NET",
     "TestClearDepth": "App.Use is not available on .NET",

@@ -9,6 +9,7 @@
 // same frame.
 #include "api_internal.h"
 #include "backend.h"
+#include "pages.h"
 #include "path_util.h"
 #include "pick.h"
 #include "ui.h"
@@ -34,28 +35,38 @@ typedef struct OpenApp {
   // Another app has the key now: this one gets its last frame at the end of
   // the frame of the opener
   bool replaced;
+  // The slots that App.Save or App.Load, and StepInput.Keep, had last of this
+  // app. The next copy is likely to be mostly the same as these. No more than a
+  // guess: the slot can be gone, or be of another app by now
+  int32_t last_state, last_input;
 } OpenApp;
 
 // What App.Save and StepInput.Keep wrote
 typedef struct StateSlot {
+  struct StateSlot *next; // at the same place of the table
   int32_t slot;
-  // What App.Save has written, of the player of the opener (NULL if none), and
-  // what the version numbers of the app stood for and which size it knew then
-  void *state;
-  Versions versions;
+  // What App.Save has written: the GameState (program is NULL if there is
+  // none), what the version numbers of the app stood for and which size it knew
+  // then
+  void *program;
+  bool just_loaded;
+  Pages state, versions;
   int told_w, told_h;
-  // Input written by StepInput.Keep (NULL if none)
-  InputState *input;
-  LubInputEvent *events;
-  int32_t nevents;
+  // Input written by StepInput.Keep (empty if none)
+  Pages input, events;
 } StateSlot;
 
 struct OpenApps {
   OpenApp *e;
   int n, cap;
   int32_t next_id;
-  StateSlot *states;
-  int nstates, capstates;
+  // The slots, found by the low bits of their numbers. An editor that goes back
+  // through the last minutes of a game has one for each frame
+  StateSlot **states;
+  uint32_t nstates, places; // places is a power of 2, or 0
+  size_t states_held;       // the memory of all slots, for App.SavedBytes
+  // Where a state is in one piece while the player writes or reads it
+  GameState room;
 };
 
 // Match the depth to the target size
@@ -278,11 +289,36 @@ static void open_app_update(App *app, OpenApp *o) {
   ui_set_enabled(true);
 }
 
+// Where the pointer to the slot is, or the NULL where it would be. The table
+// has places.
+static StateSlot **state_place(struct OpenApps *s, int32_t slot) {
+  StateSlot **at = &s->states[(uint32_t)slot & (s->places - 1)];
+  while (*at && (*at)->slot != slot)
+    at = &(*at)->next;
+  return at;
+}
+
 static StateSlot *state_find(struct OpenApps *s, int32_t slot) {
-  for (int i = 0; s && i < s->nstates; ++i)
-    if (s->states[i].slot == slot)
-      return &s->states[i];
-  return NULL;
+  return s && s->places ? *state_place(s, slot) : NULL;
+}
+
+static bool states_grow(struct OpenApps *s) {
+  StateSlot **old = s->states;
+  uint32_t nold = s->places, places = nold ? nold * 2 : 64;
+  StateSlot **grown = (StateSlot **)calloc(places, sizeof(*grown));
+  if (!grown)
+    return false;
+  s->states = grown;
+  s->places = places;
+  for (uint32_t i = 0; i < nold; ++i) {
+    for (StateSlot *st = old[i], *next; st; st = next) {
+      next = st->next;
+      st->next = NULL;
+      *state_place(s, st->slot) = st;
+    }
+  }
+  free(old);
+  return true;
 }
 
 // Find the slot with the number, or create an empty one if there is none
@@ -291,38 +327,45 @@ static StateSlot *state_get(struct OpenApps *s, int32_t slot) {
   StateSlot *st = state_find(s, slot);
   if (st)
     return st;
-  if (s->nstates == s->capstates) {
-    int cap = s->capstates ? s->capstates * 2 : 8;
-    StateSlot *grown =
-        (StateSlot *)realloc(s->states, sizeof(StateSlot) * (size_t)cap);
-    if (!grown)
-      return NULL;
-    s->states = grown;
-    s->capstates = cap;
-  }
-  st = &s->states[s->nstates++];
-  *st = (StateSlot){.slot = slot};
+  if (s->nstates == s->places && !states_grow(s))
+    return NULL;
+  st = (StateSlot *)calloc(1, sizeof(*st));
+  if (!st)
+    return NULL;
+  st->slot = slot;
+  *state_place(s, slot) = st;
+  s->nstates++;
+  s->states_held += sizeof(*st);
   return st;
 }
 
-static void state_free(App *app, StateSlot *st) {
-  if (st->state)
-    app->host.apps->drop(st->state);
-  versions_free(&st->versions);
-  free(st->input);
-  free(st->events);
+// Frees what App.Save has written to the slot
+static void state_clear(App *app, StateSlot *st) {
+  size_t *held = &app->open_apps->states_held;
+  if (st->program)
+    app->host.apps->drop(st->program);
+  st->program = NULL;
+  pages_free(&st->state, held);
+  pages_free(&st->versions, held);
 }
 
-static bool events_copy(LubInputEvent **to, const LubInputEvent *from,
-                        int32_t n) {
-  if (n == 0)
+static void state_free(App *app, StateSlot *st) {
+  size_t *held = &app->open_apps->states_held;
+  state_clear(app, st);
+  pages_free(&st->input, held);
+  pages_free(&st->events, held);
+  *held -= sizeof(*st);
+  free(st);
+}
+
+static bool room_for(GameState *room, size_t size) {
+  if (size <= room->space)
     return true;
-  LubInputEvent *events =
-      (LubInputEvent *)realloc(*to, (size_t)n * sizeof(*events));
-  if (!events)
+  uint8_t *bytes = (uint8_t *)realloc(room->bytes, size);
+  if (!bytes)
     return false;
-  memcpy(events, from, (size_t)n * sizeof(*events));
-  *to = events;
+  room->bytes = bytes;
+  room->space = size;
   return true;
 }
 
@@ -393,17 +436,23 @@ LubStatus lub_app_step(LubContext *ctx, LubAppRef ref, LubTextureRef target,
   o->last_seen_frame = app->resource_frame;
 
   App *child = o->app;
+  struct OpenApps *s = app->open_apps;
   const InputState *shown = &app->input;
   const LubInputEvent *events = input->events;
   int32_t nevents = input->events_count;
+  InputState replayed;
   if (input->has_replay) {
-    const StateSlot *st = state_find(app->open_apps, input->replay);
-    if (!st || !st->input)
+    const StateSlot *st = state_find(s, input->replay);
+    if (!st || st->input.size == 0)
       return lub_api_fail(app, "app_step: slot %d has no input to replay",
                           (int)input->replay);
-    shown = st->input;
-    events = st->events;
-    nevents = st->nevents;
+    if (!room_for(&s->room, st->events.size))
+      return lub_api_fail(app, "app_step: out of memory");
+    pages_read(&st->input, &replayed);
+    shown = &replayed;
+    pages_read(&st->events, s->room.bytes);
+    events = (const LubInputEvent *)(const void *)s->room.bytes;
+    nevents = (int32_t)(st->events.size / sizeof(*events));
   }
   bool gives_eyes = input->xr && input->eyes_count > 0;
   if (gives_eyes && input->eyes_count != 2)
@@ -429,15 +478,16 @@ LubStatus lub_app_step(LubContext *ctx, LubAppRef ref, LubTextureRef target,
     if (events[i].which != LUB_INPUT_EVENT_WINDOW_RESIZE_EVENT)
       app_add_event(child, &events[i]);
   if (input->has_keep) {
-    StateSlot *st = state_get(app->open_apps, input->keep);
-    if (st && !st->input)
-      st->input = (InputState *)malloc(sizeof(InputState));
-    // Not from `events`, which are those of this slot when it is replayed too
-    if (!st || !st->input ||
-        !events_copy(&st->events, child->events, child->nevents))
+    StateSlot *st = state_get(s, input->keep);
+    const StateSlot *last = state_find(s, o->last_input);
+    if (!st ||
+        !pages_set(&st->input, &child->input, sizeof(child->input),
+                   last ? &last->input : NULL, &s->states_held) ||
+        !pages_set(&st->events, child->events,
+                   (size_t)child->nevents * sizeof(*child->events),
+                   last ? &last->events : NULL, &s->states_held))
       return lub_api_fail(app, "app_step: out of memory");
-    *st->input = child->input;
-    st->nevents = child->nevents;
+    o->last_input = input->keep;
   }
 
   child->xr_hidden = !input->xr;
@@ -501,23 +551,40 @@ LubStatus lub_app_save(LubContext *ctx, LubAppRef ref, int32_t slot,
   OpenApp *o = open_app_find(app, ref);
   if (!o)
     return closed(app, "app_save");
-  char error[1024] = "out of memory";
-  StateSlot *st = state_get(app->open_apps, slot);
-  if (st) {
-    open_app_update(app, o);
-    void *state = app->host.apps->save(o->player, error, sizeof(error));
-    if (state) {
-      if (st->state)
-        app->host.apps->drop(st->state);
-      st->state = state;
-      versions_copy(&st->versions, &o->app->versions);
-      st->told_w = o->app->told_w;
-      st->told_h = o->app->told_h;
-      return LUB_NONE;
-    }
+  struct OpenApps *s = app->open_apps;
+  GameState *room = &s->room;
+  char error[1024];
+  open_app_update(app, o);
+  if (!app->host.apps->save(o->player, room, error, sizeof(error))) {
+    *out = lub_api_frame_str(app, error);
+    return LUB_OK;
   }
-  *out = lub_api_frame_str(app, error);
-  return LUB_OK;
+  // The slot keeps what it has until the new state is whole
+  Pages state = {0}, versions = {0};
+  const Versions *now = &o->app->versions;
+  const StateSlot *last = state_find(s, o->last_state);
+  StateSlot *st = NULL;
+  if (pages_set(&state, room->bytes, room->size, last ? &last->state : NULL,
+                &s->states_held) &&
+      pages_set(&versions, now->all, now->space * sizeof(*now->all),
+                last ? &last->versions : NULL, &s->states_held))
+    st = state_get(s, slot);
+  if (!st) {
+    pages_free(&state, &s->states_held);
+    pages_free(&versions, &s->states_held);
+    app->host.apps->drop(room->program);
+    *out = lub_api_frame_str(app, "out of memory");
+    return LUB_OK;
+  }
+  state_clear(app, st);
+  st->program = room->program;
+  st->just_loaded = room->just_loaded;
+  st->state = state;
+  st->versions = versions;
+  st->told_w = o->app->told_w;
+  st->told_h = o->app->told_h;
+  o->last_state = slot;
+  return LUB_NONE;
 }
 
 LubStatus lub_app_load(LubContext *ctx, LubAppRef ref, int32_t slot,
@@ -526,16 +593,29 @@ LubStatus lub_app_load(LubContext *ctx, LubAppRef ref, int32_t slot,
   OpenApp *o = open_app_find(app, ref);
   if (!o)
     return closed(app, "app_load");
-  const StateSlot *st = state_find(app->open_apps, slot);
+  struct OpenApps *s = app->open_apps;
+  GameState *room = &s->room;
+  const StateSlot *st = state_find(s, slot);
   char error[1024];
-  if (!st || !st->state) {
+  if (!st || !st->program) {
     SDL_snprintf(error, sizeof(error), "slot %d is empty", (int)slot);
+  } else if (!room_for(room, SDL_max(st->state.size, st->versions.size))) {
+    SDL_strlcpy(error, "out of memory", sizeof(error));
   } else {
     open_app_update(app, o);
-    if (app->host.apps->load(o->player, st->state, error, sizeof(error))) {
-      versions_set_back(&o->app->versions, &st->versions);
+    pages_read(&st->state, room->bytes);
+    room->size = st->state.size;
+    room->program = st->program;
+    room->just_loaded = st->just_loaded;
+    if (app->host.apps->load(o->player, room, error, sizeof(error))) {
+      pages_read(&st->versions, room->bytes);
+      versions_set_back(&o->app->versions,
+                        &(Versions){.all = (Meaning *)(void *)room->bytes,
+                                    .space = (uint32_t)(st->versions.size /
+                                                        sizeof(Meaning))});
       o->app->told_w = st->told_w;
       o->app->told_h = st->told_h;
+      o->last_state = slot;
       return LUB_NONE;
     }
   }
@@ -548,9 +628,16 @@ LubStatus lub_app_drop(LubContext *ctx, int32_t slot) {
   struct OpenApps *s = app->open_apps;
   StateSlot *st = state_find(s, slot);
   if (st) {
+    *state_place(s, slot) = st->next;
+    s->nstates--;
     state_free(app, st);
-    *st = s->states[--s->nstates];
   }
+  return LUB_OK;
+}
+
+LubStatus lub_app_saved_bytes(LubContext *ctx, int32_t *out) {
+  const struct OpenApps *s = lub_api_app(ctx)->open_apps;
+  *out = s ? (int32_t)SDL_min(s->states_held, INT32_MAX) : 0;
   return LUB_OK;
 }
 
@@ -560,9 +647,14 @@ void api_app_shutdown(App *app) {
     return;
   for (int i = 0; i < s->n; ++i)
     open_app_close(app, &s->e[i]);
-  for (int i = 0; i < s->nstates; ++i)
-    state_free(app, &s->states[i]);
+  for (uint32_t i = 0; i < s->places; ++i) {
+    for (StateSlot *st = s->states[i], *next; st; st = next) {
+      next = st->next;
+      state_free(app, st);
+    }
+  }
   free(s->states);
+  free(s->room.bytes);
   free(s->e);
   free(s);
   app->open_apps = NULL;

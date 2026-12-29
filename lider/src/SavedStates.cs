@@ -5,14 +5,14 @@ class SavedStates
 {
     // The place in this list is where the version keeps the state
     public List<string> Names = [];
-    // The numbers from here on are those of these states. The recorded frames and what is copied to the draft have others
-    const int Slots = 2000000;
+    // The number of the first state. The others have those below it, for AppTimeline takes the ones from 0 up, and DraftGame has -1
+    const int FirstSlot = -2;
 
     // Records the state of version, in place of one of the same name. Tells why it could not ("" if it did)
     public string Save(GameVersion version, string name)
     {
         var at = Names.IndexOrNull(item => item == name) ?? Names.Count;
-        if (version.Save(Slots + at) is { } error)
+        if (version.Save(FirstSlot - at) is { } error)
             return $"状態「{name}」を控えられません: {error}";
         if (at == Names.Count)
             Names.Add(name);
@@ -24,6 +24,6 @@ class SavedStates
     {
         if (Names.IndexOrNull(item => item == name) is not { } at)
             return null;
-        return version.Load(Slots + at) is { } error ? $"状態「{name}」に戻せません: {error}" : "";
+        return version.Load(FirstSlot - at) is { } error ? $"状態「{name}」に戻せません: {error}" : "";
     }
 }

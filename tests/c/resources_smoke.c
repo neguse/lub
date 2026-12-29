@@ -7,6 +7,8 @@
 #include "resources.h"
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 const RenderBackend *g_backend =
     NULL; // Referenced by resources.c. Entries hold no GPU resources
@@ -36,6 +38,16 @@ static ResEntry *declare(ResTable *t, const char *fmt, int a, int b,
   if (e)
     res_table_touch(e, frame);
   return e;
+}
+
+// What App.Save keeps
+static void copy_table(Versions *to, const Versions *from) {
+  size_t bytes = from->space * sizeof(Meaning);
+  free(to->all);
+  *to = (Versions){.all = (Meaning *)malloc(bytes + 1), .space = from->space};
+  CHECK(to->all);
+  if (bytes)
+    memcpy(to->all, from->all, bytes);
 }
 
 // Even if many new keys are created and discarded every round, the table does
@@ -231,7 +243,7 @@ static void test_versions(void) {
       k->stands = false;
       k->means[0].contents = 0;
     } else if (what < 990) {
-      versions_copy(&copies[copy], &all);
+      copy_table(&copies[copy], &all);
       for (int n = 0; n < KEYS; ++n)
         known[n].means[1 + copy] = known[n].means[0];
     } else {

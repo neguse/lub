@@ -1825,6 +1825,7 @@ LUB_API LubStatus lub_app_status(LubContext *ctx, LubAppRef app, LubAppStatus *o
 LUB_API LubStatus lub_app_save(LubContext *ctx, LubAppRef app, int32_t slot, LubStr *out);
 LUB_API LubStatus lub_app_load(LubContext *ctx, LubAppRef app, int32_t slot, LubStr *out);
 LUB_API LubStatus lub_app_drop(LubContext *ctx, int32_t slot);
+LUB_API LubStatus lub_app_saved_bytes(LubContext *ctx, int32_t *out);
 
 // ---- Xr
 

@@ -45,6 +45,35 @@ static void goes_on_the_same(void) {
   free(again.bytes);
 }
 
+// What changes in front of a long list does not move the list in the bytes, so
+// that all that it fills is the same in both states.
+static void long_lists_keep_their_place(void) {
+  enum { PARTS = 9 };
+  TcsBytes before = {0}, after = {0};
+  TcsHeap *heap = started(5);
+  Node *node = ((Node **)statics_of(heap)->all->items)[0];
+  int32_t count = (PARTS * TCS_STATE_PART + 100) / (int32_t)sizeof(int32_t);
+  node->numbers = tcs_list(heap, &types[NUMBERS], count);
+  for (int32_t i = 0; i < count; i++)
+    ((int32_t *)node->numbers->items)[i] = i;
+  node->cell.name = tcs_string_z(heap, "short");
+  tcs_wrote(heap, node);
+  CHECK(tcs_save(heap, &before));
+  node->cell.name = tcs_string_z(heap, "a name that is longer");
+  tcs_wrote(heap, node);
+  CHECK(tcs_save(heap, &after));
+  size_t size = before.size < after.size ? before.size : after.size;
+  int same = 0;
+  for (size_t at = 0; at + TCS_STATE_PART <= size; at += TCS_STATE_PART)
+    same += !memcmp(before.bytes + at, after.bytes + at, TCS_STATE_PART);
+  CHECK(same == PARTS);
+  uint64_t sum = state_of(heap);
+  CHECK(tcs_load(heap, after.bytes, after.size) && state_of(heap) == sum);
+  tcs_heap_free(heap);
+  free(before.bytes);
+  free(after.bytes);
+}
+
 static void refuses(void) {
   TcsBytes state = {0};
   TcsHeap *heap = tcs_heap_new(&program, NULL);
@@ -90,9 +119,11 @@ static void damaged_bytes(void) {
   TcsHeap *heap = started(4);
   run(heap, 7, 1);
   Statics *s = statics_of(heap);
-  // The long lists of numbers would take most of the hits.
-  for (int32_t i = 0; i < s->all->count; i++)
+  // The long lists would take most of the hits.
+  for (int32_t i = 0; i < s->all->count; i++) {
     ((Node **)s->all->items)[i]->numbers->count %= 3;
+    ((Node **)s->all->items)[i]->flags->count %= 3;
+  }
   CHECK(tcs_save(heap, &state));
   uint8_t *bytes = malloc(state.size);
   int taken = 0, refused = 0;
@@ -149,6 +180,7 @@ static void watched_objects(void) {
 
 int main(void) {
   goes_on_the_same();
+  long_lists_keep_their_place();
   refuses();
   damaged_bytes();
   watched_objects();
