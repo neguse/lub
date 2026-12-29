@@ -9,14 +9,15 @@
 #   cl                       -O2, with MSVC (tests/tcs/cl.sh)
 #   emcc                     -O2, and node runs it
 #   vm vm-check vm-cl        the tcs VM, built like gcc, like gcc-check and like cl
-# LUB_TCS is the tcs to use (scripts/build-tcs-dotnet.sh).
+# LUB_TCS is the tcs to use (scripts/build-tcs-dotnet.sh). What is built and written stays in build-tcs-run/, or in OUT.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
-src=$(cd "$here/../../../src" && pwd)
+root=$(cd "$here/../../.." && pwd)
+src=$root/src
 runtime=$src/tcs-runtime
-out=${OUT:-$(mktemp -d)}
+out=${OUT:-$root/build-tcs-run}
 mkdir -p "$out"
-tcs=${LUB_TCS:-$("$here/../../../scripts/build-tcs-dotnet.sh")} || exit 1
+tcs=${LUB_TCS:-$("$root/scripts/build-tcs-dotnet.sh")} || exit 1
 libraries=()
 for file in "$src"/tcs-system/*.cs "$src"/tcs-system/tcs/*.cs "$here"/*.ref.cs; do libraries+=(--lib "$file"); done
 
@@ -46,6 +47,8 @@ variants=${VARIANTS:-gcc vm}
   exit 1
 }
 for variant in $variants; do
+  # Every .o that lies there is linked, so none of an earlier run may stay
+  rm -rf "$out/$variant"
   mkdir -p "$out/$variant"
   for file in "$here"/{host,engine}.c "$runtime"/*.c "$runtime"/{fmt,math,utf8}/*.c; do
     compile "$variant" -c -o "$out/$variant/$(basename "$file" .c).o" "$file" || exit 1

@@ -2,10 +2,10 @@
 # tests/tcs/vm/measure.sh [rounds]: how long a running program takes to become another one, with a module of the size of tcs and about 1 MB of
 # state (measure/World.cs): the first load, another method, another initial value of a static, and another field of a class that is alive.
 #
-# CC and CFLAGS say how the C is built. OUT keeps what is built.
+# CC and CFLAGS say how the C is built. What is built and written stays in build-tcs-vm-measure/, or in OUT.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
-out=${OUT:-$(mktemp -d)}
+out=${OUT:-build-tcs-vm-measure}
 mkdir -p "$out/edits"
 runtime=src/tcs-runtime
 dotnet build tests/tcs/vm/steps -c Release -nologo -v q -o "$out/steps" >"$out/steps.log" 2>&1 || {

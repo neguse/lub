@@ -7,11 +7,11 @@
 #
 # Counts the blocks of C that run, so what else runs on the machine makes no difference. The smallest program is so big that the VM leaves out what
 # it does for small functions only. CC says how the C is built. LUB_TCS is the .NET tcs to use
-# (scripts/build-tcs-dotnet.sh). OUT keeps what is built and written.
+# (scripts/build-tcs-dotnet.sh). What is built and written stays in build-tcs-grow/, or in OUT.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 only=${1:-}
-out=${OUT:-$(mktemp -d)}
+out=${OUT:-build-tcs-grow}
 mkdir -p "$out"
 tcs=${LUB_TCS:-$(scripts/build-tcs-dotnet.sh)}
 runtime=src/tcs-runtime

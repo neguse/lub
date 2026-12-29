@@ -6,8 +6,8 @@
 # steps/Steps.cs has the arguments:
 #   tests/tcs/vm/reload.sh --edits 100 --rows 3 --seed 7 Objects
 #
-# A row takes --edits times the bytes of a whole program, which is some MB with 40 edits. It is deleted when it went well, so OUT never holds
-# more than JOBS of them beside those that failed.
+# A row takes --edits times the bytes of a whole program, which is some MB with 40 edits. It is deleted when it went well, so `out` never
+# holds more than JOBS of them beside those that failed.
 #
 # CC, CFLAGS, JOBS and OUT are those of build.sh.
 set -uo pipefail

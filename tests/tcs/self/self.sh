@@ -2,10 +2,11 @@
 # tests/tcs/self/self.sh: tcs reads its own source on .NET, as the C that it made of itself, and on the tcs VM. All three have to write the
 # same C and the same module, and to format its source in the same way.
 #
-# CC and CFLAGS say how the C is built. LUB_TCS is the .NET tcs to use (scripts/build-tcs-dotnet.sh).
+# CC and CFLAGS say how the C is built. LUB_TCS is the .NET tcs to use (scripts/build-tcs-dotnet.sh). What is built and written stays in
+# build-tcs-self/, or in OUT.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
-out=${OUT:-$(mktemp -d)}
+out=${OUT:-build-tcs-self}
 mkdir -p "$out"
 tcs=${LUB_TCS:-$(scripts/build-tcs-dotnet.sh)}
 runtime=src/tcs-runtime
@@ -27,7 +28,8 @@ $compile -std=gnu17 -fno-strict-aliasing -w -DHOST_VM -I src/tcs-vm -o "$out/tcs
 # `tcs format` writes a file anew only where its white space is crooked. Here no line of the source is indented any more, and a file with a mistake
 # in its grammar has to stay as it is.
 mistake='class A{ int b=; }'
-format() { # what runs tcs, the directory for the files
+format() { # what runs tcs, the directory for the files, which has no others then
+  rm -rf "$2"
   mkdir -p "$2"
   for file in "${own[@]}"; do sed 's/^ *//' "$file" >"$2/${file//\//-}"; done
   $1 format "$2"/*.cs
@@ -41,6 +43,8 @@ format "$tcs" "$out/formatted"
 cmp src/tcs/Cli/Main.cs "$out/formatted/src-tcs-Cli-Main.cs"
 
 same() { # what runs tcs, how it is called here
+  # What an earlier tcs wrote must not pass for what this one did not write
+  rm -f "$out"/again.*
   $1 c "$out/again.c" "${sources[@]}"
   $1 vm "$out/again.tcsb" "${sources[@]}"
   cmp "$out/tcs.c" "$out/again.c"

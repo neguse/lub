@@ -2,10 +2,11 @@
 # tests/tcs/live/measure.sh [edits of each kind] [part of a kind]: how long tcs in C needs for each step of a save, with tcs itself as the program that is
 # edited. The program that measures (measure/) is TinyC# and drives a Session.
 #
-# CC and CFLAGS say how the C is built. LUB_TCS is the .NET tcs to use (scripts/build-tcs-dotnet.sh). OUT keeps what is built.
+# CC and CFLAGS say how the C is built. LUB_TCS is the .NET tcs to use (scripts/build-tcs-dotnet.sh). What is built and written
+# stays in build-tcs-live-measure/, or in OUT.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
-out=${OUT:-$(mktemp -d)}
+out=${OUT:-build-tcs-live-measure}
 mkdir -p "$out"
 tcs=${LUB_TCS:-$(scripts/build-tcs-dotnet.sh)}
 runtime=src/tcs-runtime
