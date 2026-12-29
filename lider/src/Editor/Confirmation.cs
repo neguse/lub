@@ -5,7 +5,7 @@ using Lub;
 namespace LiderEditor;
 
 // What is done to the file after yes
-enum ConfirmationKind { Delete, Overwrite }
+enum ConfirmationKind { Delete, Overwrite, OverwriteAsIs }
 
 class Confirmation
 {
@@ -45,7 +45,10 @@ class Confirmation
                     Editor.Deleted.Add(Path);
                 break;
             case ConfirmationKind.Overwrite:
-                Editor.Overwrite(From, Path);
+                Editor.Overwrite(From, Path, true);
+                break;
+            case ConfirmationKind.OverwriteAsIs:
+                Editor.Overwrite(From, Path, false);
                 break;
         }
     }
@@ -64,13 +67,13 @@ class Confirmation
     List<string> Lines() => Kind switch
     {
         ConfirmationKind.Delete => [$"{Path} を消しますか"],
-        ConfirmationKind.Overwrite => Path == From.Doc.Path ? ["外の変更を上書きしますか", "undo で全部戻すと、外の本文になります"] : ["もうある file を上書きしますか", Path],
+        ConfirmationKind.Overwrite or ConfirmationKind.OverwriteAsIs => Path == From.Doc.Path ? ["外の変更を上書きしますか", "undo で全部戻すと、外の本文になります"] : ["もうある file を上書きしますか", Path],
     };
 
     (string Yes, string No) Answers() => Kind switch
     {
         ConfirmationKind.Delete => ("消す", "消さない"),
-        ConfirmationKind.Overwrite => ("上書きする", "しない"),
+        ConfirmationKind.Overwrite or ConfirmationKind.OverwriteAsIs => ("上書きする", "しない"),
     };
 
     // Everything that decides how it is drawn, in one text
