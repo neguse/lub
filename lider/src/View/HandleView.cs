@@ -7,10 +7,10 @@ using LiderEditor;
 
 namespace LiderCore;
 
-// What can be pressed: a scale, what its number was before, and the board around them, which only covers the code behind it
-enum SpotKind { Scale, Before, Board }
+// What can be pressed: the scale of a number, the square and the bands of a color, what the value was before, and the board around them, which only covers the code behind it
+enum SpotKind { Scale, Square, Hue, Alpha, Before, Board }
 
-// Nth is the number of the value that it belongs to
+// Nth is the dial that it belongs to
 record struct Spot(SpotKind Kind, int Nth, PixelRect At);
 
 // How a scale is seen. It follows its dial by itself, but a pull moves it at once
@@ -23,12 +23,9 @@ class SeenScale
 
 class HandleView
 {
-    // The colors of x, y and z
-    public static readonly List<Color> AxisInks = [new Color(1.0f, 0.36f, 0.36f), new Color(0.42f, 0.88f, 0.42f), new Color(0.38f, 0.60f, 1.0f)];
-
     // Px of the hand for a step, which is how far the finest lines of a scale are apart
     const float StepPx = 4;
-    const float BoardW = 300;
+    public const float BoardW = 300;
     const float RowH = 56;
     const float ScaleH = 24;
     // To the edge of the display
@@ -37,6 +34,7 @@ class HandleView
     public float Zoom = 1;
     public List<Spot> Spots = [];
     List<SeenScale> scales = [];
+    ColorView colors = new ColorView { };
     // The size of the display
     float w = 1;
     float h = 1;
@@ -55,14 +53,12 @@ class HandleView
         return stage.Eye.PxOn(at.Screen, stage.Eye.ShapeOf(at.Screen).At(at.Angle + (x / window.PxW - 0.5f) * at.W / Space.R, at.Y + (0.5f - y / window.PxH) * at.H, Space.R));
     }
 
-    public Vec2 Moved(Vec2 px) => px / Zoom;
-
     // The way of the hand for one step
     public float PxPerStep() => Math.Max(1, Math.Round(StepPx * Zoom)) / Zoom;
 
     // Outside of the pass to the display, before the picture of the frame: everything goes along with the text when it is rolled or its window moves.
     // window is the one of which something is drawn, and value what is open in it
-    public void Place(Stage stage, Window window, OpenValue? value, Dial? held, float dt)
+    public void Place(Stage stage, Window window, OpenValue? value, Spot? held, float dt)
     {
         Zoom = Math.Max(0.5f, (PxOf(stage, window, 0, 100).Y - PxOf(stage, window, 0, 0).Y) / 100);
         w = stage.Eye.DisplayW / Zoom;
@@ -80,12 +76,14 @@ class HandleView
         {
             // Of what a scale is away from its dial, 0.3 are gone after a sixtieth of a second
             var part = 1 - Math.Pow(0.7f, dt * 60);
-            scales[i].Middle += (open.Dials[i].Value - scales[i].Middle) * (open.Dials[i] == held ? 1 : part);
+            scales[i].Middle += (open.Dials[i].Value - scales[i].Middle) * (IsHeld(held, i) ? 1 : part);
             scales[i].Digits += (open.Dials[i].Digits - scales[i].Digits) * part;
         }
         if (BoardAt(stage, open) is not { } at)
             return;
         board = at;
+        if (open.Picked is { } shades)
+            ColorView.Place(Spots, at, shades);
         for (var i = 0; i < open.Dials.Count; i++)
         {
             var top = at.Y + i * RowH;
@@ -96,21 +94,31 @@ class HandleView
         Spots.Add(new Spot(SpotKind.Board, 0, at));
     }
 
-    static PixelRect RectOf(float x, float y, float w, float h) => new PixelRect { X = x, Y = y, W = w, H = h };
+    static bool IsHeld(Spot? held, int nth) => held is { } spot && spot.Kind == SpotKind.Scale && spot.Nth == nth;
 
-    // Below the number, or above it where the display ends. null if the number is rolled out of its window
+    public static PixelRect RectOf(float x, float y, float w, float h) => new PixelRect { X = x, Y = y, W = w, H = h };
+
+    // The left edge of the number or of the square, in px of its window
+    static float LeftOf(DocView view, ValuePlace place)
+    {
+        var values = view.Doc.ValuesOf(place.Line);
+        return place.IsColor ? view.SquareX(place.Line, values.Colors[place.Nth]) : view.ColX(place.Line, values.Numbers[place.Nth].Start + 1);
+    }
+
+    // Below the value, or above it where the display ends. null if the value is rolled out of its window
     PixelRect? BoardAt(Stage stage, OpenValue value)
     {
         var view = value.Doc.View;
-        var x = view.ColX(value.Line, value.Values().Numbers[value.Dials[0].Nth].Start + 1);
-        if (value.Line < view.FirstVisibleLine() || value.Line > view.LastVisibleLine() || x < view.GutterWidth() || x > value.Window.PxW)
+        var line = value.Place.Line;
+        var x = LeftOf(view, value.Place);
+        if (line < view.FirstVisibleLine() || line > view.LastVisibleLine() || x < view.GutterWidth() || x > value.Window.PxW)
             return null;
-        var below = PxOf(stage, value.Window, x, view.LineY(value.Line) + view.LineHeight()) / Zoom;
-        var tall = value.Dials.Count * RowH;
+        var below = PxOf(stage, value.Window, x, view.LineY(line) + view.LineHeight()) / Zoom;
+        var tall = value.Picked != null ? ColorView.H : value.Dials.Count * RowH;
         var top = below.Y + 6;
         if (top + tall > h - Margin)
             top -= tall + 40;
-        return RectOf(Math.Max(Margin, Math.Min(w - BoardW - Margin, below.X - 60)), Math.Max(Margin, top), BoardW, tall);
+        return RectOf(Math.Max(Margin, Math.Min(w - BoardW - Margin, below.X - (value.Picked != null ? 10 : 60))), Math.Max(Margin, top), BoardW, tall);
     }
 
     // What is at the px of the display (null if there is nothing)
@@ -122,6 +130,7 @@ class HandleView
     public void Prepare(MonoText text, MonoText small)
     {
         batch.Ensure();
+        colors.Ensure();
         batch.LogicalW = (int)w;
         batch.LogicalH = (int)h;
         text.Glyphs.Ensure();
@@ -141,10 +150,16 @@ class HandleView
         batch.Flush();
     }
 
-    // The line below the number that the mouse is on: it can be pulled
-    public void Underline(Stage stage, Window window, ValuePlace place)
+    // The mouse is on this: a line below a number, and a frame around a square
+    public void Mark(Stage stage, Window window, ValuePlace place)
     {
         var view = window.Code().View();
+        if (place.IsColor)
+        {
+            var left = LeftOf(view, place);
+            Frame(PxOf(stage, window, left, view.LineY(place.Line)) / Zoom, PxOf(stage, window, left + DocView.SquareCells * view.Metrics.CellW - 2, view.LineY(place.Line) + view.LineHeight()) / Zoom);
+            return;
+        }
         var number = view.Doc.ValuesOf(place.Line).Numbers[place.Nth];
         var bottom = view.LineY(place.Line) + view.LineHeight();
         var a = PxOf(stage, window, view.ColX(place.Line, number.Start + 1), bottom) / Zoom;
@@ -157,6 +172,18 @@ class HandleView
         Quad3d.Solid(on, Mat4.Translate(new Vec3(x + w * 0.5f, y + h * 0.5f, 0)) * Mat4.Scale(new Vec3(w, h, 1)), color);
     }
 
+    // Between two corners, a px in from above and below
+    void Frame(Vec2 a, Vec2 b)
+    {
+        var y = a.Y + 1;
+        var w = b.X - a.X;
+        var h = b.Y - y - 1;
+        Box(a.X, y, w, 1.5f, Theme.Ink);
+        Box(a.X, y + h - 1.5f, w, 1.5f, Theme.Ink);
+        Box(a.X, y, 1.5f, h, Theme.Ink);
+        Box(b.X - 1.5f, y, 1.5f, h, Theme.Ink);
+    }
+
     void Plate(PixelRect at)
     {
         var x = at.X + at.W * 0.5f;
@@ -166,19 +193,24 @@ class HandleView
         Quad3d.Round(on, new Color(0.06f, 0.075f, 0.15f, 0.97f), x, y, 1, at.W, at.H, 6, 0);
     }
 
-    // The name of each number, what it was, and its scale
-    public void Draw(OpenValue value, Dial? held, MonoText text, MonoText small)
+    // The name of each number, what it was, and its scale. Or the color
+    public void Draw(OpenValue value, Spot? held, MonoText text, MonoText small)
     {
         if (board is not { } at)
             return;
         Plate(at);
+        if (value.Picked is { } shades)
+        {
+            text.Draw(batch, value.Name, at.X + 10, at.Y + 6, Theme.Muted, 0, at.X + BoardW - 118);
+            colors.Draw(batch, at, shades);
+        }
         for (var i = 0; i < value.Dials.Count; i++)
         {
             var dial = value.Dials[i];
             var top = at.Y + i * RowH;
             text.Draw(batch, value.Name, at.X + 8, top + 3, Theme.Muted, 0, at.X + BoardW - 74);
             DrawBefore(dial, at.X + BoardW - 68, top + 3, text);
-            DrawScale(dial, scales[i], dial == held, at.X + BoardW * 0.5f, BoardW * 0.5f - 8, top + 26, text, small);
+            DrawScale(dial, scales[i], IsHeld(held, i), at.X + BoardW * 0.5f, BoardW * 0.5f - 8, top + 26, text, small);
         }
     }
 

@@ -208,11 +208,27 @@ class LiderTest
         Click(at.X, at.Y);
     }
 
-    // Px of the middle of the nth thing of that kind
-    public Vec2 SpotPx(SpotKind kind, int nth = 0)
+    // Px of the middle of the square of the nth color, in the first line of the focused file that has line in it
+    public Vec2 SquarePx(string line, int nth = 0)
+    {
+        var view = FocusFile().View;
+        var at = Test.LineWith(FocusFile().Lines(), line) + 1;
+        Test.Check(at > 0, $"no line has '{line}'");
+        var x = view.SquareX(at, view.Doc.ValuesOf(at).Colors[nth]) + view.Metrics.CellW;
+        return HandleView.PxOf(lider.Stage, FocusWindow(), x, view.LineY(at) + view.LineHeight() * 0.5f);
+    }
+
+    public void ClickSquare(string line, int nth = 0)
+    {
+        var at = SquarePx(line, nth);
+        Click(at.X, at.Y);
+    }
+
+    // Px of a point of the nth thing of that kind, from 0 to 1 to the right and down
+    public Vec2 SpotPx(SpotKind kind, int nth = 0, float right = 0.5f, float down = 0.5f)
     {
         var spot = Spots().FirstOrNull(spot => spot.Kind == kind && spot.Nth == nth) ?? throw new Exception($"there is no {kind} {nth}");
-        return new Vec2(spot.At.X + spot.At.W * 0.5f, spot.At.Y + spot.At.H * 0.5f) * lider.Handles.View.Zoom;
+        return new Vec2(spot.At.X + spot.At.W * right, spot.At.Y + spot.At.H * down) * lider.Handles.View.Zoom;
     }
 
     public void PressSpot(SpotKind kind, int nth = 0)

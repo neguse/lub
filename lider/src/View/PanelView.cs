@@ -852,8 +852,8 @@ class PanelView
         return null;
     }
 
-    // The number of the text at (x, y) px in the panel
-    public ValuePlace? NumberAt(float x, float y)
+    // The number of the text, or the square of a color, at (x, y) px in the panel
+    public ValuePlace? PlaceAt(float x, float y)
     {
         var view = Doc.View;
         if (x < view.GutterWidth() || view.LineAt(y) is not { } line || IsCovered(line))
@@ -861,9 +861,13 @@ class PanelView
         // A press beside the number that puts the cursor at its end is one on the number: many are only a character wide
         var beside = view.Metrics.CellW * 0.45f;
         var numbers = view.Doc.ValuesOf(line).Numbers;
+        var colors = view.Doc.ValuesOf(line).Colors;
+        for (var i = 0; i < colors.Count; i++)
+            if (x >= view.SquareX(line, colors[i]) && x < view.ColX(line, colors[i].Start + 1))
+                return new ValuePlace(line, i, true);
         for (var i = 0; i < numbers.Count; i++)
             if (x >= view.ColX(line, numbers[i].Start + 1) - beside && x < view.ColX(line, numbers[i].End + 1) + beside)
-                return new ValuePlace(line, i);
+                return new ValuePlace(line, i, false);
         return null;
     }
 

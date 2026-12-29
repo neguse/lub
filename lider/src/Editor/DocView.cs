@@ -185,7 +185,7 @@ class DocView
     }
 
     // In front of each color that is written in numbers stands a square of that color. It takes the room of two characters, but is none of the text
-    const int SquareCells = 2;
+    public const int SquareCells = 2;
     const float SquarePx = 11;
 
     // The left edge of the room of the square in front of the color

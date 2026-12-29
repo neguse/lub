@@ -202,9 +202,12 @@ class LineValues
         return new Quat(v.X, v.Y, v.Z, (float)Numbers[first + 3].Value);
     }
 
+    // The numbers of the color as they stand there
+    public string TextOf(CodeValue color) => Line.Slice(color.From, color.To - color.From);
+
     public Color ColorOf(CodeValue color)
     {
-        var stands = Line.Slice(color.From, color.To - color.From);
+        var stands = TextOf(color);
         if (NumberText.IsHexColor(stands))
             return NumberText.ColorOf(stands);
         var parts = Numbers.Where(number => number.Start >= color.From && number.End <= color.To).Select(number => (float)number.Value);
@@ -277,7 +280,7 @@ class LineValues
                 given.Add(new GivenNumber(name, (call.Name == "Color" ? ColorParts : VectorParts)[i - call.First], bare));
         }
         foreach (var color in Colors)
-            if (NumberText.IsHexColor(Line.Slice(color.From, color.To - color.From)) && GivenTo(color) is { } name)
+            if (NumberText.IsHexColor(TextOf(color)) && GivenTo(color) is { } name)
             {
                 var c = ColorOf(color);
                 List<float> parts = [c.R, c.G, c.B];

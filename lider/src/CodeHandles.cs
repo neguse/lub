@@ -1,6 +1,6 @@
-// The handles of the numbers in the code windows. A press at a number opens them beside it, and a pull at them changes it while the game goes on.
+// The handles of the numbers and colors in the code windows. A press at one opens them beside it, and a pull at them changes it while the game goes on.
 // Meanwhile the game runs the text of the window. When the button goes up it is saved, and the whole pull is one step for undo.
-// What the hand does to a number is in Dial, what it does to the line in Doc.Rewrite, and what is seen in HandleView.
+// What the hand does to a value is in Dial and Shades, what it does to the line in Doc.Rewrite, and what is seen in HandleView.
 using Lub;
 using LiderCore;
 using LiderEditor;
@@ -13,6 +13,27 @@ class PulledGame
     public bool IsSaved = false;
 }
 
+// How a pull stands: it goes on, it was saved (or an undo of it was), or the line is as it was before
+enum PullState { On, Saved, Back }
+
+// A line that a pull has changed. Names are those to which it gave another number (LineValues.ChangedFrom)
+record struct LineChange(Document Doc, int Line, List<string> Names, PullState State);
+
+// What is pulled now
+class Pull
+{
+    public required Spot Spot;
+    // The line and the number of the text when it was taken, and where in the line the text stands that is written anew
+    public required LineValues Was;
+    public required int Change;
+    public required int Start;
+    // Whether it ever had another number since then: the game runs the text of the window from there on. And the names to which its line gave one (LineValues.ChangedFrom)
+    public bool IsChanged = false;
+    public List<string> Changed = [];
+    // Whether the window of lider had the focus of the system in the last frame
+    public bool HadFocus = false;
+}
+
 class CodeHandles
 {
     // What was pressed last (null if nothing is open), and what is pulled of it
@@ -21,7 +42,7 @@ class CodeHandles
     // The lines that pulls and undos are done with, but the game does not know it yet
     List<LineChange> done = [];
     public HandleView View = new HandleView { };
-    // The number that the mouse is on, and its window
+    // The number or the square that the mouse is on, and its window
     Window? overIn = null;
     ValuePlace? over = null;
     // The part of a notch that the wheel has gone
@@ -31,8 +52,13 @@ class CodeHandles
 
     // ---- What is open
 
-    public void Open(Window window, ValuePlace place)
+    public void Open(Workspace w, Window window, ValuePlace place)
     {
+        // A second press at a square closes it, as nothing else does so near to it
+        var isAgain = place.IsColor && Opened is { } value && value.Window == window && value.Place == place;
+        Close(w);
+        if (isAgain)
+            return;
         Opened = OpenValue.At(window, place);
         rolled = 0;
     }
@@ -63,7 +89,7 @@ class CodeHandles
             return;
         // Who goes on with the text has done with the handles
         if (isAway || !w.Windows().Contains(value.Window) || value.Window.Code().Doc() != value.Doc || (!Holding() && value.IsLeft())
-            || !value.Follow(pull is { } held ? held.Dial : null))
+            || !value.Follow(pull is { } held && held.Spot.Kind == SpotKind.Scale ? value.Dials[held.Spot.Nth] : null))
             Close(w);
     }
 
@@ -76,44 +102,55 @@ class CodeHandles
             return true;
         if (Opened is not { } value || View.At(new Vec2(x, y)) is not { } spot)
             return false;
-        if (button != MouseButton.Left || spot.Kind == SpotKind.Board)
+        // The text may have been edited since the last frame
+        if (button != MouseButton.Left || spot.Kind == SpotKind.Board || !value.Follow(null))
             return true;
-        Take(value, value.Dials[spot.Nth]);
-        if (spot.Kind == SpotKind.Before)
+        var text = value.Doc.View.Doc;
+        var (start, end) = value.Stands(spot.Nth);
+        pull = new Pull { Spot = spot, Was = value.Values(), Change = text.ChangeId(), Start = start };
+        text.Take(value.Place.Line, start + 1, end + 1);
+        switch (spot.Kind)
         {
-            Write(value.Dials[spot.Nth].Back());
-            Release(w);
+            case SpotKind.Before:
+                Write(value.Back(spot.Nth));
+                Release(w);
+                break;
+            case SpotKind.Scale:
+                // The pull has no end at the edge of the display then, and the mouse comes back where it was
+                Input.CaptureMouse(true);
+                break;
+            default:
+                Move(new Vec2(x, y), new Vec2(0, 0));
+                break;
         }
-        else
-            // The pull has no end at the edge of the display then, and the mouse comes back where it was
-            Input.CaptureMouse(true);
         return true;
     }
 
-    void Take(OpenValue value, Dial dial)
+    // The mouse came to the display point at, by so many px. What is pulled without an end reads only delta: the mouse stays while it is hidden
+    public void Move(Vec2 at, Vec2 delta)
     {
-        var line = value.Values();
-        var number = line.Numbers[dial.Nth];
-        dial.Take(number);
-        var text = value.Doc.View.Doc;
-        pull = new Pull { Dial = dial, Was = line, Change = text.ChangeId() };
-        text.Take(value.Line, number.Start + 1, number.End + 1);
+        if (pull is not { } now || Opened is not { } value)
+            return;
+        if (now.Spot.Kind == SpotKind.Scale)
+        {
+            if (delta.X != 0)
+                Write(value.Dials[now.Spot.Nth].Pull(delta.X / View.Zoom / View.PxPerStep()));
+            return;
+        }
+        // A color is always the one below the mouse, or the nearest one
+        var right = Math.Clamp((at.X / View.Zoom - now.Spot.At.X) / now.Spot.At.W, 0, 1);
+        var down = Math.Clamp((at.Y / View.Zoom - now.Spot.At.Y) / now.Spot.At.H, 0, 1);
+        if (value.Picked is { } shades)
+            Write(now.Spot.Kind == SpotKind.Square ? shades.PickShade(right, down) : now.Spot.Kind == SpotKind.Hue ? shades.PickHue(down) : shades.PickAlpha(down));
     }
 
-    // The mouse went by so many px of the display. Where it is does not tell that: it stays while it is hidden
-    public void Move(Vec2 delta)
-    {
-        if (pull is { } now && delta.X != 0)
-            Write(now.Dial.Pull(delta.X / View.Zoom / View.PxPerStep()));
-    }
-
-    // Puts number in the place of the one that is pulled
-    void Write(string number)
+    // Puts text in the place of what is pulled
+    void Write(string text)
     {
         if (pull is not { } now || Opened is not { } value)
             return;
         var line = now.Was;
-        value.Doc.View.Doc.Rewrite(NumberText.InPlace(line.Line, line.Numbers[now.Dial.Nth].Start, number));
+        value.Doc.View.Doc.Rewrite(NumberText.InPlace(line.Line, now.Start, text));
         _ = value.Doc.Sync(true);
         foreach (var name in value.Values().ChangedFrom(line))
             if (!now.Changed.Contains(name))
@@ -131,9 +168,7 @@ class CodeHandles
         rolled -= steps;
         if (steps == 0)
             return true;
-        if (pull is { } now)
-            now.Dial.Roll(steps);
-        else if (View.At(new Vec2(x, y)) is { } spot && spot.Kind == SpotKind.Scale)
+        if ((pull is { } now ? now.Spot : View.At(new Vec2(x, y))) is { } spot && spot.Kind == SpotKind.Scale)
             value.Dials[spot.Nth].Roll(steps);
         return true;
     }
@@ -143,10 +178,13 @@ class CodeHandles
     {
         if (pull is not { } now || Opened is not { } value)
             return;
-        var dial = now.Dial;
-        // While it was pulled it kept its zeros, or its digits would jump
-        if (dial.Text != dial.First)
-            Write(NumberText.Short(dial.Text, NumberText.DigitsOf(now.Was.Numbers[dial.Nth].Text)));
+        if (now.Spot.Kind == SpotKind.Scale)
+        {
+            // While it was pulled it kept its zeros, or its digits would jump
+            var dial = value.Dials[now.Spot.Nth];
+            if (dial.Text != dial.First)
+                Write(NumberText.Short(dial.Text, NumberText.DigitsOf(now.Was.Numbers[dial.Nth].Text)));
+        }
         var isOther = value.Doc.View.Doc.ChangeId() != now.Change;
         End(value, now, isOther ? PullState.Saved : PullState.Back);
         if (isOther)
@@ -157,11 +195,12 @@ class CodeHandles
     void End(OpenValue value, Pull now, PullState state)
     {
         pull = null;
-        Input.CaptureMouse(false);
+        if (now.Spot.Kind == SpotKind.Scale)
+            Input.CaptureMouse(false);
         value.Doc.View.Doc.LetGo();
         value.Stay();
         if (now.IsChanged)
-            done.Add(new LineChange(value.Doc, value.Line, now.Changed, state));
+            done.Add(new LineChange(value.Doc, value.Place.Line, now.Changed, state));
     }
 
     static void Save(Workspace w, Document doc)
@@ -178,7 +217,7 @@ class CodeHandles
     // Whether lider has to know what to do with the file of doc
     static bool Asks(Workspace w, Document doc) => w.Editor.Confirmation is { } question && question.From == doc.View;
 
-    // The number that the mouse is on, if it can be pressed (null: none)
+    // The number or the square that the mouse is on, if it can be pressed (null: none)
     public void Point(Window? window, ValuePlace? place)
     {
         overIn = window;
@@ -283,7 +322,7 @@ class CodeHandles
         {
             var text = value.Doc.View.Doc.ContentAsIs();
             game.Texts[value.Doc.Path()] = text;
-            Put(game, new LineChange(value.Doc, value.Line, now.Changed, PullState.On), text, search, fields);
+            Put(game, new LineChange(value.Doc, value.Place.Line, now.Changed, PullState.On), text, search, fields);
         }
         return game;
     }
@@ -317,7 +356,7 @@ class CodeHandles
     {
         if ((Opened is { } open ? open.Window : overIn) is not { } window)
             return;
-        View.Place(stage, window, Opened, pull is { } now ? now.Dial : null, dt);
+        View.Place(stage, window, Opened, pull is { } now ? now.Spot : null, dt);
         View.Prepare(fonts.OnPanels(true), fonts.Small(true));
     }
 
@@ -328,9 +367,9 @@ class CodeHandles
             return;
         View.Begin();
         if (overIn is { } window && over is { } place)
-            View.Underline(stage, window, place);
+            View.Mark(stage, window, place);
         if (Opened is { } value)
-            View.Draw(value, pull is { } now ? now.Dial : null, fonts.OnPanels(true), fonts.Small(true));
+            View.Draw(value, pull is { } now ? now.Spot : null, fonts.OnPanels(true), fonts.Small(true));
         View.End();
     }
 }

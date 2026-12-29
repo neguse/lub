@@ -195,6 +195,13 @@ class Shades
         Hue = (hue < 0 ? hue + 6 : hue) / 6;
     }
 
+    // The color that stood there first
+    public string Back()
+    {
+        Read(FirstColor);
+        return First;
+    }
+
     // A point of the square was picked, from 0 to 1 to the right and down: to the right it is richer, and up brighter
     public string PickShade(float right, float down)
     {

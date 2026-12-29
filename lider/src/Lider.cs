@@ -224,7 +224,7 @@ class Lider : IGame
             Picks.Rest(Stage, Game, Pictures, bare, mouse.X, mouse.Y, dt);
             ShowHints(w, ray);
             if (!Panels.Holding() && HitAlone(ray) is { } hit)
-                Handles.Point(hit.Window, Panels.NumberAt(w, hit));
+                Handles.Point(hit.Window, Panels.PlaceAt(w, hit));
         }
         Handles.Prepare(Stage, Fonts, dt);
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, Load = GfxLoadAction.Load });
@@ -533,7 +533,7 @@ class Lider : IGame
         var w = Stage.Work;
         var at = mouse.Position;
         if (Handles.Holding())
-            Handles.Move(mouse.Delta);
+            Handles.Move(at, mouse.Delta);
         else if (MouseForGame(w, at.X, at.Y))
         {
             Pictures.Point(Stage, Game, at.X, at.Y);
@@ -694,11 +694,11 @@ class Lider : IGame
         }
         if (Stage.CodeAt(ray) is { } hit)
         {
-            var number = Stage.Eye.InXr ? null : Panels.NumberAt(w, hit);
-            // The hand that plays keeps the keyboard at the game
-            if (number is { } pulled && w.OnGame())
+            var pressed = Stage.Eye.InXr ? null : Panels.PlaceAt(w, hit);
+            // The hand that plays keeps the keyboard at the game, and a square is none of the text
+            if (pressed is { } value && (value.IsColor || w.OnGame()))
             {
-                Handles.Open(hit.Window, pulled);
+                Handles.Open(w, hit.Window, value);
                 return true;
             }
             w.FocusTo(hit.Window);
@@ -710,14 +710,14 @@ class Lider : IGame
                     Fields.NextPage(instance.Class);
             }
             // While paused, pressing the value after a line rewrites that value
-            else if (Game.Paused() && Panels.ValueAt(hit) is { } value)
-                EditValue(w, value.Path, value.Text);
+            else if (Game.Paused() && Panels.ValueAt(hit) is { } field)
+                EditValue(w, field.Path, field.Text);
             else
             {
                 // The number is text like any other, so the cursor goes there too
                 Panels.Press(w, hit, name => RunByKey(name, false));
-                if (number is { } place)
-                    Handles.Open(hit.Window, place);
+                if (pressed is { } number)
+                    Handles.Open(w, hit.Window, number);
             }
             return true;
         }
