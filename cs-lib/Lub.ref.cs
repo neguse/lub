@@ -643,6 +643,7 @@ record struct MouseDownEvent(MouseButton Button, Vec2 Position);
 record struct MouseUpEvent(MouseButton Button, Vec2 Position);
 
 /// mouse が動いた。Delta は動いた量。
+/// `CaptureMouse` で cursor を隠している間、Position は隠した所のまま変わらない。
 record struct MouseMoveEvent(Vec2 Position, Vec2 Delta);
 
 /// wheel を回した。
@@ -680,6 +681,7 @@ static partial class Input
     public static partial bool MouseReleased(MouseButton button = MouseButton.Left);
 
     /// cursor の位置 (window の左上からの px)。
+    /// `CaptureMouse` で隠している間は、隠した所のまま変わらない。
     public static partial Vec2 MousePos();
 
     /// この frame に cursor が動いた量 (px)。
@@ -695,7 +697,9 @@ static partial class Input
 
     /// mouse を window に閉じ込めて動いた量だけを読む (`MouseDelta`) か、解除するか。
     /// 閉じ込めている間は cursor が見えない。
-    /// web は Pointer Lock を要求し、次の入力 (click など) のときに有効になる。
+    /// 解除すると、cursor は隠した所に出る。
+    /// web は Pointer Lock を要求する。
+    /// click か key のすぐ後でなければ、次の click か key のときに有効になる。
     /// window が無ければ何もしない。
     public static partial void CaptureMouse(bool captured);
 

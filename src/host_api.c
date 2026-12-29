@@ -154,6 +154,33 @@ static void gamepad_axes_settle(App *app) {
   }
 }
 
+// The cursor that Input.CaptureMouse hides stays at its place in the window
+// (hidden_motion in app.c).
+// The window can get smaller than that, and its picture another scale, with no
+// event of the mouse.
+static void hidden_cursor_settle(App *app) {
+  SDL_Window *window = app->proc->window;
+  // Without the focus SDL shows the cursor, and to warp it would move it
+  const SDL_WindowFlags hides =
+      SDL_WINDOW_MOUSE_RELATIVE_MODE | SDL_WINDOW_INPUT_FOCUS;
+  int w = 0, h = 0;
+  if (!window || (SDL_GetWindowFlags(window) & hides) != hides ||
+      !SDL_GetWindowSize(window, &w, &h))
+    return;
+  float x = 0.0f, y = 0.0f;
+  SDL_GetMouseState(&x, &y);
+  if (x >= (float)w || y >= (float)h) {
+    x = SDL_min(x, (float)(w - 1));
+    y = SDL_min(y, (float)(h - 1));
+    SDL_WarpMouseInWindow(window, x, y);
+  }
+  WindowToMain m = window_to_main(app->proc);
+  InputEvent stays = {.kind = INPUT_MOUSE_MOVE};
+  stays.x = x * m.sx - m.ox;
+  stays.y = y * m.sy - m.oy;
+  input_fold(&app->input, &stays);
+}
+
 // Keep the runtime running even if gamepads are unavailable (even if subsystem
 // init fails).
 // The pads that are there at startup are folded in as connected.
@@ -720,8 +747,10 @@ LubHostStep lub_host_frame_begin(LubContext *ctx, float *dt) {
   if (process_frame_waits_for_gpu(proc) || app_frame_waits_for_gpu(app))
     return LUB_HOST_WAIT;
   app_tell_size(app);
-  if (!proc->controlled)
+  if (!proc->controlled) {
     gamepad_axes_settle(app);
+    hidden_cursor_settle(app);
+  }
   uint64_t now = SDL_GetPerformanceCounter();
   if (proc->fixed_frame_dt > 0.0) {
     proc->frame_dt = proc->fixed_frame_dt;

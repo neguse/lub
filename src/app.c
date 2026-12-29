@@ -56,6 +56,27 @@ static SDL_WindowFlags window_flags_for_backend(BackendKind kind) {
 }
 #endif
 
+// SDL moves its position of a hidden cursor along with the mouse, and shows the
+// cursor again where that ended.
+// The browser shows it where it was hidden, and so does lub everywhere.
+// The motion comes here before SDL adds it to the position, so it goes on as an
+// event of its own and leaves the position alone.
+static void SDLCALL hidden_motion(void *user, Uint64 time, SDL_Window *window,
+                                  SDL_MouseID mouse, float *x, float *y) {
+  (void)user;
+  (void)window;
+  (void)mouse;
+  if (*x == 0.0f && *y == 0.0f)
+    return;
+  SDL_Event moved = {.motion = {.type = SDL_EVENT_MOUSE_MOTION,
+                                .timestamp = time,
+                                .xrel = *x,
+                                .yrel = *y}};
+  SDL_GetMouseState(&moved.motion.x, &moved.motion.y);
+  SDL_PushEvent(&moved);
+  *x = *y = 0.0f;
+}
+
 bool process_init(Process *proc, LubStr backend, bool headless) {
   memset(proc, 0, sizeof(*proc));
   // The host's choice is read here so that the window fits it. Without one,
@@ -97,6 +118,7 @@ bool process_init(Process *proc, LubStr backend, bool headless) {
     log_error("SDL_CreateWindow failed: %s", SDL_GetError());
     return false;
   }
+  SDL_SetRelativeMouseTransform(hidden_motion, NULL);
   return true;
 }
 
