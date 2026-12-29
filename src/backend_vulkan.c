@@ -44,6 +44,11 @@
 //   * Image layouts are tracked per image and transitioned lazily. Barriers
 //     and copies requested inside a pass suspend dynamic rendering and
 //     resume it with LOAD ops (D3D12 allows these mid-pass, Vulkan doesn't).
+//   * A pass that goes on with Load on the targets of the pass before it is
+//     recorded into the same rendering. A mobile GPU draws in tiles, and a new
+//     rendering stores the whole of every target and reads it back. So
+//     end_pass leaves the rendering open, and the first thing that needs it
+//     ended ends it (vkb_end_open_pass).
 //   * D3D-style clip conventions via negative viewport height; front face
 //     stays clockwise to match the d3d12 backend.
 //   * The main pass draws into the process's main image. With a window,
@@ -378,6 +383,9 @@ typedef struct VkbState {
   VkFormat pass_depth_fmt;
   VkbImage *pass_targets[SGL_MAX_COLOR_TARGETS]; // Offscreen color targets
   int pass_n_targets;
+  VkbImage *pass_depth_target;
+  // end_pass has been called, but the rendering has not ended yet
+  bool pass_open;
 
   RenderPassEntry render_passes[KMAX_RENDER_PASSES];
   int n_render_passes;
@@ -919,6 +927,27 @@ static void vkb_end_rendering(void) {
     vkCmdEndRenderPass(g.frames[g.slot].cmd);
 }
 
+static void vkb_transition(VkbImage *im, VkImageLayout to);
+
+// Color targets that were drawn are often read as textures in later passes.
+// Transitioning at that draw would interrupt the reading pass to store and
+// reload attachments, so put them in a readable layout once they are drawn.
+static void vkb_make_targets_readable(void) {
+  for (int i = 0; i < g.pass_n_targets; ++i)
+    vkb_transition(g.pass_targets[i], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+  g.pass_n_targets = 0;
+}
+
+// Must run before anything that is not a pass to the same targets is recorded,
+// and before one of the targets is destroyed.
+static void vkb_end_open_pass(void) {
+  if (!g.pass_open)
+    return;
+  g.pass_open = false;
+  vkb_end_rendering();
+  vkb_make_targets_readable();
+}
+
 static void vkb_pass_suspend(void) {
   if (!g.in_pass || g.pass_suspended)
     return;
@@ -1143,6 +1172,7 @@ typedef struct RecordCtx {
 static RecordCtx vkb_record_begin(void) {
   RecordCtx ctx = {0};
   if (g.recording) {
+    vkb_end_open_pass();
     vkb_pass_suspend();
     ctx.cmd = g.frames[g.slot].cmd;
     ctx.ok = true;
@@ -1216,6 +1246,7 @@ static void vkb_image_barrier(VkCommandBuffer cmd, VkImage img,
 // Suspends an active pass; the calling vtable op resumes it (inside a
 // RecordCtx, call vkb_image_barrier on its cmd instead).
 static void vkb_transition(VkbImage *im, VkImageLayout to) {
+  vkb_end_open_pass();
   if (!im || !im->img || im->layout == to)
     return;
   RecordCtx ctx = vkb_record_begin();
@@ -2151,6 +2182,7 @@ static bool vkb_blit_to_swapchain(VkCommandBuffer cmd, VkbImage *main) {
 static void vkb_end_frame(Process *proc) {
   if (!g.recording)
     return;
+  vkb_end_open_pass();
   VkCommandBuffer cmd = g.frames[g.slot].cmd;
   g.have_acquired = vkb_blit_to_swapchain(cmd, (VkbImage *)proc->main_color);
   vkEndCommandBuffer(cmd);
@@ -2200,11 +2232,30 @@ static void vkb_set_viewport_scissor(VkCommandBuffer cmd, int w, int h) {
   vkCmdSetScissor(cmd, 0, 1, &sc);
 }
 
+// Whether the pass goes on with what the pass before it drew.
+static bool vkb_continues_open_pass(const PassBeginDesc *d) {
+  if (!g.pass_open || d->load != SGL_LOAD_LOAD ||
+      d->n_color_targets != g.pass_n_targets ||
+      (VkbImage *)d->depth_target != g.pass_depth_target)
+    return false;
+  for (int i = 0; i < g.pass_n_targets; ++i)
+    if ((VkbImage *)d->targets[i] != g.pass_targets[i])
+      return false;
+  return true;
+}
+
 static void vkb_begin_pass(Process *proc, const PassBeginDesc *d) {
   (void)proc;
   if (!g.recording)
     return;
   VkCommandBuffer cmd = g.frames[g.slot].cmd;
+  if (vkb_continues_open_pass(d)) {
+    g.pass_open = false;
+    vkb_set_viewport_scissor(cmd, g.pass_w, g.pass_h);
+    g.in_pass = true;
+    return;
+  }
+  vkb_end_open_pass();
   VkAttachmentLoadOp load_op = (d->load == SGL_LOAD_LOAD)
                                    ? VK_ATTACHMENT_LOAD_OP_LOAD
                                    : VK_ATTACHMENT_LOAD_OP_CLEAR;
@@ -2216,6 +2267,7 @@ static void vkb_begin_pass(Process *proc, const PassBeginDesc *d) {
   g.pass_n_colors = 0;
   g.pass_has_depth = false;
   g.pass_n_targets = 0;
+  g.pass_depth_target = NULL;
 
   if (nct == 1 && d->targets[0] == 0 && !d->depth_target) {
     // An XR eye.
@@ -2309,6 +2361,7 @@ static void vkb_begin_pass(Process *proc, const PassBeginDesc *d) {
       g.pass_depth.clearValue.depthStencil.depth = d->clear_depth;
       g.pass_depth_fmt = di->vkfmt;
       g.pass_has_depth = true;
+      g.pass_depth_target = di;
       if (nct == 0) {
         w = di->w;
         h = di->h;
@@ -2328,19 +2381,24 @@ static void vkb_begin_pass(Process *proc, const PassBeginDesc *d) {
 static void vkb_end_pass(Process *proc) {
   (void)proc;
   bool ended = g.in_pass && g.recording;
-  if (ended && !g.pass_suspended)
-    vkb_end_rendering();
+  bool suspended = g.pass_suspended;
   g.in_pass = false;
   g.pass_suspended = false;
   g_current_pip = NULL;
-  // Color targets that were drawn are often read as textures in later passes.
-  // Transitioning at that draw would interrupt the reading pass to store and
-  // reload attachments, so put them in a readable layout here.
-  if (ended)
-    for (int i = 0; i < g.pass_n_targets; ++i)
-      vkb_transition(g.pass_targets[i],
-                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-  g.pass_n_targets = 0;
+  if (!ended) {
+    g.pass_n_targets = 0;
+    return;
+  }
+  // The time of a pass is taken where its rendering ends, so passes that are
+  // timed are not joined. Nor are those to an XR eye, which has no image here
+  // to compare the next pass with, and those to depth alone.
+  g.pass_open =
+      !suspended && !g.frames[g.slot].ts_reset && g.pass_n_targets > 0;
+  if (g.pass_open)
+    return;
+  if (!suspended)
+    vkb_end_rendering();
+  vkb_make_targets_readable();
 }
 
 static void vkb_set_scissor(int x, int y, int w, int h) {
@@ -2686,6 +2744,7 @@ static void vkb_destroy_image(BackendImage h) {
   VkbImage *im = (VkbImage *)h;
   if (!im)
     return;
+  vkb_end_open_pass();
   gpu_stats_destroy(GPU_STAT_TEXTURE,
                     gpu_stats_image_bytes(im->fmt, im->w, im->h));
   gpu_stats_destroy(GPU_STAT_SAMPLER, 0);
@@ -3826,6 +3885,7 @@ static void vkb_dispatch(Process *proc, const ComputeDispatchDesc *d) {
     log_error("vk: dispatch: called inside a render pass");
     return;
   }
+  vkb_end_open_pass();
   VkbPipeline *p = (VkbPipeline *)d->pipeline;
   if (!p || !p->is_compute || !p->compute_pipe) {
     log_error("vk: dispatch: not a compute pipeline");
