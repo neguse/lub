@@ -219,6 +219,8 @@ static class Ed
     public static int LastLine(DocView view) => view.LastVisibleLine();
     public static float TextX(DocView view) => view.LineX();
     public static float LineY(DocView view, int line) => view.LineY(line);
+    // Where the character at the column begins
+    public static float ColX(DocView view, int line, int col) => view.ColX(line, col);
     public static float LineHeight(DocView view) => view.LineHeight();
     public static float ScrollY(DocView view) => view.ScrollY;
     // The top left of each cursor in the last Draw

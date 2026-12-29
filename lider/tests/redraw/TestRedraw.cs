@@ -4,6 +4,7 @@
 // Scrolling shifts the texture and redraws only the lines that came into view, and the pixels match a board drawn fully from scratch.
 // A notice and an error are drawn as soon as they come and are gone as soon as they go, and the one does not hide the other.
 // The value of a line that they cover is not drawn, and pressing there does not find it.
+// The value stands two characters behind the text as the editor draws it, also when a tab is in that.
 // A changed line does not show through a question that covers it.
 // The board of a closed window (drawn during the closing animation) keeps its texture even if only Declare is called without redrawing.
 using Lub;
@@ -158,6 +159,10 @@ class TestRedraw : IGame
             case 5:
                 reads.CheckLayers("the error went");
                 CheckValue(drawing, true);
+                TypeTab(drawing);
+                break;
+            case 6:
+                reads.CheckLayers("a tab came");
                 Ed.Focus(drawing.Doc.View);
                 Ed.ScrollToTop(drawing.Doc.View, 1);
                 drawing.Doc.MoveTo(1, 0);
@@ -165,7 +170,7 @@ class TestRedraw : IGame
                 Ed.AskDelete(drawing.Doc.View);
                 told++;
                 return;
-            case 6:
+            case 7:
                 AskOverChange(drawing);
                 return;
             default:
@@ -227,6 +232,19 @@ class TestRedraw : IGame
         var y = Ed.LineY(view, line) + Ed.LineHeight(view) / 2;
         Test.Check(reads.At(6).InkEnd > 0 == isThere, $"the value of line {line}, at {y} of {drawing.Part.PxH} px, is drawn up to column {reads.At(6).InkEnd}");
         Test.Check(drawing.Part.ValueAt(x, y) != null == isThere, $"the value of line {line} is {(isThere ? "not " : "")}found at {x},{y}");
+    }
+
+    static void TypeTab(Drawing drawing)
+    {
+        var view = drawing.Doc.View;
+        var line = drawing.Part.Fields[0].Line;
+        Ed.SetCursor(view, line, 1);
+        Ed.Insert(view, "\t");
+        Ed.Step();
+        var end = Ed.ColX(view, line, Ed.Line(view, line).ByteCount() + 1) + 2 * drawing.Text.CellW;
+        var y = Ed.LineY(view, line) + Ed.LineHeight(view) / 2;
+        Test.Check(drawing.Part.ValueAt(end - 6, y) == null && drawing.Part.ValueAt(end + 1, y) != null && drawing.Part.ValueAt(end + 3 * drawing.Text.CellW, y) != null,
+            $"the value of a line with a tab does not begin at {end}");
     }
 
     // Draws another board from scratch and asks for the pixels of it and of the one that redraws a part
