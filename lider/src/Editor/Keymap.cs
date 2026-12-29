@@ -218,6 +218,10 @@ class Keymap
         return lines;
     }
 
+    // A key that only changes what other keys do
+    public static bool IsModifier(Key key) =>
+        key == Key.LeftShift || key == Key.RightShift || key == Key.LeftCtrl || key == Key.RightCtrl || key == Key.LeftAlt || key == Key.RightAlt;
+
     // Name of the key (the name the keymap looks up; null if none).
     // plain is the character the key types without modifiers. Symbol positions differ by layout, so the keymap looks up by this character.
     // It is used only when it is ASCII, so that Ctrl+S and the like work even on non-ASCII layouts

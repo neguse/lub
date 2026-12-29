@@ -312,7 +312,6 @@ function start(
       work(PROJECT_DIR),
       "--open",
       work(`${PROJECT_DIR}/${open}`),
-      "--follow-disk",
       "--drafts",
       work(DRAFTS_DIR),
       ...(active ? ["--active"] : []),
@@ -563,7 +562,7 @@ function bindTools(
     for (const file of Array.from(e.dataTransfer?.files ?? [])) {
       if (file.name.endsWith(".zip")) await importZip(file, keys);
       else if (m) {
-        // A window that shows the file takes the new text over (--follow-disk)
+        // A window that shows the file takes the new text over
         writeFile(
           m.FS,
           `${GAME}/${file.name}`,

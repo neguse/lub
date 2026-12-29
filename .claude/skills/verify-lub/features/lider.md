@@ -8,6 +8,7 @@ lider は lub に入ったエディタで、`lub edit` で動く。隣でゲー�
 - `type`: 開いたファイルに打った文字が入る。
 - `save`: Ctrl+S でディスクに書く。
 - `reload`: 保存したものが、動いているゲームに効く。
+- `pull`: コードの数字を押して出るツマミを引くと、ゲームが動いたまま変わり、放すと保存される。
 
 ## How to get to it (user POV)
 
@@ -34,9 +35,11 @@ $S/scripts/drive.py $S/features/lider.cmds $R -- \
 - **開く.** Ctrl+P、`text` の `Bird.cs\n`、5 frame の後の `$R/lider-opened.png` に、Bird.cs の窓。
 - **打って保存.** `text` の `// typed\n` と Ctrl+S の後、`$ head -2 game/Bird.cs` の 1 行目が `// typed`。`$R/lider-saved.png` の窓の 1 行目も同じ。
 - **reload.** `$R/stderr.txt` に `lub: reloaded Bird.cs`、最後の `inspect` の `text` に `Reloads = 1`。
+- **数字を引く.** `$R/lider-scale.png` に、`Size = 0.4f` の下のツマミ。引いている間の `$R/lider-pulled.png` で、鳥が大きく、コードの数字も変わっていて、1 つ目の `$ grep` はまだ `0.4f`。放した後の 2 つ目の `$ grep` は、ツマミと同じ数字。
 
 ## Gotchas
 
+- 押す場所は、窓の大きさ (既定の 1280x720)、Bird.cs の行、直前に足した 1 行で決まる。どれかを変えたら、`lider-saved.png` と `lider-scale.png` で場所を見直す。
 - lider を直しているときは、`--virtual` の後ろに `--mount lider=$REPO/lider/src` を足す。lub は disk の lider を動かす。lider の C# を直した後は、`{"cmd":"wait","for":"reload"}` を送ると lider に効く (`--virtual` では、送るまで効かない)。隣のゲームへの reload は lider が自分でするので、`wait` は要らない。
 - Ctrl と key は、両方を押してから `run` 1 frame、離してから `run` を送る (`.cmds` と `tests/lub-test` の `control.lider` の順)。ほかの順はこの手順では確かめていない。
 - かな漢字変換の辞書は `lider/data/mozc.dict` (`lider/scripts/build-dict.sh data` で作ったときだけある)。無ければ漢字に変換しない。打つのは ASCII だけにする。

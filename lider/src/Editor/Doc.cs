@@ -1,7 +1,7 @@
 // Text, selections, and undo of an open file (a port of Lite XL's core/doc/init.lua).
 // Lines count from 1, and columns count from 1 by byte position. Lines do not hold the newline, and the column at the end of a line (before the newline) is the length + 1.
 // A selection is a sequence of 4 numbers (line1, col1, line2, col2), and there can be several. line1 and col1 are the cursor side.
-// As in Lite XL, undo merges edits within 0.3 seconds into one, and uses the height of the undo stack as the change number.
+// As in Lite XL, undo merges edits within 0.3 seconds into one.
 using Lub;
 using LiderCore;
 
@@ -12,6 +12,10 @@ class UndoEdit
 {
     public required int Kind;
     public required float Time;
+    // Edits with the same number are undone together, and with nothing else. Those with 0 go by the time
+    public required int Step;
+    // The number of the text (Doc.ChangeId) that undoing it brings back
+    public required int Back;
     public required int A;
     public required int B;
     public required int C;
@@ -22,6 +26,21 @@ class UndoEdit
 
 // A selection. Line1 and Col1 are the cursor side
 record struct Selection(int Line1, int Col1, int Line2, int Col2);
+
+// A part of a line that is written anew over and over (Doc.Rewrite)
+class Grip
+{
+    public required int Line;
+    public required int Col;
+    // What stood there when it was taken, and what stands there now
+    public required string Was;
+    public required string Now;
+    // What stands before and behind it in Doc.ContentAsIs
+    public required string Before;
+    public required string Behind;
+    // What could be redone when it was taken
+    public required List<UndoEdit> Redo;
+}
 
 class Doc
 {
@@ -35,7 +54,16 @@ class Doc
     public int LastSelection = 1;
     public List<UndoEdit> UndoStack = [];
     public List<UndoEdit> RedoStack = [];
-    public int CleanChangeId = 1;
+    // The number of the text as it is, that of the saved text, and the last one that was given
+    int changeId = 1;
+    int cleanChangeId = 1;
+    int lastChangeId = 1;
+    // The step of the edits that are made now (UndoEdit.Step), and the last one that was given
+    int step = 0;
+    int lastStep = 0;
+    // What is written anew now, and the steps that were made that way
+    Grip? grip = null;
+    HashSet<int> pulls = [];
     public bool NewFile = false;
     // The full path of the file ("" for a doc without a name)
     public string Path = "";
@@ -49,8 +77,11 @@ class Doc
     public int RemovedCol = 1;
     // Not counted as a removal while the composing text is being replaced
     public bool Quiet = false;
-    // Modification time and size of the file when FollowDisk read it
-    string diskStamp = "";
+    // What the file at Path had in it when it was read or written last (null if it was not yet)
+    public string? OnDisk = null;
+    // The file when FollowDisk looked at it last, and when it read it
+    FileStat seen = new FileStat(IoKind.Missing, 0, 0);
+    FileStat followed = new FileStat(IoKind.Missing, 0, 0);
     // The text of a prompt (no newlines)
     public bool SingleLine = false;
 
@@ -61,8 +92,9 @@ class Doc
         doc.SetPath(path);
         if (doc.NewFile)
             return doc;
+        doc.OnDisk = Io.LoadText(path).Text;
         // The lines come without the CR of a CRLF file, and saving puts it back
-        var (lines, crlf) = SplitFile(Io.LoadText(path).Text ?? "");
+        var (lines, crlf) = SplitFile(doc.OnDisk ?? "");
         doc.Lines = lines;
         doc.Crlf = crlf;
         return doc;
@@ -101,30 +133,73 @@ class Doc
         return $"{Lines.Join(nl)}{nl}";
     }
 
-    // The content is in the file at path now, a full path, which is the file of the doc from now on
-    public void SavedAs(string path)
+    // The whole text with the line ends that it has in the file, so that nothing is different there but what was edited
+    public string ContentAsIs()
+    {
+        // While a number is pulled it is asked for in every frame
+        if (grip is { } taken)
+            return $"{taken.Before}{taken.Now}{taken.Behind}";
+        if (OnDisk is not { } disk)
+            return Content();
+        var map = LineDiff.Match(SplitFile(disk).Lines, Lines);
+        HashSet<int> kept = [.. map];
+        var rows = disk.SplitBy("\n");
+        var isClosed = disk == "" || disk.EndsWith("\n");
+        List<string> parts = [];
+        // The first line of the file behind those that were passed
+        var next = 0;
+        for (var i = 0; i < Lines.Count; i++)
+        {
+            // A line that was edited stands in the place of one of the file, but one that was added does not
+            var from = map[i] >= 0 || kept.Contains(next) ? map[i] : next;
+            var isCrlf = from >= 0 && from < rows.Count - 1 ? rows[from].EndsWith("\r") : Crlf;
+            parts.Add(isCrlf && (isClosed || i < Lines.Count - 1) ? $"{Lines[i]}\r" : Lines[i]);
+            next = from >= 0 ? from + 1 : next;
+        }
+        return $"{parts.Join("\n")}{(isClosed ? "\n" : "")}";
+    }
+
+    // Whether writing text to the file at path, a full path, takes away something that was not read into this doc
+    public bool Overwrites(string path, string text)
+    {
+        if (Io.Stat(path).Kind != IoKind.File)
+            return false;
+        var file = Io.LoadText(path);
+        return file.Status != IoStatus.Ready || (file.Text != text && (path != Path || file.Text != OnDisk));
+    }
+
+    // The content was written as text to the file at path, a full path, which is the file of the doc from now on
+    public void SavedAs(string path, string text)
     {
         SetPath(path);
+        OnDisk = text;
         NewFile = false;
         Clean();
         Saves++;
     }
 
-    // If the file of an unedited doc changed on disk, takes its text over. Treated the same as a save
+    // Keeps a doc without edits the same as its file: takes the text over when another program wrote it. Treated the same as a save. Called every frame
     public void FollowDisk()
     {
-        if (Path == "" || IsDirty())
+        if (Path == "" || HasEdits() || grip != null)
             return;
-        var info = Io.Stat(Path);
-        if (info.Kind == IoKind.Missing)
+        var now = Io.Stat(Path);
+        // Who writes a file mostly empties it first. Half a text would throw the cursor out of its place, so a file is read when it stands still
+        var isStill = now == seen;
+        seen = now;
+        if (!isStill || now == followed || now.Kind != IoKind.File)
             return;
-        var stamp = $"{info.Version}:{info.Size}";
-        if (stamp == diskStamp)
+        var file = Io.LoadText(Path);
+        if (file.Status != IoStatus.Ready || file.Text is not { } text)
             return;
-        diskStamp = stamp;
-        if (Io.LoadText(Path).Text is not { } text)
+        followed = now;
+        if (text == OnDisk)
             return;
-        if (!TakeOver(Ink.Make(Lines, SplitFile(text).Lines)))
+        OnDisk = text;
+        NewFile = false;
+        var (lines, crlf) = SplitFile(text);
+        Crlf = crlf;
+        if (!TakeOver(Ink.Make(Lines, lines)))
             return;
         Clean();
         Saves++;
@@ -159,16 +234,77 @@ class Doc
         return true;
     }
 
-    // Puts text in the place of what stands from (line1, col1) up to just before (line2, col2). The time below 0 is far from that of any edit, so undo takes nothing else
-    // back with it
+    // Puts text in the place of what stands from (line1, col1) up to just before (line2, col2), as a step of its own for undo
     void Replace(int line1, int col1, int line2, int col2, string text)
     {
-        RedoStack = [];
-        var time = -Sys.Seconds();
+        lastStep++;
+        step = lastStep;
         if (line1 != line2 || col1 != col2)
-            RawRemove(line1, col1, line2, col2, UndoStack, time);
+        {
+            RawRemove(line1, col1, line2, col2, UndoStack, Sys.Seconds());
+            Edited();
+        }
         if (text != "")
-            RawInsert(line1, col1, text, UndoStack, time);
+        {
+            RawInsert(line1, col1, text, UndoStack, Sys.Seconds());
+            Edited();
+        }
+        step = 0;
+    }
+
+    // Takes what stands from col1 of the line up to just before col2, to write it anew with Rewrite until LetGo
+    public void Take(int line, int col1, int col2)
+    {
+        LetGo();
+        var text = GetText(line, col1, line, col2);
+        var content = ContentAsIs();
+        var at = col1 - 1;
+        foreach (var row in content.SplitBy("\n").Take(line - 1))
+            at += row.ByteCount() + 1;
+        grip = new Grip { Line = line, Col = col1, Was = text, Now = text, Before = content.Slice(0, at), Behind = content.Slice(at + text.ByteCount()), Redo = RedoStack };
+    }
+
+    // Puts text in the place of what was taken. However often, it is one step for undo
+    public void Rewrite(string text)
+    {
+        if (grip is not { } taken || text == taken.Now)
+            return;
+        PutBack();
+        if (text != taken.Was)
+            Replace(taken.Line, taken.Col, taken.Line, taken.Col + taken.Was.ByteCount(), text);
+        taken.Now = text;
+    }
+
+    // Everything is as it was when the text was taken: also the selection, and what can be redone
+    public void PutBack()
+    {
+        if (grip is not { } taken || taken.Now == taken.Was)
+            return;
+        Quiet = true;
+        PopUndo(UndoStack, []);
+        Quiet = false;
+        RedoStack = taken.Redo;
+        taken.Now = taken.Was;
+    }
+
+    // What was taken is not written any more
+    public void LetGo()
+    {
+        if (grip is { } taken && taken.Now != taken.Was)
+            pulls.Add(UndoStack[UndoStack.Count - 1].Step);
+        grip = null;
+    }
+
+    // Whether the next undo takes back what Rewrite wrote, or the next redo writes it again
+    public bool UndoesPull() => UndoStack.Count > 0 && pulls.Contains(UndoStack[UndoStack.Count - 1].Step);
+    public bool RedoesPull() => RedoStack.Count > 0 && pulls.Contains(RedoStack[RedoStack.Count - 1].Step);
+
+    // An edit, no undo or redo, made another text. What was undone can not be redone after it
+    void Edited()
+    {
+        RedoStack = [];
+        lastChangeId++;
+        changeId = lastChangeId;
     }
 
     // Puts text in as an unsaved edit (undo returns to the current text). false if the text is the same or empty
@@ -189,18 +325,22 @@ class Doc
                 return true;
             return Lines.Count > 1 || Lines[0] != "";
         }
-        return CleanChangeId != ChangeId();
+        return HasEdits();
     }
+
+    // Whether the text is another one than that of the last Clean
+    bool HasEdits() => cleanChangeId != changeId;
 
     public void Clean()
     {
-        CleanChangeId = ChangeId();
+        cleanChangeId = changeId;
     }
 
-    public int ChangeId()
-    {
-        return UndoStack.Count + 1;
-    }
+    // The number of the text as it is. Every edit makes a text with a new one, and undo and redo bring the old one back
+    public int ChangeId() => changeId;
+
+    // The values that are written in numbers in a line
+    public LineValues ValuesOf(int line) => Highlighter.ValuesOf(Lines, line);
 
     // Byte count of a line (excluding the newline)
     public int LineLen(int line)
@@ -472,26 +612,28 @@ class Doc
         return c > s.ByteCount() ? 10 : Str.Byte(s, c - 1);
     }
 
-    static void PushUndo(List<UndoEdit> stack, float time, int kind, int a, int b, int c, int d, string text, List<int>? selection)
+    void PushUndo(List<UndoEdit> stack, float time, int kind, int a, int b, int c, int d, string text, List<int>? selection)
     {
-        var e = new UndoEdit { Kind = kind, Time = time, A = a, B = b, C = c, D = d, Text = text };
+        var e = new UndoEdit { Kind = kind, Time = time, Step = step, Back = changeId, A = a, B = b, C = c, D = d, Text = text };
         if (selection is { } sel)
             e.Sel = [.. sel];
         stack.Add(e);
     }
 
-    // Undoes the last edit on the stack, and also undoes the edits that follow within 0.3 seconds. Undone edits are pushed onto other
+    // Undoes the last edit on the stack, and also undoes the edits that follow and belong to it. Undone edits are pushed onto other
     void PopUndo(List<UndoEdit> stack, List<UndoEdit> other)
     {
         while (stack.Count > 0)
         {
             var cmd = stack[stack.Count - 1];
             stack.RemoveAt(stack.Count - 1);
+            step = cmd.Step;
             if (cmd.Kind == UndoInsert)
                 RawInsert(cmd.A, cmd.B, cmd.Text, other, cmd.Time);
             else if (cmd.Kind == UndoRemove)
             {
-                NoteRemoved(cmd.A, cmd.B, cmd.C, cmd.D);
+                if (!pulls.Contains(cmd.Step))
+                    NoteRemoved(cmd.A, cmd.B, cmd.C, cmd.D);
                 RawRemove(cmd.A, cmd.B, cmd.C, cmd.D, other, cmd.Time);
             }
             else
@@ -499,10 +641,15 @@ class Doc
                 Selections = [.. cmd.Sel];
                 SanitizeSelection();
             }
-            if (stack.Count == 0 || Math.Abs(cmd.Time - stack[stack.Count - 1].Time) >= UndoMergeSeconds)
+            step = 0;
+            changeId = cmd.Back;
+            if (stack.Count == 0 || !Together(cmd, stack[stack.Count - 1]))
                 return;
         }
     }
+
+    // Whether undo takes back both of two edits that follow each other
+    static bool Together(UndoEdit a, UndoEdit b) => a.Step == b.Step && (a.Step != 0 || Math.Abs(a.Time - b.Time) < UndoMergeSeconds);
 
     void RawInsert(int line, int col, string text, List<UndoEdit> undo, float time)
     {
@@ -605,21 +752,19 @@ class Doc
     {
         if (SingleLine)
             text = text.Replace("\n", "");
-        RedoStack = [];
-        if (ChangeId() < CleanChangeId)
-            CleanChangeId = -1;
         var (l, c) = SanitizePosition(line, col);
         RawInsert(l, c, text, UndoStack, Sys.Seconds());
+        Edited();
     }
 
     public void Remove(int line1, int col1, int line2, int col2)
     {
-        RedoStack = [];
         var (a1, b1) = SanitizePosition(line1, col1);
         var (a2, b2) = SanitizePosition(line2, col2);
         var (l1, c1, l2, c2) = SortPositions(a1, b1, a2, b2);
         NoteRemoved(l1, c1, l2, c2);
         RawRemove(l1, c1, l2, c2, UndoStack, Sys.Seconds());
+        Edited();
     }
 
     public void Undo()

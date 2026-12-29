@@ -1,4 +1,5 @@
-# Real X input to features/input-echo: keys (with the typed character), buttons, the wheel, then Escape quits.
+# Real X input to features/input-echo: keys (with the typed character), buttons, the wheel, the hidden cursor, then Escape quits.
+windowmove WINDOW 0 0
 key --window WINDOW a
 key --window WINDOW shift+b
 key --window WINDOW space
@@ -8,5 +9,13 @@ click 3
 click 4
 click 5
 sleep 0.5
+key --window WINDOW c
+sleep 0.5
+mousemove_relative -- 3000 0
+sleep 0.5
+click 1
+key --window WINDOW c
+sleep 0.5
+getmouselocation
 screenshot os-input
 key --window WINDOW Escape

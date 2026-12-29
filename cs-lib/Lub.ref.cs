@@ -227,7 +227,7 @@ static partial class App
 
     /// 開いた app の状態を、番号 slot の控えに書く (同じ番号の前の控えは置き換える)。
     /// 状態は、app の変数の全部と、そこから届く object。
-    /// 控えはこの app (開いた側) が持ち、`Drop` で捨てるか、この app が終わるまで残る。
+    /// 控えはこの app (開いた側) が持ち、`Drop` で捨てるか、この app が終わるまで残る (`SavedBytes`)。
     /// 物理の world、音、file、key で宣言した資源の中身は入らない。
     /// まだ `Step` していない app は、build して `Init` を呼んでから書く。
     /// 書けたら null、書けなければ理由。
@@ -248,6 +248,10 @@ static partial class App
 
     /// 番号 slot の控え (状態と入力) を捨てる。控えが無ければ何もしない。
     public static partial void Drop(int slot);
+
+    /// この app が持つ控えの全部 (状態と入力) が使っているメモリの大きさ (byte)。2^31 - 1 で頭打ち。
+    /// 同じ app のすぐ前の控えから変わっていない所は、両方の控えで 1 つの物を使う。だから、毎 frame 控えを書いても、増えるのは変わった所の分だけになる。
+    public static partial int SavedBytes();
 }
 
 // ---------------------------------------------------------------- xr
@@ -647,6 +651,7 @@ record struct MouseDownEvent(MouseButton Button, Vec2 Position);
 record struct MouseUpEvent(MouseButton Button, Vec2 Position);
 
 /// mouse が動いた。Delta は動いた量。
+/// `CaptureMouse` で cursor を隠している間、Position は隠した所のまま変わらない。
 record struct MouseMoveEvent(Vec2 Position, Vec2 Delta);
 
 /// wheel を回した。
@@ -684,6 +689,7 @@ static partial class Input
     public static partial bool MouseReleased(MouseButton button = MouseButton.Left);
 
     /// cursor の位置 (window の左上からの px)。
+    /// `CaptureMouse` で隠している間は、隠した所のまま変わらない。
     public static partial Vec2 MousePos();
 
     /// この frame に cursor が動いた量 (px)。
@@ -699,7 +705,9 @@ static partial class Input
 
     /// mouse を window に閉じ込めて動いた量だけを読む (`MouseDelta`) か、解除するか。
     /// 閉じ込めている間は cursor が見えない。
-    /// web は Pointer Lock を要求し、次の入力 (click など) のときに有効になる。
+    /// 解除すると、cursor は隠した所に出る。
+    /// web は Pointer Lock を要求する。
+    /// click か key のすぐ後でなければ、次の click か key のときに有効になる。
     /// window が無ければ何もしない。
     public static partial void CaptureMouse(bool captured);
 

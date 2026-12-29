@@ -25,7 +25,9 @@ cp -r lider/samples/flappy /tmp/flappy
 build-release-linux/lub edit /tmp/flappy/Flappy.csproj -- --active
 ```
 
-- Ctrl+S で保存すると、動いているゲームが新しいコードになる。外のエディタで保存しても同じである。
+- Ctrl+S で保存すると、動いているゲームが新しいコードになる。外のエディタで保存しても同じで、コードの窓も新しい本文になる。
+- 保存していない変更がある間に、外のエディタが同じファイルを保存しても、コードの窓の本文は変わらない。Ctrl+S は、外の変更を上書きするかを先に聞く。上書きしないで undo で全部戻すと、コードの窓は外の本文になる。
+- Ctrl+Shift+S で選んだ名前のファイルがもうあるときも、上書きするかを先に聞く。
 - `.cs` は、保存するときに空白とインデントを揃える。揃えるのは lub の中の tcs で、規則は C# の標準の整形と同じである (`docs/tcs/design.md` の 11 章)。文法の間違いがあるファイルは、書いたまま保存する。undo 1 回で、揃える前に戻る。
 - `--` より後ろは lider の引数。`--active` は、起動したときからコードの窓を出し、focus をコードに置く。無ければ F1 で出す。lider が受ける引数は `src/Core/Options.cs` の先頭、key の割り当ての既定は `src/Editor/Keymap.cs` の先頭にある。
 - lub のオプション (`--virtual`、`--state-dir` など) は `docs/manual/11-export-and-run.md` にある。
@@ -47,7 +49,11 @@ key は命令に割り当てる。`keys:set` で替え、`keys:reset` で既定�
 いま何ができるかは、画面の右下に、指している物に合わせて出る。
 
 - F1 で focus をゲームとコードの間で移す。押した窓にも移る。key は focus のある窓に、mouse は指している窓に届く。
-- F5 でゲームを止め、続ける。止めている間は F6 で 1 frame 戻し、F7 で進める。Shift+F5 で最初から作り直す。
+- F5 でゲームを止め、続ける。止めている間は F6 で 1 frame 戻し、F7 で進める。Shift+F5 で最初から作り直す。戻れるのは、frame ごとに控えた状態がメモリの上限 (既定は 256 MB、lider の引数 `--rewind`) に収まる所まで。
+- コードの数字を押すと、その下にツマミが出る。左右に引くと、ゲームは新しい値で動き続ける。ツマミの上で wheel を回すと、1 目盛りが 10 倍か 10 分の 1 になる。focus がゲームにあれば、focus はゲームに残る。
+- `new Vec3(…)` の数字には x、y、z の矢印が、`new Quat(…)` の数字と、`Rotate` と `Quat.FromAxisAngle` の角度には輪が出て、それも引ける。`new Color(…)` と `Color.Hex(0x…)` の前の四角を押すと、カラーピッカーが出る。
+- 引いて放すと、ファイルに保存する。このときは空白を揃えず、引いた値のほかは書き換えない。保存していない変更がほかにあれば、それも一緒に保存する。
+- 引いている途中の Esc は、引く前に戻す。放した後は、undo 1 回で引く前に戻る。横に出る元の値を押すと、ツマミやカラーピッカーを出したときの値に戻る。フィールドの初期値を引いたり戻したりすると、動いている物のそのフィールドも同じ値になる。
 - 止めている間は、ゲームの絵の上の物を押すと、それを描いたコードを開く。手前にコードがあれば、中ボタンで後ろの物を指す。
 - Alt+D で、保存した版と、保存していない本文の版を並べる。もう一度で戻る。入力は両方に届き、`game:copy-to-draft` は保存した版の状態を写す。
 - Ctrl+E で、エラーの行を順に回る。
@@ -143,6 +149,7 @@ XR (OpenXR) で動かすには `--backend openxr` を渡す。
 | `src/Stage.cs` | 窓の集まり (`Workspace`) と、窓の見える所と動き、光線が当たる窓 |
 | `src/GameWindows.cs`、`src/Picks.cs` | ゲームの絵の窓と、絵の中の mouse。絵を描いたコードを尋ねること |
 | `src/CodePanels.cs`、`src/Titles.cs`、`src/Edges.cs` | コードの窓の絵、窓の題、窓の縁 |
+| `src/CodeHandles.cs` | コードの数字と色のそばに出す、ツマミ、矢印、輪、カラーピッカー |
 | `src/InspectorPanel.cs` | 値と負荷の板 |
 | `src/ScreenTags.cs`、`src/Slide.cs`、`src/Hands.cs` | screen の名札、窓の列の横への動き、XR の手 |
 | `src/OnScreenKeyboard.cs`、`src/Palette.cs`、`src/HintPanel.cs` | 画面のキーボード、探す板と画像や音の板、右下の案内 |
@@ -150,7 +157,7 @@ XR (OpenXR) で動かすには `--backend openxr` を渡す。
 | `src/Arrangements.cs`、`src/SavedStates.cs`、`src/KeyFile.cs` | 名前を付けた配置と状態、利用者が替えた key |
 | `src/LiderCommand.cs` | lider の命令の名前と説明 |
 | `src/RecordingLog.cs` | 録画する道具に告げる、caret の位置と打鍵の行き先 |
-| `src/Core/` | 絵を描かない部分。ゲームの版 (`OpenGame`、`GameVersion`)、file と窓 (`Workspace`)、検索、配置の規則 |
+| `src/Core/` | 絵を描かない部分。ゲームの版 (`OpenGame`、`GameVersion`)、file と窓 (`Workspace`)、検索、配置の規則、1 行のコードの中の値 (`LineValues`) と引いたときの変わり方 |
 | `src/Editor/` | 本文の編集 (`Editor`)。key の割り当て、検索と置換、かな漢字変換 |
 | `src/View/` | 1 つの物の絵。視点 (`Eye`)、空間への描き方 (`Quad3d`)、窓の中身ごとの絵 |
 

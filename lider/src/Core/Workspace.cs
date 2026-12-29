@@ -20,8 +20,6 @@ class Workspace
     public List<string> Files = [];
     // List of image and sound files
     public List<string> AssetFiles = [];
-    // Copies files changed outside into windows that are not being edited (a file that was dropped on the page of the site)
-    public bool FollowDisk = false;
     // Drafts of unsaved text
     public Drafts? Drafts = null;
     // Image or sound file shown on the panel ("" to show none)
@@ -162,7 +160,6 @@ class Workspace
         Root = root;
         // lider does not see the working directory, so what is typed of a path begins there
         Editor.ProjectDir = root;
-        FollowDisk = Options.FollowDisk;
         Drafts = Options.Drafts != "" ? new Drafts { Dir = Options.Drafts } : null;
         Rescan();
     }
@@ -180,9 +177,8 @@ class Workspace
     // Called every frame while lider is shown
     public void Tick(float dt)
     {
-        if (FollowDisk)
-            foreach (var doc in Docs)
-                doc.View.Doc.FollowDisk();
+        foreach (var doc in Docs)
+            doc.View.Doc.FollowDisk();
         if (Drafts is { } drafts)
             drafts.Tick(this, dt);
         sinceKey += dt;
@@ -241,7 +237,8 @@ class Workspace
     // Creates a file with only a type declaration and opens it in a window
     public void Create(string path, string typeName)
     {
-        if (!Editor.Write(path, $"class {typeName}\n{{\n}}\n"))
+        // Another program may have made it since the last scan
+        if (Io.Stat(path).Kind != IoKind.File && !Editor.Write(path, $"class {typeName}\n{{\n}}\n"))
             return;
         Rescan();
         FocusOn(path);
@@ -315,17 +312,29 @@ class Workspace
         return reader;
     }
 
-    // The game took in saved source. started tells whether it started over with it, notes what it could not keep
-    public void Reloaded(bool started, List<ReloadNote> notes)
+    // The game took in source. started tells whether it started over with it, notes what it could not keep.
+    // given gives the text that it runs in the place of the file with a path (null if it runs the file)
+    public void Reloaded(bool started, List<ReloadNote> notes, Func<string, string?> given)
     {
-        ReloadNotes = notes;
-        InitChanged = [];
+        List<string> changed = [];
+        notes = notes.Where(note => !Docs.Any(doc => doc.Quiet is { } quiet && quiet.Field != "" && quiet.Field == note.Declared));
         foreach (var doc in Docs)
-            foreach (var name in doc.Reloaded(ReaderOf(doc.Path())))
+            foreach (var name in doc.Reloaded(ReaderOf(doc.Path()), given(doc.Path())))
                 if (!started)
-                    InitChanged.Add(name);
-        ErrorsVersion++;
+                    changed.Add(name);
+        if (changed.Join("\n") != InitChanged.Join("\n") || !AreSame(notes, ReloadNotes))
+            ErrorsVersion++;
+        InitChanged = changed;
+        ReloadNotes = notes;
         TakeErrors([]);
+    }
+
+    static bool AreSame(List<ReloadNote> a, List<ReloadNote> b)
+    {
+        for (var i = 0; i < a.Count && i < b.Count; i++)
+            if (a[i] != b[i])
+                return false;
+        return a.Count == b.Count;
     }
 
     // Fields whose initial value changed with the last reload ("Type.Field"): the running objects keep the value they had
@@ -623,7 +632,7 @@ class Workspace
     public void Type(Key key, int typed, int plain, Func<string, bool> run)
     {
         // Modifier key state comes through SetMods (lub knows which physical keys are modifier keys)
-        if (key == Key.LeftShift || key == Key.RightShift || key == Key.LeftCtrl || key == Key.RightCtrl || key == Key.LeftAlt || key == Key.RightAlt)
+        if (Keymap.IsModifier(key))
             return;
         if (key == Key.Escape && ShownAsset != "" && !Editor.Modal())
         {

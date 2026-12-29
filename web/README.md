@@ -10,10 +10,10 @@
 - `player.html` (`player/main.ts`): エディタを通らない tcs VM の player (`build/wasm/vm/lub.js`)。`tests/cs` の検査が使う。
   page を開いて postMessage で `.tcsb` と、ゲームが読む file を渡すと起動する (下の「player の page を動かす」)。
 - `docs.html` (`docs/main.ts`): ガイド (`docs/manual/*.md`) と API reference (`cs-lib/Lub.ref.cs` の説明)。
-- `intro/` (`intro/Intro.csproj`): lub の紹介。lub のゲームとして書いた、動くスライドである。
+- `intro/` (`intro/lub in Motion.csproj`): lub の紹介。lub のゲームとして書いた、動くスライドである。`.csproj` の名前が、page の題になる。
   page は `lub export web` が書いた 1 枚の HTML で、dev では vite のミドルウェアが要求ごとに書き出し、build では `dist/intro/index.html` に置く (`vite.config.ts`)。
   最後のスライドに自分のソースを映すので、`intro/*.cs` は 1 行を 98 文字までで書く。
-  native で動かすときは `lub web/intro/Intro.csproj`。
+  native で動かすときは `lub "web/intro/lub in Motion.csproj"`。
 - `lider.html`: 前の lider の page の URL。query と hash を付けたまま入口へ移る。
 
 lub が描く WebGPU の device は、どの page でも `lib/device.mjs` が作る。`lub export web` が書く page にも、同じファイルがそのまま入る (`src/export_web.c`)。

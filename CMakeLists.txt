@@ -301,6 +301,7 @@ set(LUB_SOURCES
   src/gpu_time.c
   src/resources.c
   src/versions.c
+  src/pages.c
   src/content_hash.c
   src/physics_box2d.c
   src/physics_box3d.c
@@ -895,6 +896,9 @@ if(NOT LUB_WASM)
     src/memory_blocks.c
   )
   target_include_directories(lub_memory_blocks_smoke PRIVATE src)
+
+  add_executable(lub_pages_smoke tests/c/pages_smoke.c src/pages.c)
+  target_include_directories(lub_pages_smoke PRIVATE src)
 
   add_executable(lub_content_hash_smoke
     tests/c/content_hash_smoke.c

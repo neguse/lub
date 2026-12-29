@@ -3,6 +3,7 @@
 // Its values, execution record and load, and what is drawn in its picture, are read here. All are empty before the first Step.
 using Lub;
 using Lubx;
+using LiderEditor;
 
 namespace LiderCore;
 
@@ -10,6 +11,9 @@ namespace LiderCore;
 // Camera is the one with which lider views Space (same format as XrView.ViewProjection) while the game is placed there.
 // It is null while the game is a picture: XR looks inactive to the game then, and it draws with its own camera
 record struct GameInput(bool Keyboard, bool Mouse, Mat4? Camera);
+
+// A value for the place at path (Inspect's Path) in the running objects, as Sys.InspectSet reads it
+record struct PutValue(string Path, string Text);
 
 class GameVersion
 {
@@ -22,6 +26,10 @@ class GameVersion
     public InputMap Map = new InputMap { };
     // Its recorded frames, with which it pauses and goes back (null for a version of which none are recorded)
     public AppTimeline? Timeline = null;
+    // The texts that it runs in the place of the files on the disk, by path
+    Dictionary<string, string> given = [];
+    // What Put wrote last
+    List<PutValue> put = [];
     // Events for the next Step
     List<InputEvent> events = [];
     // What Changed saw last
@@ -46,6 +54,40 @@ class GameVersion
     {
         Ref = null;
         Picture = null;
+    }
+
+    // Runs these texts in the place of the files with these paths from the next Step on, and every other file as it is on the disk. dir is the directory of the game
+    public void RunWith(string dir, Dictionary<string, string> texts)
+    {
+        if (Ref is not { } app)
+            return;
+        foreach (var (path, text) in texts.Pairs())
+            if (given.GetOrNull(path) != text)
+                App.Edit(app, Paths.From(dir, path), text);
+        foreach (var (path, _) in given.Pairs())
+            if (!texts.ContainsKey(path))
+                App.Edit(app, Paths.From(dir, path), null);
+        given = texts;
+    }
+
+    // The text that runs in the place of the file with this path (null if the file does)
+    public string? GivenFor(string path) => given.GetOrNull(path);
+
+    // Holds the running objects at these values, though the game may write others in every frame.
+    // While paused, the state before the paused frame has them once: each write forgets the frames after it
+    public void Put(List<PutValue> values)
+    {
+        var isNew = values.Count != put.Count;
+        for (var i = 0; i < values.Count && !isNew; i++)
+            isNew = values[i] != put[i];
+        put = values;
+        if (Ref is not { } app)
+            return;
+        foreach (var value in values)
+            if (Timeline is not { } t || t.Position < 0)
+                _ = Sys.InspectSet(app, value.Path, value.Text);
+            else if (isNew)
+                _ = t.Edit(app, () => Sys.InspectSet(app, value.Path, value.Text));
     }
 
     // Passes an event with the next Step. Its position is the one that Map was pointed at

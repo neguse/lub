@@ -84,7 +84,7 @@ class TestDiffSide : IGame
             Test.Check(LiderTest.PositionOf(board).X < -window.UnscaledSize().X * window.Scale * 0.5f && LiderTest.PositionOf(board).Z < 0,
                 "the board is not at the front left of its parent");
             Ed.SaveFile(doc);
-            _ = doc.Reloaded(new DeclarationReader { });
+            _ = doc.Reloaded(new DeclarationReader { }, null);
         }
         if (frames == 68)
         {

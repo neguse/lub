@@ -68,7 +68,12 @@ NATIVE(Machine_Host_SetExitCode) {
 }
 
 #ifdef HOST_VM
+#include "tcs_state.h"
 #include "tcs_vm.h"
+
+static void ignore(void *context, const TcsNode *node) {
+  (void)context, (void)node;
+}
 
 #define ROW(name) {#name, name}
 static const TcsExternal externals[] = {
@@ -115,6 +120,11 @@ int main(int argc, char **argv) {
             stop->callers[0].function);
     return 3;
   }
+#ifdef HOST_VM
+  // The inspector of lider asks for these in every frame. grow.sh counts what
+  // it costs.
+  tcs_look(heap, "", 0, INT32_MAX, ignore, NULL);
+#endif
   tcs_heap_free(heap);
 #ifdef HOST_VM
   tcs_vm_unload(program);

@@ -130,6 +130,10 @@ static void show_result(bool is_good) {
 
 static void show_node(void *context, const TcsNode *node) {
   (void)context;
+  if (!node->type[0]) {
+    printf("%s has %d in %s\n", node->path, (int)node->count, node->file);
+    return;
+  }
   printf("%s = %s (%s)", node->path, node->text, node->type);
   if (node->id)
     printf(" id %u", (unsigned)node->id);

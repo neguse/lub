@@ -108,6 +108,7 @@ class TestMotion : IGame
     void Typed(DocView view)
     {
         Ed.Text("ab");
+        lider.Work().Sync();
         _ = Ed.Draw(view, PanelView.BasePxW, PanelView.BasePxH);
         lider.Animate();
         Test.Check(lider.Landings().Count == 1, $"typing 2 letters made {lider.Landings().Count} landings, want 1");

@@ -90,17 +90,13 @@ const LUB = resolve(
 );
 
 function introPage(): string {
-  const project = resolve(import.meta.dirname, "intro/Intro.csproj");
+  const project = resolve(import.meta.dirname, "intro/lub in Motion.csproj");
   const out = mkdtempSync(resolve(tmpdir(), "lub-intro-"));
   try {
     execFileSync(LUB, ["export", "web", project, "-o", out], {
       stdio: "inherit",
     });
-    // lub names the page after the project
-    return readFileSync(resolve(out, "index.html"), "utf-8").replace(
-      "<title>Intro</title>",
-      "<title>lub in Motion</title>",
-    );
+    return readFileSync(resolve(out, "index.html"), "utf-8");
   } finally {
     rmSync(out, { recursive: true });
   }

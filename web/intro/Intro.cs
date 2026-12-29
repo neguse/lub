@@ -1,7 +1,7 @@
 // lub, introduced by a lub game.
 // Seven pages stand side by side in one world, and the camera flies from one to the next.
-//   lub Intro.csproj                      runs it, and takes in each change of this code
-//   lub export web Intro.csproj -o out    makes one HTML page of it
+//   lub "lub in Motion.csproj"                      runs it, and takes in each change
+//   lub export web "lub in Motion.csproj" -o out    makes one HTML page of it
 using Lub;
 
 class Intro : IGame
