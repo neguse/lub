@@ -65,7 +65,8 @@ sealed class Pass(Program p, bool lift, bool clamp, int native)
         var (vertex, fragment) = s.Draw(corner, pixel, many); var name = $"{p.Functions[inside].Name}#draw{Reports.Count}";
 
         // The CPU side: lets, the rows of the lists, the words, the draw.
-        int Local(TypeId t) { s.HostLocals.Add(new Local("", t)); return s.HostLocals.Count - 1; } Expression Get(int l) => new LoadLocal(l, s.HostLocals[l].Type); Expression Int(int k) => new IntLiteral(k); Expression Add(Expression a, Expression b) => new Arithmetic(ArithmeticOperator.Add, NumberKind.Int, a, b);
+        int Local(TypeId t) { s.HostLocals.Add(new Local("", t)); return s.HostLocals.Count - 1; }
+        Expression Get(int l) => new LoadLocal(l, s.HostLocals[l].Type); Expression Int(int k) => new IntLiteral(k); Expression Add(Expression a, Expression b) => new Arithmetic(ArithmeticOperator.Add, NumberKind.Int, a, b);
         var four = TypeNamed("Lub.Vec4"); var ints = TypeNamed("TinySystem.List<Lub.Vec4>"); Exprs Fours(System.Collections.Generic.IEnumerable<Expression> l) => [.. l.Chunk(4).Select(c => (Expression)new NewValue([.. c, .. Enumerable.Repeat((Expression)new FloatLiteral(0), 4 - c.Length)], four))]; var head = (s.Slots.Count + 3) / 4; Stats body = []; void Do(StatementForm f) => body.Add(new Statement(at, f)); Stats Then(params StatementForm[] fs) => [.. fs.Select(f => new Statement(at, f))]; var nothing = new Return(new NewValue([], Types.None));
         Expression few = new Compare(Relation.LessOrEqual, NumberKind.Int, Get(corners), Int(0)); if (many) few = new Or(few, new Compare(Relation.LessOrEqual, NumberKind.Int, Get(times), Int(0))); Do(new If(few, Then(nothing), []));
         foreach (var (l, e) in s.Lets) Do(new StoreLocal(l, e));

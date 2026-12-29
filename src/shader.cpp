@@ -1885,21 +1885,28 @@ static bool compile_native_stage(ShaderTargetBackend target,
          check_msl_layout(out->code, stage, &out->refl, err_buf, err_buf_size);
 }
 
-// Throwaway: a stage that tcs wrote as SPIR-V by itself (src/tcs/Split), as text: "//spirv <reads words> <textures> <hexadecimal digits>".
-// nullptr when it is Slang.
+// Throwaway: a stage that tcs wrote as SPIR-V by itself (src/tcs/Split), as
+// text: "//spirv <reads words> <textures> <hexadecimal digits>". nullptr when
+// it is Slang.
 static bool take_spirv(ShaderTargetBackend target, SglShaderStage stage,
                        const char *src, CompiledStage *out, char *err_buf,
                        size_t err_buf_size, bool *taken) {
   int words = 0, pictures = 0, lists = 0, skip = 0;
-  *taken = sscanf(src, "//spirv %d %d %d %n", &words, &pictures, &lists, &skip) == 3;
+  *taken =
+      sscanf(src, "//spirv %d %d %d %n", &words, &pictures, &lists, &skip) == 3;
   if (!*taken)
     return true;
-  if (target != SHADER_TARGET_SDLGPU || pictures > SGL_MAX_TEXTURES || words + lists + (stage == SGL_STAGE_COMPUTE) > SGL_MAX_STORAGE_BUFS) {
+  if (target != SHADER_TARGET_SDLGPU || pictures > SGL_MAX_TEXTURES ||
+      words + lists + (stage == SGL_STAGE_COMPUTE) > SGL_MAX_STORAGE_BUFS) {
     snprintf(err_buf, err_buf_size, "this backend takes no SPIR-V of tcs yet");
     return false;
   }
-  const char *whose = stage == SGL_STAGE_VERTEX ? "corner" : stage == SGL_STAGE_FRAGMENT ? "pixel" : "item";
-  auto digit = [](char c) -> uint32_t { return c <= '9' ? c - '0' : c - 'a' + 10; };
+  const char *whose = stage == SGL_STAGE_VERTEX     ? "corner"
+                      : stage == SGL_STAGE_FRAGMENT ? "pixel"
+                                                    : "item";
+  auto digit = [](char c) -> uint32_t {
+    return c <= '9' ? c - '0' : c - 'a' + 10;
+  };
   const char *at = src + skip;
   size_t count = strlen(at) / 8;
   out->code.resize(count * 4);
@@ -1948,7 +1955,8 @@ static bool compile_stage(ShaderTargetBackend target, SglShaderStage stage,
                           const char *src, CompiledStage *out, char *err_buf,
                           size_t err_buf_size) {
   bool taken = false;
-  if (!take_spirv(target, stage, src, out, err_buf, err_buf_size, &taken) || taken)
+  if (!take_spirv(target, stage, src, out, err_buf, err_buf_size, &taken) ||
+      taken)
     return taken && out->code.size() > 0;
   if (!ensure_global_session(err_buf, err_buf_size))
     return false;

@@ -2030,7 +2030,9 @@ static void vkb_timestamps_resolve(int slot) {
         (r == VK_SUCCESS || r == VK_NOT_READY) && f->ts_written[i] && raw[i][1]
             ? (uint64_t)((double)(raw[i][0] & g.ts_mask) * g.ts_period)
             : GPU_TIME_NONE;
-  if (SDL_getenv("LUB_SPAN")) { // throwaway: from the first stamp of a frame to the last one, so that dispatches outside of a pass count
+  if (SDL_getenv(
+          "LUB_SPAN")) { // throwaway: from the first stamp of a frame to the
+                         // last one, so that dispatches outside of a pass count
     uint64_t low = UINT64_MAX, high = 0;
     for (uint32_t i = 0; i < f->ts_count; i++)
       if (ns[i] != GPU_TIME_NONE) {

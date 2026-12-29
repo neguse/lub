@@ -31,7 +31,8 @@ struct Back {
   float3 at = f.eye + way * t;
   float3 normal = float3(0.0, 0.0, 0.0);
   for (int k = 0; k < 4; k++) {
-    float3 corner = float3((((k + 3) >> 1) & 1) * 2 - 1, ((k >> 1) & 1) * 2 - 1, (k & 1) * 2 - 1);
+    float3 corner = float3((((k + 3) >> 1) & 1) * 2 - 1, ((k >> 1) & 1) * 2 - 1,
+                           (k & 1) * 2 - 1);
     normal += corner * umibozu(at + corner * (t * 0.0005), f.time).distance;
   }
   float4 place = mul(f.view, float4(at, 1.0));

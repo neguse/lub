@@ -27,7 +27,8 @@ struct In {
   for (int k = 0; k < int(f.lamp_count); k++) {
     Lamp lamp = lamps[k];
     float3 to = lamp.at - i.at;
-    light += lamp.light.rgb * (max(dot(normal, normalize(to)), 0.0) * 6.0 / (1.0 + dot(to, to)));
+    light += lamp.light.rgb *
+             (max(dot(normal, normalize(to)), 0.0) * 6.0 / (1.0 + dot(to, to)));
   }
   float glint = pow(max(dot(normal, halfway), 0.0), f.shine) * 0.6;
   return float4(i.paint.rgb * light + glint, 1.0);

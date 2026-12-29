@@ -21,7 +21,8 @@ float3 middle(int3 cell) {
       if ((d[a] < 0.0) == (d[b] < 0.0))
         continue;
       float t = d[a] / (d[a] - d[b]);
-      sum += lerp(float3(a & 1, a >> 1 & 1, a >> 2), float3(b & 1, b >> 1 & 1, b >> 2), t);
+      sum += lerp(float3(a & 1, a >> 1 & 1, a >> 2),
+                  float3(b & 1, b >> 1 & 1, b >> 2), t);
       n += 1.0;
     }
   return place(cell) + sum / max(n, 1.0) * g.cell;
@@ -43,7 +44,9 @@ static const int corners[6] = {0, 1, 2, 0, 2, 3};
     corner = (4 - corner) % 4;
   int a = corner == 1 || corner == 2 ? -1 : 0;
   int b = corner >= 2 ? -1 : 0;
-  o.at = middle(axis == 0 ? p + int3(0, a, b) : axis == 1 ? p + int3(b, 0, a) : p + int3(a, b, 0));
+  o.at = middle(axis == 0   ? p + int3(0, a, b)
+                : axis == 1 ? p + int3(b, 0, a)
+                            : p + int3(a, b, 0));
   o.position = mul(g.view, float4(o.at, 1.0));
   return o;
 }

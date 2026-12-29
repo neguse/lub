@@ -45,13 +45,19 @@ Far umibozu(float3 p, float time) {
   const float3 eye = float3(245.0, 215.0, 110.0) / 255.0;
   float sway = sin(time * 0.8) * 0.35;
   float3 here = p - float3(1.0, sin(time * 0.7) * 0.2, 5.0);
-  float3 stretched = here - clamp(here, float3(0.0, -1.2, 0.0), float3(0.0, 1.2, 0.0));
+  float3 stretched =
+      here - clamp(here, float3(0.0, -1.2, 0.0), float3(0.0, 1.2, 0.0));
   Far body = far(length(stretched) - 1.3, skin);
   Far head = far(length(here - float3(sway, 2.9, 0.0)) - 1.0, skin);
-  Far left = far(round_cone(here, float3(-1.0, 1.0, 0.0), float3(-2.7, 1.3 + sway, -0.7), 0.45, 0.2), skin);
-  Far right = far(round_cone(here, float3(1.0, 1.0, 0.0), float3(2.7, 1.3 - sway, -0.7), 0.45, 0.2), skin);
+  Far left = far(round_cone(here, float3(-1.0, 1.0, 0.0),
+                            float3(-2.7, 1.3 + sway, -0.7), 0.45, 0.2),
+                 skin);
+  Far right = far(round_cone(here, float3(1.0, 1.0, 0.0),
+                             float3(2.7, 1.3 - sway, -0.7), 0.45, 0.2),
+                  skin);
   float3 face = here - float3(sway, 3.1, -0.85);
   Far eyes = far(length(float3(abs(face.x) - 0.36, face.y, face.z)) - 0.2, eye);
-  Far all = smooth_union(smooth_union(smooth_union(body, head, 0.8), left, 0.5), right, 0.5);
+  Far all = smooth_union(smooth_union(smooth_union(body, head, 0.8), left, 0.5),
+                         right, 0.5);
   return eyes.distance < all.distance ? eyes : all;
 }

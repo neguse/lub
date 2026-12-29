@@ -1,5 +1,8 @@
 // Throwaway. live <file of a step>...: every file is the whole game source at one save. A path that ends in .bad is a save with a mistake.
-using Common; using Layers; using Live; using System.Linq;
+using Common;
+using Layers;
+using Live;
+using System.Linq;
 var clone = System.IO.Path.GetFullPath(System.AppContext.BaseDirectory + "../../../../../../");
 TinySystem.List<SourceFile> library = [];
 foreach (var pattern in new[] { "src/tcs-system", "src/tcs-system/tcs", "cs-lib", "cs-lib/lub", "cs-lib/lubx" })

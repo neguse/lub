@@ -50,13 +50,39 @@ sealed class Splitter(Program p, bool lift, bool clamp, int native)
     // A key that is equal for equal expressions.
     public static string Key(Expression e) => e switch
     {
-        IntLiteral x => "i" + x.Value, FloatLiteral x => "f" + System.BitConverter.SingleToInt32Bits(x.Value), BoolLiteral x => x.Value ? "T" : "F", StringLiteral x => "\"" + x.Value + "\"", EnumLiteral x => "e" + x.Number + ":" + x.Type.Number,
-        LongLiteral x => "l" + x.Value, DoubleLiteral x => "d" + x.Value.ToString("R", CultureInfo.InvariantCulture),
-        LoadLocal x => "$" + x.Local, LoadStatic x => "@" + x.Static, LoadField x => Key(x.Object) + "." + x.Field, LoadPart x => Key(x.Value) + "'" + x.Part, LoadItem x => Key(x.List) + "[" + Key(x.At) + "]", LoadCount x => "#" + Key(x.List), LoadCase x => Key(x.Union) + "?" + x.Case,
-        Arithmetic x => $"({Key(x.Left)} {x.Operator} {Key(x.Right)})", Negate x => $"(-{Key(x.Of)})", Convert x => $"({x.From}>{x.To} {Key(x.Of)})", Compare x => $"({Key(x.Left)} {x.Relation} {Key(x.Right)})", Equal x => $"({Key(x.Left)} == {Key(x.Right)})",
-        Not x => $"!{Key(x.Of)}", And x => $"({Key(x.Left)}&{Key(x.Right)})", Or x => $"({Key(x.Left)}|{Key(x.Right)})", Conditional x => $"({Key(x.Condition)}?{Key(x.Then)}:{Key(x.Else)})",
-        NewValue x => $"v{x.Type.Number}({Keys(x.Parts)})", NewCase x => $"c{x.Type.Number}.{x.Case}({Key(x.Of)})", NewList x => $"L{x.Type.Number}[{Keys(x.Items)}]", NewFilled x => $"L{x.Type.Number}[{Key(x.Item)}*{Key(x.Count)}]", IsCase x => $"({Key(x.Union)} is {x.Case})", EnumNumber x => $"n{Key(x.Of)}",
-        Call x => $"{x.Function}({Keys(x.Arguments)})", CallExternal x => $"x{x.External}({Keys(x.Arguments)})", AsInterface x => Key(x.Object), _ => throw new Refused("no key for " + ((object)e).GetType().Name),
+        IntLiteral x => "i" + x.Value,
+        FloatLiteral x => "f" + System.BitConverter.SingleToInt32Bits(x.Value),
+        BoolLiteral x => x.Value ? "T" : "F",
+        StringLiteral x => "\"" + x.Value + "\"",
+        EnumLiteral x => "e" + x.Number + ":" + x.Type.Number,
+        LongLiteral x => "l" + x.Value,
+        DoubleLiteral x => "d" + x.Value.ToString("R", CultureInfo.InvariantCulture),
+        LoadLocal x => "$" + x.Local,
+        LoadStatic x => "@" + x.Static,
+        LoadField x => Key(x.Object) + "." + x.Field,
+        LoadPart x => Key(x.Value) + "'" + x.Part,
+        LoadItem x => Key(x.List) + "[" + Key(x.At) + "]",
+        LoadCount x => "#" + Key(x.List),
+        LoadCase x => Key(x.Union) + "?" + x.Case,
+        Arithmetic x => $"({Key(x.Left)} {x.Operator} {Key(x.Right)})",
+        Negate x => $"(-{Key(x.Of)})",
+        Convert x => $"({x.From}>{x.To} {Key(x.Of)})",
+        Compare x => $"({Key(x.Left)} {x.Relation} {Key(x.Right)})",
+        Equal x => $"({Key(x.Left)} == {Key(x.Right)})",
+        Not x => $"!{Key(x.Of)}",
+        And x => $"({Key(x.Left)}&{Key(x.Right)})",
+        Or x => $"({Key(x.Left)}|{Key(x.Right)})",
+        Conditional x => $"({Key(x.Condition)}?{Key(x.Then)}:{Key(x.Else)})",
+        NewValue x => $"v{x.Type.Number}({Keys(x.Parts)})",
+        NewCase x => $"c{x.Type.Number}.{x.Case}({Key(x.Of)})",
+        NewList x => $"L{x.Type.Number}[{Keys(x.Items)}]",
+        NewFilled x => $"L{x.Type.Number}[{Key(x.Item)}*{Key(x.Count)}]",
+        IsCase x => $"({Key(x.Union)} is {x.Case})",
+        EnumNumber x => $"n{Key(x.Of)}",
+        Call x => $"{x.Function}({Keys(x.Arguments)})",
+        CallExternal x => $"x{x.External}({Keys(x.Arguments)})",
+        AsInterface x => Key(x.Object),
+        _ => throw new Refused("no key for " + ((object)e).GetType().Name),
     };
     static string Keys(Exprs l) => string.Join(",", l.Select(Key));
     static Expression? Both(Expression? a, Expression? b) => a is not { } x ? b : b is not { } y ? a : Key(x) == Key(y) ? a : new And(x, y);
@@ -67,8 +93,11 @@ sealed class Splitter(Program p, bool lift, bool clamp, int native)
         if (t == Types.Float) return new FloatLiteral(0); if (t == Types.Int) return new IntLiteral(0); if (t == Types.Bool) return False; if (t == Types.None) return Nothing;
         return ShapeOf(t) switch
         {
-            EnumShape s => new EnumLiteral(s.Names[0].Number, t), MaybeShape => new NewCase(0, Nothing, t), UnionShape s => new NewCase(0, Zero(s.Cases[0].Type), t),
-            ValueShape s => new NewValue([.. s.Parts.Select(x => Zero(x.Type))], t), _ => throw new Refused($"{NameOf(t)} has no value to stand for nothing"),
+            EnumShape s => new EnumLiteral(s.Names[0].Number, t),
+            MaybeShape => new NewCase(0, Nothing, t),
+            UnionShape s => new NewCase(0, Zero(s.Cases[0].Type), t),
+            ValueShape s => new NewValue([.. s.Parts.Select(x => Zero(x.Type))], t),
+            _ => throw new Refused($"{NameOf(t)} has no value to stand for nothing"),
         };
     }
     static bool IsLiteral(Expression e) => e is IntLiteral or FloatLiteral or BoolLiteral or EnumLiteral;
@@ -99,7 +128,8 @@ sealed class Splitter(Program p, bool lift, bool clamp, int native)
                 {
                     if (!IsNumber(r.Type)) throw new Refused($"a {NameOf(r.Type)} in a list cannot go to the GPU");
                     System.Func<Expression, Expression> word = x => Word(r.When(x) is { } w ? new Conditional(w, r.Path(x), Zero(r.Type)) : r.Path(x)); var key = Key(word(new LoadLocal(-1, Types.None))); var k = r.List.Columns.FindIndex(c => c.Key == key);
-                    if (k < 0) { k = r.List.Columns.Count; r.List.Columns.Add((key, word)); } return FromWord($"words[{r.At}{(k < 4 ? "" : $" + {k / 4}")}].{"xyzw"[k % 4]}", r.Type);
+                    if (k < 0) { k = r.List.Columns.Count; r.List.Columns.Add((key, word)); }
+                    return FromWord($"words[{r.At}{(k < 4 ? "" : $" + {k / 4}")}].{"xyzw"[k % 4]}", r.Type);
                 }
             default: throw new Refused("not one number: " + v);
         }
@@ -107,18 +137,28 @@ sealed class Splitter(Program p, bool lift, bool clamp, int native)
     TypeId TypeOf(V v) => v switch { Once o => Types.Of(o.E), Each x => x.Type, Parts x => x.Type, OneOf x => x.Type, Row x => x.Type, _ => throw new Refused("a function is not a value") };
     V Part(V v, int k, TypeId t) => v switch
     {
-        Once { E: NewValue n } o => new Once(n.Parts[k], o.When), Once o => new Once(new LoadPart(o.E, k, t), o.When), Parts x => x.Of[k],
-        Row r => r with { Path = x => new LoadPart(r.Path(x), k, t), Type = t }, _ => throw new Refused("a part of " + v),
+        Once { E: NewValue n } o => new Once(n.Parts[k], o.When),
+        Once o => new Once(new LoadPart(o.E, k, t), o.When),
+        Parts x => x.Of[k],
+        Row r => r with { Path = x => new LoadPart(r.Path(x), k, t), Type = t },
+        _ => throw new Refused("a part of " + v),
     };
     V CaseOf(V v, int c, TypeId t) => v switch
     {
-        Once { E: NewCase n } o => new Once(n.Of, o.When), Once o => new Once(new LoadCase(o.E, c, t), Both(o.When, new IsCase(o.E, c))), OneOf x => x.Of[c] ?? new Once(Zero(t)),
-        Row r => r with { Path = x => new LoadCase(r.Path(x), c, t), When = x => Both(r.When(x), new IsCase(r.Path(x), c)), Type = t }, _ => throw new Refused("a case of " + v),
+        Once { E: NewCase n } o => new Once(n.Of, o.When),
+        Once o => new Once(new LoadCase(o.E, c, t), Both(o.When, new IsCase(o.E, c))),
+        OneOf x => x.Of[c] ?? new Once(Zero(t)),
+        Row r => r with { Path = x => new LoadCase(r.Path(x), c, t), When = x => Both(r.When(x), new IsCase(r.Path(x), c)), Type = t },
+        _ => throw new Refused("a case of " + v),
     };
     V IsCaseOf(V v, int c) => v switch
     {
-        Once { E: NewCase n } => new Once(n.Case == c ? True : False), Once o => new Once(new IsCase(o.E, c), o.When), OneOf { Case: Once { E: IntLiteral n } } => new Once(n.Value == c ? True : False), OneOf x => new Each($"({Text(x.Case)} == {c})", Types.Bool),
-        Row r => r with { Path = x => new IsCase(r.Path(x), c), Type = Types.Bool }, _ => throw new Refused("a case of " + v),
+        Once { E: NewCase n } => new Once(n.Case == c ? True : False),
+        Once o => new Once(new IsCase(o.E, c), o.When),
+        OneOf { Case: Once { E: IntLiteral n } } => new Once(n.Value == c ? True : False),
+        OneOf x => new Each($"({Text(x.Case)} == {c})", Types.Bool),
+        Row r => r with { Path = x => new IsCase(r.Path(x), c), Type = Types.Bool },
+        _ => throw new Refused("a case of " + v),
     };
     System.Collections.Generic.List<TypeId> CasesOf(TypeId t) => ShapeOf(t) switch { MaybeShape m => new() { Types.None, m.Of }, UnionShape u => u.Cases.Select(c => c.Type).ToList(), _ => throw new Refused(NameOf(t) + " has no cases") };
     // The same value taken apart into numbers, each still known or not.
@@ -159,8 +199,10 @@ sealed class Splitter(Program p, bool lift, bool clamp, int native)
         {
             switch (e)
             {
-                case LoadItem: stops = true; break; case Arithmetic { Operator: ArithmeticOperator.Divide or ArithmeticOperator.Remainder, Number: NumberKind.Int or NumberKind.Long, Right: not IntLiteral }: stops = true; break;
-                case CallInterface or CallFunc: quiet = false; stops = true; break; case CallExternal x: { var ex = p.Externals[x.External]; if (!ex.IsRuntime && !Asks.Contains(ex.Name)) quiet = false; break; }
+                case LoadItem: stops = true; break;
+                case Arithmetic { Operator: ArithmeticOperator.Divide or ArithmeticOperator.Remainder, Number: NumberKind.Int or NumberKind.Long, Right: not IntLiteral }: stops = true; break;
+                case CallInterface or CallFunc: quiet = false; stops = true; break;
+                case CallExternal x: { var ex = p.Externals[x.External]; if (!ex.IsRuntime && !Asks.Contains(ex.Name)) quiet = false; break; }
                 case Call x: { var (q, st) = Does(x.Function); quiet &= q; stops |= st; break; }
             }
         });
@@ -241,7 +283,8 @@ sealed class Splitter(Program p, bool lift, bool clamp, int native)
                     V Is(int k) => number == null ? IsCaseOf(on, k) : number is Once o ? new Once(new Compare(Relation.Equal, NumberKind.Int, Types.Of(o.E) == Types.Int ? o.E : new EnumNumber(o.E), new IntLiteral(k)), o.When) : new Each($"({Text(number)} == {k})", Types.Bool);
                     void Arm(int k)
                     {
-                        if (k == x.Arms.Count) { if (x.Else != null) Run(x.Else); return; } if (k == x.Arms.Count - 1 && x.Else == null) { Run(x.Arms[k].Body); return; }
+                        if (k == x.Arms.Count) { if (x.Else != null) Run(x.Else); return; }
+                        if (k == x.Arms.Count - 1 && x.Else == null) { Run(x.Arms[k].Body); return; }
                         V c = Is(x.Arms[k].Numbers[0]); foreach (var q in x.Arms[k].Numbers.Skip(1)) c = Either(c, Is(q)); Branch(c, () => Run(x.Arms[k].Body), () => Arm(k + 1), true, true);
                     }
                     Arm(0); break;
@@ -267,7 +310,8 @@ sealed class Splitter(Program p, bool lift, bool clamp, int native)
     {
         if (c is Once { E: BoolLiteral l }) { if (l.Value) then(); else if (hasElse) other(); return; }
         var (maybe, guard) = (b.Maybe, b.Guard); Declare2(c); Line($"if ({Text(c)}) {{"); b.Margin++; if (c is Once o) b.Guard = Both(guard, Guarded(o)); else b.Maybe = true; then(); var d1 = dead; dead = false; b.Margin--; b.Guard = guard;
-        if (hasElse) { Line("} else {"); b.Margin++; if (c is Once q) b.Guard = Both(guard, new Not(Guarded(q))); other(); b.Margin--; b.Guard = guard; } var d2 = dead; Line("}"); dead = hasElse && d1 && d2; b.Maybe = maybe || leaves;
+        if (hasElse) { Line("} else {"); b.Margin++; if (c is Once q) b.Guard = Both(guard, new Not(Guarded(q))); other(); b.Margin--; b.Guard = guard; }
+        var d2 = dead; Line("}"); dead = hasElse && d1 && d2; b.Maybe = maybe || leaves;
     }
     void Declare2(V c) { }
 
@@ -397,9 +441,21 @@ static class Walk
         s(f);
         switch (f)
         {
-            case StoreLocal x: In(x.Value, s, e); break; case StoreStatic x: In(x.Value, s, e); break; case StoreField x: In(x.Object, s, e); In(x.Value, s, e); break; case StoreItem x: In(x.List, s, e); In(x.At, s, e); In(x.Value, s, e); break; case AddItem x: In(x.List, s, e); In(x.Value, s, e); break; case AddItems x: In(x.List, s, e); In(x.From, s, e); break;
-            case InsertItem x: In(x.List, s, e); In(x.At, s, e); In(x.Value, s, e); break; case RemoveItem x: In(x.List, s, e); In(x.At, s, e); break; case ClearList x: In(x.List, s, e); break; case Evaluate x: In(x.Value, s, e); break; case Return x: In(x.Value, s, e); break; case Stop x: In(x.Text, s, e); break;
-            case If x: In(x.Condition, s, e); All(x.Then, s, e); All(x.Else, s, e); break; case Switch x: In(x.On, s, e); foreach (var a in x.Arms) All(a.Body, s, e); if (x.Else != null) All(x.Else, s, e); break; case Loop x: All(x.Body, s, e); All(x.Step, s, e); break;
+            case StoreLocal x: In(x.Value, s, e); break;
+            case StoreStatic x: In(x.Value, s, e); break;
+            case StoreField x: In(x.Object, s, e); In(x.Value, s, e); break;
+            case StoreItem x: In(x.List, s, e); In(x.At, s, e); In(x.Value, s, e); break;
+            case AddItem x: In(x.List, s, e); In(x.Value, s, e); break;
+            case AddItems x: In(x.List, s, e); In(x.From, s, e); break;
+            case InsertItem x: In(x.List, s, e); In(x.At, s, e); In(x.Value, s, e); break;
+            case RemoveItem x: In(x.List, s, e); In(x.At, s, e); break;
+            case ClearList x: In(x.List, s, e); break;
+            case Evaluate x: In(x.Value, s, e); break;
+            case Return x: In(x.Value, s, e); break;
+            case Stop x: In(x.Text, s, e); break;
+            case If x: In(x.Condition, s, e); All(x.Then, s, e); All(x.Else, s, e); break;
+            case Switch x: In(x.On, s, e); foreach (var a in x.Arms) All(a.Body, s, e); if (x.Else != null) All(x.Else, s, e); break;
+            case Loop x: All(x.Body, s, e); All(x.Step, s, e); break;
         }
     }
     static void In(Expression x, System.Action<StatementForm> s, System.Action<Expression> e)
@@ -407,10 +463,35 @@ static class Walk
         e(x); void Each(Exprs l) { foreach (var o in l) In(o, s, e); }
         switch (x)
         {
-            case LoadField o: In(o.Object, s, e); break; case LoadPart o: In(o.Value, s, e); break; case LoadItem o: In(o.List, s, e); In(o.At, s, e); break; case LoadCount o: In(o.List, s, e); break; case LoadCase o: In(o.Union, s, e); break; case Arithmetic o: In(o.Left, s, e); In(o.Right, s, e); break; case Negate o: In(o.Of, s, e); break; case Convert o: In(o.Of, s, e); break;
-            case Compare o: In(o.Left, s, e); In(o.Right, s, e); break; case Equal o: In(o.Left, s, e); In(o.Right, s, e); break; case Not o: In(o.Of, s, e); break; case And o: In(o.Left, s, e); In(o.Right, s, e); break; case Or o: In(o.Left, s, e); In(o.Right, s, e); break; case Conditional o: In(o.Condition, s, e); In(o.Then, s, e); In(o.Else, s, e); break;
-            case NewValue o: Each(o.Parts); break; case NewCase o: In(o.Of, s, e); break; case NewObject o: foreach (var f in o.Fields) In(f.Value, s, e); break; case NewList o: Each(o.Items); break; case NewFilled o: In(o.Item, s, e); In(o.Count, s, e); break; case NewString o: Each(o.Pieces); break; case NewFunc o: Each(o.Keeps); break; case IsCase o: In(o.Union, s, e); break; case EnumNumber o: In(o.Of, s, e); break; case AsInterface o: In(o.Object, s, e); break;
-            case Call o: Each(o.Arguments); break; case CallExternal o: Each(o.Arguments); break; case CallInterface o: In(o.Object, s, e); Each(o.Arguments); break; case CallFunc o: In(o.Func, s, e); Each(o.Arguments); break; case Sequence o: All(o.First, s, e); In(o.Then, s, e); break;
+            case LoadField o: In(o.Object, s, e); break;
+            case LoadPart o: In(o.Value, s, e); break;
+            case LoadItem o: In(o.List, s, e); In(o.At, s, e); break;
+            case LoadCount o: In(o.List, s, e); break;
+            case LoadCase o: In(o.Union, s, e); break;
+            case Arithmetic o: In(o.Left, s, e); In(o.Right, s, e); break;
+            case Negate o: In(o.Of, s, e); break;
+            case Convert o: In(o.Of, s, e); break;
+            case Compare o: In(o.Left, s, e); In(o.Right, s, e); break;
+            case Equal o: In(o.Left, s, e); In(o.Right, s, e); break;
+            case Not o: In(o.Of, s, e); break;
+            case And o: In(o.Left, s, e); In(o.Right, s, e); break;
+            case Or o: In(o.Left, s, e); In(o.Right, s, e); break;
+            case Conditional o: In(o.Condition, s, e); In(o.Then, s, e); In(o.Else, s, e); break;
+            case NewValue o: Each(o.Parts); break;
+            case NewCase o: In(o.Of, s, e); break;
+            case NewObject o: foreach (var f in o.Fields) In(f.Value, s, e); break;
+            case NewList o: Each(o.Items); break;
+            case NewFilled o: In(o.Item, s, e); In(o.Count, s, e); break;
+            case NewString o: Each(o.Pieces); break;
+            case NewFunc o: Each(o.Keeps); break;
+            case IsCase o: In(o.Union, s, e); break;
+            case EnumNumber o: In(o.Of, s, e); break;
+            case AsInterface o: In(o.Object, s, e); break;
+            case Call o: Each(o.Arguments); break;
+            case CallExternal o: Each(o.Arguments); break;
+            case CallInterface o: In(o.Object, s, e); Each(o.Arguments); break;
+            case CallFunc o: In(o.Func, s, e); Each(o.Arguments); break;
+            case Sequence o: All(o.First, s, e); In(o.Then, s, e); break;
         }
     }
 }

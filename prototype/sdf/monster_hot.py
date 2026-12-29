@@ -21,7 +21,7 @@ def part(i):
     if kind=='today-mesh':
         e.swap(C,'.Smin(right, 0.5f).Paint(', '.Smin(right, 0.5f)'+''.join(f'.Smin(Sdf.Sphere(0.{15+k}f).Move(new Vec3({0.3*k-0.5:.2f}f, 3.8f, 0)), 0.1f)' for k in range(n))+'.Paint(')
     if kind in ('today-march','net-slang'):
-        s='smooth_union(smooth_union(smooth_union(body, head, 0.8), left, 0.5), right, 0.5)'; c='Smooth(Smooth(Smooth(body, head, 0.8f), left, 0.5f), right, 0.5f)'
+        s='smooth_union(smooth_union(smooth_union(body, head, 0.8), left, 0.5),\n                         right, 0.5)'; c='Smooth(Smooth(Smooth(body, head, 0.8f), left, 0.5f), right, 0.5f)'
         a=s; b=c
         for k in range(n):
             a=f'smooth_union({a}, far(length(here - float3({0.3*k-0.5:.2f}, 3.8, 0.0)) - 0.{15+k}, skin), 0.1)'; b=f'Smooth({b}, (here - new Vec3({0.3*k-0.5:.2f}f, 3.8f, 0)).Length() - 0.{15+k}f, 0.1f)'

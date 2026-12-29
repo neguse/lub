@@ -1,6 +1,11 @@
 // Throwaway. live fuzz <edits.json> <first seed> <seeds> <saves>: random saves through one Session. After every one the program has to say the same as
 // the one of a Session that starts with that source: every function by its name, as text of the IL, with the shaders in it, and every mistake with its place.
-using System.Linq; using Common; using Layers; using Live; using Il; using Split;
+using System.Linq;
+using Common;
+using Layers;
+using Live;
+using Il;
+using Split;
 using Names = System.Collections.Generic.Dictionary<string, string>;
 static class Fuzz
 {
