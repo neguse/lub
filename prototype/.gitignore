@@ -9,3 +9,5 @@ sdf/hard*/
 before/run/
 bin/
 obj/
+r3d/run
+r3d/out
