@@ -1913,6 +1913,7 @@ LUB_API LubStatus lub_font_kern(LubContext *ctx, const LubByteSource *font, int3
 
 // ---- Ui
 
+LUB_API LubStatus lub_ui_size(LubContext *ctx, float *out_width, float *out_height);
 LUB_API LubStatus lub_ui_render(LubContext *ctx);
 LUB_API LubStatus lub_ui_begin_window(LubContext *ctx, LubStr title, bool *out);
 LUB_API LubStatus lub_ui_end_window(LubContext *ctx);

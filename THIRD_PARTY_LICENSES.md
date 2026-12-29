@@ -53,6 +53,8 @@ lub bundles or links the following third-party components.
 | Box.glb | samples/08_gltf/data/08_box.glb | CC0 (Public Domain) | https://github.com/KhronosGroup/glTF-Sample-Assets |
 | Sponza | samples/14_sponza/data/Sponza/ | Cryengine Limited License Agreement | https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Sponza |
 | M PLUS 1p Regular (kana+ASCII subset) | samples/2[1-5]_*/data/fonts/MPLUS1p-subset.ttf, tests/cs/data/fonts/MPLUS1p-subset.ttf, tests/vm/alloc/child/data/fonts/MPLUS1p-subset.ttf | OFL-1.1 (MPLUS1p-OFL.txt beside each copy) | https://github.com/google/fonts/tree/main/ofl/mplus1p |
+| IBM Plex Sans 3.006 (Regular、Bold。サイトの紹介の font) | web/intro/data/fonts/IBMPlexSans-*.ttf | OFL-1.1 (web/intro/data/fonts/IBMPlexSans-OFL.txt) | https://github.com/IBM/plex |
+| JetBrains Mono 2.304 (Regular、Bold。サイトの紹介の font) | web/intro/data/fonts/JetBrainsMono-*.ttf | OFL-1.1 (web/intro/data/fonts/JetBrainsMono-OFL.txt) | https://github.com/JetBrains/JetBrainsMono |
 | UDEV Gothic 2.2.0 (Regular。lider の font。lub に埋め込む。release の一式では license を third_party/udev-gothic/ に置く) | lider/src/data/UDEVGothic-Regular.ttf | OFL-1.1 (lider/src/data/UDEVGothic-LICENSE.txt。元にした BIZ UDGothic と JetBrains Mono は UDEVGothic-LICENSE_BIZUDGothic.txt と UDEVGothic-LICENSE_JetBrainsMono.txt) | https://github.com/yuru7/udev-gothic |
 
 各依存先のフルテキストは `third_party/<component>/LICENSE` または上記 Source URL を参照。

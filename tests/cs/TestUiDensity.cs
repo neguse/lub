@@ -1,5 +1,5 @@
 // The UI is as large on a display with fine pixels as on any other: its positions and sizes are in units of the window's coordinates, and it is drawn with all px that the picture has for them.
-// Measures a window of the UI in the picture.
+// Measures a window of the UI in the picture, and asks the UI how large the window of the game is.
 // With the word dense, the display has to have more than one px for a unit: the runner knows that it is so (the iOS simulator, and the web on a display that the runner made so).
 using Lub;
 
@@ -18,7 +18,8 @@ class TestUiDensity : IGame
     const int TextWidth = 28;
     const int TextHeight = 13;
 
-    // Px for a unit
+    // The size of the window in units, and the px for one of them
+    Vec2 units = Vec2.Zero;
     float density = 1;
     int frames = 0;
 
@@ -26,14 +27,19 @@ class TestUiDensity : IGame
     {
         var all = Gfx.Size().Width;
         App.Config(new ConfigOptions { MaxPixelDensity = 1 });
-        density = (float)all / Gfx.Size().Width;
+        // With one px for a unit, they are as many
+        var (w, h) = Gfx.Size();
+        units = new Vec2(w, h);
+        density = (float)all / w;
         App.Config(new ConfigOptions { });
         Check.That(density > 1 || !Words.Has("dense"), $"the display has {density} px for a unit");
+        CheckSize("Init");
     }
 
     public void Frame(float dt)
     {
         if (Check.Over()) return;
+        CheckSize("Frame");
         var (w, h) = Gfx.Size();
         var picture = Gfx.UseTextureEmpty("ui", w, h, GfxPixelFormat.Rgba8, new TextureOptions { Target = true });
         Ui.SetNextWindow(X, Y, Width, Height);
@@ -50,6 +56,13 @@ class TestUiDensity : IGame
         if (Gfx.TakeRead("ui") is not { } read) return;
         Measure(read);
         Check.Pass();
+    }
+
+    void CheckSize(string place)
+    {
+        var (w, h) = Ui.Size();
+        Check.That(Math.Abs(w - units.X) < 1 && Math.Abs(h - units.Y) < 1,
+            $"in {place} the UI has {w} x {h} units, and the window {units.X} x {units.Y}");
     }
 
     void Measure(TextureRead read)

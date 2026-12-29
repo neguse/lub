@@ -15,8 +15,9 @@ namespace LubTest.Tests;
 ///   L6. Reopening a failing project: after a file that does not compile is saved and the page is reloaded, lider starts, lub says what is wrong, and fixing the file starts the game.
 ///   L7. Side by side: Alt+D while editing makes lider run the version being edited (`lider: draft state copied`), and two games appear on the left and the right, showing the same scene.
 ///   L8. Samples: the old lider page (lider.html#sample=17_flappy) moves to the entry keeping the hash, the lub sample becomes the project and starts, and an edit to it is applied.
-///   L9. The menu has a Doc link and the list of samples, and the Doc page renders the guides.
+///   L9. The menu has a Doc link, a link to the introduction and the list of samples, and the Doc page renders the guides and links the introduction.
 ///   No request to the same origin gets 404.
+/// The introduction (intro/) is a page of its own, with a test of its own.
 /// The site must be served first (cd web &amp;&amp; npm run preview, or npm run dev), and its address given with --web-url. Built only with -p:Web=true.</summary>
 public static class WebSite
 {
@@ -34,6 +35,69 @@ public static class WebSite
     {
         yield return new Test("web-site.entry", ["web-site"], Entry_) { Timeout = TimeSpan.FromMinutes(10) };
         yield return new Test("web-site.control", ["web-site"], Control) { Timeout = TimeSpan.FromMinutes(10) };
+        yield return new Test("web-site.intro", ["web-site"], Introduction) { Timeout = TimeSpan.FromMinutes(10) };
+    }
+
+    /// <summary>The introduction, a deck that is a lub game: the right key goes through its pages to the last one, and neither the game nor the page has an error to tell.</summary>
+    private static async Task Introduction(Run run)
+    {
+        await using var entry = await EntryPage.Make(run);
+        var page = entry.Page;
+        await page.GotoAsync(entry.Url + "intro/", new() { WaitUntil = WaitUntilState.Load });
+        var title = await page.TitleAsync();
+        entry.Check("the page has its title", title == "lub in Motion", title);
+
+        // At the bottom of the deck is a dash for each page, and the one of the page that is shown is orange. Its place in the picture, or -1
+        async Task<int> DashAt(string name)
+        {
+            var png = await entry.Shot(name);
+            // A dash is longer than a spark that flies by
+            int y = png.Height * 858 / 900, longest = png.Width / 64, middle = -1;
+            for (int x = 0, lit = 0; x < png.Width; x++)
+            {
+                var (r, g, b) = png.Rgb(x, y);
+                lit = Math.Abs(r - 240) + Math.Abs(g - 138) + Math.Abs(b - 60) < 30 ? lit + 1 : 0;
+                if (lit <= longest) continue;
+                longest = lit;
+                middle = x - lit / 2;
+            }
+            return middle;
+        }
+        // Presses a key and waits until the dash is where test wants it. Where it is then
+        async Task<int> Press(string key, string name, Func<int, bool> test)
+        {
+            await page.Keyboard.PressAsync(key);
+            int dash = await DashAt(name);
+            for (var end = DateTime.Now.AddSeconds(20); !test(dash) && DateTime.Now < end; await Task.Delay(100)) dash = await DashAt(name);
+            return dash;
+        }
+
+        int first = await DashAt("intro-start");
+        for (var end = DateTime.Now + ReadyLimit; first < 0 && DateTime.Now < end; await Task.Delay(250)) first = await DashAt("intro-start");
+        entry.Check("the deck is drawn", first >= 0, "status: " + await page.Locator("#status").TextContentAsync());
+        if (first < 0) throw new TestFailed("the deck did not start");
+        int last = await Press("End", "intro-end", dash => dash > first);
+        entry.Check("the last page is another", last > first, $"dashes at {first} and {last}");
+        int home = await Press("Home", "intro-home", dash => dash == first);
+        entry.Check("back to the first page", home == first, $"dash at {home}");
+
+        List<int> pages = [first];
+        // More presses than there are stops of the camera: some pages have several
+        for (int i = 1; i <= 30 && pages[^1] != last; i++)
+        {
+            await page.Keyboard.PressAsync("ArrowRight");
+            // What comes late on a page is drawn, too
+            await Task.Delay(1500);
+            int dash = await DashAt($"intro-{i:00}");
+            if (dash != pages[^1]) pages.Add(dash);
+        }
+        entry.Check("the right key goes through the pages in their order", pages.Count > 2 && pages[^1] == last && pages.SequenceEqual(pages.Order()), string.Join(" ", pages));
+
+        var errors = entry.Errors();
+        entry.Check("no errors", errors.Length == 0, string.Join(" | ", errors));
+        var missing = entry.Missing();
+        entry.Check("no 404 on the same origin", missing.Length == 0, string.Join(" ", missing));
+        entry.Finish();
     }
 
     /// <summary>The entry page opened with ?control: lider runs the frames that the commands of window.lubControl.send say and no other, and the capture of one has what it drew.</summary>
@@ -242,9 +306,11 @@ public static class WebSite
 
         // L9
         var docs = await page.EvaluateAsync<string?>("() => document.getElementById('docs')?.getAttribute('href')");
+        var intro = await page.EvaluateAsync<string?>("() => document.getElementById('intro')?.getAttribute('href')");
         var samples = await page.EvaluateAsync<string[]>("() => [...document.querySelectorAll('#samples a')].map((a) => a.textContent)");
         var own = await page.EvaluateAsync<bool>("() => !document.getElementById('own')?.hidden");
         entry.Check("L9 the menu links the docs", docs == "docs.html", docs ?? "");
+        entry.Check("L9 the menu links the introduction", intro == "intro/", intro ?? "");
         entry.Check("L9 the menu lists the samples", samples.Contains(Sample), $"{samples.Length} samples");
         entry.Check("L9 the menu goes back to the own project from a sample", own);
         // docs.html reads api-docs.json relative to the base and renders the guide sections
@@ -260,8 +326,10 @@ public static class WebSite
         {
             guides = false;
         }
+        var introLinks = await docsPage.Locator("#topbar a[href='intro/']").CountAsync();
         await docsPage.CloseAsync();
         entry.Check("L9 the docs page renders the guides", guides);
+        entry.Check("L9 the docs page links the introduction", introLinks == 1, $"{introLinks} links");
 
         var missing = entry.Missing();
         entry.Check("no 404 on the same origin", missing.Length == 0, string.Join(" ", missing));

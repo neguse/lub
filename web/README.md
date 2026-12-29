@@ -6,10 +6,14 @@
   lider は lub のエディタの wasm (`build/wasm/edit/lub.js`。lub の wasm の build の `lub_edit`) に入っていて、page はそれを `edit` の引数で起動する。
   ゲームの C# も、page の中の lub が読む。
   project は MEMFS に置き、保存のたびに IndexedDB に写す。
-  右下のメニューから、Doc の page、サンプル (`#sample=<名前>`)、zip の保存と読み込みを開く。`?gist=<id か URL>` で公開の gist を開く。
+  右下のメニューから、紹介と Doc の page、サンプル (`#sample=<名前>`)、zip の保存と読み込みを開く。`?gist=<id か URL>` で公開の gist を開く。
 - `player.html` (`player/main.ts`): エディタを通らない tcs VM の player (`build/wasm/vm/lub.js`)。`tests/cs` の検査が使う。
   page を開いて postMessage で `.tcsb` と、ゲームが読む file を渡すと起動する (下の「player の page を動かす」)。
 - `docs.html` (`docs/main.ts`): ガイド (`docs/manual/*.md`) と API reference (`cs-lib/Lub.ref.cs` の説明)。
+- `intro/` (`intro/Intro.csproj`): lub の紹介。lub のゲームとして書いた、動くスライドである。
+  page は `lub export web` が書いた 1 枚の HTML で、dev では vite のミドルウェアが要求ごとに書き出し、build では `dist/intro/index.html` に置く (`vite.config.ts`)。
+  最後のスライドに自分のソースを映すので、`intro/*.cs` は 1 行を 98 文字までで書く。
+  native で動かすときは `lub web/intro/Intro.csproj`。
 - `lider.html`: 前の lider の page の URL。query と hash を付けたまま入口へ移る。
 
 lub が描く WebGPU の device は、どの page でも `lib/device.mjs` が作る。`lub export web` が書く page にも、同じファイルがそのまま入る (`src/export_web.c`)。
@@ -27,6 +31,8 @@ cmake --build build/wasm -j
 cmake --build build/wasm --target lub_edit  # 要 rustup の wasm32-unknown-emscripten と dotnet
 # 3. slang-wasm (web/public/slang/…) … シェーダコンパイラ
 npm run fetch-slang                     # postinstall でも走る
+# 4. lub の Release のビルド … 紹介の page を書き出す
+scripts/build-release.sh                # リポジトリルートで。macOS では --build-dir build-mac を付ける。Windows では scripts/build-release.ps1
 ```
 
 ## shader と MEMFS
@@ -91,7 +97,7 @@ dotnet run -p:Web=true --project tests/lub-test -- --label web-site --web-url ht
 
 | label | file | 中身 |
 | --- | --- | --- |
-| `web-site` | `Tests/WebSite.cs` | 入口の page。起動、保存した編集の反映、通らない build の診断、通らない project での起動、並べる表示、サンプル、メニューと Doc の page、エディタで保存した .cs の整形、同じ origin の 404 |
+| `web-site` | `Tests/WebSite.cs` | 入口の page。起動、保存した編集の反映、通らない build の診断、通らない project での起動、並べる表示、サンプル、メニューと Doc の page、エディタで保存した .cs の整形、同じ origin の 404。紹介の page を、最初から最後まで進める |
 | `web-site` | `Tests/WebXr.cs` | 入口の page の lider を XR で。両目の絵とその色とずれ、見つめた窓の focus、両手の trigger と grip と stick とボタン、画面のキーボード、XR の始まりと終わり。headset は page に入れる偽物 (`Web/mock-headset.js`) |
 | `web` | `Tests/Web.cs` | `tests/cs` の test を全部 player の page で走らせ、終了コードを確かめる。走らせない test とその理由は `tests/cs/tests.json` の `webSkip` |
 | `web-export` | `Tests/WebExport.cs` | `lub export web` が書いた page を 1 枚だけで開き、テストが PASS を出すこと、ブラウザの console の error に出る行、shader の cache と写した file を確かめる。web の player (`build/wasm/vm/`) が要る |
