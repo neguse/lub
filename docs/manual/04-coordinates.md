@@ -1,12 +1,13 @@
 # 座標系と数学
 
-位置を表す空間は 5 つある。どの API がどの空間で話すかを決めておき、空間をまたぐ所だけで変換する。
+位置を表す空間は 6 つある。どの API がどの空間で話すかを決めておき、空間をまたぐ所だけで変換する。
 
 | 空間 | 単位 | 原点と向き | 使う所 |
 | --- | --- | --- | --- |
 | 2D のワールド | ゲームが決める。物理ではメートル | +X が右、+Y が上 | `Phys2d`、`Camera2d` |
 | 2D の画面 | ゲームが決めた大きさ (`LogicalW` × `LogicalH`) のピクセル | 左上が原点、+Y が下 | `SpriteBatch`、`Text`、`MeshText` |
 | ウィンドウ | 描く絵のピクセル | 左上が原点、+Y が下 | `Input.MousePos`、`Gfx.Size` |
+| `Ui` | PC の 1 px にあたる長さ | 左上が原点、+Y が下 | `Ui.SetNextWindow`、`Ui.Size` |
 | 3D のワールド | ゲームが決める。物理ではメートル | 左手系。+X が右、+Y が上、+Z が前 | `Phys3d`、`Camera3d`、`Renderer3d` |
 | XR | メートル | 右手系。+X が右、+Y が上、-Z が前 | `Xr.View`、`XrAnchor` |
 
@@ -53,6 +54,21 @@ void FitToWindow()
     batch.LogicalH = (int)(height / scale);
     mouse = Input.MousePos() / scale;
 }
+```
+
+## `Ui` の位置
+
+`Ui` は、画素の細かい画面でも文字と部品が PC と同じ大きさに見えるように、描く絵のピクセルではなく、PC の 1 px にあたる長さで数える。
+その 1 が何ピクセルかは画面で違い、`Gfx.Size` の幅を `Ui.Size` の幅で割るとわかる。
+
+```csharp statements
+// 画面の右と下から 20 空けて置く
+var (width, height) = Ui.Size();
+Ui.SetNextWindow(width - 280, height - 175, 260, 155);
+
+// 描いた絵の (400, 300) に置く
+var pixels = Gfx.Size().Width / width;
+Ui.SetNextWindow(400 / pixels, 300 / pixels, 260, 155);
 ```
 
 ## 3D のワールドと画面

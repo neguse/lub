@@ -1,12 +1,16 @@
 import { defineConfig } from "vite";
+import { execFileSync } from "node:child_process";
 import {
   readFileSync,
   existsSync,
   cpSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve, extname, sep, basename, dirname } from "node:path";
 
 // dotnet build output (bin/obj) and compile output (.lub) are not included in the deployed files
@@ -73,9 +77,39 @@ function liderTree(): string[] {
   return out;
 }
 
+// The page of the introduction (<base>intro/): a deck of slides that is itself a lub game (intro/), as `lub export web` writes it, in one file.
+// The Release build of lub writes it, where the tests look for it, too (tests/lub-test/Site.cs).
+const LUB = resolve(
+  import.meta.dirname,
+  "..",
+  process.platform === "win32"
+    ? "build-release/lub.exe"
+    : process.platform === "darwin"
+      ? "build-mac/lub"
+      : "build-release-linux/lub",
+);
+
+function introPage(): string {
+  const project = resolve(import.meta.dirname, "intro/Intro.csproj");
+  const out = mkdtempSync(resolve(tmpdir(), "lub-intro-"));
+  try {
+    execFileSync(LUB, ["export", "web", project, "-o", out], {
+      stdio: "inherit",
+    });
+    // lub names the page after the project
+    return readFileSync(resolve(out, "index.html"), "utf-8").replace(
+      "<title>Intro</title>",
+      "<title>lub in Motion</title>",
+    );
+  } finally {
+    rmSync(out, { recursive: true });
+  }
+}
+
 export default defineConfig({
   publicDir: "public",
   // The 3 pages index (the entry that runs lider) / player / docs, and lider.html, which redirects the old lider page URL to index.
+  // The introduction is not among them: lub makes that page, and vite only puts it in its place.
   // Missing paths return 404 instead of the SPA fallback 200 (index.html).
   // This matches the behavior of the deployment target (Cloudflare assets), so the strict 404 of web verify can catch wrong paths inside base.
   appType: "mpa",
@@ -156,6 +190,12 @@ export default defineConfig({
             res.end(readFileSync(file));
           });
         }
+        // Written anew for each request, so that a reload shows what was saved
+        server.middlewares.use(base + "intro/", (req, res, next) => {
+          if ((req.url || "").split("?")[0] !== "/") return next();
+          res.setHeader("Content-Type", "text/html; charset=utf-8");
+          res.end(introPage());
+        });
         server.middlewares.use(base + "lider-fs.json", (_req, res) => {
           res.setHeader("Content-Type", "application/json");
           res.end(JSON.stringify(liderTree()));
@@ -195,6 +235,8 @@ export default defineConfig({
           cpSync(resolve(LIDER_ROOT, p), `dist/lider-fs/${p}`);
         }
         writeFileSync("dist/lider-fs.json", JSON.stringify(tree));
+        mkdirSync("dist/intro");
+        writeFileSync("dist/intro/index.html", introPage());
       },
     },
   ],
