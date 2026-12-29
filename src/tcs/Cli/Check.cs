@@ -21,10 +21,7 @@ static class Check
     public static int ShowIl(List<string> arguments)
     {
         if (Sources.ReadOrNull(arguments) is not { } files) return 2;
-        if (BindOrNull(files) is not { } bound) return 1;
-        List<Parsed> parsed = [];
-        foreach (var file in files) parsed.Add(Parser.Parse(parsed.Count, file));
-        if (new Splitter { }.Split(bound, parsed) is not Program program) return 1;
+        if (BindOrNull(files) is not { } program) return 1;
         foreach (var function in program.Functions)
             foreach (var line in IlText.Lines(program, function)) Console.WriteLine(line);
         var wrong = Sound.Check(program);
@@ -32,12 +29,14 @@ static class Check
         return wrong.Count == 0 ? 0 : 3;
     }
 
-    // null when the program has mistakes. Then they have been written out.
+    // null when the program has mistakes. Then they have been written out. The functions that it hands to the GPU are taken apart, as in a game that runs.
     public static Program? BindOrNull(List<SourceFile> files)
     {
         List<Parsed> parsed = [];
         foreach (var file in files) parsed.Add(Parser.Parse(parsed.Count, file));
-        switch (new Binder { }.Bind(parsed))
+        var bound = new Binder { }.Bind(parsed);
+        if (bound is Program whole) bound = new Splitter { }.Split(whole, parsed);
+        switch (bound)
         {
             case Program program: return program;
             case Refused refused:
