@@ -252,6 +252,20 @@ static const char *ui_cstr(LubStr s) {
   return b;
 }
 
+extern "C" LubStatus lub_ui_size(LubContext *ctx, float *out_width,
+                                 float *out_height) {
+  App *app = (App *)ctx;
+  int w, h;
+  app_size(app, &w, &h);
+  float sx = 1.0f, sy = 1.0f;
+  // An opened app draws at the size of its target, not of the window
+  if (!app->opened_by)
+    process_ui_scale(app->proc, &sx, &sy);
+  *out_width = (float)w / sx;
+  *out_height = (float)h / sy;
+  return LUB_OK;
+}
+
 extern "C" LubStatus lub_ui_render(LubContext *ctx) {
   App *app = (App *)ctx;
   if (!g_app_ui || !ui_open())

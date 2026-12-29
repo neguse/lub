@@ -303,3 +303,7 @@ void process_picture_size(Process *proc, int *w, int *h);
 // for game drawing and input is its top-left corner. Otherwise it is all of it
 // (x = y = 0).
 void process_main_rect(Process *proc, int *x, int *y, int *w, int *h);
+
+// Pixels of the main image for a unit of the UI, which counts in window
+// coordinates.
+void process_ui_scale(Process *proc, float *sx, float *sy);
