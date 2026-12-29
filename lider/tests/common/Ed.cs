@@ -77,6 +77,9 @@ static class Ed
     public static string Read(string path) => Io.LoadText(path).Text ?? "";
     public static void Save(DocView view) => editor.Save(view);
     public static void SaveAs(DocView view, string path) => editor.SaveAs(view, path);
+    public static void SaveAsIs(DocView view) => editor.SaveAsIs(view);
+    // What SaveAsIs would write
+    public static string ContentAsIs(DocView view) => view.Doc.ContentAsIs();
     // Why the last file could not be written or deleted ("" if it could)
     public static string Notice() => editor.Notice;
     public static int DeletedCount() => editor.Deleted.Count;
@@ -198,6 +201,13 @@ static class Ed
     public static void Select(DocView view, int line, int col, int line2, int col2) => view.Doc.SetSelection(line, col, line2, col2);
     public static void Insert(DocView view, string text) => view.Doc.TextInput(text);
     public static bool Dirty(DocView view) => view.Doc.IsDirty();
+    // Writes what stands from (line, col1) up to just before col2 anew, as often as the mouse moves it
+    public static void Take(DocView view, int line, int col1, int col2) => view.Doc.Take(line, col1, col2);
+    public static void Rewrite(DocView view, string text) => view.Doc.Rewrite(text);
+    public static void PutBack(DocView view) => view.Doc.PutBack();
+    public static void LetGo(DocView view) => view.Doc.LetGo();
+    public static bool UndoesPull(DocView view) => view.Doc.UndoesPull();
+    public static bool RedoesPull(DocView view) => view.Doc.RedoesPull();
     public static int ChangeId(DocView view) => view.Doc.ChangeId();
     public static int SaveCount(DocView view) => view.Doc.Saves;
     // How often something was removed, and where the last time
@@ -219,6 +229,8 @@ static class Ed
     public static int LastLine(DocView view) => view.LastVisibleLine();
     public static float TextX(DocView view) => view.LineX();
     public static float LineY(DocView view, int line) => view.LineY(line);
+    // Where the character at the column begins
+    public static float ColX(DocView view, int line, int col) => view.ColX(line, col);
     public static float LineHeight(DocView view) => view.LineHeight();
     public static float ScrollY(DocView view) => view.ScrollY;
     // The top left of each cursor in the last Draw

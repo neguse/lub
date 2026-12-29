@@ -1,5 +1,6 @@
 # lider (the editor) on a copy of its flappy sample: Ctrl+P, a file name and Enter open Bird.cs,
 # a typed line goes in front, Ctrl+S saves it to the copy, and the game beside it takes it in.
+# Then the number of Size is pulled with the mouse: the bird grows while the button is down, and the file has the number when it goes up.
 # Run from the directory above the copy (game/), which lub edit takes as it takes any path.
 {"cmd":"run","frames":30,"capture":"lider-start.png"}
 # The first value is lider itself; Reloads counts how often the game took in a save
@@ -25,4 +26,22 @@
 $ head -2 game/Bird.cs
 # and the game
 {"cmd":"inspect","path":"","count":1}
+# A press at 0.4f, the size of the bird, opens its scale
+{"cmd":"mouse","x":933,"y":170}
+{"cmd":"run","frames":2}
+{"cmd":"mouse","button":1,"down":true}
+{"cmd":"run","frames":1}
+{"cmd":"mouse","button":1,"down":false}
+{"cmd":"run","frames":5,"capture":"lider-scale.png"}
+# The scale is pulled to the right. The file keeps its number until the button goes up
+{"cmd":"mouse","x":940,"y":218}
+{"cmd":"run","frames":1}
+{"cmd":"mouse","button":1,"down":true}
+{"cmd":"run","frames":1}
+{"cmd":"mouse","x":968,"y":218}
+{"cmd":"run","frames":10,"capture":"lider-pulled.png"}
+$ grep "float Size" game/Bird.cs
+{"cmd":"mouse","button":1,"down":false}
+{"cmd":"run","frames":5}
+$ grep "float Size" game/Bird.cs
 {"cmd":"quit"}

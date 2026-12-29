@@ -578,6 +578,10 @@ class PanelView
     // Width of the dot row for numeric values (characters)
     const int SparkCells = 6;
 
+    // Where the text of a line ends, and where what stands to the right of it begins (px)
+    float EndX(int line) => Doc.View.ColX(line, Doc.Text(line - 1).ByteCount() + 1);
+    float BesideX(int line) => EndX(line) + 2 * Doc.View.Metrics.CellW;
+
     void RenderValues(MonoText text, TraceLog log, TextureRef target)
     {
         Begin(target);
@@ -591,7 +595,7 @@ class PanelView
         tagRight.Clear();
         foreach (var f in Fields)
             if (!IsCovered(f.Line))
-                RenderField(text, f, x0, lh);
+                RenderField(text, f, lh);
         for (var line = Doc.View.FirstVisibleLine(); !OldShown && line <= last && !IsCovered(line); line++)
         {
             var live = Doc.LiveLine(line - 1);
@@ -606,8 +610,7 @@ class PanelView
             var shown = ValuesAt(Doc, log, line);
             if (shown.Count == 0)
                 continue;
-            var body = Doc.Text(line - 1);
-            _ = DrawValues(Batch, text, log, shown, x0 + (Cells.Before(body, body.ByteCount()) + 2) * text.CellW, y, lh, PxW);
+            _ = DrawValues(Batch, text, log, shown, BesideX(line), y, lh, PxW);
         }
         End();
     }
@@ -806,11 +809,10 @@ class PanelView
     float valueCellW = 1;
 
     // To the right of declaration line text, shows "= value" for a field or instance marks for a class, and remembers where the marks are (to select by pressing)
-    void RenderField(MonoText text, FieldValue f, float x0, float lh)
+    void RenderField(MonoText text, FieldValue f, float lh)
     {
         valueCellW = text.CellW;
-        var body = Doc.Text(f.Line - 1);
-        var x = x0 + (Cells.Before(body, body.ByteCount()) + 2) * text.CellW;
+        var x = BesideX(f.Line);
         var y = Doc.View.LineY(f.Line);
         if (f.Text != "")
         {
@@ -842,12 +844,30 @@ class PanelView
             var top = Doc.View.LineY(f.Line);
             if (f.Text == "" || f.Path == "" || y < top || y >= top + lh || IsCovered(f.Line))
                 continue;
-            var body = Doc.Text(f.Line - 1);
-            var left = Doc.View.LineX() + (Cells.Before(body, body.ByteCount()) + 2) * valueCellW;
+            var left = BesideX(f.Line);
             var s = $"= {f.Text}";
             if (x >= left - 4 && x <= left + Cells.Before(s, s.ByteCount()) * valueCellW + 4)
                 return f;
         }
+        return null;
+    }
+
+    // The number of the text, or the square of a color, at (x, y) px in the panel
+    public ValuePlace? PlaceAt(float x, float y)
+    {
+        var view = Doc.View;
+        if (x < view.GutterWidth() || view.LineAt(y) is not { } line || IsCovered(line))
+            return null;
+        // A press beside the number that puts the cursor at its end is one on the number: many are only a character wide
+        var beside = view.Metrics.CellW * 0.45f;
+        var numbers = view.Doc.ValuesOf(line).Numbers;
+        var colors = view.Doc.ValuesOf(line).Colors;
+        for (var i = 0; i < colors.Count; i++)
+            if (x >= view.SquareX(line, colors[i]) && x < view.ColX(line, colors[i].Start + 1))
+                return new ValuePlace(line, i, true);
+        for (var i = 0; i < numbers.Count; i++)
+            if (x >= view.ColX(line, numbers[i].Start + 1) - beside && x < view.ColX(line, numbers[i].End + 1) + beside)
+                return new ValuePlace(line, i, false);
         return null;
     }
 
@@ -999,9 +1019,7 @@ class PanelView
         {
             if (!Doc.LineChanged(line - 1))
                 continue;
-            var s = Doc.Text(line - 1);
-            Batch.Rect(x0 - 4, Doc.View.LineY(line), (Cells.Before(s, s.ByteCount()) + 1) * text.CellW + 8, lh,
-                new Color(0.16f, 0.2f, 0.28f, 0.92f));
+            Batch.Rect(x0 - 4, Doc.View.LineY(line), EndX(line) - x0 + text.CellW + 8, lh, new Color(0.16f, 0.2f, 0.28f, 0.92f));
         }
         Replay(text, layer, true, null);
         // A batch draws all its rects before its texts, so what covers the texts of the lines is a batch of its own
@@ -1156,9 +1174,7 @@ class PanelView
         {
             if (!Doc.LineChanged(line - 1))
                 continue;
-            var s = Doc.Text(line - 1);
-            Batch.Rect(x0 - 4, Doc.View.LineY(line), (Cells.Before(s, s.ByteCount()) + 1) * text.CellW + 8, lh,
-                new Color(0.16f, 0.2f, 0.28f, 0.92f));
+            Batch.Rect(x0 - 4, Doc.View.LineY(line), EndX(line) - x0 + text.CellW + 8, lh, new Color(0.16f, 0.2f, 0.28f, 0.92f));
         }
         Replay(text, layer, true, bands);
         End();

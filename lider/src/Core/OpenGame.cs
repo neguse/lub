@@ -15,6 +15,8 @@ class OpenGame
     public DraftGame? Draft = null;
     // The version whose values, execution record, load and picture lider looks into (null for the saved one)
     GameVersion? watched = null;
+    // The text that is pulled at a handle, which the draft runs before it is saved
+    Dictionary<string, string> pulled = [];
     // Number of frames the game advanced (not those spent paused)
     public int Frames = 0;
 
@@ -32,6 +34,18 @@ class OpenGame
     public void Watch(GameVersion version)
     {
         watched = version;
+    }
+
+    // Runs these texts in the place of their files with the next Step, with these values in the running objects, for a pull at a handle (none: the files run again).
+    // While the versions are compared only the draft does so, until the pull is saved
+    public void Pull(Dictionary<string, string> texts, List<PutValue> values, bool isSaved)
+    {
+        pulled = Draft != null ? texts : [];
+        Saved.RunWith(Dir(), Draft != null ? [] : texts);
+        if (Draft == null || isSaved)
+            Saved.Put(values);
+        if (Draft is { } draft)
+            draft.Version.Put(values);
     }
 
     // Shows the version with the unsaved texts beside the saved one
@@ -87,7 +101,10 @@ class OpenGame
         // While time stands still it does not draw, so its picture stays as it is, in its size
         var still = Position() >= 0 && draft.Version.Picture != null;
         draft.Version.Declare(Project, still ? draft.Version.Map.W : w, still ? draft.Version.Map.H : h);
-        draft.PassTexts(Dir(), dt, docs);
+        var texts = draft.Settled(dt, docs);
+        foreach (var (path, text) in pulled.Pairs())
+            texts[path] = text;
+        draft.Version.RunWith(Dir(), texts);
         // A draft that took the state of the saved version is at its frame already
         if (draft.CopyFrom(Saved) || Position() >= 0)
         {

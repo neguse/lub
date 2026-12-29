@@ -97,26 +97,35 @@ class Editor
 
     // Saves the doc of view to the file at path, a full path, which is its file from now on. C# is formatted. If it can not be written, the doc stays as it is.
     // Asks first if the file has something in it that was not read into the doc
-    public void SaveAs(DocView view, string path)
+    public void SaveAs(DocView view, string path) => SaveOrAsk(view, path, TextFor(path, view.Doc), ConfirmationKind.Overwrite);
+
+    // Saves the doc of view to its file and changes nothing in it but what was edited, so C# is not formatted. Asks first as SaveAs does
+    public void SaveAsIs(DocView view)
     {
-        var text = TextFor(path, view.Doc);
+        if (view.Doc.Path != "")
+            SaveOrAsk(view, view.Doc.Path, view.Doc.ContentAsIs(), ConfirmationKind.OverwriteAsIs);
+    }
+
+    void SaveOrAsk(DocView view, string path, string text, ConfirmationKind kind)
+    {
         if (view.Doc.Overwrites(path, text))
-            AskFirst(ConfirmationKind.Overwrite, path, view);
+            AskFirst(kind, path, view);
         else
             SaveText(view, path, text);
     }
 
-    // Saves the doc of view as SaveAs does, whatever the file has in it
-    public void Overwrite(DocView view, string path) => SaveText(view, path, TextFor(path, view.Doc));
+    // Saves the doc of view as SaveAs does, or as SaveAsIs, whatever the file has in it
+    public void Overwrite(DocView view, string path, bool isFormatted) => SaveText(view, path, isFormatted ? TextFor(path, view.Doc) : view.Doc.ContentAsIs());
 
-    // The content of doc as the file at path gets it
+    // The content of doc as the file at path gets it, formatted if it is C#
     static string TextFor(string path, Doc doc) => path.EndsWith(".cs") ? Tcs.Format(doc.Content(), path.EndsWith(".ref.cs")) : doc.Content();
 
     void SaveText(DocView view, string path, string text)
     {
         if (!Write(path, text))
             return;
-        if (text != view.Doc.Content())
+        // Another text than that of the doc is the formatted one
+        if (text != view.Doc.Content() && text != view.Doc.ContentAsIs())
             view.TakeOver(Doc.SplitFile(text).Lines);
         view.Doc.SavedAs(path, text);
     }

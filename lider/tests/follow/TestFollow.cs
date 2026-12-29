@@ -1,6 +1,7 @@
 // Another program rewrites the file of a window (an editor, an agent, or a file that is dropped on the page of the site).
 //   - A window without edits takes the text over. Only the changed lines are copied, and the file does not become unsaved. The cursor stays on the same character. The difference from the game's version is handled the same as on save
 //   - A window with edits keeps its text. The version that the game runs is still the one on the disk
+//   - A reload that changes nothing to tell does not redraw the windows
 //   - Ctrl+S in it asks before it writes over the file. After no, undoing the edits takes the text of the file over
 using Lub;
 using LiderCore;
@@ -48,8 +49,14 @@ class TestFollow : IGame
         Test.Check(doc.Saved > saved, "not treated as a save");
         Test.Check(doc.Text(2).ByteAt(doc.Col()) == 'b', $"the cursor moved to column {doc.Col()}");
 
-        w.Reloaded(false, []);
+        w.Reloaded(false, [], path => null);
         Test.Check(!doc.Differs(), $"the game runs '{doc.LiveLines.Join("|")}'");
+        var told = w.ErrorsVersion;
+        w.Reloaded(false, [], path => null);
+        Test.Check(w.ErrorsVersion == told, "a reload with nothing to tell redraws the windows");
+        w.Reloaded(false, [new ReloadNote("Target", 0, "Target", "a note")], path => null);
+        w.Reloaded(false, [], path => null);
+        Test.Check(w.ErrorsVersion == told + 2, $"a note that came and went counts as {w.ErrorsVersion - told} changes, want 2");
 
         // Not copied into a window that is being edited
         doc.MoveTo(0, 0);
@@ -58,7 +65,7 @@ class TestFollow : IGame
         _ = Io.SaveText(path, Emptied);
         Follow(w);
         Test.Check(doc.Lines().Join("\n") == typed, "overwrote a dirty window");
-        w.Reloaded(false, []);
+        w.Reloaded(false, [], path => null);
         Test.Check(doc.LiveLines.Join("\n") == "static class Target\n{\n}", $"the game runs '{doc.LiveLines.Join("|")}'");
         Test.Check(doc.LineChanged(0) && !doc.LineChanged(1) && doc.LineChanged(3), "the typed line and those that are gone from the file are not the changed ones");
 

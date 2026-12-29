@@ -76,11 +76,11 @@ class Effects
                 r.SeenDoc = doc;
                 r.SeenSaved = doc.Saved;
                 r.SeenLanded = doc.Landed;
-                r.SeenRevision = doc.Revision;
+                r.SeenLights = doc.Lights;
                 r.SeenRemoved = view.Doc.Removed;
             }
             if (window == w.FocusWindow)
-                FollowCaret(window, r, dt);
+                FollowCaret(window, r, doc.Lights != r.SeenLights, dt);
             else
                 r.CaretShown = false;
             if (doc.Saved != r.SeenSaved)
@@ -113,9 +113,9 @@ class Effects
                 Sound(Cues.Key, 0.1f, 0.68f + Cues.Random() * 0.1f);
                 Scatter(window, m, panel, view.RemovedAt());
             }
-            if (doc.Revision != r.SeenRevision)
+            if (doc.Lights != r.SeenLights)
             {
-                r.SeenRevision = doc.Revision;
+                r.SeenLights = doc.Lights;
                 r.Pulse = 1;
             }
             if (w.Failures != r.SeenFailures)
@@ -183,8 +183,8 @@ class Effects
     }
 
     // Slides the caret of the focused window to where the editor last drew it (when the focus arrives, it is there at once).
-    // If it went on in the same line and the line got longer by as much, that part becomes a Landing: characters were typed
-    void FollowCaret(Window window, Reaction r, float dt)
+    // If the text was edited, and it went on in the same line and the line got longer by as much, that part becomes a Landing: characters were typed
+    void FollowCaret(Window window, Reaction r, bool isEdited, float dt)
     {
         var view = window.Code().View();
         if (view.Drawn.Carets.FirstOrNull(caret => true) is not { } first)
@@ -203,7 +203,7 @@ class Effects
             r.CaretY.Snap(y);
             r.CaretShown = true;
         }
-        else if (line == r.TypedLine && col > r.TypedCol && length - r.TypedLength == col - r.TypedCol && x > r.TypedX)
+        else if (isEdited && line == r.TypedLine && col > r.TypedCol && length - r.TypedLength == col - r.TypedCol && x > r.TypedX)
         {
             Landings.Add(new Landing { Window = window, Line = line, X0 = r.TypedX, X1 = x });
             Sound(Cues.Key, 0.12f, 0.92f + Cues.Random() * 0.16f);
@@ -445,7 +445,7 @@ class Reaction
     public int SeenSaved = 0;
     public int SeenFailures = 0;
     public int SeenLanded = 0;
-    public int SeenRevision = 0;
+    public int SeenLights = 0;
 
     public void Fade(float dt)
     {

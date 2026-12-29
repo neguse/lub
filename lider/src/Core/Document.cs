@@ -4,6 +4,10 @@ using LiderEditor;
 
 namespace LiderCore;
 
+// A text that is no news to the user when the game takes it in, because a pull at a handle has made it.
+// Field is the field ("Type.Field") that the running objects have the new value of already ("" for none)
+record struct QuietText(string Text, string Field);
+
 class Document
 {
     // The view that edits it
@@ -12,19 +16,27 @@ class Document
     public List<string> LiveLines = [];
     // The content of the file with these lines (null if there was no file)
     string? liveContent = null;
+    // The file as it was read last from the disk, and its text
+    FileStat? fileSeen = null;
+    string? file = null;
     int changeId = 0;
+    int saves = 0;
     // Incremented whenever the text or LiveLines changes (the window boards and search reload on it)
     public int Revision = 0;
-    // Doc.Saves as of the last Sync, and number of times saved content entered the game (the reload was applied)
+    // What the window answers with light and sound: those changes, the saves, and the times that saved content entered the game (the reload was applied).
+    // A pull at a handle counts in none of them
+    public int Lights = 0;
     public int Saved = 0;
     public int Landed = 0;
+    // What the last pull at a handle gave to the game (null if something else has reached it since)
+    public QuietText? Quiet = null;
 
     public static Document Make(DocView view)
     {
         var document = new Document { View = view };
         document.LiveLines = document.Lines();
         document.liveContent = view.Doc.OnDisk;
-        document.Saved = view.Doc.Saves;
+        document.saves = view.Doc.Saves;
         document.changeId = view.Doc.ChangeId();
         return document;
     }
@@ -45,37 +57,53 @@ class Document
     // The lines as they are now
     public List<string> Lines() => [.. View.Doc.Lines];
 
-    // Picks up what the editor changed in the text, and its saves. true if it was saved
-    public bool Sync()
+    // Picks up what the editor changed in the text, and its saves. true if it was saved. isQuiet: a pull at a handle did that
+    public bool Sync(bool isQuiet = false)
     {
         var change = View.Doc.ChangeId();
-        if (change != changeId)
-        {
-            changeId = change;
-            Revision++;
-        }
-        if (Saved != View.Doc.Saves)
-        {
-            Saved = View.Doc.Saves;
-            Revision++;
-            return true;
-        }
-        return false;
+        var isSaved = saves != View.Doc.Saves;
+        if (change == changeId && !isSaved)
+            return false;
+        changeId = change;
+        saves = View.Doc.Saves;
+        Revision++;
+        if (isQuiet)
+            return isSaved;
+        Lights++;
+        if (isSaved)
+            Saved++;
+        return isSaved;
     }
 
-    // The game took in saved source: it runs what is on the disk now. Another program may have written that, and the text here can be another one.
+    // The game took in source. It runs given in the place of this file, or what is on the disk now (null). Another program may have written that, and the text here can be another one.
     // Returns the fields whose initial value changed with it and is not taken over by running objects ("Type.Field")
-    public List<string> Reloaded(DeclarationReader reader)
+    public List<string> Reloaded(DeclarationReader reader, string? given)
     {
-        if (Io.LoadText(Path()).Text is not { } text || text == liveContent)
+        if ((given ?? OnDisk()) is not { } text || text == liveContent)
             return [];
         liveContent = text;
         var lines = Doc.SplitFile(text).Lines;
         var changed = reader.ChangedValues(LiveLines, lines);
         LiveLines = lines;
-        Landed++;
         Revision++;
+        if (Quiet is { } quiet && quiet.Text == text)
+            return changed.Where(name => name != quiet.Field);
+        Quiet = null;
+        Lights++;
+        Landed++;
         return changed;
+    }
+
+    // The text of the file. The game can take in new source in every frame, so only a file that has changed is read again
+    string? OnDisk()
+    {
+        var now = Io.Stat(Path());
+        if (now != fileSeen)
+        {
+            fileSeen = now;
+            file = Io.LoadText(Path()).Text;
+        }
+        return file;
     }
 
     // Text line → LiveLines line (-1 for changed and added lines). Rebuilt when the text or LiveLines changes
@@ -92,7 +120,6 @@ class Document
     void MatchLive()
     {
         var change = View.Doc.ChangeId();
-        // Undoing an edit and taking over the file can come back to the number of the change
         if (change == liveChange && Revision == liveRevision)
             return;
         live = LineDiff.Match(LiveLines, Lines());

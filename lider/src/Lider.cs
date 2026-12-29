@@ -26,6 +26,7 @@ class Lider : IGame
     public GameWindows Pictures = new GameWindows { };
     TimelineView Timeline = new TimelineView { };
     public CodePanels Panels = new CodePanels { };
+    public CodeHandles Handles = new CodeHandles { };
     public InspectorPanel Inspector = new InspectorPanel { };
     public Titles Titles = new Titles { };
     public Edges Edges = new Edges { };
@@ -105,6 +106,7 @@ class Lider : IGame
         foreach (var e in Input.Events())
             TakeEvent(e);
         TakeAnswer(w);
+        Handles.Step(w, Input.Focused(), Stage.Hidden || Search.Shown || Stage.Eye.InXr);
         StepGame(w, dt);
         TakeNews(w);
         if (Stage.Hidden || !Quad3d.Ensure())
@@ -126,6 +128,8 @@ class Lider : IGame
         Stage.PutAway();
         GameWindows.Watch(w, Game);
         Stage.Project(width, height);
+        var pulled = Handles.Give(Search, Fields);
+        Game.Pull(pulled.Texts, pulled.Values, pulled.IsSaved);
         // The keyboard is with the game while its window has the focus, the mouse while it is on its picture
         var mouse = Input.MousePos();
         Pictures.Point(Stage, Game, mouse.X, mouse.Y);
@@ -145,7 +149,7 @@ class Lider : IGame
         if (change.Reloaded)
         {
             Reloads++;
-            w.Reloaded(change.Restarted, change.Notes);
+            w.Reloaded(change.Restarted, change.Notes, path => Game.Saved.GivenFor(path));
         }
         if (change.Errors is { } errors)
             w.TakeErrors(errors);
@@ -200,24 +204,35 @@ class Lider : IGame
         var mouse = Input.MousePos();
         var ray = Stage.Eye.RayAt(mouse.X, mouse.Y);
         var forGame = MouseForGame(w, mouse.X, mouse.Y);
-        if (!forGame && Input.MouseDown(MouseButton.Right) && !Stage.Grab.Holding() && Tags.Held == null)
+        var onHandle = Handles.IsOn(mouse.X, mouse.Y);
+        if (!forGame && !onHandle && Input.MouseDown(MouseButton.Right) && !Stage.Grab.Holding() && Tags.Held == null)
             Slide.Drag(Stage, Input.MouseDelta().X);
         Slide.Step(Stage, Inspector, Panels.OldW(Stage), dt);
         Keyboard.Point(Stage, 0, null);
         Keyboard.Point(Stage, 1, ray);
+        Handles.Point(null, null);
         if (forGame)
         {
             HideHints();
             ShowGameHints(w);
+        }
+        else if (onHandle)
+        {
+            HideHints();
+            ShowHandleHints(w, mouse);
         }
         else
         {
             var bare = Game.Paused() && !Search.Shown && Inspector.At(Stage, ray) == null && Stage.TitleAt(ray) == null && Stage.CodeAt(ray) == null;
             Picks.Rest(Stage, Game, Pictures, bare, mouse.X, mouse.Y, dt);
             ShowHints(w, ray);
+            if (!Panels.Holding() && HitAlone(ray) is { } hit)
+                Handles.Point(hit.Window, Panels.PlaceAt(w, hit));
         }
+        Handles.Prepare(Stage, Fonts, dt);
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, Load = GfxLoadAction.Load });
         DrawScene(w, Stage.Eye.World);
+        Handles.Draw(Stage, Fonts);
         Gfx.EndPass();
     }
 
@@ -313,6 +328,8 @@ class Lider : IGame
         var w = Stage.Work;
         w.SetMods(key.Mods);
         var repeated = w.Repeated(key.Key, true);
+        if (Handles.KeyDown(w, key, repeated))
+            return;
         if (w.OnGame())
         {
             // While focus is on the game, the only key lider takes is the one that brings focus back
@@ -336,7 +353,7 @@ class Lider : IGame
         var w = Stage.Work;
         w.SetMods(key.Mods);
         _ = w.Repeated(key.Key, false);
-        if (w.OnGame() && !LeavesGame(key.Key, key.Plain))
+        if (!Handles.KeyUp(key.Key) && w.OnGame() && !LeavesGame(key.Key, key.Plain))
             Game.Send(key);
     }
 
@@ -425,6 +442,8 @@ class Lider : IGame
             return w.OnGame();
         if (Pictures.Held)
             return true;
+        if (Handles.IsOn(x, y))
+            return false;
         if (Game.Paused() || Panels.Holding() || Edges.Holding() || Stage.Grab.Holding() || Tags.Held != null)
             return false;
         return !OverLider(w, Stage.Eye.RayAt(x, y));
@@ -441,6 +460,9 @@ class Lider : IGame
     {
         var w = Stage.Work;
         var at = mouse.Position;
+        // They are in front of everything
+        if (Handles.Press(w, mouse.Button, at.X, at.Y))
+            return;
         // Where a press goes is decided by what it points at when it starts
         Pictures.Held = false;
         Pictures.Held = MouseForGame(w, at.X, at.Y);
@@ -464,7 +486,13 @@ class Lider : IGame
                 return;
         }
         if (mouse.Button == MouseButton.Left)
+        {
+            var open = Handles.Opened;
             ClickAt(at.X, at.Y);
+            // A press beside what is open puts it away. One on the game does not: that is played on
+            if (Handles.Opened == open)
+                Handles.Close(w);
+        }
         else if (mouse.Button == MouseButton.Middle)
             PickAt(at.X, at.Y);
         // On a screen's name tag, grab the screen. Otherwise, grab the window pointed at
@@ -475,6 +503,11 @@ class Lider : IGame
     public void MouseUp(MouseUpEvent mouse)
     {
         var w = Stage.Work;
+        if (Handles.HasMouse() && mouse.Button == MouseButton.Left)
+        {
+            Handles.LetGo(w);
+            return;
+        }
         var forGame = MouseForGame(w, mouse.Position.X, mouse.Position.Y);
         Pictures.Held = false;
         if (forGame)
@@ -502,7 +535,9 @@ class Lider : IGame
     {
         var w = Stage.Work;
         var at = mouse.Position;
-        if (MouseForGame(w, at.X, at.Y))
+        if (Handles.HasMouse())
+            Handles.Move(at, mouse.Delta);
+        else if (MouseForGame(w, at.X, at.Y))
         {
             Pictures.Point(Stage, Game, at.X, at.Y);
             Game.Send(mouse);
@@ -526,6 +561,8 @@ class Lider : IGame
         var at = Input.MousePos();
         var notches = mouse.Delta.Y;
         var ray = Stage.Eye.Pointed(at.X, at.Y);
+        if (Handles.Wheel(at.X, at.Y, notches))
+            return;
         if (MouseForGame(w, at.X, at.Y))
             Game.Send(mouse);
         else if (Tags.Held is { } screen)
@@ -660,6 +697,13 @@ class Lider : IGame
         }
         if (Stage.CodeAt(ray) is { } hit)
         {
+            var pressed = Stage.Eye.InXr ? null : Panels.PlaceAt(w, hit);
+            // The hand that plays keeps the keyboard at the game, and a square is none of the text
+            if (pressed is { } value && (value.IsColor || w.OnGame()))
+            {
+                Handles.Open(w, hit.Window, value);
+                return true;
+            }
             w.FocusTo(hit.Window);
             if (Panels.MarkAt(hit) is { } instance)
             {
@@ -669,14 +713,23 @@ class Lider : IGame
                     Fields.NextPage(instance.Class);
             }
             // While paused, pressing the value after a line rewrites that value
-            else if (Game.Paused() && Panels.ValueAt(hit) is { } value)
-                EditValue(w, value.Path, value.Text);
+            else if (Game.Paused() && Panels.ValueAt(hit) is { } field)
+                EditValue(w, field.Path, field.Text);
             else
+            {
+                // The number is text like any other, so the cursor goes there too
                 Panels.Press(w, hit, name => RunByKey(name, false));
+                if (pressed is { } number)
+                    Handles.Open(w, hit.Window, number);
+            }
             return true;
         }
         return false;
     }
+
+    // The text of a code window that ray hits, if nothing is in front of it there
+    WindowHit? HitAlone(Ray ray) =>
+        Search.Shown || Keyboard.UvAt(Stage, ray) != null || Inspector.At(Stage, ray) != null || Edges.At(Stage, ray) != null || Stage.TitleAt(ray) != null ? null : Stage.CodeAt(ray);
 
     // Goes to the code that drew what was clicked in the picture of the game. The inspector then shows the instance that drew it
     void GoToDrawn(Workspace w, PickedCode drawn)
@@ -748,7 +801,7 @@ class Lider : IGame
         else if (onBoard is { } uv)
             Inspector.Hint(c, Game, uv);
         else if (Stage.CodeAt(ray) is { } over)
-            Panels.Hint(c, Game, over);
+            Panels.Hint(c, w, Game, over);
         var hints = DetailHints(w, ray);
         foreach (var h in HintRules.For(c, w.Editor.Keymap))
             hints.Add(h);
@@ -767,6 +820,16 @@ class Lider : IGame
             Paused = Game.Paused(),
             Errors = w.NextError() != null,
         }, w.Editor.Keymap), Fonts.Plain());
+    }
+
+    // Hints while the mouse is on what is open beside a number or a color, or pulls it
+    void ShowHandleHints(Workspace w, Vec2 mouse)
+    {
+        if (!Options.Hints)
+            return;
+        var c = new HintContext { };
+        Handles.Hint(c, mouse);
+        Hints.Show(Stage, HintRules.For(c, w.Editor.Keymap), Fonts.Plain());
     }
 
     // If pointing at a row of the load list or at the load to the right of a panel line, shows that line's load as a text-only line (above the hint tag)
@@ -975,13 +1038,18 @@ class Lider : IGame
         var w = Stage.Work;
         return command switch
         {
-            EditCommand edit => Commands.Run(w.Editor, edit),
+            EditCommand edit => TakesBack(w, edit) || Commands.Run(w.Editor, edit),
             LiderCommand own => RunOwn(w, own),
             FocusCodeWindow to => FocusCodeAt(w, to.Number),
             GoToArrangement to => Arrange(to.Name),
             GoToState to => LoadState(to.Name),
         };
     }
+
+    // Undoing or redoing a pull reaches the game too. false if edit does something else
+    bool TakesBack(Workspace w, EditCommand edit) =>
+        edit is EditorCommand command && (command == EditorCommand.Undo || command == EditorCommand.Redo)
+        && w.FocusWindow is { } window && w.Editor.Typed() == window.Code().View() && Handles.TakeBack(w, window, command == EditorCommand.Undo);
 
     static bool FocusCodeAt(Workspace w, int number)
     {
