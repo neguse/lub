@@ -13,7 +13,7 @@ using TinySystem;
 ///
 /// `Draw` は覚えるだけで、`End` が影、物、仕上げの順に画面に描く。
 /// `End` の後に UI や文字を重ねるときは、`GfxLoadAction.Load` で pass を始める。
-/// 途中の絵は `<Key>/hdr` (`Rgba16f`)、`<Key>/ldr` (`Rgba8`) のような key の texture で、大きさは描く範囲と同じ。
+/// 途中の絵は `<Key>/hdr` (`Rgba16f`)、`<Key>/ldr` (`Rgba8`) のような key の texture で、大きさは描く範囲に `RenderScale` を掛けたもの。
 /// 同じ key と大きさと format で `Assets.RenderTarget` を呼ぶと取れる。
 class Renderer3d
 {
@@ -78,10 +78,15 @@ class Renderer3d
     /// なだらかな色に縞が出ないように、細かい粒を混ぜる。
     public bool Dither = true;
 
+    /// 途中の絵を、縦にも横にも画面の何倍の px で描くか (2 まで)。描いた絵は、画面の大きさに直して出す。
+    /// 2 にすると、画面の 1 px より細い線や小さい文字も欠けずに残り、GPU の仕事はおよそ 4 倍になる。
+    /// 1 より小さくすると、絵は粗くなり、GPU の仕事は減る。
+    public float RenderScale = 1;
+
     /// 画面の中の、描く範囲 (`Gfx.Size` と同じ px)。
     /// null なら画面の全部で、`End` が始めに画面を塗る。
     /// 範囲を決めると、範囲の外は前のまま残る。
-    /// `Begin` が読み、camera の縦横の比と途中の絵の大きさは、範囲の大きさになる。
+    /// `Begin` が読み、camera の縦横の比と途中の絵の大きさは、範囲の大きさで決まる。
     public Rect? Viewport = null;
 
     /// `Begin` が作った view-projection。`Camera3d.Project` に渡せば、物の映る位置がわかる。
@@ -150,8 +155,8 @@ class Renderer3d
     // Forward and not deferred: with one light there is little to save, and a mobile GPU is slow to write and read the extra images.
     void Render(Renderer3dView v)
     {
-        var w = v.Area.W;
-        var h = v.Area.H;
+        var w = Math.Max(1, (int)Math.Round(v.Area.W * RenderScale));
+        var h = Math.Max(1, (int)Math.Round(v.Area.H * RenderScale));
         var litStatic = Gfx.UseShader($"{Key}/lit_s", Renderer3dShaders.LitStaticVs, Renderer3dShaders.LitFs);
         var litSkinned = Gfx.UseShader($"{Key}/lit_k", Renderer3dShaders.LitSkinnedVs, Renderer3dShaders.LitFs);
         var shadowStatic =
