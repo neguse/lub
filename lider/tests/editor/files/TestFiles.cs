@@ -64,6 +64,7 @@ class TestFiles : IGame
             Ed.FollowDisk(view);
             Test.Check(Ed.Line(view, 1) == "class F", "followed the disk into an edited doc");
             Ed.Save(view);
+            Ed.Type("y");
         }
         else if (stage == 2)
         {

@@ -12,7 +12,6 @@
 //   --area X,Y,W,H     in non-XR, the screen area where the inspector and the focused panel go (px, top left is 0,0)
 //   --diff inline      show the difference between the text and the running version inside the panel from the start
 //   --drafts DIR       keep unsaved text in DIR and put it back on the next start (Drafts)
-//   --follow-disk      copy files changed outside into windows that are not being edited
 //   --no-hints         do not show the hints of the operations (the load tag stays)
 //   --no-profile       do not count the load of each line (LoadProfile)
 //   --ime-log          write the steps of the kana-kanji conversion to standard output (Ime)
@@ -34,7 +33,6 @@ static class Options
     public static PixelRect? Area = null;
     public static bool InlineDiff = false;
     public static string Drafts = "";
-    public static bool FollowDisk = false;
     public static bool Hints = true;
     public static bool Profile = true;
     public static bool ImeLog = false;
@@ -77,9 +75,6 @@ static class Options
         {
             case "--active":
                 Active = true;
-                return true;
-            case "--follow-disk":
-                FollowDisk = true;
                 return true;
             case "--no-hints":
                 Hints = false;

@@ -20,8 +20,6 @@ class Workspace
     public List<string> Files = [];
     // List of image and sound files
     public List<string> AssetFiles = [];
-    // Copies files changed outside into windows that are not being edited (a file that was dropped on the page of the site)
-    public bool FollowDisk = false;
     // Drafts of unsaved text
     public Drafts? Drafts = null;
     // Image or sound file shown on the panel ("" to show none)
@@ -162,7 +160,6 @@ class Workspace
         Root = root;
         // lider does not see the working directory, so what is typed of a path begins there
         Editor.ProjectDir = root;
-        FollowDisk = Options.FollowDisk;
         Drafts = Options.Drafts != "" ? new Drafts { Dir = Options.Drafts } : null;
         Rescan();
     }
@@ -180,9 +177,8 @@ class Workspace
     // Called every frame while lider is shown
     public void Tick(float dt)
     {
-        if (FollowDisk)
-            foreach (var doc in Docs)
-                doc.View.Doc.FollowDisk();
+        foreach (var doc in Docs)
+            doc.View.Doc.FollowDisk();
         if (Drafts is { } drafts)
             drafts.Tick(this, dt);
         sinceKey += dt;
@@ -241,7 +237,8 @@ class Workspace
     // Creates a file with only a type declaration and opens it in a window
     public void Create(string path, string typeName)
     {
-        if (!Editor.Write(path, $"class {typeName}\n{{\n}}\n"))
+        // Another program may have made it since the last scan
+        if (Io.Stat(path).Kind != IoKind.File && !Editor.Write(path, $"class {typeName}\n{{\n}}\n"))
             return;
         Rescan();
         FocusOn(path);
