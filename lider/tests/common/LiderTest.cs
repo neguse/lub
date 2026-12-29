@@ -189,6 +189,8 @@ class LiderTest
     // What was pressed last (null if nothing is open), and whether it is pulled
     public OpenValue? Opened() => lider.Handles.Opened;
     public bool Pulling() => lider.Handles.Holding();
+    // Whether the mouse is hidden for that
+    public bool Hides() => lider.Handles.Hides;
     // What of it can be pressed
     public List<Spot> Spots() => lider.Handles.View.Spots;
 

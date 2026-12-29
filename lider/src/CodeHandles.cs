@@ -32,6 +32,12 @@ class CodeHandles
     ValuePlace? over = null;
     // The part of a notch that the wheel has gone
     float rolled = 0;
+    // Whether the button is down that was pressed for a pull. The pull may be over before it goes up
+    bool isDown = false;
+    // Whether the mouse is hidden, as it is for a pull without an end. It comes out where it was pressed, but not while the button is down: the hand is somewhere else then
+    public bool Hides = false;
+    // Whether the window of lider had the focus of the system in the last frame
+    bool hadFocus = false;
     // The keys that went to the handles, until they are up
     HashSet<Key> keys = [];
 
@@ -58,19 +64,19 @@ class CodeHandles
 
     public bool Holding() => pull != null;
 
+    // Whether the mouse is for this, wherever it goes: from a press until the button is up
+    public bool HasMouse() => isDown;
+
     // Whether the mouse at the display point is on something of this
-    public bool IsOn(float x, float y) => Holding() || View.At(new Vec2(x, y)) != null;
+    public bool IsOn(float x, float y) => isDown || View.At(new Vec2(x, y)) != null;
 
     // Called every frame before the game runs. isFocused: the window of lider has the focus of the system. isAway: the code windows are not seen, or something is asked in front of them
     public void Step(Workspace w, bool isFocused, bool isAway)
     {
-        if (pull is { } now)
-        {
-            // The button goes up in another window of the system then, and lider is not told
-            if (now.HadFocus && !isFocused)
-                Release(w);
-            now.HadFocus = isFocused;
-        }
+        // The button goes up in another window of the system then, and lider is not told
+        if (hadFocus && !isFocused)
+            LetGo(w);
+        hadFocus = isFocused;
         if (Opened is not { } value)
             return;
         // Who goes on with the text has done with the handles
@@ -84,7 +90,7 @@ class CodeHandles
     // A button went down at the display point. true if that was for this
     public bool Press(Workspace w, MouseButton button, float x, float y)
     {
-        if (Holding())
+        if (isDown)
             return true;
         if (Opened is not { } value || View.At(new Vec2(x, y)) is not { } spot)
             return false;
@@ -96,6 +102,7 @@ class CodeHandles
         RingHand? hand = spot.Kind == SpotKind.Ring ? View.Picture.Take(spot.Nth, new Vec2(x, y) / View.Zoom) : null;
         var (start, end) = value.Stands(dial);
         pull = new Pull { Spot = spot, Dial = dial, Hand = hand, Was = value.Values(), Change = text.ChangeId(), Start = start };
+        isDown = true;
         if (value.Turn is { } turn)
             turn.Turned = 0;
         text.Take(value.Place.Line, start + 1, end + 1);
@@ -106,6 +113,7 @@ class CodeHandles
                 Release(w);
                 break;
             case SpotKind.Scale or SpotKind.Arrow or SpotKind.Ring:
+                Hides = true;
                 Input.CaptureMouse(true);
                 break;
             default:
@@ -189,8 +197,18 @@ class CodeHandles
         return true;
     }
 
-    // The button went up: what was pulled is saved
-    public void Release(Workspace w)
+    // The button went up, and the mouse comes out
+    public void LetGo(Workspace w)
+    {
+        Release(w);
+        isDown = false;
+        if (Hides)
+            Input.CaptureMouse(false);
+        Hides = false;
+    }
+
+    // What was pulled is saved
+    void Release(Workspace w)
     {
         if (pull is not { } now || Opened is not { } value)
             return;
@@ -207,9 +225,6 @@ class CodeHandles
     void End(OpenValue value, Pull now, PullState state)
     {
         pull = null;
-        if (now.IsEndless())
-            // The mouse comes back where it was
-            Input.CaptureMouse(false);
         value.Doc.View.Doc.LetGo();
         value.Stay();
         if (now.IsChanged)

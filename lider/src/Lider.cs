@@ -503,9 +503,9 @@ class Lider : IGame
     public void MouseUp(MouseUpEvent mouse)
     {
         var w = Stage.Work;
-        if (Handles.Holding() && mouse.Button == MouseButton.Left)
+        if (Handles.HasMouse() && mouse.Button == MouseButton.Left)
         {
-            Handles.Release(w);
+            Handles.LetGo(w);
             return;
         }
         var forGame = MouseForGame(w, mouse.Position.X, mouse.Position.Y);
@@ -535,7 +535,7 @@ class Lider : IGame
     {
         var w = Stage.Work;
         var at = mouse.Position;
-        if (Handles.Holding())
+        if (Handles.HasMouse())
             Handles.Move(at, mouse.Delta);
         else if (MouseForGame(w, at.X, at.Y))
         {

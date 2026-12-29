@@ -28,8 +28,6 @@ class Pull
     // Whether it ever had another number since then: the game runs the text of the window from there on. And the names to which its line gave one (LineValues.ChangedFrom)
     public bool IsChanged = false;
     public List<string> Changed = [];
-    // Whether the window of lider had the focus of the system in the last frame
-    public bool HadFocus = false;
 
     // Whether it goes on at the edge of the display. The mouse is hidden meanwhile, and stays where it is
     public bool IsEndless() => Spot.Kind == SpotKind.Scale || Spot.Kind == SpotKind.Arrow || Spot.Kind == SpotKind.Ring;

@@ -7,6 +7,7 @@
 //   - A pull that changed nothing leaves nothing behind: what another program saves then reaches the game
 //   - What another program saved during the pull is not lost: lider asks. After Esc the file stays, and the game runs it
 //   - The button also counts as up when another window gets the focus, and when a key is typed into the text
+//   - The mouse is hidden during the pull, and comes out when the button is up or another window has the focus, also when Esc or a key ended the pull before that
 //   - While the game is paused, the paused frame is drawn with the new number. Beside the saved version, the draft gets it, and both have it when the button is up
 //   - The scale goes along with the text, and closes when one types, moves the cursor, presses elsewhere in lider, searches, or shows another file. Playing on with the mouse does not close it
 using Lub;
@@ -103,7 +104,7 @@ class TestDragNumber : IGame
                 Test.Check(Count("Frames") == framesBefore + 3 && lider.Restarts() == 0, $"the game ran {Count("Frames") - framesBefore} frames, and started over {lider.Restarts()} times");
                 Is($"{Count("Ws")}", "1", "how often W reached the game");
                 lider.LetGo();
-                Test.Check(!lider.Pulling(), "the button is up and it is still pulled");
+                Test.Check(!lider.Pulling() && !lider.Hides(), "the button is up, and it is still pulled or the mouse is still hidden");
                 break;
             case 6:
                 // With as many digits as it had
@@ -141,15 +142,20 @@ class TestDragNumber : IGame
                 break;
             case 11:
                 Speeds("30.46f", "0.46f", "30.46");
+                Test.Check(lider.Hides(), "the mouse is not hidden during the pull");
                 lider.KeyDown(Key.Escape);
                 lider.KeyDown(Key.Escape);
                 Test.Check(!lider.Pulling() && lider.Opened() != null, "Esc did not end the pull alone");
                 break;
             case 12:
+                // The button is still down, and the hand may be anywhere
+                lider.DragSteps(100);
+                Test.Check(lider.Hides() && !lider.Pulling(), "the mouse came out after Esc, or pulls on");
                 Speeds("0.46f", "0.46f", "0.46");
                 Quiet();
                 lider.LetGo();
                 lider.KeyUp(Key.Escape);
+                Test.Check(!lider.Hides(), "the mouse did not come out with the button");
                 // Only the wheel
                 lider.PressSpot(SpotKind.Scale);
                 lider.MouseWheel(1);
@@ -197,7 +203,7 @@ class TestDragNumber : IGame
             case 19:
                 Is(Now("Cells"), "42", "the int of the game");
                 lider.LoseFocus();
-                Test.Check(!lider.Pulling(), "it is still pulled while another window has the focus");
+                Test.Check(!lider.Pulling() && !lider.Hides(), "it is still pulled, or the mouse is hidden, while another window has the focus");
                 break;
             case 20:
                 Is(FileText(), source.Replace("40", "42"), "the file");
@@ -238,6 +244,7 @@ class TestDragNumber : IGame
                 // y is an answer to the question, but nobody has read it yet
                 lider.Press(Key.Y);
                 Test.Check(Ed.Modal() && FileText() == source.Replace("40", "7"), "the key that ended the pull answered the question");
+                lider.LetGo();
                 lider.Press(Key.Escape);
                 _ = Io.SaveText(FilePath(), source.Replace("40", "42"));
                 lider.Press(Key.Z, KeyMods.Ctrl);
@@ -249,6 +256,9 @@ class TestDragNumber : IGame
                 lider.Press(Key.Space);
                 Test.Check(!lider.Pulling() && FileText() == source.Replace("40", "43"), "a typed key did not end the pull");
                 Test.Check(File().Dirty(), "the key was not typed");
+                Test.Check(lider.Hides(), "the mouse came out while the button is down");
+                lider.LoseFocus();
+                Test.Check(!lider.Hides(), "the mouse is hidden while another window has the focus");
                 break;
             case 27:
                 Test.Check(lider.Opened() == null, "the scale stayed when somebody typed");
