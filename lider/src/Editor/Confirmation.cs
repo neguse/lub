@@ -64,13 +64,13 @@ class Confirmation
     List<string> Lines() => Kind switch
     {
         ConfirmationKind.Delete => [$"{Path} を消しますか"],
-        ConfirmationKind.Overwrite => Path == From.Doc.Path ? [$"{Path} の外の変更を上書きしますか", "undo で全部戻すと、外の本文になります"] : [$"もうある {Path} を上書きしますか"],
+        ConfirmationKind.Overwrite => Path == From.Doc.Path ? ["外の変更を上書きしますか", "undo で全部戻すと、外の本文になります"] : ["もうある file を上書きしますか", Path],
     };
 
     (string Yes, string No) Answers() => Kind switch
     {
         ConfirmationKind.Delete => ("消す", "消さない"),
-        ConfirmationKind.Overwrite => ("上書きする", "上書きしない"),
+        ConfirmationKind.Overwrite => ("上書きする", "しない"),
     };
 
     // Everything that decides how it is drawn, in one text
@@ -84,14 +84,15 @@ class Confirmation
         var bh = 2 * lh + 2 * BorderWidth;
         var h = bh + 2 * Style.PaddingY;
         list.Rect(0, 0, w, h, Style.Nagbar);
-        list.PushClip(Style.PaddingX, 0, w, h);
-        var lines = Lines();
-        for (var i = 0; i < lines.Count; i++)
-            _ = list.Text(lines[i], Style.PaddingX, Style.PaddingY + (bh - lines.Count * lh) / 2 + i * lh, Style.NagbarText);
         var (yes, no) = Answers();
         // From the right
         var left = DrawButton(list, no, w, bh, !IsYes);
-        _ = DrawButton(list, yes, left, bh, IsYes);
+        left = DrawButton(list, yes, left, bh, IsYes);
+        // In a narrow view the text ends before the buttons
+        list.PushClip(Style.PaddingX, 0, left - 2 * Style.PaddingX, h);
+        var lines = Lines();
+        for (var i = 0; i < lines.Count; i++)
+            _ = list.Text(lines[i], Style.PaddingX, Style.PaddingY + (bh - lines.Count * lh) / 2 + i * lh, Style.NagbarText);
         list.PopClip();
     }
 

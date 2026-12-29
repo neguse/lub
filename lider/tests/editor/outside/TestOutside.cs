@@ -53,9 +53,16 @@ class TestOutside : IGame
         Ed.Ctrl(Key.S);
         Test.Check(Ed.Modal(), "saving over another text did not ask");
         Test.Check(Ed.Read("asks.txt") == Outside && Ed.Dirty(view), $"wrote before the answer: '{Ed.Read("asks.txt")}'");
-        var question = Ed.Command(view, "asks.txt の外の変更を上書きしますか");
+        var question = Ed.Command(view, "外の変更を上書きしますか");
         var way = Ed.Command(view, "undo で全部戻すと、外の本文になります");
         Test.Check(question >= 0 && Ed.CmdLine(question) == -1 && Ed.CmdY(question) < Ed.CmdY(way) && Ed.CmdY(way) < Ed.ViewH / 2, "the question and the way back are not drawn at the top");
+        way = Ed.Command(view, "undo で全部戻すと、外の本文になります", 0, 400);
+        var textEnd = 0f;
+        for (var i = 0; i < way; i++)
+            if (Ed.CmdKind(i) == DrawKind.Clip)
+                textEnd = Ed.CmdX(i) + Ed.CmdW(i);
+        var yes = Ed.CmdX(Ed.Command(view, "上書きする", 0, 400));
+        Test.Check(textEnd < yes, $"in a narrow view the text goes to {textEnd}, and the answer starts at {yes}");
         Ed.Type("n");
         Kept(view, "n");
         Ed.Ctrl(Key.S);
@@ -104,7 +111,7 @@ class TestOutside : IGame
         var view = Ed.Open(Ed.Write("from.txt", Before));
         _ = Ed.Write("to.txt", Outside);
         Ed.SaveAs(view, "to.txt");
-        Test.Check(Ed.Modal() && Ed.Command(view, "もうある to.txt を上書きしますか") >= 0, "saving under the name of another file did not ask");
+        Test.Check(Ed.Modal() && Ed.Command(view, "もうある file を上書きしますか") >= 0 && Ed.Command(view, "to.txt") >= 0, "saving under the name of another file did not ask");
         Ed.Type("n");
         Test.Check(Ed.Read("to.txt") == Outside && Ed.Path(view) == "from.txt", $"n saved as '{Ed.Path(view)}'");
         Ed.SaveAs(view, "to.txt");

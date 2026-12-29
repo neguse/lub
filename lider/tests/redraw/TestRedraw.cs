@@ -4,6 +4,7 @@
 // Scrolling shifts the texture and redraws only the lines that came into view, and the pixels match a board drawn fully from scratch.
 // A notice and an error are drawn as soon as they come and are gone as soon as they go, and the one does not hide the other.
 // The value of a line that they cover is not drawn, and pressing there does not find it.
+// A changed line does not show through a question that covers it.
 // The board of a closed window (drawn during the closing animation) keeps its texture even if only Declare is called without redrawing.
 using Lub;
 using LiderCore;
@@ -154,15 +155,50 @@ class TestRedraw : IGame
                 part.Errors = [];
                 part.ErrorsVersion++;
                 break;
-            default:
+            case 5:
                 reads.CheckLayers("the error went");
                 CheckValue(drawing, true);
+                Ed.Focus(drawing.Doc.View);
+                Ed.ScrollToTop(drawing.Doc.View, 1);
+                drawing.Doc.MoveTo(1, 0);
+                Ed.Put(drawing.Doc, "1");
+                Ed.AskDelete(drawing.Doc.View);
+                told++;
+                return;
+            case 6:
+                AskOverChange(drawing);
+                return;
+            default:
+                Test.Check(reads.At(0) == reads.At(1), "the changed line shows through the question");
                 Test.Pass();
                 return;
         }
         told++;
         Ed.Prepare(part, drawing.Text, log);
         CompareWithWhole(drawing, $"test_redraw_told{told}");
+    }
+
+    // Draws the question over a changed line, and over the same line without the change, when the glyph atlas has the characters of the question
+    void AskOverChange(Drawing drawing)
+    {
+        var text = drawing.Text;
+        var doc = drawing.Doc;
+        var isComplete = text.Version == lastVersion;
+        lastVersion = text.Version;
+        if (!isComplete)
+            return;
+        Test.Check(doc.LineChanged(1), "the line behind the question did not change");
+        var over = PanelView.Make("test_redraw_over_changed", doc);
+        Ed.Prepare(over, text, log);
+        Ed.Type("n");
+        Ed.Ctrl(Key.Z);
+        _ = doc.Sync();
+        Test.Check(!doc.LineChanged(1), "undo did not take the change back");
+        Ed.AskDelete(doc.View);
+        var plain = PanelView.Make("test_redraw_over_plain", doc);
+        Ed.Prepare(plain, text, log);
+        reads.Ask([TextureReads.Drawn(over.FrontTexture), TextureReads.Drawn(plain.FrontTexture)]);
+        told++;
     }
 
     Drawing Make()

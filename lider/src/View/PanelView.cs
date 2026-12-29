@@ -994,7 +994,7 @@ class PanelView
         End();
 
         Begin(front);
-        // Lifted lines and band background
+        // Lifted lines
         for (var line = first; line <= last; line++)
         {
             if (!Doc.LineChanged(line - 1))
@@ -1003,9 +1003,13 @@ class PanelView
             Batch.Rect(x0 - 4, Doc.View.LineY(line), (Cells.Before(s, s.ByteCount()) + 1) * text.CellW + 8, lh,
                 new Color(0.16f, 0.2f, 0.28f, 0.92f));
         }
+        Replay(text, layer, true, null);
+        // A batch draws all its rects before its texts, so what covers the texts of the lines is a batch of its own
+        Batch.Flush();
+        Batch.Begin();
         if (barX1 > barX0)
             Batch.Rect(barX0, barY0, barX1 - barX0, barY1 - barY0, new Color(0.1f, 0.13f, 0.19f, 0.96f));
-        Replay(text, layer, true, null);
+        Replay(text, layer, true, null, true);
         Told(text);
         End();
     }
@@ -1277,9 +1281,9 @@ class PanelView
         return top;
     }
 
-    // Draws the commands in the list that belong to the front layer (front) or to the surface. Clipping follows all commands.
+    // Draws the commands in the list that belong to the front layer (front) or to the surface: those of the lines, or those of the bars. Clipping follows all commands.
     // If bands are given, draws only things over the bands (top edge y, height bandH), clipped to the bands
-    void Replay(MonoText text, List<bool> layer, bool front, List<float>? bands)
+    void Replay(MonoText text, List<bool> layer, bool front, List<float>? bands, bool bars = false)
     {
         clipX = 0;
         clipY = 0;
@@ -1296,7 +1300,7 @@ class PanelView
                 clipH = c.H;
                 continue;
             }
-            if (layer[i] != front || skip[i])
+            if (layer[i] != front || c.Line < 0 != bars || skip[i])
                 continue;
             if (bands is not { } within)
             {
