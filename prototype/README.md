@@ -50,6 +50,7 @@
 | SSAO の乱数の式の、途中の値 | `r3d/stops.py` の後、`python3 r3d/probe.py '<Slang の 1 行>' '<C# の 1 行>'` |
 | hot reload。Slang の版と C# の版を、1 回ずつ交互に保存する | `python3 r3d/hot.py 6` |
 | フレームの時間。Slang の版と C# の版を、100 フレームずつ交互に動かす | `python3 r3d/frame.py 5` |
+| pass ごとの GPU の時間。同じく交互に動かす | `python3 r3d/passes.py 5` |
 
 `r3d/compare.py` は、Slang で書いた版 (script の `BASE` の commit) を `r3d/run/` に取り出して動かす。
 そのままでは、計算の最後の 1 bit の違いが絵に出る所が 2 つあるので、既定では次のように揃えてから比べる。`ORDER=slang` を付けると、揃えない。
