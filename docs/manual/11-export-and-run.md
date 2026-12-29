@@ -252,6 +252,21 @@ void ReadAll()
 
 Web では、`index.html` を開くか、サーバに置く。WebGPU の使えるブラウザ (Chrome、Edge、Safari、Firefox) で動く。
 
+## Android でオプションを付ける
+
+Android のゲームには、`adb` でつないだ PC から、`debug.lub.args` にオプションを書いて渡す。アプリは作り直さなくてよい。
+
+```sh
+adb shell "setprop debug.lub.args '--profile 120'"
+adb shell am start -S -n com.example.game/lub.PhoneActivity
+adb logcat -s SDL/APP
+```
+
+- オプションは、次に起動したときに効く。`am start -S` は、動いているゲームを止めてから起動する。`com.example.game` には、そのアプリの package を書く。Quest では、`lub.PhoneActivity` の代わりに `org.libsdl.app.SDLActivity` と書く。
+- `lub Game.csproj` のオプションのうち、使えないのは `--extension` だけである。全部で 91 文字まで書ける。空白で区切るので、空白のある値は書けない。
+- 消すか、端末を再起動するまで、その端末で起動する lub のアプリの全部に効く。消すときは `adb shell "setprop debug.lub.args ''"` とする。
+- `debug.lub.args` から受け取ったオプションは、起動したときにログに出る。
+
 ## 画面の大きさ
 
 PC のウィンドウは、`App.Config` の `Width` × `Height` で開く。

@@ -5,6 +5,9 @@
 #include "opened.h"
 #include "run.h"
 #include <SDL3/SDL.h>
+#ifdef SDL_PLATFORM_ANDROID
+#include "android.h"
+#endif
 #define SDL_MAIN_USE_CALLBACKS 1
 #include <SDL3/SDL_main.h>
 
@@ -19,6 +22,9 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char **argv) {
   log_start();
   static const RunKind kind = {open_game, &opened_apps, NULL, NULL};
   RunOptions options = {0};
+#ifdef SDL_PLATFORM_ANDROID
+  argv = android_args(&argc, argv);
+#endif
   if (!lub_host_args(argc - 1, argv + 1, &options.host, &options.entry,
                      &options.controlled))
     return SDL_APP_FAILURE;
