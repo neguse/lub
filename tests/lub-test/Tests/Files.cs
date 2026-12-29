@@ -21,6 +21,7 @@ public static class Files
         yield return new Test("files.two-writes", ["tools", "files", "process"], TwoWrites);
         yield return new Test("files.arrive", ["tools", "files", "process"], Arrive);
         yield return new Test("files.export-mounts", ["tools", "files", "export"], ExportMounts);
+        yield return new Test("files.export-renderer3d", ["tools", "files", "export"], ExportRenderer3d);
         // The snapshot runs a copy of the lub executable, which finds its shared libraries only on Linux
         if (site.Linux) yield return new Test("files.bundle", ["tools", "files"], Bundle);
         // The user's data directory can be put into the test's own ($XDG_DATA_HOME) only there
@@ -522,6 +523,55 @@ public static class Files
         // What the game does not read under it is no matter
         var unread = await Export("unread", ["extra=shared"], ["data/near.txt"]);
         run.Check(unread.Ok, $"a mount that the game does not read: exited with {unread.ExitCode}");
+    }
+
+    /// <summary>A game can change the settings of its Renderer3d while it runs, and the player on a phone has no shader compiler.
+    /// So `lub export` puts the same shaders in, whatever the settings are in the one frame that it runs.</summary>
+    private static async Task ExportRenderer3d(Run run)
+    {
+        await Prepare.Lub(run);
+        var game = Path.Combine(run.Temp, "game");
+        Directory.CreateDirectory(game);
+        File.WriteAllText(Path.Combine(game, "Scene.csproj"), """<Project Sdk="Microsoft.NET.Sdk"></Project>""");
+        File.WriteAllText(Path.Combine(game, "Scene.cs"), """
+            using Lub;
+            using Lubx;
+
+            class Scene : IGame
+            {
+                Renderer3d renderer = new Renderer3d { Key = "scene" };
+                Mesh3d box = new Mesh3d { Key = "box" };
+
+                public void Init() { }
+
+                public void Frame(float dt)
+                {
+                    box.SetParts([Shapes.Box(Vec3.Zero, Vec3.One, Color.White)]);
+                    var on = App.Args().Contains("on");
+                    renderer.Ssao.Enabled = on;
+                    renderer.Bloom.Enabled = on;
+                    renderer.Aa.Enabled = on;
+                    renderer.RenderScale = App.Args().Contains("small") ? 0.5f : 1;
+                    renderer.Begin(new Camera { Eye = new Vec3(0, 0, -5), Target = Vec3.Zero, Fov = 1 });
+                    renderer.Draw(box, Mat4.Identity);
+                    renderer.End();
+                }
+            }
+            """);
+        var env = new Dictionary<string, string?> { ["DISPLAY"] = null, ["WAYLAND_DISPLAY"] = null };
+
+        async Task<string[]> Shaders(string name, params string[] settings)
+        {
+            var snapshot = Path.Combine(run.Temp, name);
+            await run.Must(run.Site.Lub, ["export", run.Site.Os, Path.Combine(game, "Scene.csproj"), "-o", snapshot, "--", .. settings], env);
+            return [.. Directory.GetFiles(Path.Combine(snapshot, "cache", "shader")).Select(file => Path.GetFileName(file)!).Order(StringComparer.Ordinal)];
+        }
+        var off = await Shaders("off");
+        foreach (var (name, settings) in new[] { ("on", new[] { "on" }), ("small", ["on", "small"]) })
+        {
+            var other = await Shaders(name, settings);
+            run.Check(off.SequenceEqual(other), $"with everything off there are {off.Length} shaders, and with {string.Join(" and ", settings)} {other.Length}");
+        }
     }
 
     /// <summary>`lub export` of the template, with the lub executable next to the snapshot and started without arguments in another directory:

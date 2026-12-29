@@ -166,6 +166,12 @@ class Renderer3d
             Gfx.UseShader($"{Key}/sh_s", Renderer3dShaders.ShadowStaticVs, Renderer3dShaders.ShadowFs);
         var shadowSkinned =
             Gfx.UseShader($"{Key}/sh_k", Renderer3dShaders.ShadowSkinnedVs, Renderer3dShaders.ShadowFs);
+        // A game can turn each of these on while it runs, and the player on a phone has no shader compiler
+        if (App.Exporting())
+        {
+            List<Fill> fills = [SsaoFill, BrightFill, TentFill, FinishFill, FxaaFill, PlainFill];
+            foreach (var fill in fills) _ = fill.Ready();
+        }
 
         var hdr = Image("hdr", w, h, GfxPixelFormat.Rgba16f);
         var depth = Image("depth", w, h, GfxPixelFormat.Depth32f);
@@ -237,8 +243,19 @@ class Renderer3d
         };
         // Without a viewport, the screen is cleared first
         Vec4? area = Viewport == null ? null : AreaOf(v);
-        if (debug == null && Aa.Enabled) FxaaFill.Draw(Gfx.MainTex, [new Binding("scene", ldr), new Binding("px", pixel)], area);
-        else PlainFill.Draw(Gfx.MainTex, [new Binding("scene", debug ?? ldr)], area);
+        var smooth = debug == null && Aa.Enabled;
+        if (smooth && RenderScale >= 1) FxaaFill.Draw(Gfx.MainTex, [new Binding("scene", ldr), new Binding("px", pixel)], area);
+        else
+        {
+            var picture = debug ?? ldr;
+            if (smooth)
+            {
+                // Smoothing reads many px for each that it writes, so a small picture is smoothed before it is enlarged
+                picture = Image("smooth", w, h, GfxPixelFormat.Rgba8);
+                FxaaFill.Draw(picture, [new Binding("scene", ldr), new Binding("px", pixel)]);
+            }
+            PlainFill.Draw(Gfx.MainTex, [new Binding("scene", picture)], area);
+        }
     }
 
     TextureRef Image(string name, int w, int h, GfxPixelFormat format) =>
