@@ -123,13 +123,6 @@ static class Renderer3dPasses
 
     // ---- From pictures to pictures
 
-    // Two triangles over an area of the target, which is 1 x 1. They pass on the uv, which is (0, 0) at the top left of the area.
-    public static Corner<Vec2> Whole(int i, Vec4 area)
-    {
-        var uv = new Vec2(i == 1 || i == 2 || i == 4 ? 1 : 0, i == 0 || i == 1 || i == 3 ? 1 : 0);
-        return new Corner<Vec2>(new Vec4((area.X + area.Z * uv.X) * 2 - 1, 1 - (area.Y + area.W * uv.Y) * 2, 0, 1), uv);
-    }
-
     static Vec3 Read(TextureRef texture, Vec2 uv)
     {
         var color = Gpu.Sample(texture, uv);

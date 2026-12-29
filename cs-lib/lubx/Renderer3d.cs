@@ -151,9 +151,7 @@ class Renderer3d
             var aoW = Math.Max(1, w / 2);
             var aoH = Math.Max(1, h / 2);
             var image = Image("ao", aoW, aoH, GfxPixelFormat.R8);
-            Over(image, false);
-            Gpu.Draw(6, i => Renderer3dPasses.Whole(i, All), uv => Renderer3dPasses.Ssao(depth, uv, fromDepth, Ssao.Radius, Ssao.Strength), Flat());
-            Gfx.EndPass();
+            Fill.Paint(image, Gpu.Pixels<Vec2>(uv => Renderer3dPasses.Ssao(depth, uv, fromDepth, Ssao.Radius, Ssao.Strength)));
             ao = image;
         }
         var bloom = Bloom.Enabled ? BloomPass(hdr, w, h) : null;
@@ -162,14 +160,10 @@ class Renderer3d
         var pixel = new Vec2(1f / w, 1f / h);
         Vec4? fog = Fog is { } mist ? LinearWith(mist.Color, mist.Density) : null;
         Vec4? outline = Outline is { } line ? LinearWith(line.Color, line.Threshold) : null;
-        Over(post, false);
-        Gpu.Draw(6, i => Renderer3dPasses.Whole(i, All), uv => Renderer3dPasses.Composite(uv, hdr, ao, bloom, Bloom.Strength, depth, fromDepth, fog, outline, pixel), Flat());
-        Gfx.EndPass();
+        Fill.Paint(post, Gpu.Pixels<Vec2>(uv => Renderer3dPasses.Composite(uv, hdr, ao, bloom, Bloom.Strength, depth, fromDepth, fog, outline, pixel)));
 
         var ldr = Image("ldr", w, h, GfxPixelFormat.Rgba8);
-        Over(ldr, false);
-        Gpu.Draw(6, i => Renderer3dPasses.Whole(i, All), uv => Renderer3dPasses.Tonemap(post, uv, Exposure, Vignette, Dither ? 1 : 0, h), Flat());
-        Gfx.EndPass();
+        Fill.Paint(ldr, Gpu.Pixels<Vec2>(uv => Renderer3dPasses.Tonemap(post, uv, Exposure, Vignette, Dither ? 1 : 0, h)));
 
         var debug = DebugView switch
         {
@@ -179,19 +173,11 @@ class Renderer3d
             Renderer3dDebugView.Hdr => hdr,
         };
         // Without a viewport, the screen is cleared first
-        var area = Viewport == null ? All : AreaOf(v);
+        Vec4? area = Viewport == null ? null : AreaOf(v);
         var shown = debug ?? ldr;
-        Over(Gfx.MainTex, Viewport != null);
-        if (debug == null && Aa.Enabled) Gpu.Draw(6, i => Renderer3dPasses.Whole(i, area), uv => Renderer3dPasses.Fxaa(ldr, uv, pixel), Flat());
-        else Gpu.Draw(6, i => Renderer3dPasses.Whole(i, area), uv => Renderer3dPasses.Present(shown, uv), Flat());
-        Gfx.EndPass();
+        var last = debug == null && Aa.Enabled ? Gpu.Pixels<Vec2>(uv => Renderer3dPasses.Fxaa(ldr, uv, pixel)) : Gpu.Pixels<Vec2>(uv => Renderer3dPasses.Present(shown, uv));
+        Fill.Paint(Gfx.MainTex, last, area);
     }
-
-    // Begins a pass that paints a target. What was there stays when only an area is painted, or when the paint is laid over it.
-    static void Over(TextureRef target, bool isKept) =>
-        Gfx.BeginPass(new PassOptions { Target = target, Load = isKept ? GfxLoadAction.Load : GfxLoadAction.Clear });
-
-    static DrawOptions Flat(Blend? blend = null) => new DrawOptions { Cull = GfxCull.None, Depth = false, Blend = blend };
 
     TextureRef Image(string name, int w, int h, GfxPixelFormat format) =>
         Assets.RenderTarget($"{Key}/{name}", w, h, format);
@@ -292,22 +278,16 @@ class Renderer3d
             stepH = stepH / 2;
         }
         if (steps.Count == 0) return null;
-        Over(steps[0], false);
-        Gpu.Draw(6, i => Renderer3dPasses.Whole(i, All), uv => Renderer3dPasses.Bright(hdr, uv, Bloom.Threshold, 0.5f), Flat());
-        Gfx.EndPass();
+        Fill.Paint(steps[0], Gpu.Pixels<Vec2>(uv => Renderer3dPasses.Bright(hdr, uv, Bloom.Threshold, 0.5f)));
         for (var i = 1; i < steps.Count; i++)
         {
             var (from, size) = (steps[i - 1], pixels[i - 1]);
-            Over(steps[i], false);
-            Gpu.Draw(6, k => Renderer3dPasses.Whole(k, All), uv => Renderer3dPasses.Tent(from, uv, size, 1), Flat());
-            Gfx.EndPass();
+            Fill.Paint(steps[i], Gpu.Pixels<Vec2>(uv => Renderer3dPasses.Tent(from, uv, size, 1)));
         }
         for (var i = steps.Count - 1; i > 0; i--)
         {
             var (from, size) = (steps[i], pixels[i]);
-            Over(steps[i - 1], true);
-            Gpu.Draw(6, k => Renderer3dPasses.Whole(k, All), uv => Renderer3dPasses.Tent(from, uv, size, 0.7f), Flat(Blends.Additive));
-            Gfx.EndPass();
+            Fill.Paint(steps[i - 1], Gpu.Pixels<Vec2>(uv => Renderer3dPasses.Tent(from, uv, size, 0.7f)), blend: Blends.Additive);
         }
         return steps[0];
     }
