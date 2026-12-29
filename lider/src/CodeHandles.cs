@@ -237,6 +237,21 @@ class CodeHandles
         over = place;
     }
 
+    // Tells the hints what can be done with what is open, while the mouse is at the display point at
+    public void Hint(HintContext c, Vec2 at)
+    {
+        if (Opened is not { } value)
+            return;
+        c.Target = HintTarget.Handle;
+        c.Pulled = Holding();
+        c.Undoes = !Holding() && value.Doc.View.Doc.UndoesPull();
+        if ((pull is { } now ? now.Spot : View.At(at)) is not { } spot)
+            return;
+        c.Before = spot.Kind == SpotKind.Before;
+        c.Rolls = spot.Kind == SpotKind.Scale || spot.Kind == SpotKind.Arrow || spot.Kind == SpotKind.Ring || spot.Kind == SpotKind.Picture;
+        c.Pulls = !c.Before && spot.Kind != SpotKind.Picture && spot.Kind != SpotKind.Board;
+    }
+
     // ---- The keys
 
     // A key went down. true if that was for this: those that give a pull back work also while the keyboard is with the game, as long as something is open

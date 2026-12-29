@@ -65,9 +65,15 @@ class CodePanels
         w.Editor.Asks() && w.Editor.Window == hit.Window.Code().View() ? null : Of(hit.Window).PlaceAt(hit.Px().X, hit.Px().Y);
 
     // Tells the hints what can be done at hit
-    public void Hint(HintContext c, OpenGame game, WindowHit hit)
+    public void Hint(HintContext c, Workspace w, OpenGame game, WindowHit hit)
     {
         c.Target = HintTarget.Window;
+        // The handles are pulled with a mouse
+        if (!c.Vr && !Holding() && PlaceAt(w, hit) is { } place)
+        {
+            c.Color = place.IsColor;
+            c.Number = !place.IsColor;
+        }
         c.Editable = game.Paused() && ValueAt(hit) != null;
         if (MarkAt(hit) is not { } mark)
             return;

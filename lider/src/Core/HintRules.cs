@@ -30,6 +30,8 @@ enum HintTarget
     Inspect,
     // The right or bottom edge of a window
     Edge,
+    // What is open beside a number or a color (CodeHandles)
+    Handle,
 }
 
 class Hint
@@ -54,6 +56,16 @@ class HintContext
     // Whether pointing at an instance mark or the show-more mark on a class line in the window
     public bool InstanceMark = false;
     public bool MoreMark = false;
+    // Whether pointing at a number or at the square of a color in the text
+    public bool Number = false;
+    public bool Color = false;
+    // On what is open beside them: whether there is something to pull, whether it is pulled now, whether the wheel changes its steps,
+    // whether what the value was before is pointed at, and whether undo takes a pull back
+    public bool Pulls = false;
+    public bool Pulled = false;
+    public bool Rolls = false;
+    public bool Before = false;
+    public bool Undoes = false;
     public bool InspectShown = false;
     // Whether the focused window's text differs from the version the game is running, and whether the running version is shown side by side
     public bool Differs = false;
@@ -87,8 +99,18 @@ static class HintRules
                 press.Label = "引いて窓の大きさを変える";
                 hints.Add(press);
                 return hints;
+            case HintTarget.Handle:
+                press.Label = c.Before ? "この値に戻す" : "引いて変える (放すと保存する)";
+                if (c.Before || c.Pulls)
+                    hints.Add(press);
+                if (c.Rolls)
+                    hints.Add(new Hint { Icon = HintIcon.MouseWheel, Key = "", Label = "1 目盛りを細かく・粗くする" });
+                if (c.Undoes)
+                    hints.Add(new Hint { Icon = HintIcon.KeyCap, Key = KeysOf(keys, ["doc:undo"]), Label = "引く前に戻す" });
+                hints.Add(new Hint { Icon = HintIcon.KeyCap, Key = "Esc", Label = c.Pulled ? "引く前に戻す" : "しまう" });
+                return Bound(hints);
             case HintTarget.Window:
-                press.Label = c.InstanceMark ? "この個体に絞り込む・やめる" : c.MoreMark ? "続きの個体を並べる" : c.Editable ? "値を書き換える" : "カーソルを置く・引いて選ぶ";
+                press.Label = c.Number ? "数字を変えるツマミを出す" : c.Color ? "色を選ぶ" : c.InstanceMark ? "この個体に絞り込む・やめる" : c.MoreMark ? "続きの個体を並べる" : c.Editable ? "値を書き換える" : "カーソルを置く・引いて選ぶ";
                 hints.Add(press);
                 if (!c.Vr)
                     hints.Add(new Hint { Icon = HintIcon.KeyCap, Key = "右ドラッグ", Label = "窓の並びを変える (ホイールで大きさ)" });
@@ -225,7 +247,12 @@ static class HintRules
                 Key = KeysOf(keys, ["game:step-back", "game:step-forward"]),
                 Label = "1 frame 戻す・進める",
             });
-        // Lines for commands with no key assigned are not shown
+        return Bound(hints);
+    }
+
+    // Lines for commands with no key assigned are not shown
+    static List<Hint> Bound(List<Hint> hints)
+    {
         List<Hint> bound = [];
         foreach (var hint in hints)
             if (hint.Icon != HintIcon.KeyCap || hint.Key != "")

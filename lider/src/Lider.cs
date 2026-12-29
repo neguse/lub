@@ -217,7 +217,10 @@ class Lider : IGame
             ShowGameHints(w);
         }
         else if (onHandle)
+        {
             HideHints();
+            ShowHandleHints(w, mouse);
+        }
         else
         {
             var bare = Game.Paused() && !Search.Shown && Inspector.At(Stage, ray) == null && Stage.TitleAt(ray) == null && Stage.CodeAt(ray) == null;
@@ -798,7 +801,7 @@ class Lider : IGame
         else if (onBoard is { } uv)
             Inspector.Hint(c, Game, uv);
         else if (Stage.CodeAt(ray) is { } over)
-            Panels.Hint(c, Game, over);
+            Panels.Hint(c, w, Game, over);
         var hints = DetailHints(w, ray);
         foreach (var h in HintRules.For(c, w.Editor.Keymap))
             hints.Add(h);
@@ -817,6 +820,16 @@ class Lider : IGame
             Paused = Game.Paused(),
             Errors = w.NextError() != null,
         }, w.Editor.Keymap), Fonts.Plain());
+    }
+
+    // Hints while the mouse is on what is open beside a number or a color, or pulls it
+    void ShowHandleHints(Workspace w, Vec2 mouse)
+    {
+        if (!Options.Hints)
+            return;
+        var c = new HintContext { };
+        Handles.Hint(c, mouse);
+        Hints.Show(Stage, HintRules.For(c, w.Editor.Keymap), Fonts.Plain());
     }
 
     // If pointing at a row of the load list or at the load to the right of a panel line, shows that line's load as a text-only line (above the hint tag)

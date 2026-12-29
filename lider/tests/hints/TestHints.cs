@@ -3,6 +3,7 @@
 //   - VR shows controller buttons, and non-VR shows keys and the mouse
 //   - Showing/hiding the inspector is always listed, and the frame-step operation only while paused
 //   - The jump-to-error-line operation is listed only while there are errors to jump to
+//   - What a number, a square of a color, and the handles beside them do is told while the mouse is on them. While something is pulled, Esc gives it back
 //   - The rule that stacks the hint windows from an edge (Stack) stacks them from the bottom without changing their size
 using Lub;
 using LiderCore;
@@ -54,6 +55,21 @@ class TestHints : IGame
             "MouseLeft:窓を閉じる|KeyCap Alt+I:インスペクタを出す|KeyCap Alt+Enter:窓を画面いっぱいに広げる|KeyCap F5:ゲームを止める|KeyCap Shift+F5:ゲームを最初から作り直す|KeyCap Ctrl+E:エラーの行へ");
         Expect(new HintContext { Vr = false, Target = HintTarget.Nothing },
             "KeyCap 右ドラッグ:窓の列を動かす|KeyCap Ctrl+P:file と宣言と命令を探す|KeyCap F1:ゲームを触る|KeyCap Alt+I:インスペクタを出す|KeyCap Alt+Enter:窓を画面いっぱいに広げる|KeyCap F5:ゲームを止める|KeyCap Shift+F5:ゲームを最初から作り直す");
+        // What can be pulled in the text, and what is open beside it
+        Expect(new HintContext { Vr = false, Target = HintTarget.Window, Number = true },
+            "MouseLeft:数字を変えるツマミを出す|KeyCap 右ドラッグ:窓の並びを変える (ホイールで大きさ)|MouseWheel:scroll|KeyCap Ctrl+P:file と宣言と命令を探す|KeyCap Ctrl+B Ctrl+-:定義へ飛ぶ・戻る|KeyCap Ctrl+Tab:隣のタブへ|KeyCap Ctrl+Alt+←→:タブを隣の窓へ移す|KeyCap Alt+←→↑↓:隣のウィンドウへ|KeyCap Ctrl+W:タブを閉じる|KeyCap Alt+I:インスペクタを出す|KeyCap Alt+Enter:窓を画面いっぱいに広げる|KeyCap F5:ゲームを止める|KeyCap Shift+F5:ゲームを最初から作り直す");
+        Expect(new HintContext { Vr = false, Target = HintTarget.Window, Color = true },
+            "MouseLeft:色を選ぶ|KeyCap 右ドラッグ:窓の並びを変える (ホイールで大きさ)|MouseWheel:scroll|KeyCap Ctrl+P:file と宣言と命令を探す|KeyCap Ctrl+B Ctrl+-:定義へ飛ぶ・戻る|KeyCap Ctrl+Tab:隣のタブへ|KeyCap Ctrl+Alt+←→:タブを隣の窓へ移す|KeyCap Alt+←→↑↓:隣のウィンドウへ|KeyCap Ctrl+W:タブを閉じる|KeyCap Alt+I:インスペクタを出す|KeyCap Alt+Enter:窓を画面いっぱいに広げる|KeyCap F5:ゲームを止める|KeyCap Shift+F5:ゲームを最初から作り直す");
+        Expect(new HintContext { Vr = false, Target = HintTarget.Handle, Pulls = true, Rolls = true },
+            "MouseLeft:引いて変える (放すと保存する)|MouseWheel:1 目盛りを細かく・粗くする|KeyCap Esc:しまう");
+        Expect(new HintContext { Vr = false, Target = HintTarget.Handle, Before = true, Undoes = true },
+            "MouseLeft:この値に戻す|KeyCap Ctrl+Z:引く前に戻す|KeyCap Esc:しまう");
+        Expect(new HintContext { Vr = false, Target = HintTarget.Handle, Pulls = true, Rolls = true, Pulled = true },
+            "MouseLeft:引いて変える (放すと保存する)|MouseWheel:1 目盛りを細かく・粗くする|KeyCap Esc:引く前に戻す");
+        // A color has no steps, and between the handles there is nothing to pull
+        Expect(new HintContext { Vr = false, Target = HintTarget.Handle, Pulls = true },
+            "MouseLeft:引いて変える (放すと保存する)|KeyCap Esc:しまう");
+        Expect(new HintContext { Vr = false, Target = HintTarget.Handle }, "KeyCap Esc:しまう");
         // When moved to the bottom-right corner, the edge-stacking rule stacks windows from the bottom with a margin from the edge, without changing their size
         var screen = new Screen { Name = "test", Size = new Vec2(4, 2), Layout = new Stack { } };
         var a = new Window { Content = new Hints { Card = new HintCard { } }, Size = new Vec2(1, 0.5f) };
