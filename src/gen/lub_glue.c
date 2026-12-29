@@ -3225,6 +3225,21 @@ void Lub_Font_Kern(TcsHeap *heap, void *into, void *const *arguments, const TcsS
   (*to) = r_out;
 }
 
+void Lub_Ui_Size(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
+  (void)into;
+  (void)arguments;
+  (void)types;
+  LubContext *ctx = tcs_host(heap);
+  float r_width;
+  memset(&r_width, 0, sizeof(r_width));
+  float r_height;
+  memset(&r_height, 0, sizeof(r_height));
+  done(heap, ctx, lub_ui_size(ctx, &r_width, &r_height));
+  struct { float width; float height; } *to = into;
+  to->width = r_width;
+  to->height = r_height;
+}
+
 void Lub_Ui_Render(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
   (void)into;
   (void)arguments;
@@ -5835,6 +5850,7 @@ const TcsExternal lub_externals[] = {
   {"Lub_Font_Glyph", Lub_Font_Glyph},
   {"Lub_Font_GlyphMesh", Lub_Font_GlyphMesh},
   {"Lub_Font_Kern", Lub_Font_Kern},
+  {"Lub_Ui_Size", Lub_Ui_Size},
   {"Lub_Ui_Render", Lub_Ui_Render},
   {"Lub_Ui_BeginWindow", Lub_Ui_BeginWindow},
   {"Lub_Ui_EndWindow", Lub_Ui_EndWindow},

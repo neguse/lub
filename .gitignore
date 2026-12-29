@@ -31,6 +31,8 @@ tests/dotnet/*/bin/
 tests/dotnet/*/obj/
 templates/game/bin/
 templates/game/obj/
+web/intro/bin/
+web/intro/obj/
 # dotnet build output of tcs
 src/tcs*/bin/
 src/tcs*/obj/
