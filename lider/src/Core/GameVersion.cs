@@ -3,6 +3,7 @@
 // Its values, execution record and load, and what is drawn in its picture, are read here. All are empty before the first Step.
 using Lub;
 using Lubx;
+using LiderEditor;
 
 namespace LiderCore;
 
@@ -22,6 +23,8 @@ class GameVersion
     public InputMap Map = new InputMap { };
     // Its recorded frames, with which it pauses and goes back (null for a version of which none are recorded)
     public AppTimeline? Timeline = null;
+    // The texts that it runs in the place of the files on the disk, by path
+    Dictionary<string, string> given = [];
     // Events for the next Step
     List<InputEvent> events = [];
     // What Changed saw last
@@ -46,6 +49,20 @@ class GameVersion
     {
         Ref = null;
         Picture = null;
+    }
+
+    // Runs these texts in the place of the files with these paths from the next Step on, and every other file as it is on the disk. dir is the directory of the game
+    public void RunWith(string dir, Dictionary<string, string> texts)
+    {
+        if (Ref is not { } app)
+            return;
+        foreach (var (path, text) in texts.Pairs())
+            if (given.GetOrNull(path) != text)
+                App.Edit(app, Paths.From(dir, path), text);
+        foreach (var (path, _) in given.Pairs())
+            if (!texts.ContainsKey(path))
+                App.Edit(app, Paths.From(dir, path), null);
+        given = texts;
     }
 
     // Passes an event with the next Step. Its position is the one that Map was pointed at
