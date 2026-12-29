@@ -46,10 +46,16 @@ ROWS="""
                         m[2][0] * v.x + m[2][1] * v.y + m[2][2] * v.z);
         }
 """
+# `Vec3.Normalize` multiplies by one over the length, on the CPU as well, where it makes the matrices that the shaders get. BASE gets the Math.cs of the
+# checkout, and its shaders the same arithmetic in the place of normalize.
+UNIT="""
+        float3 unit(float3 v) {
+          float squared = v.x * v.x + v.y * v.y + v.z * v.z;
+          return v * (squared > 0.0 ? 1.0 / sqrt(squared) : 0.0);
+        }
+"""
 def in_rows(base):
-    to=base+'-rows'
-    if os.path.isdir(to): return to
-    shutil.copytree(base, to)
+    to=base+'-rows'; shutil.rmtree(to, ignore_errors=True); shutil.copytree(base, to)
     # The shaders of Renderer3d, and those that the samples bring
     for p in [to+'/cs-lib/lubx/Renderer3dShaders.cs', to+'/samples/25_bowling/Surface.cs', *glob.glob(to+'/samples/12_sfb/data/*.vs.slang')]:
         s=open(p).read(); s=re.sub(r'mul\(\(float3x3\)([\w.\[\]]+), ', r'rows3(\1, ', s)
@@ -59,6 +65,15 @@ def in_rows(base):
     for p in [to+'/samples/12_sfb/data/12_ssao.fs.slang', to+'/samples/12_sfb/data/12_grade.fs.slang']:
         s=open(p).read(); chance='p3 += dot(p3, p3.yzx + 33.33);'
         assert chance in s, p; open(p,'w').write(s.replace(chance, 'p3 += p3.x * (p3.y + 33.33) + p3.y * (p3.z + 33.33) + p3.z * (p3.x + 33.33);'))
+    shutil.copy(REPO+'/cs-lib/lub/Math.cs', to+'/cs-lib/lub/Math.cs')
+    for p in [to+'/cs-lib/lubx/Renderer3dShaders.cs', to+'/samples/25_bowling/Surface.cs', *glob.glob(to+'/samples/12_sfb/data/*.slang')]:
+        s=open(p).read()
+        if 'normalize(' not in s: continue
+        s=s.replace('normalize(', 'unit(')
+        # Slang finds a function that stands behind its use
+        if p.endswith('.slang'): s+=UNIT
+        else: s=re.sub(r'"""\n(.*?)\n([ \t]*)"""', lambda m: '"""\n'+m.group(1)+(UNIT.rstrip('\n') if 'unit(' in m.group(1) else '')+'\n'+m.group(2)+'"""', s, flags=re.S)
+        open(p,'w').write(s)
     return to
 # The driver multiplies the constants of a shader with each other before it runs: (x * 1920) * 0.1031 becomes x * 197.952. The numbers of the C# go to the
 # GPU as values, so there it calculates in the order that is written. A number that looks like chance makes much of that last bit, and the SSAO of

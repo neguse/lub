@@ -56,10 +56,11 @@
 | pass ごとに、頂点と pixel の shader が動いた回数 | `python3 r3d/count-patch.py <checkout>` で backend に数える code を足して build し、`LUB_COUNT=60` を付けて動かす。足した code は commit しない |
 
 `r3d/compare.py` は、Slang で書いた版 (script の `BASE` の commit) を `r3d/run/` に取り出して動かす。
-そのままでは、計算の最後の 1 bit の違いが絵に出る所が 2 つあるので、既定では次のように揃えてから比べる。`ORDER=slang` を付けると、揃えない。
+そのままでは、計算の最後の 1 bit の違いが絵に出る所が 3 つあるので、既定では次のように揃えてから比べる。`ORDER=slang` を付けると、揃えない。
 
 - Slang の `mul(行列, ベクトル)` は、足す順を driver が決める。同じ平面に 2 枚の面がある所では、depth の最後の 1 bit でどちらが見えるかが変わる。Slang の版の積を、`Mat4 * Vec4` と同じ順に書き直す。
 - driver は、シェーダの定数同士を先に掛け合わせる (`(x * 1920) * 0.1031` を `x * 197.952` にする)。C# の数は値として GPU に渡るので、GPU は書いた順に計算する。`12_sfb` の SSAO は、乱数に見える式でこの違いを大きくする。C# の版の写しで、その式を driver の畳み方に書き直す。
+- `Vec3.Normalize` は、長さの逆数を掛ける。Slang の `normalize` とは最後の 1 bit が違い、CPU が作る行列も同じだけ違う。Slang の版の `normalize` を同じ計算に書き直し、Slang の版の `Math.cs` を checkout のものにする。
 
 ## 正しさ
 
