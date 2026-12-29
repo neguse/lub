@@ -48,9 +48,9 @@ class TestDragField : IGame
         lider.ClickText(line, number);
     }
 
-    void Pull(string line, string number, float steps)
+    void Pull(string line, string number, float steps, int nth = 0)
     {
-        lider.PressSpot(SpotKind.Scale);
+        lider.PressSpot(SpotKind.Scale, nth);
         lider.DragSteps(steps);
         Test.Check(lider.FocusFile().Lines().Any(one => one.Contains(line) && one.Contains(number)), $"stage {stage}: the line of {line} has no {number}");
     }
@@ -100,8 +100,7 @@ class TestDragField : IGame
                 Open("At", "0.5f");
                 break;
             case 8:
-                Test.Check(lider.Opened() is { } at && at.Name == "At.y", $"opened '{(lider.Opened() is { } it ? it.Name : "")}', want At.y");
-                Pull("At", "0.9f", 4);
+                Pull("At", "0.9f", 4, 1);
                 break;
             case 9:
                 Is(Now($"{Mover}.At", "Y"), "0.9", "the height during the pull");

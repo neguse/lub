@@ -231,6 +231,15 @@ class LiderTest
         return new Vec2(spot.At.X + spot.At.W * right, spot.At.Y + spot.At.H * down) * lider.Handles.View.Zoom;
     }
 
+    // Px of a point of the nth arrow or ring, from 0 to 1 along it
+    public Vec2 HandlePx(int nth, float along)
+    {
+        var line = lider.Handles.View.Picture.Handles[nth].Line;
+        if (line.Count == 2)
+            return line[0].Lerp(line[1], along) * lider.Handles.View.Zoom;
+        return line[(int)(along * (line.Count - 1))] * lider.Handles.View.Zoom;
+    }
+
     public void PressSpot(SpotKind kind, int nth = 0)
     {
         var at = SpotPx(kind, nth);

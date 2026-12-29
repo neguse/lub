@@ -103,8 +103,9 @@ class Dial
 // Zero is where 0 is in it, and 1 is Zoom px long
 record struct SmallPicture(Vec2 Zero, float Zoom)
 {
-    // The size of a ring
+    // The size of a ring, and how long the longest vector is
     public const float RingPx = 64;
+    const float TipPx = 54;
 
     public Vec2 At(Vec3 p) => new Vec2(Zero.X + (p.X * 0.866f - p.Z * 0.5f) * Zoom, Zero.Y - (p.Y * 0.927f + (p.X * 0.5f + p.Z * 0.866f) * 0.375f) * Zoom);
 
@@ -112,6 +113,9 @@ record struct SmallPicture(Vec2 Zero, float Zoom)
     public static float Away(Vec3 p) => (p.X * 0.5f + p.Z * 0.866f) * 0.927f - p.Y * 0.375f;
 
     public static Vec3 AxisOf(int axis) => axis switch { 0 => new Vec3(1, 0, 0), 1 => new Vec3(0, 1, 0), _ => new Vec3(0, 0, 1) };
+
+    // The zoom at which something of this length fills the picture, but 1 px is never less than this digit behind the point
+    public static float FitFor(float length, int digits) => Math.Min(TipPx / Math.Max(0.0001f, length), (float)Math.Pow(10, digits));
 }
 
 // The hand that pulls a ring. It may go straight on and never come to an end, or around like the ring: what is forward turns with it
@@ -136,22 +140,53 @@ class RingHand
 // A quaternion that the rings turn
 class Turning
 {
-    // Its four numbers as they stood there when it was opened
+    // Its four numbers as they stood there when it was opened, and what they are
     public required string First;
-    // Not rounded
+    public required Quat FirstTurn;
+    // Not rounded, and of length 1
     public required Quat Now;
+    // How far this pull went (radians), and how many times ten finer the wheel has made it
+    public float Turned = 0;
+    public int Finer = 0;
     // With fewer digits its length would not be 1
     const int Digits = 4;
+    // Finer than its digits nothing changes, and coarser it only jumps
+    const int MostFiner = 2;
 
-    // Turned around an axis of the picture (0: x) by so many radians
-    public string Pull(int axis, float radians)
+    public static Turning Of(string text, Quat turn) => new Turning { First = text, FirstTurn = turn, Now = turn.Normalize() };
+
+    // These are the numbers in the text now. If something else than this has written them, it goes on from there
+    public void Take(string text, Quat turn)
     {
-        Now = (Quat.FromAxisAngle(SmallPicture.AxisOf(axis), radians) * Now).Normalize();
-        return NumberText.Filled(First, [Now.X, Now.Y, Now.Z, Now.W], Digits);
+        if (text != Text())
+            Now = turn.Normalize();
     }
+
+    // The numbers that stood there first
+    public string Back()
+    {
+        Now = FirstTurn.Normalize();
+        return First;
+    }
+
+    public void Roll(int steps)
+    {
+        Finer = Math.Clamp(Finer + steps, -MostFiner, MostFiner);
+    }
+
+    // Turned around an axis of the picture (0: x) by the way that the hand went around its ring
+    public string Pull(int axis, float around)
+    {
+        var radians = around / (SmallPicture.RingPx * Math.Pow(10, Finer));
+        Turned += radians;
+        Now = (Quat.FromAxisAngle(SmallPicture.AxisOf(axis), radians) * Now).Normalize();
+        return Text();
+    }
+
+    // The numbers the way they stood there first
+    public string Text() => NumberText.Filled(First, [Now.X, Now.Y, Now.Z, Now.W], Digits);
 }
 
-// The parts of the picker: the square (richer to the right, brighter up), the band of hues, and the one of alpha
 // A color that is picked. Its marks stay where they are when its numbers are rounded: a gray keeps the hue that it was given, and black its richness too
 class Shades
 {

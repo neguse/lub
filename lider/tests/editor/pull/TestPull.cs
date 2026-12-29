@@ -151,16 +151,30 @@ class TestPull : IGame
         Test.Near(turned / SmallPicture.RingPx, 0, "around and back", 0.6f);
 
         var line = LineValues.Of("x = new Quat(0, 0, 0, 1);", LineState.Code);
-        var turn = new Turning { First = "0, 0, 0, 1", Now = line.QuaternionAt(0) };
-        Is(turn.Pull(1, Math.PI / 2), "0, 0.7071f, 0, 0.7071f", "a quarter around y");
-        Is(turn.Pull(1, -Math.PI / 2), "0, 0, 0, 1", "a quarter around y and back");
+        var turn = Turning.Of("0, 0, 0, 1", line.QuaternionAt(0));
+        Is(turn.Pull(1, Around(Math.PI / 2)), "0, 0.7071f, 0, 0.7071f", "a quarter around y");
+        Is(turn.Pull(1, Around(-Math.PI / 2)), "0, 0, 0, 1", "a quarter around y and back");
         // Around the axes of the picture, not those of what is turned
-        _ = turn.Pull(1, Math.PI / 2);
-        Is(turn.Pull(0, Math.PI), "0.7071f, 0, 0.7071f, 0", "a half around x after a quarter around y");
+        _ = turn.Pull(1, Around(Math.PI / 2));
+        Is(turn.Pull(0, Around(Math.PI)), "0.7071f, 0, 0.7071f, 0", "a half around x after a quarter around y");
         for (var i = 0; i < 5000; i++)
-            _ = turn.Pull(2, 0.01f);
+            _ = turn.Pull(2, Around(0.01f));
         Test.Near(turn.Now.X * turn.Now.X + turn.Now.Y * turn.Now.Y + turn.Now.Z * turn.Now.Z + turn.Now.W * turn.Now.W, 1, "the length after many turns");
+        Is(turn.Back(), "0, 0, 0, 1", "back again");
+        turn.Roll(1);
+        turn.Turned = 0;
+        _ = turn.Pull(1, Around(1));
+        Test.Near(turn.Turned, 0.1f, "a radian of the hand after the wheel went up");
+        // Rounded they are not quite of length 1, but nobody else wrote them
+        var before = turn.Now;
+        turn.Take(turn.Text(), LineValues.Of(turn.Text(), LineState.Code).QuaternionAt(0));
+        Test.Check(turn.Now == before, "its own numbers moved it");
+        turn.Take("0, 2, 0, 0", new Quat(0, 2, 0, 0));
+        Is(turn.Text(), "0, 1, 0, 0", "written by somebody else");
     }
+
+    // Px of the hand for so many radians
+    static float Around(float radians) => radians * SmallPicture.RingPx;
 
     static void Colors()
     {

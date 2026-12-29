@@ -190,7 +190,8 @@ class LineValues
         var written = Line.Slice(vector.Start, vector.Close + 1 - vector.Start);
         if (axis != written && axis != $"{written}.Normalize()")
             return null;
-        return VectorAt(vector.First);
+        var way = VectorAt(vector.First);
+        return way.LengthSq() > 0 ? way : null;
     }
 
     // The vector of three numbers, of which first is the first in the line
@@ -202,8 +203,8 @@ class LineValues
         return new Quat(v.X, v.Y, v.Z, (float)Numbers[first + 3].Value);
     }
 
-    // The numbers of the color as they stand there
-    public string TextOf(CodeValue color) => Line.Slice(color.From, color.To - color.From);
+    // The numbers of the value as they stand there
+    public string TextOf(CodeValue value) => Line.Slice(value.From, value.To - value.From);
 
     public Color ColorOf(CodeValue color)
     {
@@ -315,11 +316,11 @@ class LineValues
         return values.NameIn(lines, line, values.calls.IndexOrNull(one => one == call));
     }
 
-    // What the color of the line (from 1) is called
-    public static string NameOfColor(List<string> lines, int line, CodeValue color)
+    // What a color, a vector or a quaternion of the line (from 1) is called as a whole
+    public static string NameOfWhole(List<string> lines, int line, CodeValue whole)
     {
         var values = Of(lines[line - 1], LineState.Code);
-        return values.NameIn(lines, line, values.calls.FirstOrNull(call => call.Start == color.Start) is { } call ? call.Around : null);
+        return values.NameIn(lines, line, values.calls.FirstOrNull(call => call.Start == whole.Start) is { } call ? call.Around : null);
     }
 
     static readonly List<string> Axes = ["x", "y", "z"];
