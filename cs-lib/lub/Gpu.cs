@@ -189,12 +189,16 @@ static class Split
         List<Binding> bindings = [];
         if (cornerWords.Count > 0) bindings.Add(new Binding("corner words", Gfx.FrameData(cornerWords)));
         if (pixelWords.Count > 0) bindings.Add(new Binding("pixel words", Gfx.FrameData(pixelWords)));
-        for (var i = 0; i < cornerTextures.Count; i++) bindings.Add(new Binding($"corner texture {i}", cornerTextures[i]));
-        for (var i = 0; i < pixelTextures.Count; i++) bindings.Add(new Binding($"pixel texture {i}", pixelTextures[i]));
+        for (var i = 0; i < cornerTextures.Count; i++) bindings.Add(new Binding($"corner texture {i}", There(cornerTextures[i])));
+        for (var i = 0; i < pixelTextures.Count; i++) bindings.Add(new Binding($"pixel texture {i}", There(pixelTextures[i])));
         for (var i = 0; i < cornerLists.Count; i++) bindings.Add(new Binding($"corner list {i}", cornerLists[i]));
         for (var i = 0; i < pixelLists.Count; i++) bindings.Add(new Binding($"pixel list {i}", pixelLists[i]));
         Gfx.Draw(Gfx.UseShader(key, vertex, fragment), corners, bindings, options, many);
     }
+
+    // A texture that the game does not have (a `TextureRef?` that is null) is not read, but the shader names it, so something has to stand there.
+    static TextureRef There(TextureRef texture) =>
+        texture.Id != 0 ? texture : Gfx.UseTextureEmpty("lub/no texture", 1, 1, GfxPixelFormat.Rgba8, new TextureOptions { Target = true });
 
     // So that the compiler finds the functions above in every program that draws this way.
     public static void Keep(DrawOptions options) => Draw("", "", "", 0, 0, Words(), [], [], [], [], [], options);
@@ -219,7 +223,7 @@ static class Split
         var buffer = version < 0 ? Gfx.UseBufferMade(key, end * 4 + (isSome ? 4 : 0), version) : Gfx.UseBufferEmpty(key, end * 4 + (isSome ? 4 : 0));
         List<Binding> bindings = [new Binding("items", buffer)];
         if (words.Count > 0) bindings.Add(new Binding("item words", Gfx.FrameData(words)));
-        for (var i = 0; i < textures.Count; i++) bindings.Add(new Binding($"item texture {i}", textures[i]));
+        for (var i = 0; i < textures.Count; i++) bindings.Add(new Binding($"item texture {i}", There(textures[i])));
         for (var i = 0; i < lists.Count; i++) bindings.Add(new Binding($"item list {i}", lists[i]));
         if (isSome) Gfx.Dispatch(Gfx.UseComputeShader("lub zero", Zero), 1, 1, 1, [new Binding("items", buffer), new Binding("at", Bits.ToFloat(end))]);
         var groups = (Math.Max(count, 0) + 63) / 64;

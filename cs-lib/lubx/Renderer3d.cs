@@ -100,12 +100,7 @@ class Renderer3d
 
     // The passes that make a picture from pictures. All renderers share them.
     static readonly Fill SsaoFill = new Fill { Key = "lubx/renderer3d/ssao", Source = Renderer3dShaders.SsaoFs };
-    static readonly Fill BrightFill = new Fill { Key = "lubx/renderer3d/bright", Source = Renderer3dShaders.BrightFs };
-    static readonly Fill TentFill = new Fill { Key = "lubx/renderer3d/tent", Source = Renderer3dShaders.TentFs };
-    static readonly Fill CompositeFill = new Fill { Key = "lubx/renderer3d/composite", Source = Renderer3dShaders.CompositeFs };
-    static readonly Fill TonemapFill = new Fill { Key = "lubx/renderer3d/tonemap", Source = Renderer3dShaders.TonemapFs };
-    static readonly Fill FxaaFill = new Fill { Key = "lubx/renderer3d/fxaa", Source = Renderer3dShaders.FxaaFs };
-    static readonly Fill PlainFill = new Fill { Key = "lubx/renderer3d/plain", Source = Renderer3dShaders.PresentFs };
+    static readonly Vec4 All = new Vec4(0, 0, 1, 1);
 
     Renderer3dView? view = null;
     List<Renderer3dDraw> draws = [];
@@ -212,28 +207,17 @@ class Renderer3d
         var bloom = Bloom.Enabled ? BloomPass(hdr, w, h) : null;
 
         var post = Image("post", w, h, GfxPixelFormat.Rgba16f);
-        var pixel = new Vec4(1f / w, 1f / h, 0, 0);
-        CompositeFill.Draw(post,
-            [
-                new Binding("scene", hdr),
-                // An image has to be there even when the shader does not read it
-                new Binding("ao_tex", ao ?? hdr),
-                new Binding("bloom_tex", bloom ?? hdr),
-                new Binding("depth_tex", depth),
-                new Binding("pp", fromDepth),
-                new Binding("en", new Vec4(
-                    ao != null ? 1 : 0, bloom != null ? Bloom.Strength : 0, Fog != null ? 1 : 0, Outline != null ? 1 : 0)),
-                new Binding("fog_col", Fog is { } fog ? LinearWith(fog.Color, fog.Density) : Vec4.Zero),
-                new Binding("ol", Outline is { } line ? LinearWith(line.Color, line.Threshold) : new Vec4(0, 0, 0, 1)),
-                new Binding("px", pixel),
-            ]);
+        var pixel = new Vec2(1f / w, 1f / h);
+        Vec4? fog = Fog is { } mist ? LinearWith(mist.Color, mist.Density) : null;
+        Vec4? outline = Outline is { } line ? LinearWith(line.Color, line.Threshold) : null;
+        Over(post, false);
+        Gpu.Draw(6, i => Renderer3dPasses.Whole(i, All), uv => Renderer3dPasses.Composite(uv, hdr, ao, bloom, Bloom.Strength, depth, fromDepth, fog, outline, pixel), Flat());
+        Gfx.EndPass();
 
         var ldr = Image("ldr", w, h, GfxPixelFormat.Rgba8);
-        TonemapFill.Draw(ldr,
-            [
-                new Binding("scene", post),
-                new Binding("grade", new Vec4(Exposure, Vignette, Dither ? 1 : 0, h)),
-            ]);
+        Over(ldr, false);
+        Gpu.Draw(6, i => Renderer3dPasses.Whole(i, All), uv => Renderer3dPasses.Tonemap(post, uv, Exposure, Vignette, Dither ? 1 : 0, h), Flat());
+        Gfx.EndPass();
 
         var debug = DebugView switch
         {
@@ -243,10 +227,19 @@ class Renderer3d
             Renderer3dDebugView.Hdr => hdr,
         };
         // Without a viewport, the screen is cleared first
-        Vec4? area = Viewport == null ? null : AreaOf(v);
-        if (debug == null && Aa.Enabled) FxaaFill.Draw(Gfx.MainTex, [new Binding("scene", ldr), new Binding("px", pixel)], area);
-        else PlainFill.Draw(Gfx.MainTex, [new Binding("scene", debug ?? ldr)], area);
+        var area = Viewport == null ? All : AreaOf(v);
+        var shown = debug ?? ldr;
+        Over(Gfx.MainTex, Viewport != null);
+        if (debug == null && Aa.Enabled) Gpu.Draw(6, i => Renderer3dPasses.Whole(i, area), uv => Renderer3dPasses.Fxaa(ldr, uv, pixel), Flat());
+        else Gpu.Draw(6, i => Renderer3dPasses.Whole(i, area), uv => Renderer3dPasses.Present(shown, uv), Flat());
+        Gfx.EndPass();
     }
+
+    // Begins a pass that paints a target. What was there stays when only an area is painted, or when the paint is laid over it.
+    static void Over(TextureRef target, bool isKept) =>
+        Gfx.BeginPass(new PassOptions { Target = target, Load = isKept ? GfxLoadAction.Load : GfxLoadAction.Clear });
+
+    static DrawOptions Flat(Blend? blend = null) => new DrawOptions { Cull = GfxCull.None, Depth = false, Blend = blend };
 
     TextureRef Image(string name, int w, int h, GfxPixelFormat format) =>
         Assets.RenderTarget($"{Key}/{name}", w, h, format);
@@ -310,18 +303,22 @@ class Renderer3d
             stepH = stepH / 2;
         }
         if (steps.Count == 0) return null;
-        BrightFill.Draw(steps[0],
-            [new Binding("scene", hdr), new Binding("bl", new Vec4(Bloom.Threshold, 0.5f, 0, 0))]);
+        Over(steps[0], false);
+        Gpu.Draw(6, i => Renderer3dPasses.Whole(i, All), uv => Renderer3dPasses.Bright(hdr, uv, Bloom.Threshold, 0.5f), Flat());
+        Gfx.EndPass();
         for (var i = 1; i < steps.Count; i++)
         {
-            TentFill.Draw(steps[i],
-                [new Binding("scene", steps[i - 1]), new Binding("st", new Vec4(pixels[i - 1].X, pixels[i - 1].Y, 1, 0))]);
+            var (from, size) = (steps[i - 1], pixels[i - 1]);
+            Over(steps[i], false);
+            Gpu.Draw(6, k => Renderer3dPasses.Whole(k, All), uv => Renderer3dPasses.Tent(from, uv, size, 1), Flat());
+            Gfx.EndPass();
         }
         for (var i = steps.Count - 1; i > 0; i--)
         {
-            TentFill.Draw(steps[i - 1],
-                [new Binding("scene", steps[i]), new Binding("st", new Vec4(pixels[i].X, pixels[i].Y, 0.7f, 0))],
-                blend: Blends.Additive);
+            var (from, size) = (steps[i], pixels[i]);
+            Over(steps[i - 1], true);
+            Gpu.Draw(6, k => Renderer3dPasses.Whole(k, All), uv => Renderer3dPasses.Tent(from, uv, size, 0.7f), Flat(Blends.Additive));
+            Gfx.EndPass();
         }
         return steps[0];
     }
