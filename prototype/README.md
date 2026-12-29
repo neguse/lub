@@ -53,6 +53,8 @@
 | pass ごとの GPU の時間。同じく交互に動かす | `python3 r3d/passes.py 5`。`ROUND=20` で 1 回の番を 20 フレームに、`SIZE=240x180` でゲームの大きさを変える。`GAMES=slang=base,cs=,sat==<cs-lib の写し>` で、library の写しや別の lub も同じ番で動かす |
 | driver (RADV) が shader ごとに作った命令の数と cost の見積もり | `RADV_DEBUG=nir,shaderstats MESA_SHADER_CACHE_DISABLE=true` を付けて lub を動かし、標準エラーを file に取る。`python3 r3d/shaderstats.py <file>...` |
 | その中で、どの演算が増えたか | `python3 r3d/nirops.py <Slang の file> <C# の file> 6:6`。数は、それぞれの file で何番目の shader か |
+| その中で、GPU の機械語のどの命令が増えたか | `RADV_DEBUG=asm,shaderstats` で取った file で `python3 r3d/asmops.py <Slang の file> <C# の file> 3:3` |
+| 1 フレームに CPU が動かす命令の数 (lub と、その process の中の driver) | `python3 r3d/cpu.py [名前...]`。perf で、短い run と長い run の差を数える。`GAMES` は `passes.py` と同じ、`BASE=<checkout>` で Slang の版を変える |
 | pass ごとに、頂点と pixel の shader が動いた回数 | `python3 r3d/count-patch.py <checkout>` で backend に数える code を足して build し、`LUB_COUNT=60` を付けて動かす。足した code は commit しない |
 
 `r3d/compare.py` は、Slang で書いた版 (script の `BASE` の commit) を `r3d/run/` に取り出して動かす。
