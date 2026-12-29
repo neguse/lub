@@ -50,6 +50,7 @@
     "TestRenderer3dOrientation",
     "TestRenderer3dViewport",
     "TestRenderer3dRenderScale",
+    "TestRenderer3dRenderScaleLimit",
     "TestMathValues",
     "TestDispatchAfterReadback",
     "TestReadbackFixedLatency",
