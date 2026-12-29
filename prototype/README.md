@@ -18,7 +18,7 @@
 | --- | --- |
 | hot reload、Slang | `python3 hot/today_hot.py`、新しい式は `python3 hot/today_new.py` |
 | hot reload、C# だけ | `python3 hot/melted_hot.py` |
-| 30 種類の船が使うシェーダの hot reload | `python3 hot/scale.py 30`、pipeline を部品に分けるなら `LUB_PARTS=1` を付ける |
+| 30 種類の船が使うシェーダの hot reload | `python3 hot/scale.py 30` |
 | フレームの時間、船 12 隻 | `hot/frame.sh 3` |
 | フレームの時間、船 10,000 隻 | `hot/frame.sh 3 10000` (CPU の行を見る) |
 | 同じ描く呼び出しを CPU と GPU で動かした絵 | `before/measure.sh picture` |
