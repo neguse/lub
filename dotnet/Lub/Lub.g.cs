@@ -99,6 +99,12 @@ namespace Lub {
             using var call = LubCall.Begin();
             call.Done(LubNative.lub_app_drop(call.Context, slot));
         }
+        public static partial int SavedBytes() {
+            using var call = LubCall.Begin();
+            int r_out = default;
+            call.Done(LubNative.lub_app_saved_bytes(call.Context, &r_out));
+            return r_out;
+        }
     }
     static unsafe partial class Xr {
         public static partial bool Active() {
@@ -2297,6 +2303,7 @@ internal struct LubMoverPlane3d {
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_app_save(void* ctx, AppRef a_app, int a_slot, LubNative.LubStr* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_app_load(void* ctx, AppRef a_app, int a_slot, LubNative.LubStr* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_app_drop(void* ctx, int a_slot);
+[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_app_saved_bytes(void* ctx, int* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_xr_active(void* ctx, bool* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_xr_focused(void* ctx, bool* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_xr_view(void* ctx, XrEye a_eye, float a_near, float a_far, XrView* r_out);

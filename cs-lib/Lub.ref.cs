@@ -227,7 +227,7 @@ static partial class App
 
     /// 開いた app の状態を、番号 slot の控えに書く (同じ番号の前の控えは置き換える)。
     /// 状態は、app の変数の全部と、そこから届く object。
-    /// 控えはこの app (開いた側) が持ち、`Drop` で捨てるか、この app が終わるまで残る。
+    /// 控えはこの app (開いた側) が持ち、`Drop` で捨てるか、この app が終わるまで残る (`SavedBytes`)。
     /// 物理の world、音、file、key で宣言した資源の中身は入らない。
     /// まだ `Step` していない app は、build して `Init` を呼んでから書く。
     /// 書けたら null、書けなければ理由。
@@ -248,6 +248,10 @@ static partial class App
 
     /// 番号 slot の控え (状態と入力) を捨てる。控えが無ければ何もしない。
     public static partial void Drop(int slot);
+
+    /// この app が持つ控えの全部 (状態と入力) が使っているメモリの大きさ (byte)。2^31 - 1 で頭打ち。
+    /// 同じ app のすぐ前の控えから変わっていない所は、両方の控えで 1 つの物を使う。だから、毎 frame 控えを書いても、増えるのは変わった所の分だけになる。
+    public static partial int SavedBytes();
 }
 
 // ---------------------------------------------------------------- xr

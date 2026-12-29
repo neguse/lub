@@ -8,7 +8,7 @@
 //   --open FILE        the file to zoom into at startup
 //   --active           show every screen from startup and put the focus on the code
 //   --size WxH         the size of the screen
-//   --rewind N         the number of frames to record (default 600; 0 turns recording off)
+//   --rewind N         the memory for the recorded frames, in MB (default 256; 0 turns recording off)
 //   --area X,Y,W,H     in non-XR, the screen area where the inspector and the focused panel go (px, top left is 0,0)
 //   --diff inline      show the difference between the text and the running version inside the panel from the start
 //   --drafts DIR       keep unsaved text in DIR and put it back on the next start (Drafts)
@@ -29,7 +29,7 @@ static class Options
     public static bool Active = false;
     public static int Width = 0;
     public static int Height = 0;
-    public static int Rewind = 600;
+    public static int Rewind = 256;
     public static PixelRect? Area = null;
     public static bool InlineDiff = false;
     public static string Drafts = "";
@@ -121,9 +121,10 @@ static class Options
                 Height = height;
                 break;
             case "--rewind":
-                if (value.ToIntOrNull() is not { } frames || frames < 0)
-                    return $"--rewind {value}: give a number of frames";
-                Rewind = frames;
+                // In bytes it has to be an int
+                if (value.ToIntOrNull() is not { } megabytes || megabytes < 0 || megabytes > 2047)
+                    return $"--rewind {value}: give a number of MB, up to 2047";
+                Rewind = megabytes;
                 break;
             case "--area":
                 var area = value.SplitBy(",");

@@ -10,8 +10,8 @@ class DraftGame
 {
     // Seconds after typing stops before the text is passed on
     public const float Settle = 0.3f;
-    // Slot number used to copy the state (in a range that does not overlap the numbers AppTimeline uses)
-    const int StateSlot = 1000000;
+    // Slot number used to copy the state. AppTimeline takes those from 0 up, and SavedStates those from -2 down
+    const int StateSlot = -1;
 
     public GameVersion Version = new GameVersion { Name = "draft" };
     // Why the state could not be copied (empty if it was copied)

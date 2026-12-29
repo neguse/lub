@@ -26,7 +26,12 @@ typedef struct TcsBytes {
 // Writes the whole state into `into`, whose room is used again. The bytes say
 // nothing about addresses and about how this machine lays out memory. Objects
 // keep their ids in them.
+//
+// A list of numbers that takes TCS_STATE_PART bytes or more begins at a
+// multiple of it. So what changes in front of it does not move it, and two
+// states of a game can be compared part by part.
 bool tcs_save(TcsHeap *heap, TcsBytes *into);
+#define TCS_STATE_PART 4096
 
 // Puts a state that this program has saved, in this heap or another one, in the
 // place of the one the heap has. Of the program only the types and the statics

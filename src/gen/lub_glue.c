@@ -2123,6 +2123,19 @@ void Lub_App_Drop(TcsHeap *heap, void *into, void *const *arguments, const TcsSi
   done(heap, ctx, lub_app_drop(ctx, *p_slot));
 }
 
+void Lub_App_SavedBytes(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
+  (void)into;
+  (void)arguments;
+  (void)types;
+  LubContext *ctx = tcs_host(heap);
+  int32_t r_out;
+  memset(&r_out, 0, sizeof(r_out));
+  done(heap, ctx, lub_app_saved_bytes(ctx, &r_out));
+  int32_t *to = into;
+  assert(types->result->size == sizeof(*to));
+  (*to) = r_out;
+}
+
 void Lub_Xr_Active(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
   (void)into;
   (void)arguments;
@@ -5789,6 +5802,7 @@ const TcsExternal lub_externals[] = {
   {"Lub_App_Save", Lub_App_Save},
   {"Lub_App_Load", Lub_App_Load},
   {"Lub_App_Drop", Lub_App_Drop},
+  {"Lub_App_SavedBytes", Lub_App_SavedBytes},
   {"Lub_Xr_Active", Lub_Xr_Active},
   {"Lub_Xr_Focused", Lub_Xr_Focused},
   {"Lub_Xr_View", Lub_Xr_View},
