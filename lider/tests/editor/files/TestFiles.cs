@@ -3,7 +3,9 @@
 //   - FollowDisk copies only the lines changed outside into a doc that has no edits, keeps the cursor on the same character, and counts the doc as saved. It does not copy into a doc that has edits
 //   - Restore puts a draft in as unsaved edits, and undo goes back to the original. A draft with the same text, or an empty draft, is not put in
 //   - The removal count and position (Doc.Removed, DocView.RemovedAt) increase on each removal and on each insertion reverted by undo
-//   - ChangeId changes on edits and goes back to the previous number on undo. Saving makes the doc no longer Dirty, and undo makes it Dirty
+//   - Every text has a ChangeId of its own: edits change it, undo and redo go back to the number of the text that they bring back, and another edit in the place of an undone one gets another number.
+//     Saving makes the doc no longer Dirty, and undo makes it Dirty
+//   - Undo takes back one takeover of the disk at a time, however fast they came
 //   - A file that cannot be written or deleted is told until the next one that can. A text that was not saved stays Dirty, and keeps its file when it was to get another one
 using Lub;
 using LiderEditor;
@@ -77,6 +79,9 @@ class TestFiles : IGame
             Test.Check(!Ed.Restore(view, Ed.Write("empty.txt", "")), "Restore took an empty draft");
             Ed.Ctrl(Key.Z);
             Test.Check(Ed.ChangeId(view) == change && !Ed.Dirty(view), "undo did not go back to the saved text");
+            Numbers();
+            Takeovers();
+            Ed.Focus(view);
         }
         else if (stage == 3)
         {
@@ -121,5 +126,33 @@ class TestFiles : IGame
         stage++;
         // Edits close to each other are undone as one
         next = Sys.Seconds() + 0.4f;
+    }
+
+    static void Numbers()
+    {
+        var doc = Ed.Open(Ed.Write("numbers.txt", "a\n"));
+        var clean = Ed.ChangeId(doc);
+        Ed.Insert(doc, "x");
+        var typed = Ed.ChangeId(doc);
+        Ed.Ctrl(Key.Z);
+        Test.Check(typed != clean && Ed.ChangeId(doc) == clean, $"the text is number {clean}, {typed} after an edit and {Ed.ChangeId(doc)} after its undo");
+        Ed.Ctrl(Key.Y);
+        Test.Check(Ed.Line(doc, 1) == "xa" && Ed.ChangeId(doc) == typed, $"redo brought back '{Ed.Line(doc, 1)}' as number {Ed.ChangeId(doc)}, not {typed}");
+        Ed.Ctrl(Key.Z);
+        Ed.Insert(doc, "y");
+        Test.Check(Ed.ChangeId(doc) != typed && Ed.ChangeId(doc) != clean, $"'ya' has the number of another text: {Ed.ChangeId(doc)}");
+    }
+
+    static void Takeovers()
+    {
+        var doc = Ed.Open(Ed.Write("twice.txt", "one\n"));
+        Ed.FollowDisk(doc);
+        _ = Ed.Write("twice.txt", "one two\n");
+        Ed.FollowDisk(doc);
+        _ = Ed.Write("twice.txt", "one two three\n");
+        Ed.FollowDisk(doc);
+        Test.Check(Ed.Line(doc, 1) == "one two three", $"followed: '{Ed.Line(doc, 1)}'");
+        Ed.Ctrl(Key.Z);
+        Test.Check(Ed.Line(doc, 1) == "one two", $"undo took back more than the last takeover: '{Ed.Line(doc, 1)}'");
     }
 }

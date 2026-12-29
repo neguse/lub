@@ -92,7 +92,6 @@ class Document
     void MatchLive()
     {
         var change = View.Doc.ChangeId();
-        // Undoing an edit and taking over the file can come back to the number of the change
         if (change == liveChange && Revision == liveRevision)
             return;
         live = LineDiff.Match(LiveLines, Lines());
