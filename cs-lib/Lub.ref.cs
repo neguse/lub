@@ -1000,6 +1000,11 @@ static partial class Font
 /// 値を変える部品は、いまの値を受けて新しい値を返す。
 static partial class Ui
 {
+    /// 画面の大きさ。`SetNextWindow` に渡す値と同じ単位で数える。
+    /// window を画面の右端や下端に合わせて置くのに使う。
+    /// `Gfx.Size` の幅をこの幅で割ると、1 が何 px かがわかる。
+    public static partial (float Width, float Height) Size();
+
     /// その frame に置いた部品を描く。
     /// `Gfx.BeginPass` と `Gfx.EndPass` の間で呼ぶ。
     public static partial void Render();

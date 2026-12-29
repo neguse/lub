@@ -510,6 +510,13 @@ namespace Lub {
         }
     }
     static unsafe partial class Ui {
+        public static partial (float Width, float Height) Size() {
+            using var call = LubCall.Begin();
+            float r_width = default;
+            float r_height = default;
+            call.Done(LubNative.lub_ui_size(call.Context, &r_width, &r_height));
+            return (r_width, r_height);
+        }
         public static partial void Render() {
             using var call = LubCall.Begin();
             call.Done(LubNative.lub_ui_render(call.Context));
@@ -2351,6 +2358,7 @@ internal struct LubMoverPlane3d {
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_font_glyph(void* ctx, LubNative.LubByteSource* a_font, int a_codepoint, float a_px, LubNative.LubGlyphBitmap* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_font_glyph_mesh(void* ctx, LubNative.LubByteSource* a_font, int a_codepoint, float a_tolerance, LubNative.LubGlyphMesh* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_font_kern(void* ctx, LubNative.LubByteSource* a_font, int a_left, int a_right, float* r_out);
+[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_ui_size(void* ctx, float* r_width, float* r_height);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_ui_render(void* ctx);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_ui_begin_window(void* ctx, LubNative.LubStr a_title, bool* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_ui_end_window(void* ctx);
