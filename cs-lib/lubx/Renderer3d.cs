@@ -17,45 +17,6 @@ using TinySystem;
 /// 同じ key と大きさと format で `Assets.RenderTarget` を呼ぶと取れる。
 class Renderer3d
 {
-    /// `Draw3dOptions.Shader` に渡す shader が、vertex と fragment のソースの前に付ける宣言 (骨の無い mesh)。
-    /// 値は `r3d.mvp` のように読む。
-    /// Renderer3d が渡す値はこれだけで、自分の uniform は足せない。要るなら、この file を写して直す。
-    public const string ShaderUniforms = """
-        struct Renderer3dUniforms {
-          float4x4 mvp;       // model to clip
-          float4x4 model;     // model to world
-          float4x4 light_mvp; // world to the clip space of the shadow map
-          float4 tint;        // Draw3dOptions.Tint (sRGB)
-          float4 light_dir;   // toward the light (world, length 1)
-          float4 light_col;   // color of the light times its intensity
-          float4 sky_col;     // light from above, w = intensity of the light from the sky and the ground
-          float4 ground_col;  // light from below
-          float4 cam_pos;     // position of the camera (world)
-          float4 shadow_p;    // x = 1 / side of the shadow map, y = bias, z = 1 if there are shadows
-        };
-        ConstantBuffer<Renderer3dUniforms> r3d;
-
-        """;
-
-    /// `ShaderUniforms` に骨の行列 `bones` を足したもの (骨のある mesh)。
-    public const string SkinnedShaderUniforms = """
-        struct Renderer3dUniforms {
-          float4x4 mvp;
-          float4x4 model;
-          float4x4 light_mvp;
-          float4 tint;
-          float4 light_dir;
-          float4 light_col;
-          float4 sky_col;
-          float4 ground_col;
-          float4 cam_pos;
-          float4 shadow_p;
-          float4x4 bones[16];
-        };
-        ConstantBuffer<Renderer3dUniforms> r3d;
-
-        """;
-
     /// 資源の key の始まり。
     public required string Key;
 
@@ -136,7 +97,7 @@ class Renderer3d
         if (mesh.Vb is not { } vb || !mesh.Ready()) return;
         var o = options ?? new Draw3dOptions { };
         draws.Add(new Renderer3dDraw(
-            vb, mesh.VertexCount, mesh.Ib, mesh.IndexCount, mesh.Skinned, model, o.Tint, o.Blend, o.Bones, o.Shader, o.Textures));
+            vb, mesh.VertexCount, mesh.Ib, mesh.IndexCount, mesh.Skinned, model, o.Tint, o.Blend, o.Bones, o.Pixels));
     }
 
     /// 集めたものを画面に描く。
@@ -160,11 +121,9 @@ class Renderer3d
 
         var toLight = LightViewProj();
         if (Shadow.Enabled) ShadowPass(shadowMap, toLight);
-        var toward = LightDir();
-        var lighting = new Renderer3dLighting(
-            toward, new Vec3(Light.Color.R, Light.Color.G, Light.Color.B) * Light.Intensity,
-            new Vec3(Sky.Top.R, Sky.Top.G, Sky.Top.B), Sky.Intensity, new Vec3(Sky.Bottom.R, Sky.Bottom.G, Sky.Bottom.B),
-            v.Eye, Shadow.Enabled ? shadowMap : null, 1f / Shadow.Size, Shadow.Bias);
+        var lighting = LightingOf(v);
+        // The same for every mesh that does not bring its own
+        var lit = Gpu.Pixels<Renderer3dLit>(passed => Renderer3dPasses.LitPixel(passed, lighting));
 
         Gfx.BeginPass(new PassOptions
         {
@@ -175,11 +134,11 @@ class Renderer3d
         // What is behind a translucent thing has to be there first
         foreach (var d in draws)
         {
-            if (d.Blend == null) DrawLit(d, v, toLight, shadowMap, lighting);
+            if (d.Blend == null) DrawLit(d, v, toLight, lit);
         }
         foreach (var d in draws)
         {
-            if (d.Blend != null) DrawLit(d, v, toLight, shadowMap, lighting);
+            if (d.Blend != null) DrawLit(d, v, toLight, lit);
         }
         Gfx.EndPass();
 
@@ -237,62 +196,70 @@ class Renderer3d
     TextureRef Image(string name, int w, int h, GfxPixelFormat format) =>
         Assets.RenderTarget($"{Key}/{name}", w, h, format);
 
+    /// この frame の光。`Begin` の後に呼び、自分の `Draw3dOptions.Pixels` の関数に渡す。
+    public Renderer3dLighting Lighting() => view is { } v ? LightingOf(v) : throw new Exception("Lighting is asked for after Begin");
+
+    Renderer3dLighting LightingOf(Renderer3dView v) => new Renderer3dLighting(
+        LightDir(), new Vec3(Light.Color.R, Light.Color.G, Light.Color.B) * Light.Intensity,
+        new Vec3(Sky.Top.R, Sky.Top.G, Sky.Top.B), Sky.Intensity, new Vec3(Sky.Bottom.R, Sky.Bottom.G, Sky.Bottom.B),
+        v.Eye, Shadow.Enabled ? Image("sm", Shadow.Size, Shadow.Size, GfxPixelFormat.Depth32f) : null, 1f / Shadow.Size, Shadow.Bias);
+
     void ShadowPass(TextureRef shadowMap, Mat4 toLight)
     {
         Gfx.BeginPass(new PassOptions { DepthTarget = shadowMap });
         var options = new DrawOptions { Cull = GfxCull.None };
+        var solid = Gpu.DepthOnly<float>(passed => true);
         foreach (var d in draws)
         {
-            if (d.Blend != null) continue;
-            var model = d.Model;
-            if (d.Skinned && d.Ib is { } skinnedIndices)
-            {
-                var corners = new GpuList<SkinnedCorner>(d.Vb, d.Vertices, false, []);
-                var which = new GpuList<int>(skinnedIndices, d.Count, false, []);
-                var bones = MatricesOf(d.Bones);
-                Gpu.Draw(d.Count, i => Renderer3dPasses.ShadowCorner(Renderer3dPasses.SkinnedAt(corners.At(which.At(i)), bones), model, toLight), passed => Renderer3dPasses.Nothing(passed), options);
-            }
-            else if (d.Ib is { } indices)
-            {
-                var corners = new GpuList<MeshCorner>(d.Vb, d.Vertices, false, []);
-                var which = new GpuList<int>(indices, d.Count, false, []);
-                Gpu.Draw(d.Count, i => Renderer3dPasses.ShadowCorner(corners.At(which.At(i)).At, model, toLight), passed => Renderer3dPasses.Nothing(passed), options);
-            }
-            else
-            {
-                var corners = new GpuList<MeshCorner>(d.Vb, d.Vertices, false, []);
-                Gpu.Draw(d.Count, i => Renderer3dPasses.ShadowCorner(corners.At(i).At, model, toLight), passed => Renderer3dPasses.Nothing(passed), options);
-            }
+            if (d.Blend == null) Gpu.DrawWith(d.Count, ShadowCorners(d, toLight), solid, options);
         }
         Gfx.EndPass();
     }
 
-    void DrawLit(Renderer3dDraw d, Renderer3dView v, Mat4 toLight, TextureRef shadowMap, Renderer3dLighting lighting)
+    // Where the corners of a mesh are for the light. The shadow map is only depth, so they pass nothing on.
+    static GpuCorners<float> ShadowCorners(Renderer3dDraw d, Mat4 toLight)
     {
-        if (d.Shader is { } own) DrawOwn(d, v, toLight, shadowMap, own);
-        else
+        var model = d.Model;
+        if (d.Ib is not { } indices)
         {
-            var (model, toScreen, tint) = (d.Model, v.ViewProj * d.Model, d.Tint);
-            var options = new DrawOptions { Cull = GfxCull.None, Blend = d.Blend, DepthWrite = d.Blend == null };
-            if (d.Skinned && d.Ib is { } skinnedIndices)
-            {
-                var corners = new GpuList<SkinnedCorner>(d.Vb, d.Vertices, false, []);
-                var which = new GpuList<int>(skinnedIndices, d.Count, false, []);
-                var bones = MatricesOf(d.Bones);
-                Gpu.Draw(d.Count, i => SkinnedLit(corners.At(which.At(i)), bones, toScreen, model, toLight, tint), passed => Renderer3dPasses.LitPixel(passed, lighting), options);
-            }
-            else if (d.Ib is { } indices)
-            {
-                var corners = new GpuList<MeshCorner>(d.Vb, d.Vertices, false, []);
-                var which = new GpuList<int>(indices, d.Count, false, []);
-                Gpu.Draw(d.Count, i => StaticLit(corners.At(which.At(i)), toScreen, model, toLight, tint), passed => Renderer3dPasses.LitPixel(passed, lighting), options);
-            }
-            else
-            {
-                var corners = new GpuList<MeshCorner>(d.Vb, d.Vertices, false, []);
-                Gpu.Draw(d.Count, i => StaticLit(corners.At(i), toScreen, model, toLight, tint), passed => Renderer3dPasses.LitPixel(passed, lighting), options);
-            }
+            var listed = new GpuList<MeshCorner>(d.Vb, d.Vertices, false, []);
+            return Gpu.Corners(i => Renderer3dPasses.ShadowCorner(listed.At(i).At, model, toLight));
         }
+        var which = new GpuList<int>(indices, d.Count, false, []);
+        if (d.Skinned)
+        {
+            var skinned = new GpuList<SkinnedCorner>(d.Vb, d.Vertices, false, []);
+            var bones = MatricesOf(d.Bones);
+            return Gpu.Corners(i => Renderer3dPasses.ShadowCorner(Renderer3dPasses.SkinnedAt(skinned.At(which.At(i)), bones), model, toLight));
+        }
+        var corners = new GpuList<MeshCorner>(d.Vb, d.Vertices, false, []);
+        return Gpu.Corners(i => Renderer3dPasses.ShadowCorner(corners.At(which.At(i)).At, model, toLight));
+    }
+
+    void DrawLit(Renderer3dDraw d, Renderer3dView v, Mat4 toLight, GpuPixels<Renderer3dLit> lit)
+    {
+        var options = new DrawOptions { Cull = GfxCull.None, Blend = d.Blend, DepthWrite = d.Blend == null };
+        Gpu.DrawWith(d.Count, LitCorners(d, v.ViewProj * d.Model, toLight), d.Pixels ?? lit, options);
+    }
+
+    // Where the corners of a mesh are on the screen, and what they pass on to their pixels.
+    static GpuCorners<Renderer3dLit> LitCorners(Renderer3dDraw d, Mat4 toScreen, Mat4 toLight)
+    {
+        var (model, tint) = (d.Model, d.Tint);
+        if (d.Ib is not { } indices)
+        {
+            var listed = new GpuList<MeshCorner>(d.Vb, d.Vertices, false, []);
+            return Gpu.Corners(i => StaticLit(listed.At(i), toScreen, model, toLight, tint));
+        }
+        var which = new GpuList<int>(indices, d.Count, false, []);
+        if (d.Skinned)
+        {
+            var skinned = new GpuList<SkinnedCorner>(d.Vb, d.Vertices, false, []);
+            var bones = MatricesOf(d.Bones);
+            return Gpu.Corners(i => SkinnedLit(skinned.At(which.At(i)), bones, toScreen, model, toLight, tint));
+        }
+        var corners = new GpuList<MeshCorner>(d.Vb, d.Vertices, false, []);
+        return Gpu.Corners(i => StaticLit(corners.At(which.At(i)), toScreen, model, toLight, tint));
     }
 
     static Corner<Renderer3dLit> StaticLit(MeshCorner corner, Mat4 toScreen, Mat4 model, Mat4 toLight, Color tint) =>
@@ -307,32 +274,6 @@ class Renderer3d
         List<Mat4> bones = [];
         for (var i = 0; i < Bones.Max; i++) bones.Add(packed is { } there ? Mat4.FromList(there, i * 16) : Mat4.Identity);
         return bones;
-    }
-
-    // With a shader of the game.
-    void DrawOwn(Renderer3dDraw d, Renderer3dView v, Mat4 toLight, TextureRef shadowMap, ShaderRef own)
-    {
-        var dir = LightDir();
-        List<Binding> bindings = [
-            new Binding("verts", d.Vb),
-            new Binding("shadow_map", shadowMap),
-            new Binding("mvp", v.ViewProj * d.Model),
-            new Binding("model", d.Model),
-            new Binding("light_mvp", toLight),
-            new Binding("tint", d.Tint),
-            new Binding("light_dir", new Vec4(dir.X, dir.Y, dir.Z, 0)),
-            new Binding("light_col", new Vec4(
-                Light.Color.R * Light.Intensity, Light.Color.G * Light.Intensity, Light.Color.B * Light.Intensity, 0)),
-            new Binding("sky_col", new Vec4(Sky.Top.R, Sky.Top.G, Sky.Top.B, Sky.Intensity)),
-            new Binding("ground_col", new Vec4(Sky.Bottom.R, Sky.Bottom.G, Sky.Bottom.B, 0)),
-            new Binding("cam_pos", new Vec4(v.Eye.X, v.Eye.Y, v.Eye.Z, 0)),
-            new Binding("shadow_p", new Vec4(1f / Shadow.Size, Shadow.Bias, Shadow.Enabled ? 1 : 0, 0)),
-        ];
-        if (d.Ib is { } indices) bindings.Add(new Binding("indices", indices));
-        if (d.Skinned) bindings.Add(new Binding("bones", d.Bones ?? RestingBones()));
-        foreach (var (name, texture) in d.Textures.Pairs()) bindings.Add(new Binding(name, texture));
-        Gfx.Draw(own, d.Count, bindings,
-            new DrawOptions { Cull = GfxCull.None, Blend = d.Blend, DepthWrite = d.Blend == null });
     }
 
     // Makes what is bright smaller step by step, and adds the steps up again on the way back. null when the screen is too small for it.
@@ -392,8 +333,6 @@ class Renderer3d
             * Mat4.LookAtLh(Shadow.Center + dir * distance, Shadow.Center, up);
     }
 
-    static List<float> RestingBones() => Bones.Pack(null, bone => null);
-
     // Colors are given in sRGB, and light is added up in linear values.
     static float Linear(float srgb) => Math.Pow(srgb, 2.2f);
 
@@ -429,11 +368,9 @@ class Draw3dOptions
     /// 骨の行列。`Bones.Pack` の結果を渡す。
     /// null なら動かさない。
     public List<float>? Bones = null;
-    /// いつもの shader の代わりに使う shader。
-    /// ソースの前に `Renderer3d.ShaderUniforms` (骨のある mesh なら `SkinnedShaderUniforms`) を付け、頂点は `MeshLayout` の並びで読む。
-    public ShaderRef? Shader = null;
-    /// Shader が読む texture。名前は shader の中の名前。
-    public Dictionary<string, TextureRef> Textures = [];
+    /// いつもの色の代わりに、pixel の色を決める関数。`Gpu.Pixels<Renderer3dLit>(lit => ...)` で作る。
+    /// 光は `Renderer3d.Lighting` で取り、影は `Renderer3dPasses.Shadow` で計算する。
+    public GpuPixels<Renderer3dLit>? Pixels = null;
 }
 
 /// 太陽のような、どこにも同じ向きから当たる光。
@@ -517,4 +454,4 @@ record struct Renderer3dView(Vec3 Eye, Mat4 Proj, Mat4 ViewProj, Rect Area, int 
 /// `Renderer3d.Draw` が覚えた 1 つ。
 record struct Renderer3dDraw(
     BufferRef Vb, int Vertices, BufferRef? Ib, int Count, bool Skinned, Mat4 Model, Color Tint, Blend? Blend,
-    List<float>? Bones, ShaderRef? Shader, Dictionary<string, TextureRef> Textures);
+    List<float>? Bones, GpuPixels<Renderer3dLit>? Pixels);

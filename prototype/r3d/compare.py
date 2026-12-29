@@ -1,5 +1,5 @@
-# Throwaway. compare.py [frames] [name...]: draws the programs that use Renderer3d with the cs-lib of BASE (Renderer3d in Slang) and with the cs-lib of
-# the checkout, by the same lub, and counts the pixels that differ. LUB names another lub, BACKENDS other backends (separated by commas), ORDER=slang leaves the
+# Throwaway. compare.py [frames] [name...]: draws the programs that use Renderer3d as they are in BASE (Renderer3d in Slang) and as they are in the
+# checkout, each with its own cs-lib and by the same lub, and counts the pixels that differ. LUB names another lub, BACKENDS other backends (separated by commas), ORDER=slang leaves the
 # matrix products of BASE as they are.
 import os, subprocess, sys, json, glob, shutil
 from concurrent.futures import ThreadPoolExecutor
@@ -11,13 +11,13 @@ LUB=os.environ.get('LUB', REPO+'/build-release-linux/lub'); RUN=HERE+'/run'; OUT
 BACKENDS=os.environ.get('BACKENDS','vulkan:lavapipe,vulkan').split(',')
 PROGRAMS=['samples/26_renderer3d','samples/18_coin_pusher','samples/19_sdf','samples/22_tonton','samples/23_crane_game','samples/24_baseball','samples/25_bowling',
           'tests/cs/TestRenderer3dViewportDraw.csproj']
-def project(p): return REPO+'/'+p if p.endswith('.csproj') else glob.glob(f'{REPO}/{p}/*.csproj')[0]
+def project(p, root): return root+'/'+p if p.endswith('.csproj') else glob.glob(f'{root}/{p}/*.csproj')[0]
 def name(p): return os.path.basename(p).replace('.csproj','')
-def draw(p, lib, tag, backend, frames):
+def draw(p, root, tag, backend, frames):
     png=f'{OUT}/{name(p)}-{backend.replace(":","-")}-{tag}.png'
     if os.path.exists(png): os.remove(png)
     home=RUN+'/home'; env=dict(os.environ, HOME=home, XDG_DATA_HOME=home, XDG_CACHE_HOME=home)
-    said=subprocess.run([LUB, project(p), '--virtual', '--backend', backend, '--mount', 'cs-lib='+lib], input=json.dumps({'cmd':'run','frames':frames,'capture':png})+'\n{"cmd":"quit"}\n',
+    said=subprocess.run([LUB, project(p, root), '--virtual', '--backend', backend, '--mount', 'cs-lib='+root+'/cs-lib'], input=json.dumps({'cmd':'run','frames':frames,'capture':png})+'\n{"cmd":"quit"}\n',
                         capture_output=True, text=True, env=env, timeout=120)
     errors=[l for l in said.stderr.split('\n') if 'error' in l.lower()][:2]
     return png if os.path.exists(png) else None, errors
@@ -44,21 +44,24 @@ ROWS="""
 def in_rows(base):
     to=base+'-rows'
     if os.path.isdir(to): return to
-    shutil.copytree(base, to); p=to+'/cs-lib/lubx/Renderer3dShaders.cs'; s=open(p).read()
-    for bone in ['j0','j1']: s=s.replace(f'mul((float3x3)u.bones[{bone}], i.normal)', f'rows3(u.bones[{bone}], i.normal)')
-    s=s.replace('mul(','rows('); mark='StructuredBuffer<V> verts;\n'
-    assert s.count(mark)==2; s=s.replace(mark, mark+ROWS); open(p,'w').write(s)
+    shutil.copytree(base, to)
+    # The shaders of Renderer3d, and the one that a sample brings
+    for p, marks in [(to+'/cs-lib/lubx/Renderer3dShaders.cs', 2), (to+'/samples/25_bowling/Surface.cs', 1)]:
+        s=open(p).read()
+        for bone in ['j0','j1']: s=s.replace(f'mul((float3x3)u.bones[{bone}], i.normal)', f'rows3(u.bones[{bone}], i.normal)')
+        s=s.replace('mul(','rows('); mark='StructuredBuffer<V> verts;\n'
+        assert s.count(mark)==marks; s=s.replace(mark, mark+ROWS); open(p,'w').write(s)
     return to
 def main():
     args=sys.argv[1:]; frames=int(args.pop(0)) if args and args[0].isdigit() else 30
     programs=[p for p in PROGRAMS if not args or any(a in p for a in args)]
     os.makedirs(RUN+'/home', exist_ok=True); os.makedirs(OUT, exist_ok=True); base=f'{RUN}/base-{BASE}'
     if not os.path.isdir(base):
-        os.makedirs(base); subprocess.run(f'git -C {REPO} archive {BASE} cs-lib | tar -x -C {base}', shell=True, check=True)
+        os.makedirs(base); subprocess.run(f'git -C {REPO} archive {BASE} cs-lib tests/cs {" ".join(p for p in PROGRAMS if not p.endswith(".csproj"))} | tar -x -C {base}', shell=True, check=True)
     if os.environ.get('ORDER','rows')=='rows': base=in_rows(base)
     jobs=[(p,b) for p in programs for b in BACKENDS]
     def one(job):
-        p,b=job; old,e1=draw(p, base+'/cs-lib', 'slang', b, frames); new,e2=draw(p, REPO+'/cs-lib', 'cs', b, frames)
+        p,b=job; old,e1=draw(p, base, 'slang', b, frames); new,e2=draw(p, REPO, 'cs', b, frames)
         if not old or not new: return f'{name(p):32s} {b:16s} NO PICTURE ({"slang" if not old else "cs"}) {(e1 if not old else e2)}'
         return f'{name(p):32s} {b:16s} {differ(old,new)}' + (f'  errors: {e2}' if e2 else '')
     with ThreadPoolExecutor(4) as pool:

@@ -64,12 +64,14 @@ class Scene
 
     void DrawModel(Mesh3d mesh, Mat4 model)
     {
-        renderer.Draw(mesh, model, new Draw3dOptions { Shader = Surface.Shader() });
+        var light = renderer.Lighting();
+        renderer.Draw(mesh, model, new Draw3dOptions { Pixels = Gpu.Pixels<Renderer3dLit>(lit => Surface.Color(lit, light, false)) });
     }
 
     void DrawBall(Mat4 model)
     {
-        renderer.Draw(ballMesh, model, new Draw3dOptions { Shader = Surface.Marble() });
+        var light = renderer.Lighting();
+        renderer.Draw(ballMesh, model, new Draw3dOptions { Pixels = Gpu.Pixels<Renderer3dLit>(lit => Surface.Color(lit, light, true)) });
     }
 
     void DrawBox(Vec3 center, Vec3 halfSize, Color color)

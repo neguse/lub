@@ -6,13 +6,16 @@ using TinySystem;
 // A corner of a mesh with bones. `MeshLayout.PositionNormalColorSkin`: Skin is a bone and its weight, twice.
 record struct SkinnedCorner(MeshCorner Corner, Vec4 Skin);
 
-// What a corner of a lit mesh passes on to its pixels: the normal and the place in the world, the place as the light sees it, and what it is made of.
-record struct Renderer3dLit(Vec3 Normal, Vec3 At, Vec4 ToLight, Vec2 MetalRough, Color Albedo);
+/// `Renderer3d` の mesh の角が、その pixel に渡すもの。`Draw3dOptions.Pixels` の関数が受け取る。
+/// Normal と At は world の向きと位置、Local は mesh の中の位置 (骨で動かす前)、ToLight は光から見た位置で、`Renderer3dPasses.Shadow` に渡す。
+/// Albedo は、頂点の色に `Draw3dOptions.Tint` を掛けて linear にした色。
+record struct Renderer3dLit(Vec3 Normal, Vec3 At, Vec3 Local, Vec4 ToLight, Vec2 MetalRough, Color Albedo);
 
-// The light of a frame. Toward has the length 1, Color is times the intensity, Texel is the size of a texel of the shadow map.
+/// その frame の光。`Renderer3d.Lighting` が返す。
+/// Toward は光の来るほうへの長さ 1 の向き、Color は強さを掛けた色、Sky と Ground は上と下から当たる色で、SkyIntensity を掛けて使う。
 record struct Renderer3dLighting(Vec3 Toward, Vec3 Color, Vec3 Sky, float SkyIntensity, Vec3 Ground, Vec3 Eye, TextureRef? ShadowMap, float Texel, float Bias);
 
-// What the passes of `Renderer3d` calculate on the GPU.
+/// `Renderer3d` の pass が GPU で計算する関数。自分の `Draw3dOptions.Pixels` の関数からも呼べる。
 static class Renderer3dPasses
 {
     // ---- Meshes
@@ -30,8 +33,6 @@ static class Renderer3dPasses
     // For the shadow map, which is only depth.
     public static Corner<float> ShadowCorner(Vec3 at, Mat4 model, Mat4 toLight) => new Corner<float>(toLight * (model * Vec4.FromVec3(at, 1)), 0);
 
-    public static Color? Nothing(float passed) => new Color(0, 0, 0, 0);
-
     // `at` and `normal` are those of the corner, after the bones.
     public static Corner<Renderer3dLit> LitCorner(Vec3 at, Vec3 normal, MeshCorner corner, Mat4 toScreen, Mat4 model, Mat4 toLight, Color tint)
     {
@@ -39,7 +40,7 @@ static class Renderer3dPasses
         // The colors are sRGB, and light is added up in linear values
         var srgb = corner.Color * new Vec3(tint.R, tint.G, tint.B);
         var albedo = new Color(Math.Pow(srgb.X, 2.2f), Math.Pow(srgb.Y, 2.2f), Math.Pow(srgb.Z, 2.2f), tint.A);
-        return new Corner<Renderer3dLit>(toScreen * Vec4.FromVec3(at, 1), new Renderer3dLit((model * Vec4.FromVec3(normal, 0)).Xyz(), world.Xyz(), toLight * world, corner.MetalRough, albedo));
+        return new Corner<Renderer3dLit>(toScreen * Vec4.FromVec3(at, 1), new Renderer3dLit((model * Vec4.FromVec3(normal, 0)).Xyz(), world.Xyz(), corner.At, toLight * world, corner.MetalRough, albedo));
     }
 
     static Vec3 Ddx(Vec3 v) => new Vec3(Gpu.Ddx(v.X), Gpu.Ddx(v.Y), Gpu.Ddx(v.Z));
@@ -56,6 +57,14 @@ static class Renderer3dPasses
         var det = dx.X * dy.Y - dx.Y * dy.X;
         if (Math.Abs(det) < 1e-15f) return Vec2.Zero;
         return new Vec2(dx.Z * dy.Y - dy.Z * dx.Y, dx.X * dy.Z - dy.X * dx.Z) / det;
+    }
+
+    /// 光がどれだけ届くか (影の中は 0、外は 1)。toLight は `Renderer3dLit.ToLight`。
+    /// 隣の pixel との差を使うので、pixel によって通らない所 (`if` の中) より前に呼ぶ。
+    public static float Shadow(Vec4 toLight, Renderer3dLighting light)
+    {
+        var slope = ShadowSlope(toLight);
+        return light.ShadowMap is { } map ? Shine(map, toLight, slope, light.Texel, light.Bias) : 1;
     }
 
     // How much of the light arrives: 3 x 3 texels of the shadow map, by where between them the place is. The weights of the 4 x 4 that are read sum to 9.
@@ -85,17 +94,16 @@ static class Renderer3dPasses
         return lit / 9;
     }
 
-    // One light with a shadow, and light from the sky and the ground. The result is not cut off at 1.
+    /// `Renderer3d` のいつもの色。影のある光 1 つと、空と地面からの光。結果は 1 で切らない。
     public static Color? LitPixel(Renderer3dLit i, Renderer3dLighting light)
     {
         var n = i.Normal.Normalize();
         var l = light.Toward;
         var (metal, rough) = (i.MetalRough.X, i.MetalRough.Y);
         var ndl = n.Dot(l);
-        var slope = ShadowSlope(i.ToLight);
         // The light itself reaches only the side that faces it. The back has the light from around.
-        var shine = 0f;
-        if (ndl > 0) shine = light.ShadowMap is { } map ? Shine(map, i.ToLight, slope, light.Texel, light.Bias) : 1;
+        var shadow = Shadow(i.ToLight, light);
+        var shine = ndl > 0 ? shadow : 0;
         var up = n.Y * 0.5f + 0.5f;
         var around = light.Ground.Lerp(light.Sky, up) * light.SkyIntensity;
         var highlight = Math.Max(n.Dot((l + (light.Eye - i.At).Normalize()).Normalize()), 0);
