@@ -10,7 +10,7 @@ class Block
     public required List<string> Names;
     // A small line below them
     public string Note = "";
-    // How wide it is. The row is 10 wide.
+    // The row is 10 wide
     public float Span = 1;
     // What is said about it. Without this, the blocks over and under it are named.
     public string About = "";
@@ -20,7 +20,6 @@ class Block
     // Load works out the next ones from the table
     public int Level = 0;
     public float Left = 0;
-    // When it begins to fall
     public float FallsAt = 0;
 
     // The height of its middle now, and how much it is lit, from 0 to 1
@@ -201,7 +200,7 @@ class Stack : IScene
     // The one that was pointed at last
     Block? chosen = null;
 
-    public int Steps() => 1;
+    public int StopCount() => 1;
 
     public Shot Shot(int step) =>
         new Shot(new Vec3(1.2f, 5.6f, -16.5f), new Vec3(-1.7f, 2.9f, 0));
@@ -230,8 +229,7 @@ class Stack : IScene
 
     // ---- what a block is and does
 
-    // The height of the bottom of a row
-    static float Floor(int level) => level * (Tall + Gap);
+    static float BottomOf(int level) => level * (Tall + Gap);
 
     // A lit one comes forward and up
     static Vec3 Middle(Block block)
@@ -305,7 +303,7 @@ class Stack : IScene
     {
         if (clock <= block.FallsAt) return;
         var part = (clock - block.FallsAt) / FallSeconds;
-        block.Y = Floor(block.Level) + Tall * 0.5f + (1 - Kit.Bounce(part)) * 10;
+        block.Y = BottomOf(block.Level) + Tall * 0.5f + (1 - Kit.Bounce(part)) * 10;
         block.Light = Kit.Toward(block.Light, IsLit(block) ? 1 : 0, 12, stage.Dt);
         var middle = Middle(block);
         var half = new Vec3(block.Span * Unit - Gap, Tall, Deep) * 0.5f;
@@ -338,8 +336,8 @@ class Stack : IScene
         var dust = new Shower
         {
             Count = (int)(8 + block.Span * 5),
-            Speed = 2.2f + block.Span * 0.3f,
-            Up = 0.8f,
+            SideSpeed = 2.2f + block.Span * 0.3f,
+            UpSpeed = 0.8f,
             Gravity = 5,
             Seconds = 0.7f,
             Size = 0.035f,
@@ -347,10 +345,9 @@ class Stack : IScene
             Tint = new Color(1.5f, 1.15f, 0.85f),
         };
         var middle = Middle(block);
-        stage.Throw(dust, new Vec3(middle.X, Floor(block.Level) + 0.05f, middle.Z - half.Z));
+        stage.Throw(dust, new Vec3(middle.X, BottomOf(block.Level) + 0.05f, middle.Z - half.Z));
     }
 
-    // The outline of the front, 6 dashes wide and 3 high
     static void DrawDashes(Stage stage, Vec3 middle, Vec3 half, Color tint)
     {
         var front = middle - new Vec3(0, 0, half.Z);
@@ -377,7 +374,7 @@ class Stack : IScene
     static void WriteOn(Stage stage, Look look, Block block, Vec3 middle, Vec3 half)
     {
         var tall = block.Names.Count * NameLine + (block.Note == "" ? 0 : NoteLine);
-        // The baseline, and a little in front of the face
+        // The top of the words, and a little in front of the face
         var place = middle + new Vec3(0, tall * 0.5f, -half.Z - 0.012f);
         var room = half.X * 2 - 0.16f;
         var size = block.Names.Count > 1 ? 0.24f : 0.27f;
@@ -393,7 +390,6 @@ class Stack : IScene
         WriteFit(stage, note, place + Vec3.Up * 0.036f, room, look.Note);
     }
 
-    // Makes the words smaller when they are wider than the room for them.
     static void WriteFit(Stage stage, Words words, Vec3 place, float room, Color color)
     {
         var width = stage.WidthOf(words);
@@ -406,7 +402,8 @@ class Stack : IScene
         var part = MathUtil.Saturate((clock - rail.First * 0.38f) / 0.5f);
         if (part <= 0) return;
         var tall = rail.Count * (Tall + Gap) - Gap;
-        var middle = new Vec3(-5 * Unit - 0.35f, Floor(rail.First) + tall * 0.5f, -Deep * 0.5f);
+        var y = BottomOf(rail.First) + tall * 0.5f;
+        var middle = new Vec3(-5 * Unit - 0.35f, y, -Deep * 0.5f);
         var half = new Vec3(0.035f, tall * 0.5f * part, 0.035f);
         stage.DrawBox(middle, half, new Color(3.2f, 1.25f, 0.35f));
         stage.Write(new Words(rail.Name, 0.3f, Fonts.Bold, 0.03f, 1),

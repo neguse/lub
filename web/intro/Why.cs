@@ -23,9 +23,8 @@ class Why : IScene
     static readonly Vec3 Center = new Vec3(2.6f, 1.75f, 0);
     static readonly Vec3 Pedestal = new Vec3(2.6f, 0.2f, 0);
     static readonly Color Ember = new Color(2.6f, 1, 0.28f);
-    // Of the code
-    const float Size = 17;
-    const float Leading = 27;
+    const float CodeSize = 17;
+    const float CodeLeading = 27;
 
     Knob ball = new Knob { Name = "sphere r", Low = 0.35f, High = 0.9f, Value = 0.62f };
     Knob box = new Knob { Name = "box size", Low = 0.15f, High = 0.6f, Value = 0.4f };
@@ -48,7 +47,7 @@ class Why : IScene
     float way = 0;
     float yaw = 0;
 
-    public int Steps() => 1;
+    public int StopCount() => 1;
 
     public Shot Shot(int step) => new Shot(new Vec3(0.4f, 2.6f, -10), new Vec3(0, 1.5f, 0));
 
@@ -113,8 +112,8 @@ class Why : IScene
                 new Shower
                 {
                     Count = 26,
-                    Speed = 3.5f,
-                    Up = 2.5f,
+                    SideSpeed = 3.5f,
+                    UpSpeed = 2.5f,
                     Gravity = 4,
                     Seconds = 0.9f,
                     Size = 0.04f,
@@ -166,7 +165,7 @@ class Why : IScene
         foreach (var line in Code())
         {
             WriteCode(hud, line, y, stage.Time);
-            y += Leading;
+            y += CodeLeading;
         }
         if (stage.HasLanded) ShowPanel(stage);
     }
@@ -188,16 +187,15 @@ class Why : IScene
                 Call => Color.Hex(0x8FB8DE),
                 Knob => new Color(0.85f, 0.66f, 0.47f),
             };
-            var width = hud.WidthOf(hud.Mono, text, Size);
+            var width = hud.WidthOf(hud.Mono, text, CodeSize);
             if (piece is Knob turned)
             {
-                // A number that has just changed is lit up
                 var fresh = 1 - MathUtil.Saturate((time - turned.ChangedAt) / 0.8f);
                 color = color.Lerp(new Color(1, 0.54f, 0.22f), fresh);
                 var light = Hud.Accent with { A = 0.3f * fresh };
                 if (fresh > 0) hud.Fill(new Area(x - 3, y - 17, width + 6, 23), light);
             }
-            hud.Write(hud.Mono, text, x, y, Size, color);
+            hud.Write(hud.Mono, text, x, y, CodeSize, color);
             x += width;
         }
     }

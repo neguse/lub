@@ -2,7 +2,7 @@
 using Lub;
 using Lubx;
 
-// One stop of the camera. Most pages have one, and the road has seven.
+// One stop of the camera. A page has one or more, and Step counts them.
 record struct Stop(int Page, int Step);
 
 // Where the camera stands and what it looks at.
@@ -18,9 +18,7 @@ record struct Shot(Vec3 Eye, Vec3 Target, float Key = 1)
 // One page. It measures from the middle of its own floor, and the stage puts it into the world.
 interface IScene
 {
-    // How many stops it has
-    int Steps();
-    // The camera at one of them
+    int StopCount();
     Shot Shot(int step);
     // Makes the meshes: at the start, and again when this code has changed
     void Load();
@@ -53,10 +51,9 @@ class Stage
     // Whether we are on this page. The other one that is drawn is the page that a flight leaves.
     public bool IsCurrent = true;
     public bool HasLanded = true;
-    // A page may ask for another of its stops
-    public int? Asked = null;
+    public int? AskedStep = null;
 
-    // Whether somebody is moving the pointer, and the ray from the camera through it
+    // Whether the pointer moved a moment ago, and the ray from the camera through it
     public bool IsPointing = false;
     public Ray Ray = new Ray(Vec3.Zero, Vec3.Forward);
     // Follows the pointer slowly, from -1 to 1 to the right and up
@@ -77,7 +74,7 @@ class Stage
 
     // ---- for the pages
 
-    // Only the next three know where the page stands in the world.
+    // Draw, Throw and Project take points of the page, and put them into the world.
     public void Draw(Mesh3d mesh, Mat4 model, Color tint)
     {
         var inWorld = model with { M03 = model.M03 + place.X };
@@ -131,7 +128,6 @@ class Stage
         DrawPart(at, new Vec3(-half.X, 0, 0), upright, tint);
     }
 
-    // The camera trembles and comes to rest again.
     public void Shake(float strength)
     {
         shake = Math.Max(shake, strength);
@@ -160,7 +156,7 @@ class Stage
     {
         Time += dt;
         Dt = dt;
-        Asked = null;
+        AskedStep = null;
         Hud.Begin();
         if (Input.MouseDelta() != Vec2.Zero) movedAt = Time;
         IsPointing = Time - movedAt < 2.5f;
@@ -270,7 +266,6 @@ class Hud
     public float Alpha = 1;
 
     SpriteBatch batch = new SpriteBatch { Key = "hud", LogicalW = W, LogicalH = H };
-    // What the batch holds: words or boxes
     bool hasWords = false;
     // A press of the mouse that nobody has taken yet
     bool press = false;
@@ -310,7 +305,7 @@ class Hud
 
     public bool Over(Area area) => area.Has(Pointer);
 
-    // Whether the area was pressed. The press then belongs to the one that asked.
+    // A press belongs to the first one that asks for it.
     public bool Pressed(Area area) => Over(area) && TakePress();
 
     public bool TakePress()
@@ -427,8 +422,8 @@ record struct Words(
     string Text, float Size, string Font = Fonts.Bold, float Depth = 0.02f,
     float AlignX = 0, float AlignY = 0);
 
-// What the mesh of some words depends on, and that mesh. Width is in em.
 record struct LettersKey(string Text, string Font, float Depth);
+// Width is in em.
 record struct SolidWords(Mesh3d Mesh, float Width);
 
 // Makes solid letters from the outlines of a font. Each mesh is made when it is first needed.
@@ -473,7 +468,6 @@ class Letters
         return solid;
     }
 
-    // Adds the front, the back and the sides of one flat glyph.
     static void AddSolid(List<MeshPart> parts, MeshData flat, float x, float halfDepth)
     {
         var front = new Vec3(x, 0, -halfDepth);
@@ -514,9 +508,8 @@ record struct Edge(int From, int To);
 class Shower
 {
     public required int Count;
-    // To the sides, and up
-    public float Speed = 5;
-    public float Up = 3;
+    public float SideSpeed = 5;
+    public float UpSpeed = 3;
     public float Gravity = 6;
     public float Seconds = 1.1f;
     public float Size = 0.05f;
@@ -546,9 +539,9 @@ class Sparks
         for (var i = 0; i < shower.Count && alive.Count < Most; i++)
         {
             var angle = random.NextSingle() * Kit.Turn;
-            var speed = shower.Speed * (0.3f + random.NextSingle() * 0.7f);
+            var speed = shower.SideSpeed * (0.3f + random.NextSingle() * 0.7f);
             var aside = (random.NextSingle() - 0.5f) * shower.Width;
-            var up = shower.Up * (0.4f + random.NextSingle());
+            var up = shower.UpSpeed * (0.4f + random.NextSingle());
             alive.Add(new Spark
             {
                 Shower = shower,
@@ -632,7 +625,7 @@ static class Kit
     public static float Toward(float value, float goal, float rate, float dt) =>
         goal + (value - goal) * Math.Exp(-rate * dt);
 
-    // The part after the decimal point
+    // From 0 to 1 for a negative x too, so that a wave runs on without a jump
     public static float Fraction(float x) => x - Math.Floor(x);
 
     // Darker, and the more so the darker it is
@@ -657,7 +650,6 @@ static class Kit
         return (p - 2.625f) * (p - 2.625f) + 0.984375f;
     }
 
-    // Brighter or darker, and as opaque as before
     public static Color Times(this Color color, float by) =>
         color with { R = color.R * by, G = color.G * by, B = color.B * by };
 
@@ -674,7 +666,6 @@ static class Kit
     }
 
     // A box without its back, for a picture of voxels that is seen from the front.
-    // Its sides are darker.
     public static void AddVoxel(this List<MeshPart> parts, Vec3 center, Vec3 half, Color color)
     {
         var right = new Vec3(half.X, 0, 0);

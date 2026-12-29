@@ -31,10 +31,9 @@ class Cover : IScene
     int version = 0;
     // Since we came here
     float clock = 0;
-    // When the last tile is in its place
-    float complete = 0;
+    float completeAt = 0;
 
-    public int Steps() => 1;
+    public int StopCount() => 1;
 
     public Shot Shot(int step) => new Shot(new Vec3(0, 0.6f, -16), new Vec3(0, 0.3f, 0));
 
@@ -70,7 +69,7 @@ class Cover : IScene
     void MakeTiles(LoadedImage picture, Bytes pixels)
     {
         tiles = [];
-        complete = 0;
+        completeAt = 0;
         var random = new Random { Seed = 1 };
         for (var y = 0; y < TilesY; y++)
         {
@@ -89,7 +88,7 @@ class Cover : IScene
                     Delay = x * 0.1f + random.NextSingle() * 0.45f,
                     Seconds = 1.4f,
                 };
-                complete = Math.Max(complete, arrival.End());
+                completeAt = Math.Max(completeAt, arrival.End());
                 tiles.Add(new Tile { Mesh = mesh, Arrival = arrival });
             }
         }
@@ -111,9 +110,9 @@ class Cover : IScene
                 var pixelY = y * picture.Height / (TilesY * TileH);
                 // Each pixel is 4 bytes: red, green, blue and alpha
                 var at = pixelY * picture.Stride + pixelX * 4;
-                var red = Lit(pixels.At(at));
-                var green = Lit(pixels.At(at + 1));
-                var blue = Lit(pixels.At(at + 2));
+                var red = Deepen(pixels.At(at));
+                var green = Deepen(pixels.At(at + 1));
+                var blue = Deepen(pixels.At(at + 2));
                 var light = 0.3f * red + 0.6f * green + 0.1f * blue;
                 var depth = 0.02f + Math.Sqrt(light) * 0.08f;
                 var middle = PlaceOf(x + 0.5f, y + 0.5f) - center - Vec3.Forward * depth;
@@ -124,8 +123,9 @@ class Cover : IScene
         return parts;
     }
 
-    // Brighter than the screen has it, because the light falls on these faces at an angle
-    static float Lit(byte value) => Math.Pow(value / 255f, 1.6f);
+    // The dark gets darker here, and the tint in DrawPicture makes all of it brighter.
+    // So the picture is clear, although the light falls on these faces at an angle.
+    static float Deepen(byte value) => Math.Pow(value / 255f, 1.6f);
 
     void DrawPicture(Stage stage)
     {
@@ -150,7 +150,7 @@ class Cover : IScene
 
         var frame = Half + Vec2.Splat(0.18f);
         var front = at * Kit.At(0, 0, -0.05f);
-        if (stage.Passed(clock, complete))
+        if (stage.Passed(clock, completeAt))
         {
             stage.Shake(0.12f);
             foreach (var corner in Corners)

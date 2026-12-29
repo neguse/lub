@@ -25,8 +25,7 @@ class Stand
 
 class Respect : IScene
 {
-    // The height of the tools
-    const float Height = 1.7f;
+    const float ToolCenterY = 1.7f;
 
     static readonly List<Stand> Stands = [
         new Stand
@@ -60,7 +59,7 @@ class Respect : IScene
     static readonly Shower Greeting = new Shower
     {
         Count = 30,
-        Speed = 4,
+        SideSpeed = 4,
         Gravity = 5,
         Seconds = 1,
         Size = 0.045f,
@@ -71,10 +70,9 @@ class Respect : IScene
     // The one that is pointed at
     int? chosen = null;
 
-    // Where the stand is
     static Vec3 Place(int i) => new Vec3((i - 1.5f) * 4.2f, 0, 0);
 
-    public int Steps() => 1;
+    public int StopCount() => 1;
 
     public Shot Shot(int step) => new Shot(new Vec3(0, 2.3f, -13), new Vec3(0, 1.3f, 0));
 
@@ -103,7 +101,7 @@ class Respect : IScene
             var stand = Stands[i];
             stand.Awake = Kit.Toward(stand.Awake, i == chosen ? 1 : 0, 8, stage.Dt);
             DrawPedestal(stage, Place(i), stand.Awake);
-            var height = Height + Math.Sin(stage.Time * 1.5f + i) * 0.08f + (1 - here) * 4;
+            var height = ToolCenterY + Math.Sin(stage.Time * 1.5f + i) * 0.08f + (1 - here) * 4;
             var at = Mat4.Translate(Place(i) + new Vec3(0, height, 0))
                 * Mat4.RotateY(Math.Sin(stage.Time * 0.5f + i) * 0.18f)
                 * Mat4.Scale(Vec3.Splat(here * stand.Size));
@@ -116,13 +114,13 @@ class Respect : IScene
         int? now = null;
         for (var i = 0; i < Stands.Count && stage.IsPointing && stage.IsCurrent; i++)
         {
-            var middle = Place(i) + new Vec3(0, Height, 0);
+            var middle = Place(i) + new Vec3(0, ToolCenterY, 0);
             if (stage.Ray.Hit(middle, new Vec3(1.6f, 1.5f, 1.5f)) != null) now = i;
         }
         if (now is { } woken && now != chosen)
         {
             Stands[woken].Tool.Wake(stage);
-            stage.Throw(Greeting, Place(woken) + new Vec3(0, Height + 0.4f, -0.8f));
+            stage.Throw(Greeting, Place(woken) + new Vec3(0, ToolCenterY + 0.4f, -0.8f));
         }
         chosen = now;
     }
@@ -184,11 +182,10 @@ class Pico : ITool
         var random = new Random { Seed = 1 };
         for (var i = 0; i < 48; i++)
         {
-            // Somewhere on a ball, and most often near its middle
+            // Somewhere in a shell around the middle
             var angle = random.NextSingle() * Kit.Turn;
-            var height = (random.NextSingle() - 0.5f) * 3.1f;
-            var flat = Math.Cos(height);
-            var way = new Vec3(Math.Cos(angle) * flat, Math.Sin(height), Math.Sin(angle) * flat);
+            var latitude = (random.NextSingle() - 0.5f) * 3.1f;
+            var way = Kit.OnRing(angle, Math.Cos(latitude), Math.Sin(latitude));
             var away = 0.9f + random.NextSingle() * 0.9f;
             var tint = new Color(random.NextSingle(), random.NextSingle(), random.NextSingle());
             var delay = random.NextSingle() * 0.6f;
@@ -423,9 +420,8 @@ class Love : ITool
     static readonly List<string> Hellos = ["Hello World", "Hello lub", "Hello again"];
     static readonly Color Paper = new Color(0.82f, 0.81f, 0.78f);
     static readonly Color Ink = new Color(0.07f, 0.08f, 0.1f);
-    // Of the letters in the file, and where its lines begin
-    const float Size = 0.095f;
-    const float Left = -1.4f;
+    const float LetterSize = 0.095f;
+    const float LineLeft = -1.4f;
 
     int hello = 0;
     // How many letters of it are typed
@@ -467,17 +463,17 @@ class Love : ITool
         var name = new Words("main.lua", 0.1f, Fonts.MonoBold);
         stage.Write(name, at * Kit.At(-1.42f, 0.45f, -0.05f), Ink);
 
-        _ = Type(stage, at, "function love.draw()", Left, 0.2f, Ink);
-        var x = Type(stage, at, "  love.graphics.print(\"", Left, -0.02f, Ink);
+        _ = Type(stage, at, "function love.draw()", LineLeft, 0.2f, Ink);
+        var x = Type(stage, at, "  love.graphics.print(\"", LineLeft, -0.02f, Ink);
         x = Type(stage, at, text, x, -0.02f, new Color(0.75f, 0.2f, 0.12f));
         _ = Type(stage, at, "\", 400, 300)", x, -0.02f, Ink);
-        _ = Type(stage, at, "end", Left, -0.24f, Ink);
+        _ = Type(stage, at, "end", LineLeft, -0.24f, Ink);
     }
 
     // Puts letters onto the paper, and gives where they end.
     static float Type(Stage stage, Mat4 at, string text, float x, float y, Color color)
     {
-        var words = new Words(text, Size, Fonts.MonoBold);
+        var words = new Words(text, LetterSize, Fonts.MonoBold);
         stage.Write(words, at * Kit.At(x, y, -0.05f), color);
         return x + stage.WidthOf(words);
     }

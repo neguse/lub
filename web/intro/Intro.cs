@@ -24,7 +24,6 @@ class Intro : IGame
     // Seconds since we turned to this page
     float pageTime = 0;
 
-    // The camera of the last frame
     Shot camera = new Shot(Vec3.Zero, Vec3.Forward);
     // The flight to where we are: how much of it is done, where it began,
     // and the stop that it leaves when that is on another page
@@ -63,7 +62,7 @@ class Intro : IGame
         Ui.Render();
         Gfx.EndPass();
 
-        if (stage.Asked is { } step) Go(StopOf(new Stop(stops[at].Page, step)));
+        if (stage.AskedStep is { } step) Go(StopOf(new Stop(stops[at].Page, step)));
         // A press that nobody took turns the page
         if (hud.TakePress()) Go(at + 1);
     }
@@ -76,7 +75,7 @@ class Intro : IGame
         {
             var scene = Scenes[page];
             scene.Load();
-            for (var step = 0; step < scene.Steps(); step++) stops.Add(new Stop(page, step));
+            for (var step = 0; step < scene.StopCount(); step++) stops.Add(new Stop(page, step));
         }
         at = Math.Min(at, stops.Count - 1);
     }

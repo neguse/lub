@@ -8,7 +8,6 @@ class SourceFile
 {
     public required string Name;
     public List<SourceLine> Lines = [];
-    // Which version of the file the lines are from
     public int Version = 0;
 }
 
@@ -21,9 +20,8 @@ class Source : IScene
     static readonly Area Panel = new Area(560, 128, 984, 672);
     static readonly Color Paper = new Color(0.045f, 0.052f, 0.065f, 0.95f);
     static readonly Color OtherTab = new Color(0.1f, 0.115f, 0.14f);
-    // Of the code
-    const float Size = 15;
-    const float Leading = 21;
+    const float CodeSize = 15;
+    const float CodeLeading = 21;
 
     static readonly HashSet<string> Keywords = [
         "and", "bool", "break", "byte", "case", "class", "const", "continue", "default", "else",
@@ -44,7 +42,6 @@ class Source : IScene
         new SourceFile { Name = "Try.cs" },
         new SourceFile { Name = "Source.cs" },
     ];
-    // The one that is shown
     int current = 0;
     // The first line that is shown, and where it is going to
     float scroll = 0;
@@ -53,7 +50,7 @@ class Source : IScene
     float? heldAt = null;
     float heldGoal = 0;
 
-    public int Steps() => 1;
+    public int StopCount() => 1;
 
     public Shot Shot(int step) => new Shot(new Vec3(0, 0.5f, -12), Vec3.Zero);
 
@@ -121,15 +118,14 @@ class Source : IScene
 
         ShowTabs(hud);
         var count = files[current].Lines.Count;
-        var last = Math.Max(0, count - Math.Floor((Panel.H - 40) / Leading));
+        var last = Math.Max(0, count - Math.Floor((Panel.H - 40) / CodeLeading));
         Scroll(hud, last, stage.Dt);
         hud.Fill(Panel, Paper);
         hud.Fill(Panel with { Y = Panel.Y + Panel.H - 2, H = 2 }, Hud.Line);
-        // The bar on the right shows which part of the file this is
-        var tall = Panel.H * Math.Min(1, Panel.H / Leading / Math.Max(1, count));
+        var tall = Panel.H * Math.Min(1, Panel.H / CodeLeading / Math.Max(1, count));
         var top = Panel.Y + (last > 0 ? (Panel.H - tall) * scroll / last : 0);
-        var bar = new Area(Panel.X + Panel.W - 6, top, 4, tall);
-        hud.Fill(bar, new Color(0.35f, 0.38f, 0.43f, 0.8f));
+        var scrollBar = new Area(Panel.X + Panel.W - 6, top, 4, tall);
+        hud.Fill(scrollBar, new Color(0.35f, 0.38f, 0.43f, 0.8f));
         WriteCode(hud, files[current].Lines);
     }
 
@@ -169,7 +165,7 @@ class Source : IScene
             heldGoal = goal;
         }
         if (!Input.MouseDown()) heldAt = null;
-        if (heldAt is { } held) goal = heldGoal - (hud.Pointer.Y - held) / Leading;
+        if (heldAt is { } held) goal = heldGoal - (hud.Pointer.Y - held) / CodeLeading;
         goal = Math.Clamp(goal, 0, last);
         scroll = Kit.Toward(scroll, goal, 14, dt);
     }
@@ -177,10 +173,10 @@ class Source : IScene
     void WriteCode(Hud hud, List<SourceLine> lines)
     {
         var first = (int)Math.Floor(scroll);
-        var rows = (int)Math.Floor((Panel.H - 30) / Leading);
+        var rows = (int)Math.Floor((Panel.H - 30) / CodeLeading);
         for (var i = first; i < Math.Min(first + rows, lines.Count); i++)
         {
-            var y = Panel.Y + 26 + (i - scroll) * Leading;
+            var y = Panel.Y + 26 + (i - scroll) * CodeLeading;
             // This one has gone out of the panel at the top
             if (y < Panel.Y + 14) continue;
             var number = $"{i + 1}";
@@ -189,9 +185,9 @@ class Source : IScene
             var x = Panel.X + 62;
             foreach (var part in Highlight(lines[i]))
             {
-                var width = hud.WidthOf(hud.Mono, part.Text, Size);
+                var width = hud.WidthOf(hud.Mono, part.Text, CodeSize);
                 if (x + width > Panel.X + Panel.W) break;
-                hud.Write(hud.Mono, part.Text, x, y, Size, ColorOf(part.Ink));
+                hud.Write(hud.Mono, part.Text, x, y, CodeSize, ColorOf(part.Ink));
                 x += width;
             }
         }
@@ -221,7 +217,6 @@ class Source : IScene
     // Whether something else than plain text may begin here
     static bool IsMark(byte c) => IsWord(c) || c == '"' || c == '\'' || c == '/';
 
-    // Splits a line where its color changes.
     static List<Colored> Highlight(SourceLine source)
     {
         var line = source.Text;
@@ -237,7 +232,6 @@ class Source : IScene
         return parts;
     }
 
-    // The part of the line that begins at from
     static Colored Next(string line, int from)
     {
         var end = line.ByteCount();

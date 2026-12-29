@@ -18,8 +18,7 @@ class Attempt
 
 class PathScene : IScene
 {
-    // The road is this many slabs from one attempt to the next
-    const int Slabs = 18;
+    const int SlabsPerStretch = 18;
 
     static readonly Color Ember = new Color(4, 1.6f, 0.45f);
     static readonly Color Grid = new Color(0.13f, 0.15f, 0.18f);
@@ -126,15 +125,14 @@ class PathScene : IScene
     static SdfShape CubeOnItsCorner() => Sdf.Box(Vec3.Splat(0.5f))
         .Rotate(Vec3.Forward, Math.PI / 4).Rotate(Vec3.Right, 0.6155f);
 
-    // Where the attempt stands
-    static Vec3 Node(int k) => new Vec3(Math.Sin(k * 0.95f) * 2.6f, 0, k * 6);
+    static Vec3 Place(int k) => new Vec3(Math.Sin(k * 0.95f) * 2.6f, 0, k * 6);
 
-    public int Steps() => attempts.Count;
+    public int StopCount() => attempts.Count;
 
     public Shot Shot(int step)
     {
-        var node = Node(step);
-        return new Shot(node + new Vec3(-1.2f, 3.3f, -7.8f), node + new Vec3(-2.3f, 1.9f, 0));
+        var foot = Place(step);
+        return new Shot(foot + new Vec3(-1.2f, 3.3f, -7.8f), foot + new Vec3(-2.3f, 1.9f, 0));
     }
 
     public void Load()
@@ -148,9 +146,9 @@ class PathScene : IScene
     // It begins some way before the first, and ends some way after the last.
     void LayRoad()
     {
-        List<Vec3> marks = [Node(0) - new Vec3(0, 0, 8)];
-        for (var k = 0; k < attempts.Count; k++) marks.Add(Node(k));
-        marks.Add(Node(attempts.Count - 1) + new Vec3(0, 0, 9));
+        List<Vec3> marks = [Place(0) - new Vec3(0, 0, 8)];
+        for (var k = 0; k < attempts.Count; k++) marks.Add(Place(k));
+        marks.Add(Place(attempts.Count - 1) + new Vec3(0, 0, 9));
 
         road = [];
         var from = marks[0];
@@ -158,9 +156,10 @@ class PathScene : IScene
         {
             var before = marks[Math.Max(0, i - 1)];
             var after = marks[Math.Min(marks.Count - 1, i + 2)];
-            for (var slab = 1; slab <= Slabs; slab++)
+            for (var slab = 1; slab <= SlabsPerStretch; slab++)
             {
-                var to = Between(before, marks[i], marks[i + 1], after, (float)slab / Slabs);
+                var part = (float)slab / SlabsPerStretch;
+                var to = Between(before, marks[i], marks[i + 1], after, part);
                 var along = to - from;
                 var middle = (from + to) * 0.5f + new Vec3(0, 0.05f, 0);
                 road.Add(Mat4.Translate(middle) * Mat4.RotateY(Math.Atan2(along.X, along.Z))
@@ -194,7 +193,7 @@ class PathScene : IScene
         }
         DrawFloor(stage);
         DrawRoad(stage);
-        // Those that we have passed are behind the camera
+        // Those that we have passed are left out: the last one would cover a part of the picture
         for (var k = step; k < attempts.Count; k++) DrawAttempt(stage, k);
     }
 
@@ -203,9 +202,16 @@ class PathScene : IScene
         var shower = new Shower { Count = 60 };
         if (step == attempts.Count - 1)
         {
-            shower = new Shower { Count = 160, Speed = 8, Up = 4, Seconds = 1.6f, Size = 0.06f };
+            shower = new Shower
+            {
+                Count = 160,
+                SideSpeed = 8,
+                UpSpeed = 4,
+                Seconds = 1.6f,
+                Size = 0.06f,
+            };
         }
-        stage.Throw(shower, Node(step) + new Vec3(0, 1.9f, 0));
+        stage.Throw(shower, Place(step) + new Vec3(0, 1.9f, 0));
     }
 
     static void DrawFloor(Stage stage)
@@ -225,7 +231,7 @@ class PathScene : IScene
     void DrawRoad(Stage stage)
     {
         // The road begins one stretch before the first attempt
-        lit = Kit.Toward(lit, (step + 1) * Slabs, 3, stage.Dt);
+        lit = Kit.Toward(lit, (step + 1) * SlabsPerStretch, 3, stage.Dt);
         for (var i = 0; i < road.Count; i++)
         {
             var tint = new Color(0.16f, 0.18f, 0.22f);
@@ -243,23 +249,23 @@ class PathScene : IScene
     void DrawAttempt(Stage stage, int k)
     {
         var attempt = attempts[k];
-        var node = Node(k);
+        var foot = Place(k);
         var time = stage.Time;
         var isHere = k == step;
         attempt.Glow = Kit.Toward(attempt.Glow, isHere ? 1 : 0, 5, stage.Dt);
         var glow = attempt.Glow;
 
-        var pedestal = Kit.Box(node + new Vec3(0, 0.15f, 0), new Vec3(1.15f, 0.3f, 1.15f));
+        var pedestal = Kit.Box(foot + new Vec3(0, 0.15f, 0), new Vec3(1.15f, 0.3f, 1.15f));
         stage.Draw(stage.Hexagon, pedestal, new Color(0.16f, 0.18f, 0.21f));
         if (glow > 0.02f)
         {
             var wide = 1 + 0.04f * Math.Sin(time * 4);
-            var around = Kit.Box(node + new Vec3(0, 0.34f, 0), new Vec3(wide, 1, wide));
+            var around = Kit.Box(foot + new Vec3(0, 0.34f, 0), new Vec3(wide, 1, wide));
             stage.Draw(ring, around, Ember.Times(glow));
         }
 
         var height = 1.95f + Math.Sin(time * 1.6f + k) * 0.12f + glow * 0.3f;
-        var place = Mat4.Translate(node + new Vec3(0, height, 0))
+        var place = Mat4.Translate(foot + new Vec3(0, height, 0))
             * Mat4.RotateY(Math.Sin(time * 0.7f + k) * 0.5f + glow * time * 0.6f)
             * Mat4.Scale(Vec3.Splat(1 + glow * 0.15f));
         var tint = TintOf(k == attempts.Count - 1, isHere);
@@ -274,7 +280,7 @@ class PathScene : IScene
         }
         if (!isHere) return;
 
-        var name = node + new Vec3(0, 3.15f, 0);
+        var name = foot + new Vec3(0, 3.15f, 0);
         stage.Write(new Words(attempt.When, 0.34f, Fonts.MonoBold, AlignX: 0.5f),
             Mat4.Translate(name + new Vec3(0, 0.62f, 0)), new Color(2.2f, 0.85f, 0.25f));
         stage.Write(new Words(attempt.Name, 0.56f, Depth: 0.06f, AlignX: 0.5f),
@@ -308,7 +314,7 @@ class PathScene : IScene
             hud.Fill(tag, k == step ? Hud.Accent : paper);
             var ink = k == step ? Hud.Ink : k < step ? Hud.Soft : Hud.Dim;
             hud.Write(hud.Mono, label, x + 10, 512, 15, ink);
-            if (hud.Pressed(tag)) stage.Asked = k;
+            if (hud.Pressed(tag)) stage.AskedStep = k;
             x += tag.W + 6;
         }
         var types = "types: bolted on → home-made → borrowed → C# + tcs";

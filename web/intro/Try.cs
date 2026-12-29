@@ -39,20 +39,20 @@ class Try : IScene
     static readonly Vec3 Center = new Vec3(3.7f, 0, 0);
 
     List<Arrival> dots = [];
-    // Since we came here, and when the last dot is in its place
+    // Since we came here
     float clock = 0;
-    float complete = 0;
+    float completeAt = 0;
     // How dark the shadows are. Some cameras find it hard to read the code among them.
     float shadow = 0.5f;
 
-    public int Steps() => 1;
+    public int StopCount() => 1;
 
     public Shot Shot(int step) => new Shot(new Vec3(0, 0, -14), Vec3.Zero, shadow);
 
     public void Load()
     {
         dots = [];
-        complete = 0;
+        completeAt = 0;
         var random = new Random { Seed = 1 };
         for (var row = 0; row < Code.Count; row++)
         {
@@ -79,7 +79,7 @@ class Try : IScene
             Delay = new Vec2(place.X, place.Y).Length() * 0.12f + random.NextSingle() * 0.25f,
             Seconds = 1,
         };
-        complete = Math.Max(complete, dot.End());
+        completeAt = Math.Max(completeAt, dot.End());
         dots.Add(dot);
     }
 
@@ -97,8 +97,8 @@ class Try : IScene
         var paper = new Color(0.86f, 0.85f, 0.82f).Times(1 + (1 - shadow) * 0.25f);
         stage.DrawPart(at, new Vec3(0, 0, 0.1f), new Vec3(Plate, Plate, 0.1f), paper);
         DrawDots(stage, at);
-        if (stage.Passed(clock, complete)) Celebrate(stage, at);
-        if (clock >= complete)
+        if (stage.Passed(clock, completeAt)) Celebrate(stage, at);
+        if (clock >= completeAt)
         {
             stage.DrawFrame(at, Vec2.Splat(Plate + 0.22f), 0.03f, new Color(3.4f, 1.3f, 0.36f));
         }
@@ -129,8 +129,8 @@ class Try : IScene
         var shower = new Shower
         {
             Count = 10,
-            Speed = 4,
-            Up = 1,
+            SideSpeed = 4,
+            UpSpeed = 1,
             Gravity = 3,
             Seconds = 1,
             Size = 0.045f,
