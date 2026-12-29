@@ -4,7 +4,8 @@
 // lead to, in the order in which they were first met. A reference is the number
 // of the thing in that order, from 1. Where a thing is met for the first time,
 // its number is the next one, so that the reader knows to make it. A string
-// stands where it is used.
+// stands where it is used. In front of a long list of numbers there are zeros,
+// up to where the next part begins (TCS_STATE_PART).
 #include "tcs_heap.h"
 #include "tcs_state.h"
 #include "utf8/tcs_utf8.h"
@@ -12,7 +13,7 @@
 #include <stdlib.h>
 
 enum {
-  VERSION = 1,
+  VERSION = 2,
   MOST_THINGS = (1 << (32 - TCS_NUMBER)) - 1,
   MOST_NUMBER = 5 // bytes of a number
 };
@@ -138,6 +139,14 @@ static const Form *prepared(TcsHeap *heap) {
 
 const char *tcs_why(TcsHeap *heap) {
   return heap->why ? heap->why : "out of memory";
+}
+
+// How many zeros are in front of the items of a list that take `size` bytes.
+// `at` is how far they are from the beginning of the state.
+static size_t zeros_before(const Form *item, size_t size, size_t at) {
+  if (!item->is_plain || size < TCS_STATE_PART)
+    return 0;
+  return (TCS_STATE_PART - at % TCS_STATE_PART) % TCS_STATE_PART;
 }
 
 // ---- Saving
@@ -282,7 +291,11 @@ static void put_list(Saver *saver, const TcsList *list, const TcsType *item) {
   put_number(saver, (uint32_t)list->count);
   if (form->is_plain) {
     size_t size = (size_t)list->count * item->size;
-    need(saver, size);
+    size_t zeros =
+        zeros_before(form, size, (size_t)(saver->at - saver->into->bytes));
+    need(saver, zeros + size);
+    memset(saver->at, 0, zeros);
+    saver->at += zeros;
     if (size)
       memcpy(saver->at, list->items, size);
     saver->at += size;
@@ -369,7 +382,7 @@ enum { SHARED = 256 };
 
 typedef struct Loader {
   TcsHeap *heap; // the new one
-  const uint8_t *at, *end;
+  const uint8_t *begin, *at, *end;
   const Form *forms;
   void **things;
   int32_t count, space;
@@ -559,6 +572,7 @@ static void get_list(Loader *loader, TcsList *list, const TcsType *type) {
   char *items = made(loader, type, size, TCS_ITEMS);
   list->items = items;
   list->count = list->space = (int32_t)count;
+  get(loader, zeros_before(form, size, (size_t)(loader->at - loader->begin)));
   if (form->is_plain && !holds_bool(item)) {
     memcpy(items, get(loader, size), size);
     return;
@@ -637,7 +651,7 @@ static void move_forms(TcsHeap *from, TcsHeap *into) {
 TcsHeap *tcs_load_aside(TcsHeap *heap, const TcsProgram *program,
                         const uint8_t *bytes, size_t size) {
   tcs_because(heap, "out of memory");
-  Loader loader = {.at = bytes, .end = bytes + size};
+  Loader loader = {.begin = bytes, .at = bytes, .end = bytes + size};
   loader.heap = tcs_heap_aside(heap, program);
   if (!loader.heap)
     return NULL;
