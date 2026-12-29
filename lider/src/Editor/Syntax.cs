@@ -10,20 +10,22 @@ enum TokenColor { Normal, Symbol, Comment, Keyword, Type, Number, Literal, Text,
 // A piece of a line that is drawn in one color
 record struct ColoredText(TokenColor Color, string Text);
 
-// The colors of one line
-class LineColors
+// What is known of one line
+class LineSyntax
 {
     public required string Text;
     // What the previous line left open
     public required LineState Before;
     public List<ColoredText> Parts = [];
+    // null until somebody asks for them
+    public LineValues? Values = null;
 }
 
-// Makes the colors of the lines that are asked for and remembers them.
+// Makes the colors of the lines that are asked for, and finds the values in them, and remembers both.
 // Of the lines in front of them it only needs what each leaves open, which it finds out in order from the edited line on
 class Highlighter
 {
-    List<LineColors?> lines = [];
+    List<LineSyntax?> lines = [];
     public bool CSharp = false;
     // What each line leaves open. Right for the first `known` lines
     List<LineState> states = [];
@@ -42,7 +44,7 @@ class Highlighter
     {
         known = Math.Min(known, line - 1);
         if (n > 0 && line - 1 <= lines.Count)
-            lines = [.. lines.Take(line - 1), .. Lists.Repeat<LineColors?>(null, n), .. lines.Skip(line - 1)];
+            lines = [.. lines.Take(line - 1), .. Lists.Repeat<LineSyntax?>(null, n), .. lines.Skip(line - 1)];
     }
 
     public void RemoveNotify(int line, int n)
@@ -53,21 +55,32 @@ class Highlighter
     }
 
     // The parts of line number line (from 1) of a doc that has these texts
-    public List<ColoredText> PartsOf(List<string> texts, int line)
+    public List<ColoredText> PartsOf(List<string> texts, int line) => SyntaxOf(texts, line).Parts;
+
+    // The values in line number line (from 1)
+    public LineValues ValuesOf(List<string> texts, int line)
+    {
+        var of = SyntaxOf(texts, line);
+        var values = of.Values ?? LineValues.Of(CSharp ? of.Text : "", of.Before);
+        of.Values = values;
+        return values;
+    }
+
+    LineSyntax SyntaxOf(List<string> texts, int line)
     {
         if (lines.Count != texts.Count)
-            lines = [.. lines.Take(texts.Count), .. Lists.Repeat<LineColors?>(null, texts.Count - Math.Min(lines.Count, texts.Count))];
+            lines = [.. lines.Take(texts.Count), .. Lists.Repeat<LineSyntax?>(null, texts.Count - Math.Min(lines.Count, texts.Count))];
         var before = Before(texts, line);
         var text = texts[line - 1];
         if (lines[line - 1] is { } old && old.Before == before && old.Text == text)
-            return old.Parts;
-        var made = new LineColors { Text = text, Before = before };
+            return old;
+        var made = new LineSyntax { Text = text, Before = before };
         if (CSharp)
             CSharpSyntax.Color(text, before, made.Parts);
         else if (text != "")
             made.Parts.Add(new ColoredText(TokenColor.Normal, text));
         lines[line - 1] = made;
-        return made.Parts;
+        return made;
     }
 
     // What the lines in front of line leave open

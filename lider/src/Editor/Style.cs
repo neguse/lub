@@ -1,6 +1,7 @@
 // Colors and padding of the editor.
 // Colors are Lite XL's default colors (colors/default.lua) with lider's colors layered on top (a night indigo background, no warm colors for text).
 // Colors are numbers with RGBA packed into 32 bits (R in the top 8 bits).
+using Lub;
 
 namespace LiderEditor;
 
@@ -31,6 +32,10 @@ static class Style
     // The current line band is faint
     public const int LineHighlight = 0xffffff << 8 | 12;
     public const int Scrollbar = 0x3a4260 << 8 | 0xff;
+    // The edge of the square of a color, and the two halves behind one that lets something through
+    public const int SquareEdge = 0x8a93b2 << 8 | 0xff;
+    public const int SquareLight = 0xd0d0d0 << 8 | 0xff;
+    public const int SquareDark = 0x505050 << 8 | 0xff;
     // The confirmation strip is not painted red; it sits on the background color
     public const int Nagbar = 0x1a2142 << 8 | 0xff;
     public const int NagbarText = 0xe8ecf6 << 8 | 0xff;
@@ -43,6 +48,15 @@ static class Style
     const int QuotedText = 0x8fd0a8 << 8 | 0xff;
     const int Mark = 0x93a9d6 << 8 | 0xff;
     const int Function = 0x8fb4ff << 8 | 0xff;
+
+    // The color of a color in the source. One that is brighter than the display is as bright as it can be
+    public static int Of(Color c)
+    {
+        var most = Math.Max(1, Math.Max(c.R, Math.Max(c.G, c.B)));
+        return Byte(c.R / most) << 24 | Byte(c.G / most) << 16 | Byte(c.B / most) << 8 | Byte(c.A);
+    }
+
+    static int Byte(float part) => (int)Math.Round(Math.Clamp(part, 0.0f, 1.0f) * 255);
 
     // Amber is reserved for execution and values, so source uses no warm colors
     public static int Syntax(TokenColor color) => color switch

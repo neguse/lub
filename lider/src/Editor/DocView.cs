@@ -184,15 +184,22 @@ class DocView
         return lo;
     }
 
+    // In front of each color that is written in numbers stands a square of that color. It takes the room of two characters, but is none of the text
+    const int SquareCells = 2;
+    const float SquarePx = 11;
+
+    // The left edge of the room of the square in front of the color
+    public float SquareX(int line, CodeValue color) => ColX(line, color.Start + 1) - SquareCells * Metrics.CellW;
+
     // Width (px) of line line before column col. The newline at the end of the line counts as 1 column
     public float ColXOffset(int line, int col)
     {
         if (line < 1 || line > Doc.Lines.Count)
             return 0;
         var s = Doc.Lines[line - 1];
-        if (col <= 1)
-            return 0;
-        var cells = Str.Columns(s.Slice(0, Str.CharStart(s, Math.Min(col - 1, s.ByteCount()))), Style.TabSize);
+        var cells = Doc.ValuesOf(line).Colors.Where(color => color.Start < col).Count * SquareCells;
+        if (col > 1)
+            cells += Str.Columns(s.Slice(0, Str.CharStart(s, Math.Min(col - 1, s.ByteCount()))), Style.TabSize);
         if (col > Doc.LineSize(line))
             cells++;
         return cells * Metrics.CellW;
@@ -202,9 +209,13 @@ class DocView
     public int XOffsetCol(int line, float x)
     {
         var s = Doc.Lines[line - 1];
+        var colors = Doc.ValuesOf(line).Colors;
         var xoffset = 0.0f;
         for (var at = 0; at < s.ByteCount(); at = s.NextAt(at))
         {
+            foreach (var color in colors)
+                if (color.Start == at)
+                    xoffset += SquareCells * Metrics.CellW;
             var w = (s.ByteAt(at) == '\t' ? Style.TabSize : Cells.OfCode(s.CodeAt(at))) * Metrics.CellW;
             if (xoffset + w >= x)
                 return (x <= xoffset + w / 2 ? at : s.NextAt(at)) + 1;
@@ -531,12 +542,43 @@ class DocView
     {
         var tx = x;
         var ty = y + (LineHeight() - Metrics.LineH) / 2;
+        var values = Doc.ValuesOf(line);
+        var at = 0;
         foreach (var part in Doc.Highlighter.PartsOf(Doc.Lines, line))
         {
-            tx = list.Text(part.Text, tx, ty, Style.Syntax(part.Color));
+            var rest = part.Text;
+            foreach (var color in values.Colors)
+            {
+                if (color.Start < at || color.Start >= at + rest.ByteCount())
+                    continue;
+                if (color.Start > at)
+                    tx = list.Text(rest.Slice(0, color.Start - at), tx, ty, Style.Syntax(part.Color));
+                DrawSquare(list, values.ColorOf(color), tx, y);
+                tx += SquareCells * Metrics.CellW;
+                rest = rest.Slice(color.Start - at);
+                at = color.Start;
+            }
+            tx = list.Text(rest, tx, ty, Style.Syntax(part.Color));
+            at += rest.ByteCount();
             if (tx > SizeX)
                 break;
         }
+    }
+
+    // The square in the room that begins at x. What a color lets through is seen on a light and a dark half
+    void DrawSquare(DrawList list, Color color, float x, float y)
+    {
+        var left = DrawList.Round(x) + 1;
+        var top = y + Math.Floor((LineHeight() - SquarePx) / 2);
+        var inner = SquarePx - 2;
+        list.Rect(left, top, SquarePx, SquarePx, Style.SquareEdge);
+        if (color.A < 1)
+        {
+            list.Rect(left + 1, top + 1, inner, inner, Style.SquareLight);
+            list.Rect(left + 1, top + 1, 4, 4, Style.SquareDark);
+            list.Rect(left + 5, top + 5, inner - 4, inner - 4, Style.SquareDark);
+        }
+        list.Rect(left + 1, top + 1, inner, inner, Style.Of(color));
     }
 
     void DrawCaret(DrawList list, float x, float y)

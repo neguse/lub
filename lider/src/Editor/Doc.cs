@@ -339,6 +339,9 @@ class Doc
     // The number of the text as it is. Every edit makes a text with a new one, and undo and redo bring the old one back
     public int ChangeId() => changeId;
 
+    // The values that are written in numbers in a line
+    public LineValues ValuesOf(int line) => Highlighter.ValuesOf(Lines, line);
+
     // Byte count of a line (excluding the newline)
     public int LineLen(int line)
     {
