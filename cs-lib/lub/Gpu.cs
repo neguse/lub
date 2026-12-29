@@ -10,6 +10,16 @@ record struct Corner<V>(Vec4 At, V Passed);
 /// A pixel that does not lie on its triangle. Depth goes from 0 (near) to 1 (far): Z / W of the place on the screen.
 record struct Pixel(Color Color, float Depth);
 
+/// What the compiler made of a function for the GPU: its shader as text, and what the shader reads.
+record struct GpuCode(string Key, string Text, List<Vec4> Words, List<TextureRef> Textures, List<BufferRef> Lists);
+
+/// A function for the corners of a draw, as a value: it can be kept and handed on, which a function itself can not. `Gpu.Corners` makes it.
+/// What the function reads from around it is read when the value is made.
+record struct GpuCorners<V>(GpuCode Code);
+
+/// A function for the pixels of a draw, as a value. `Gpu.Pixels` makes it. So a game hands a library how its things look.
+record struct GpuPixels<V>(GpuCode Code);
+
 /// A list that the GPU calculates and keeps. Only a function that runs on the GPU reads it.
 /// Buffer has the numbers of the items, one behind the other, so a shader of the game can read it as well. There is room for Most items.
 record struct GpuList<T>(BufferRef Buffer, int Most, bool IsCounted, List<T> Items)
@@ -42,24 +52,62 @@ static class Gpu
         return new GpuList<T>(new BufferRef(0, 0), most, true, items);
     }
 
+    /// `corner` as a value: it tells where the corner with a number is, and what it passes on to the pixels.
+    public static GpuCorners<V> Corners<V>(Func<int, Corner<V>> corner)
+    {
+        Split.Keep();
+        throw new Exception("only the compiler of tcs makes a function for the GPU");
+    }
+
+    /// The same for a draw of many: `corner` also gets which one of them it is.
+    public static GpuCorners<V> ManyCorners<V>(Func<int, int, Corner<V>> corner)
+    {
+        Split.Keep();
+        throw new Exception("only the compiler of tcs makes a function for the GPU");
+    }
+
+    /// `pixel` as a value: it tells the color of a pixel from what the three corners passed on, mixed. A pixel for which it gives null stays as it is.
+    public static GpuPixels<V> Pixels<V>(Func<V, Color?> pixel)
+    {
+        Split.Keep();
+        throw new Exception("only the compiler of tcs makes a function for the GPU");
+    }
+
+    /// The same, but `pixel` also tells how far away the pixel is.
+    public static GpuPixels<V> DeepPixels<V>(Func<V, Pixel?> pixel)
+    {
+        Split.Keep();
+        throw new Exception("only the compiler of tcs makes a function for the GPU");
+    }
+
+    /// For a draw that leaves the colors as they are and only tells how far away things are, as a shadow map needs it. `isThere` tells whether a pixel is drawn.
+    public static GpuPixels<V> DepthOnly<V>(Func<V, bool> isThere)
+    {
+        Split.Keep();
+        throw new Exception("only the compiler of tcs makes a function for the GPU");
+    }
+
+    /// Draws triangles with functions that are values, `many` times.
+    public static void DrawWith<V>(int corners, GpuCorners<V> corner, GpuPixels<V> pixel, DrawOptions options, int many = 1) => Split.Draw(corners, many, corner.Code, pixel.Code, options);
+
     /// Draws triangles. A pixel for which `pixel` gives null stays as it is.
     public static void Draw<V>(int corners, Func<int, Corner<V>> corner, Func<V, Color?> pixel, DrawOptions options)
     {
-        Split.Keep(options);
+        Split.Keep();
         for (var i = 0; i + 2 < corners; i += 3) Picture.Triangle(corner(i), corner(i + 1), corner(i + 2), passed => Dot.Flat(pixel(passed)));
     }
 
     /// The same, but `pixel` also tells how far away the pixel is. So something else than the triangle can be there.
     public static void DrawDeep<V>(int corners, Func<int, Corner<V>> corner, Func<V, Pixel?> pixel, DrawOptions options)
     {
-        Split.Keep(options);
+        Split.Keep();
         for (var i = 0; i + 2 < corners; i += 3) Picture.Triangle(corner(i), corner(i + 1), corner(i + 2), passed => Dot.Deep(pixel(passed)));
     }
 
     /// The same, `many` times. `corner` also gets which one it is.
     public static void DrawMany<V>(int corners, int many, Func<int, int, Corner<V>> corner, Func<V, Color?> pixel, DrawOptions options)
     {
-        Split.Keep(options);
+        Split.Keep();
         for (var k = 0; k < many; k++)
         {
             for (var i = 0; i + 2 < corners; i += 3) Picture.Triangle(corner(i, k), corner(i + 1, k), corner(i + 2, k), passed => Dot.Flat(pixel(passed)));
@@ -69,7 +117,7 @@ static class Gpu
     /// `DrawMany` with pixels that also tell how far away they are.
     public static void DrawManyDeep<V>(int corners, int many, Func<int, int, Corner<V>> corner, Func<V, Pixel?> pixel, DrawOptions options)
     {
-        Split.Keep(options);
+        Split.Keep();
         for (var k = 0; k < many; k++)
         {
             for (var i = 0; i + 2 < corners; i += 3) Picture.Triangle(corner(i, k), corner(i + 1, k), corner(i + 2, k), passed => Dot.Deep(pixel(passed)));
@@ -186,28 +234,29 @@ static class Picture
     }
 }
 
-/// What the compiler calls in the place of Gpu.Draw.
+/// What the compiler calls in the place of the functions of Gpu that take a function.
 static class Split
 {
-    public static void Draw(string key, string vertex, string fragment, int corners, int many, List<Vec4> cornerWords, List<Vec4> pixelWords, List<TextureRef> cornerTextures, List<TextureRef> pixelTextures, List<BufferRef> cornerLists, List<BufferRef> pixelLists, DrawOptions options)
+    public static void Draw(int corners, int many, GpuCode corner, GpuCode pixel, DrawOptions options)
     {
         if (corners <= 0 || many <= 0) return;
         List<Binding> bindings = [];
-        if (cornerWords.Count > 0) bindings.Add(new Binding("corner words", Gfx.FrameData(cornerWords)));
-        if (pixelWords.Count > 0) bindings.Add(new Binding("pixel words", Gfx.FrameData(pixelWords)));
-        for (var i = 0; i < cornerTextures.Count; i++) bindings.Add(new Binding($"corner texture {i}", There(cornerTextures[i])));
-        for (var i = 0; i < pixelTextures.Count; i++) bindings.Add(new Binding($"pixel texture {i}", There(pixelTextures[i])));
-        for (var i = 0; i < cornerLists.Count; i++) bindings.Add(new Binding($"corner list {i}", cornerLists[i]));
-        for (var i = 0; i < pixelLists.Count; i++) bindings.Add(new Binding($"pixel list {i}", pixelLists[i]));
-        Gfx.Draw(Gfx.UseShader(key, vertex, fragment), corners, bindings, options, many);
+        if (corner.Words.Count > 0) bindings.Add(new Binding("corner words", Gfx.FrameData(corner.Words)));
+        if (pixel.Words.Count > 0) bindings.Add(new Binding("pixel words", Gfx.FrameData(pixel.Words)));
+        for (var i = 0; i < corner.Textures.Count; i++) bindings.Add(new Binding($"corner texture {i}", There(corner.Textures[i])));
+        for (var i = 0; i < pixel.Textures.Count; i++) bindings.Add(new Binding($"pixel texture {i}", There(pixel.Textures[i])));
+        for (var i = 0; i < corner.Lists.Count; i++) bindings.Add(new Binding($"corner list {i}", corner.Lists[i]));
+        for (var i = 0; i < pixel.Lists.Count; i++) bindings.Add(new Binding($"pixel list {i}", pixel.Lists[i]));
+        // Any corners go with any pixels, so the two together name the shader
+        Gfx.Draw(Gfx.UseShader($"{corner.Key} + {pixel.Key}", corner.Text, pixel.Text), corners, bindings, options, many);
     }
 
     // A texture that the game does not have (a `TextureRef?` that is null) is not read, but the shader names it, so something has to stand there.
     static TextureRef There(TextureRef texture) =>
         texture.Id != 0 ? texture : Gfx.UseTextureEmpty("lub/no texture", 1, 1, GfxPixelFormat.Rgba8, new TextureOptions { Target = true });
 
-    // So that the compiler finds the functions above in every program that draws this way.
-    public static void Keep(DrawOptions options) => Draw("", "", "", 0, 0, Words(), [], [], [], [], [], options);
+    // So that the compiler finds what it calls in every program that has a function for the GPU.
+    public static void Keep() => Draw(0, 0, new GpuCode("", "", Words(), [], []), new GpuCode("", "", [], [], []), new DrawOptions { });
 
     // With what the compiler calls to bring a number into the words and to stay inside of a list.
     static List<Vec4> Words() => [new Vec4(Bits.ToFloat(Math.Max(Math.Min(Bits.OfFloat(0), 1), 0)), 0, 0, 0)];

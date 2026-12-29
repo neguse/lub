@@ -8,14 +8,12 @@ namespace Split;
 
 record struct DrawKey(int Function, int Number); // which draw in which function
 
-// A draw that was taken apart, with everything of the program that was read for it.
+// A function for the GPU that was taken apart, with everything of the program that was read for it.
 class Taken
 {
     public required List<int> Signature; // what the call says about it
     public required Cutter Cut;
-    public required string Corners; // the shaders
-    public required string Pixels;
-    public required Function Texts; // gives them
+    public required string Text; // the shader
     public Span At = new Span(-1, -1);
     public List<float> Values = []; // the numbers that Host has
     public Function? Host = null;
@@ -24,10 +22,10 @@ class Taken
 // A function that draws, and what became of it.
 record struct Rewritten(Function Was, Function Now);
 
-// The layer between Bind and Emit. A draw with functions becomes one function for the CPU, which calculates what goes over and draws, and two stages for
-// the GPU. Nobody calls the two lambdas any more, so the function takes the number of the one for the corners, and the number of the other one goes to
-// a function that gives the two shaders as text. So numbers stay while the program is edited, and the text goes to the VM only when it is another one.
-// A draw is taken apart again only when something that was read for it is another object now (see Shapes.cs).
+// The layer between Bind and Emit. A function that is handed to the GPU becomes a stage for the GPU and a function for the CPU, which calculates what
+// goes over and gives it with the shader as a value. Nobody calls the lambda any more, so the function for the CPU takes its number, and numbers stay
+// while the program is edited. A draw that takes its two functions where it is written is a draw with these two values.
+// A function is taken apart again only when something that was read for it is another object now (see Shapes.cs).
 class Splitter
 {
     // A float in the source of the game goes over with the words of a draw. So turning one changes no shader.
@@ -73,9 +71,23 @@ class Splitter
     // Whether it stands in the source of the game.
     static bool IsOwn(Program program, List<Parsed> files, int function) => program.Homes[function] is { } home && !files[home.File].IsLibrary;
 
-    public static bool IsDraw(Program program, int function) => program.Functions[function].Name.StartsWith("Lub.Gpu.Draw");
-    public static bool IsList(Program program, int function) => program.Functions[function].Name.StartsWith("Lub.Gpu.Fill") || program.Functions[function].Name.StartsWith("Lub.Gpu.Collect");
-    static bool IsForGpu(Program program, int function) => IsDraw(program, function) || IsList(program, function);
+    // What a function of Lub.Gpu does with the function that it takes. A draw with values takes none.
+    public static Taking TakingOf(Program program, int number)
+    {
+        var name = program.Functions[number].Name;
+        // A lambda that stands in one of them has its name before a #
+        if (!name.StartsWith("Lub.Gpu.") || name.Contains("#")) return Taking.Nothing;
+        if (name.StartsWith("Lub.Gpu.Fill")) return Taking.Fill;
+        if (name.StartsWith("Lub.Gpu.Collect")) return Taking.Collect;
+        if (name.StartsWith("Lub.Gpu.Corners")) return Taking.Corners;
+        if (name.StartsWith("Lub.Gpu.ManyCorners")) return Taking.ManyCorners;
+        if (name.StartsWith("Lub.Gpu.Pixels") || name.StartsWith("Lub.Gpu.DeepPixels")) return Taking.Pixels;
+        if (name.StartsWith("Lub.Gpu.DepthOnly")) return Taking.DepthOnly;
+        if (!name.StartsWith("Lub.Gpu.Draw") || name.StartsWith("Lub.Gpu.DrawWith")) return Taking.Nothing;
+        return name.StartsWith("Lub.Gpu.DrawMany") ? Taking.DrawMany : Taking.Draw;
+    }
+
+    static bool IsForGpu(Program program, int function) => TakingOf(program, function) != Taking.Nothing;
 
     // Looks only at what is new.
     bool Draws(Program program, int number, bool isOwn)
@@ -113,7 +125,9 @@ class Splitter
     }
 }
 
-// Goes through one function that draws.
+enum Taking { Nothing, Draw, DrawMany, Corners, ManyCorners, Pixels, DepthOnly, Fill, Collect }
+
+// Goes through one function that hands functions to the GPU.
 class DrawWriter
 {
     public required Program Program;
@@ -126,62 +140,140 @@ class DrawWriter
     public required List<Error> Wrong;
     int count = 0;
 
-    public List<Statement> All(List<Statement> statements) => statements.Select(statement => statement with { Form = One(statement) });
+    public List<Statement> All(List<Statement> statements) => statements.Select(statement => statement with { Form = Form(statement.Form, statement.At) });
+    List<Expression> Every(List<Expression> all, Span at) => all.Select(one => In(one, at));
 
-    StatementForm One(Statement statement)
+    StatementForm Form(StatementForm form, Span at) => form switch
     {
-        switch (statement.Form)
+        StoreLocal x => x with { Value = In(x.Value, at) },
+        StoreStatic x => x with { Value = In(x.Value, at) },
+        StoreField x => x with { Object = In(x.Object, at), Value = In(x.Value, at) },
+        StoreItem x => new StoreItem(In(x.List, at), In(x.At, at), In(x.Value, at)),
+        AddItem x => new AddItem(In(x.List, at), In(x.Value, at)),
+        AddItems x => new AddItems(In(x.List, at), In(x.From, at)),
+        InsertItem x => new InsertItem(In(x.List, at), In(x.At, at), In(x.Value, at)),
+        RemoveItem x => new RemoveItem(In(x.List, at), In(x.At, at)),
+        ClearList x => new ClearList(In(x.List, at)),
+        Evaluate x => new Evaluate(In(x.Value, at)),
+        If x => new If(In(x.Condition, at), All(x.Then), All(x.Else)),
+        Switch x => new Switch(In(x.On, at), x.Arms.Select(arm => arm with { Body = All(arm.Body) }), x.Else is { } rest ? All(rest) : null),
+        Loop x => x with { Body = All(x.Body), Step = All(x.Step) },
+        Break x => x,
+        Continue x => x,
+        Return x => new Return(In(x.Value, at)),
+        Stop x => new Stop(In(x.Text, at)),
+    };
+
+    // A function is handed to the GPU anywhere in an expression. `at` is the statement, for the place of what is wrong.
+    Expression In(Expression code, Span at) => code switch
+    {
+        IntLiteral or LongLiteral or FloatLiteral or DoubleLiteral or BoolLiteral or StringLiteral or EnumLiteral or LoadLocal or LoadStatic => code,
+        LoadField x => x with { Object = In(x.Object, at) },
+        LoadPart x => x with { Value = In(x.Value, at) },
+        LoadItem x => x with { List = In(x.List, at), At = In(x.At, at) },
+        LoadCount x => new LoadCount(In(x.List, at)),
+        LoadCase x => x with { Union = In(x.Union, at) },
+        Arithmetic x => x with { Left = In(x.Left, at), Right = In(x.Right, at) },
+        Negate x => x with { Of = In(x.Of, at) },
+        Convert x => x with { Of = In(x.Of, at) },
+        Compare x => x with { Left = In(x.Left, at), Right = In(x.Right, at) },
+        Equal x => new Equal(In(x.Left, at), In(x.Right, at)),
+        Not x => new Not(In(x.Of, at)),
+        And x => new And(In(x.Left, at), In(x.Right, at)),
+        Or x => new Or(In(x.Left, at), In(x.Right, at)),
+        Conditional x => new Conditional(In(x.Condition, at), In(x.Then, at), In(x.Else, at)),
+        NewValue x => x with { Parts = Every(x.Parts, at) },
+        NewCase x => x with { Of = In(x.Of, at) },
+        NewObject x => x with { Fields = x.Fields.Select(field => field with { Value = In(field.Value, at) }) },
+        NewList x => x with { Items = Every(x.Items, at) },
+        NewFilled x => x with { Item = In(x.Item, at), Count = In(x.Count, at) },
+        NewString x => new NewString(Every(x.Pieces, at)),
+        NewFunc x => x with { Keeps = Every(x.Keeps, at) },
+        IsCase x => x with { Union = In(x.Union, at) },
+        EnumNumber x => new EnumNumber(In(x.Of, at)),
+        AsInterface x => x with { Object = In(x.Object, at) },
+        Call x => Called(x with { Arguments = Every(x.Arguments, at) }, at),
+        CallExternal x => x with { Arguments = Every(x.Arguments, at) },
+        CallInterface x => x with { Object = In(x.Object, at), Arguments = Every(x.Arguments, at) },
+        CallFunc x => x with { Func = In(x.Func, at), Arguments = Every(x.Arguments, at) },
+        Sequence x => new Sequence(All(x.First), In(x.Then, at)),
+    };
+
+    Expression Called(Call call, Span at)
+    {
+        var taking = Splitter.TakingOf(Program, call.Function);
+        switch (taking)
         {
-            case Evaluate x:
-                if (x.Value is Call call && Splitter.IsDraw(Program, call.Function)) return new Evaluate(Draw(call, statement.At));
-                return x;
-            case StoreLocal x:
-                if (x.Value is Call made && Splitter.IsList(Program, made.Function)) return x with { Value = Items(made, statement.At) };
-                return x;
-            case If x: return x with { Then = All(x.Then), Else = All(x.Else) };
-            case Loop x: return x with { Body = All(x.Body) };
-            case Switch x: return x with { Arms = x.Arms.Select(arm => arm with { Body = All(arm.Body) }), Else = x.Else is { } rest ? All(rest) : null };
-            default: return statement.Form;
+            case Taking.Nothing: return call;
+            case Taking.Fill or Taking.Collect: return Items(call, at);
+            case Taking.Draw or Taking.DrawMany: return Draw(call, taking == Taking.DrawMany, at);
+            default:
+                // The value has the code as its one part
+                return Stage(call.Arguments[0], taking, at) is { } code ? new NewValue([code], call.Type) : call;
         }
     }
 
-    // The call of the host function: how many corners, how many of them, what the two functions keep, the options.
-    Expression Draw(Call call, Span at)
+    // A draw with the two functions as values: how many corners, how many of them, the values, the options.
+    Expression Draw(Call call, bool isMany, Span at)
     {
-        var isMany = Program.Functions[call.Function].Name.StartsWith("Lub.Gpu.DrawMany");
         var first = isMany ? 2 : 1;
+        var corners = Stage(call.Arguments[first], isMany ? Taking.ManyCorners : Taking.Corners, at);
+        var pixels = Stage(call.Arguments[first + 1], Taking.Pixels, at);
+        if (corners is not { } corner || pixels is not { } pixel) return call;
+        return new Call(Found.Draw, [call.Arguments[0], isMany ? call.Arguments[1] : new IntLiteral(1), corner, pixel, call.Arguments[first + 2]], Types.None);
+    }
+
+    // The call of the host function that gives the code of a stage. It gets what the function keeps. null when something is wrong.
+    Expression? Stage(Expression function, Taking taking, Span at)
+    {
         var key = new DrawKey(Number, count);
         count++;
-        List<Expression> given = [call.Arguments[0], isMany ? call.Arguments[1] : new IntLiteral(1)];
-        if (call.Arguments[first] is not NewFunc corner || call.Arguments[first + 1] is not NewFunc pixel)
+        if (function is not NewFunc made || Found.Code is not { } code)
         {
-            if (Program.Homes[Number] is { } home) Wrong.Add(new Error(new Place(home.File, home.Start + at.Start, home.Start + at.End), "a draw takes its functions where it is written"));
-            return call;
+            Say(at, "a function for the GPU is written where it is handed over");
+            return null;
         }
-        List<int> signature = [corner.Function, pixel.Function, isMany ? 1 : 0];
-        foreach (var keep in corner.Keeps) signature.Add(Give(given, keep));
-        signature.Add(-1);
-        foreach (var keep in pixel.Keeps) signature.Add(Give(given, keep));
-        given.Add(call.Arguments[first + 2]);
+        List<Expression> given = [];
+        List<int> signature = [made.Function, taking switch { Taking.Corners => 0, Taking.ManyCorners => 1, Taking.Pixels => 2, _ => 3 }];
+        foreach (var keep in made.Keeps) signature.Add(Give(given, keep, 0));
         foreach (var one in given) signature.Add(Types.Of(one).Number);
-        var made = Taken.GetOrNull(key) is { } known && IsFresh(known, signature) ? known : Take(key, signature, given, corner, pixel, isMany, at);
-        if (made.Cut.Wrong is { } wrong)
+        var taken = Taken.GetOrNull(key) is { } known && IsFresh(known, signature) ? known : TakeStage(key, signature, given, made, taking, at);
+        if (taken.Cut.Wrong is { } wrong)
         {
             Wrong.Add(wrong);
             Taken.Remove(key);
-            return call;
+            return null;
         }
-        var values = ValuesOf(made.Cut);
-        if (made.Host is not { } host || made.At != at || !IsSame(made.Values, values))
+        var values = ValuesOf(taken.Cut);
+        if (taken.Host is not { } host || taken.At != at || !IsSame(taken.Values, values))
         {
-            host = new HostWriter { Program = Program, Found = Found, Cut = made.Cut, Values = values, Texts = pixel.Function, At = at }.Write(Program.Functions[corner.Function].Name, $"{Program.Functions[Number].Name}#{key.Number}", given.Count);
-            made.At = at;
-            made.Values = values;
-            made.Host = host;
+            var stage = (taking == Taking.Corners || taking == Taking.ManyCorners) ? taken.Cut.Corners : taken.Cut.Pixels;
+            host = new HostWriter { Program = Program, Found = Found, Cut = taken.Cut, Values = values, At = at }.WriteStage(Program.Functions[made.Function].Name, $"{Program.Functions[Number].Name}#{key.Number}", given.Count, stage, taken.Text, code);
+            taken.At = at;
+            taken.Values = values;
+            taken.Host = host;
         }
-        Functions[corner.Function] = host;
-        Functions[pixel.Function] = made.Texts;
-        return new Call(corner.Function, given, Types.None);
+        Functions[made.Function] = host;
+        return new Call(made.Function, given, code);
+    }
+
+    Taken TakeStage(DrawKey key, List<int> signature, List<Expression> given, NewFunc function, Taking taking, Span at)
+    {
+        var cut = new Cutter { Program = Program, Found = Found, Known = Facts, IsLibrary = IsLibrary };
+        foreach (var one in given) _ = cut.NewHostLocal(Types.Of(one));
+        List<Held> keeps = [];
+        for (var i = 0; i < function.Keeps.Count; i++) keeps.Add(Given(cut, signature[2 + i], function.Keeps[i]));
+        var isCorners = (taking == Taking.Corners || taking == Taking.ManyCorners);
+        if (isCorners) cut.CutCorners(Number, at, new Fun(function.Function, keeps), taking == Taking.ManyCorners);
+        else cut.CutPixels(Number, at, new Fun(function.Function, keeps), taking == Taking.Pixels);
+        var made = new Taken { Signature = signature, Cut = cut, Text = cut.Wrong == null ? new SpirvWriter { Stage = isCorners ? cut.Corners : cut.Pixels, Found = Found }.Write() : "" };
+        Taken[key] = made;
+        return made;
+    }
+
+    void Say(Span at, string what)
+    {
+        if (Program.Homes[Number] is { } home) Wrong.Add(new Error(new Place(home.File, home.Start + at.Start, home.Start + at.End), what));
     }
 
     // The call of the host function that has the GPU calculate a list: its key, how many items, how many have room, what the function keeps.
@@ -193,7 +285,7 @@ class DrawWriter
         List<Expression> given = [call.Arguments[0], call.Arguments[1], isSome ? call.Arguments[2] : call.Arguments[1]];
         if (call.Arguments[isSome ? 3 : 2] is not NewFunc item)
         {
-            if (Program.Homes[Number] is { } home) Wrong.Add(new Error(new Place(home.File, home.Start + at.Start, home.Start + at.End), "a list of the GPU takes its function where it is written"));
+            Say(at, "a list of the GPU takes its function where it is written");
             return call;
         }
         List<int> signature = [item.Function, isSome ? 1 : 0];
@@ -209,7 +301,7 @@ class DrawWriter
         var values = ValuesOf(made.Cut);
         if (made.Host is not { } host || made.At != at || !IsSame(made.Values, values))
         {
-            host = new HostWriter { Program = Program, Found = Found, Cut = made.Cut, Values = values, Texts = -1, At = at }.WriteItems(Program.Functions[item.Function].Name, $"{Program.Functions[Number].Name}#{key.Number}", given.Count, made.Corners, call.Type, isSome);
+            host = new HostWriter { Program = Program, Found = Found, Cut = made.Cut, Values = values, At = at }.WriteItems(Program.Functions[item.Function].Name, $"{Program.Functions[Number].Name}#{key.Number}", given.Count, made.Text, call.Type, isSome);
             made.At = at;
             made.Values = values;
             made.Host = host;
@@ -225,7 +317,7 @@ class DrawWriter
         List<Held> keeps = [];
         for (var i = 0; i < item.Keeps.Count; i++) keeps.Add(Given(cut, signature[2 + i], item.Keeps[i]));
         cut.CutItems(Number, at, new Fun(item.Function, keeps), 1, isSome ? 2 : null);
-        var made = new Taken { Signature = signature, Cut = cut, Corners = cut.Wrong == null ? new SpirvWriter { Stage = cut.Items, Found = Found }.Write() : "", Pixels = "", Texts = Program.Functions[item.Function] };
+        var made = new Taken { Signature = signature, Cut = cut, Text = cut.Wrong == null ? new SpirvWriter { Stage = cut.Items, Found = Found }.Write() : "" };
         Taken[key] = made;
         return made;
     }
@@ -257,64 +349,28 @@ class DrawWriter
         return known.Cut.ReadFunctions.All(one => Facts[one.Number] is { } facts && facts.Same == one.Was) && known.Cut.ReadTypes.All(one => Program.Types[one.Type.Number] == one.Was);
     }
 
-    Taken Take(DrawKey key, List<int> signature, List<Expression> given, NewFunc corner, NewFunc pixel, bool isMany, Span at)
-    {
-        var cut = new Cutter { Program = Program, Found = Found, Known = Facts, IsLibrary = IsLibrary };
-        foreach (var one in given) _ = cut.NewHostLocal(Types.Of(one));
-        List<Held> cornerKeeps = [];
-        for (var i = 0; i < corner.Keeps.Count; i++) cornerKeeps.Add(Given(cut, signature[3 + i], corner.Keeps[i]));
-        List<Held> pixelKeeps = [];
-        for (var i = 0; i < pixel.Keeps.Count; i++) pixelKeeps.Add(Given(cut, signature[4 + corner.Keeps.Count + i], pixel.Keeps[i]));
-        cut.Cut(Number, at, new Fun(corner.Function, cornerKeeps), new Fun(pixel.Function, pixelKeeps), isMany);
-        var corners = "";
-        var pixels = "";
-        if (cut.Wrong == null)
-        {
-            corners = new SpirvWriter { Stage = cut.Corners, Found = Found }.Write();
-            pixels = new SpirvWriter { Stage = cut.Pixels, Found = Found }.Write();
-        }
-        var texts = Taken.GetOrNull(key) is { } last && last.Corners == corners && last.Pixels == pixels && last.Texts.Name == Program.Functions[pixel.Function].Name ? last.Texts : TextsOf(Program.Functions[pixel.Function].Name, corners, pixels);
-        var made = new Taken { Signature = signature, Cut = cut, Corners = corners, Pixels = pixels, Texts = texts };
-        Taken[key] = made;
-        return made;
-    }
-
-    // The text of the shader for the corners with 0, and otherwise the one for the pixels.
-    static Function TextsOf(string name, string corners, string pixels)
-    {
-        var at = new Span(0, 0);
-        var isFirst = new Compare(Relation.Equal, NumberKind.Int, new LoadLocal(0, Types.Int), new IntLiteral(0));
-        List<Statement> body = [new Statement(at, new If(isFirst, [new Statement(at, new Return(new StringLiteral(corners)))], [])), new Statement(at, new Return(new StringLiteral(pixels)))];
-        return new Function { Name = name, Locals = [new Local("which", Types.Int)], ParameterCount = 1, Result = Types.String, Body = body };
-    }
-
     static Held Given(Cutter cut, int local, Expression keep) => new Once(cut.Host.Local(local, Types.Of(keep)), HostCode.None);
 }
 
-// Writes the function that the CPU runs in the place of a draw.
+// Writes the function that the CPU runs in the place of a function for the GPU.
 class HostWriter
 {
     public required Program Program;
     public required Found Found;
     public required Cutter Cut;
     public required List<float> Values; // of the numbers in the source
-    public required int Texts; // the function that gives the shaders
     public required Span At;
     List<Local> locals = [];
     List<Statement> body = [];
 
-    public Function Write(string name, string key, int given)
+    // Gives the code of the stage: its key, the shader, and what the shader reads.
+    public Function WriteStage(string name, string key, int given, Stage stage, string text, TypeId code)
     {
         locals = [.. Cut.Locals];
-        var nothing = new Return(new NewValue([], Types.None));
-        Do(new If(new Or(IsNone(0), IsNone(1)), [new Statement(At, nothing)], []));
         Begin();
-        var corners = Words(Cut.Corners);
-        var pixels = Words(Cut.Pixels);
-        List<Expression> arguments = [new StringLiteral(key), Text(0), Text(1), Get(0), Get(1), Get(corners), Get(pixels), Textures(Cut.Corners), Textures(Cut.Pixels), Buffers(Cut.Corners), Buffers(Cut.Pixels), Get(given - 1)];
-        Do(new Evaluate(new Call(Found.Draw, arguments, Types.None)));
-        Do(nothing);
-        return new Function { Name = name, Locals = locals, ParameterCount = given, Result = Types.None, Body = body };
+        var words = Words(stage);
+        Do(new Return(new NewValue([new StringLiteral(key), new StringLiteral(text), Get(words), Textures(stage), Buffers(stage)], code)));
+        return new Function { Name = name, Locals = locals, ParameterCount = given, Result = code, Body = body };
     }
 
     // Gives the list: its buffer, how many items have room, and none for the CPU.
@@ -342,8 +398,6 @@ class HostWriter
         for (var i = 0; i < Values.Count; i++) Do(new StoreLocal(Cut.Turnables[i].Local, new FloatLiteral(Values[i])));
         for (var i = 0; i < Cut.Lets.Count; i++) Do(new StoreLocal(Cut.LetLocals[i], Cut.Host.Nodes[Cut.Lets[i]]));
     }
-
-    Expression Text(int which) => new Call(Texts, [new IntLiteral(which)], Types.String);
 
     int NewLocal(TypeId type)
     {
@@ -375,7 +429,6 @@ class HostWriter
 
     void Do(StatementForm form) => body.Add(new Statement(At, form));
     Expression Get(int local) => new LoadLocal(local, locals[local].Type);
-    Expression IsNone(int local) => new Compare(Relation.LessOrEqual, NumberKind.Int, Get(local), new IntLiteral(0));
     static Expression Sum(Expression a, Expression b) => new Arithmetic(ArithmeticOperator.Add, NumberKind.Int, a, b);
 
     // What the GPU reads of each item, one item behind the other. A list without items has one row of zeros, so that there is something to read.

@@ -18,6 +18,7 @@ class Found
     public required TypeId Textures;
     public required TypeId? Deep; // Lub.Pixel, only in a program that uses it
     public required int Draw; // what a draw calls in the end
+    public required TypeId? Code; // Lub.GpuCode: what a stage is for the CPU, only in a program that draws
     public required TypeId Buffers;
     public required int Fill; // what a list of the GPU calls in the end
     public required int Sample;
@@ -63,6 +64,7 @@ class Found
             Textures = TypeOf(program, "TinySystem.List<Lub.TextureRef>"),
             Deep = TypeOrNull(program, "Lub.Pixel"),
             Draw = draw,
+            Code = TypeOrNull(program, "Lub.GpuCode"),
             Buffers = TypeOf(program, "TinySystem.List<Lub.BufferRef>"),
             Fill = fill,
             Sample = FunctionOf(program, "Lub.Gpu.Sample") ?? -1, // only in a program that calls it

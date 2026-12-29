@@ -35,9 +35,9 @@ record struct ReadType(TypeId Type, TypeInfo Was);
 record struct Turnable(int Function, int Which, int Local); // a number in the source, and where the host function has it
 record struct ColumnOf(int List, int Node);
 
-// Takes one draw apart. Goes through the two functions as if it ran them once, for all corners and all pixels. What follows from the values around
-// them is left to the CPU, before the draw; what differs from corner to corner and from pixel to pixel goes into the two stages. Nobody writes
-// where the cut goes.
+// Takes one function for the GPU apart. Goes through it as if it ran once, for all corners, all pixels or all items. What follows from the values
+// around it is left to the CPU, which calculates it when the function is handed over; what differs from corner to corner and from pixel to pixel goes
+// into the stage. Nobody writes where the cut goes.
 class Cutter
 {
     public required Program Program;
@@ -1188,31 +1188,55 @@ class Cutter
         stage = done;
     }
 
-    // What the corner passes on: a number that the CPU knows stays with the CPU, the others go through the mixing.
-    Held Passed(Held value)
+    // What the corner passes on: every number of the value in the order of its type, the floats through the mixing and the others as they are.
+    void PassOn(Held value)
     {
+        if (Wrong != null) return;
         switch (value)
         {
-            case Parts x: return x with { Of = x.Of.Select(part => Passed(part)) };
-            case OneOf x: return new OneOf(Passed(x.Case), x.Of.Select(one => PassedOrNull(one)), x.Type);
-            case Once: return value;
+            case Parts x:
+                foreach (var part in x.Of) PassOn(part);
+                return;
+            case OneOf x:
+                PassOn(x.Case);
+                var cases = CasesOf(x.Type);
+                for (var i = 0; i < cases.Count; i++)
+                    if (cases[i] != Types.None) PassOn(x.Of[i] ?? Opened(Plain(Zero(cases[i]))));
+                return;
             default: break;
         }
         var type = TypeOf(value);
-        if (type == Types.Float)
-        {
-            Corners.Mixed.Add(Number(value));
-            return new Later(new LoadLocal(1 + Corners.Mixed.Count - 1, type));
-        }
-        Corners.Whole.Add(type == Types.Bool ? new Conditional(Number(value), new IntLiteral(1), new IntLiteral(0)) : Number(value));
-        // The place among the locals is known only all floats are counted
-        return new Later(new LoadLocal(-Corners.Whole.Count, type));
+        if (type == Types.None) return;
+        if (type == Types.Float) Corners.Mixed.Add(Number(value));
+        else Corners.Whole.Add(type == Types.Bool ? new Conditional(Number(value), new IntLiteral(1), new IntLiteral(0)) : Number(value));
     }
 
-    Held? PassedOrNull(Held? value)
+    // What arrives at a pixel: the numbers of the type in the same order. A whole number gets its place when all floats are counted (Numbered).
+    Held Arriving(TypeId type)
     {
-        if (value is not { } there) return null;
-        return Passed(there);
+        if (Wrong != null || type == Types.None) return Plain(Host.Nothing());
+        if (type == Types.Float)
+        {
+            Pixels.Mixed.Add(new FloatLiteral(0));
+            return new Later(new LoadLocal(Pixels.Mixed.Count, type));
+        }
+        if (IsNumber(type))
+        {
+            Pixels.Whole.Add(new IntLiteral(0));
+            return new Later(new LoadLocal(-Pixels.Whole.Count, type));
+        }
+        if (ShapeOf(type) is ValueShape shape)
+        {
+            List<Held> parts = [];
+            foreach (var part in shape.Parts) parts.Add(Arriving(part.Type));
+            return new Parts(parts, type);
+        }
+        var cases = CasesOf(type);
+        if (cases.Count == 0) return Refuse($"a {NameOf(type)} can not go from a corner to a pixel");
+        var which = Arriving(Types.Int);
+        List<Held?> of = [];
+        foreach (var one in cases) of.Add(one == Types.None ? null : Arriving(one));
+        return new OneOf(which, of, type);
     }
 
     // The whole numbers stand behind the floats.
@@ -1258,12 +1282,11 @@ class Cutter
         EndStage(Items);
     }
 
-    // `drawing` is the function that draws, for the place of what is wrong.
-    public void Cut(int drawing, Span at, Fun corner, Fun pixel, bool isMany)
+    // What runs for each corner. `drawing` is the function that it is written in, for the place of what is wrong.
+    public void CutCorners(int drawing, Span at, Fun corner, bool isMany)
     {
         BeginStage(Corners);
-        var caller = new Frame { Number = drawing, Function = Program.Functions[drawing], Facts = FactsOf(corner.Function), Values = [], Exit = -1, At = at };
-        frames.Add(caller);
+        frames.Add(new Frame { Number = drawing, Function = Program.Functions[drawing], Facts = FactsOf(corner.Function), Values = [], Exit = -1, At = at });
         List<Held> numbers = [new Later(new LoadLocal(NewLocal(Types.Int, true), Types.Int))];
         var one = NewLocal(Types.Int, true);
         if (isMany) numbers.Add(new Later(new LoadLocal(one, Types.Int)));
@@ -1271,25 +1294,36 @@ class Cutter
         if (Wrong != null) return;
         if (made is not Parts both) return;
         Corners.Result = Numbers(both.Of[0]);
-        var passed = Passed(Keep(both.Of[1]));
+        PassOn(Keep(both.Of[1]));
         EndStage(Corners);
+    }
 
+    // What runs for each pixel. It gives a color or none, a color with a depth or none, or without a color only whether the pixel is there.
+    public void CutPixels(int drawing, Span at, Fun pixel, bool hasColor)
+    {
         BeginStage(Pixels);
-        frames.Add(caller);
-        foreach (var each in Corners.Mixed) _ = NewLocal(Types.Float, true);
-        foreach (var each in Corners.Whole) _ = NewLocal(Types.Int, true);
-        var color = Opened(Inlined(pixel.Function, [.. pixel.Keeps, Numbered(passed, Corners.Mixed.Count)]));
+        frames.Add(new Frame { Number = drawing, Function = Program.Functions[drawing], Facts = FactsOf(pixel.Function), Values = [], Exit = -1, At = at });
+        Pixels.HasColor = hasColor;
+        var passed = Arriving(Program.Functions[pixel.Function].Locals[pixel.Keeps.Count].Type);
         if (Wrong != null) return;
-        if (color is not OneOf either || either.Of[1] is not { } drawn) return;
-        if (KnownBool(IsCaseOf(color, 1)) != true) Pixels.IsDrawn = KeptNumber(Number(IsCaseOf(color, 1)));
+        foreach (var each in Pixels.Mixed) _ = NewLocal(Types.Float, true);
+        foreach (var each in Pixels.Whole) _ = NewLocal(Types.Int, true);
+        var made = Opened(Inlined(pixel.Function, [.. pixel.Keeps, Numbered(passed, Pixels.Mixed.Count)]));
+        if (Wrong != null) return;
+        if (!hasColor)
+        {
+            if (KnownBool(made) != true) Pixels.IsDrawn = KeptNumber(Number(made));
+            EndStage(Pixels);
+            return;
+        }
+        if (made is not OneOf either || either.Of[1] is not { } drawn) return;
+        if (KnownBool(IsCaseOf(made, 1)) != true) Pixels.IsDrawn = KeptNumber(Number(IsCaseOf(made, 1)));
         if (drawn is Parts deep && deep.Type == Found.Deep)
         {
             Pixels.Result = Numbers(deep.Of[0]);
             Pixels.Depth = KeptNumber(Number(deep.Of[1]));
         }
         else Pixels.Result = Numbers(drawn);
-        Pixels.Mixed = Corners.Mixed;
-        Pixels.Whole = Corners.Whole;
         EndStage(Pixels);
     }
 }

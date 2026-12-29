@@ -24,8 +24,9 @@ enum StageKind { Corners, Pixels, Items }
 // For corners the number of the corner and the number of the one of many follow, for pixels the numbers that come mixed and those that come as they
 // are, for items the number of the item.
 // A local holds one number, or the four of a Vec4. One that IsOnce gets its value once, before all that read it.
-// Each stage has words, lists and textures of its own. So what changes in one of them leaves the other one as it is, and two draws whose pixels do
-// the same have the same shader for them.
+// Each stage has words, lists and textures of its own, and is made without the other one: what a corner passes on are the numbers of its type in the
+// order of the type, whatever calculated them. So any corners go with any pixels of the same type, what changes in one of them leaves the other one
+// as it is, and two draws whose pixels do the same have the same shader for them.
 class Stage
 {
     public required StageKind Kind;
@@ -42,6 +43,7 @@ class Stage
     public List<Expression> Result = []; // where the corner is, the color, or the numbers of an item
     public Expression? IsDrawn = null; // of a pixel, or whether an item is there; null: always
     public Expression? Depth = null; // of a pixel that does not lie on its triangle
+    public bool HasColor = true; // of a pixel; without one only its depth is drawn
     public Expression? Count = null; // of items: how many there are to calculate
     public Expression? Most = null; // of items that are not all there: how many have room
 }
