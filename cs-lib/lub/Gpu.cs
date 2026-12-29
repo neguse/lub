@@ -1,39 +1,39 @@
-/// Drawing with functions of the game. `corner` tells where a corner is and what it passes on, `pixel` tells the color of a pixel from what the three corners passed on, mixed.
-/// What is written here is what a draw means. The compiler has the GPU do it.
+/// ゲームの関数で描く。`corner` は三角形の角がどこにあり、何を pixel へ渡すかを、`pixel` は 3 つの角が渡したものを混ぜた値から pixel の色を答える。
+/// ここに書いてあるのは、描くことの意味である。compiler が、同じことを GPU にさせる。
 namespace Lub;
 
 using TinySystem;
 
-/// Where a corner lies on the screen, and what it passes on.
+/// 角が画面のどこにあるかと、pixel へ渡すもの。
 record struct Corner<V>(Vec4 At, V Passed);
 
-/// A pixel that does not lie on its triangle. Depth goes from 0 (near) to 1 (far): Z / W of the place on the screen.
+/// 三角形の面の上に無い pixel。Depth は 0 (手前) から 1 (奥) で、画面の上の位置の Z / W。
 record struct Pixel(Color Color, float Depth);
 
-/// What the compiler made of a function for the GPU: its shader as text, and what the shader reads.
+/// compiler が GPU の関数から作ったもの。shader の text と、shader が読む値。
 record struct GpuCode(string Key, string Text, List<Vec4> Words, List<TextureRef> Textures, List<BufferRef> Lists);
 
-/// A function for the corners of a draw, as a value: it can be kept and handed on, which a function itself can not. `Gpu.Corners` makes it.
-/// What the function reads from around it is read when the value is made.
+/// 角の関数を値にしたもの。関数そのものと違って、変数や field に入れて渡せる。`Gpu.Corners` が作る。
+/// 関数が周りから読む値は、この値を作ったときのものが GPU に渡る。
 record struct GpuCorners<V>(GpuCode Code);
 
-/// A function for the pixels of a draw, as a value. `Gpu.Pixels` makes it. So a game hands a library how its things look.
+/// pixel の関数を値にしたもの。`Gpu.Pixels` が作る。ゲームが library に、物の見た目を渡すのに使う。
 record struct GpuPixels<V>(GpuCode Code);
 
-/// A list that the GPU calculates and keeps. Only a function that runs on the GPU reads it.
-/// Buffer has the numbers of the items, one behind the other, so a shader of the game can read it as well. There is room for Most items.
+/// GPU が計算して持っている list。GPU で動く関数だけが読める。
+/// Buffer には item の数が順に並んでいるので、ゲームの shader からも読める。Most 個まで入る。
 record struct GpuList<T>(BufferRef Buffer, int Most, bool IsCounted, List<T> Items)
 {
-    /// The item at i.
+    /// i 番目の item。
     public T At(int i) => Items[i];
 
-    /// How many there are.
+    /// item の数。
     public int Count() => Items.Count;
 }
 
 static class Gpu
 {
-    /// The GPU calculates an item for every number below `count`. `key` names the list among the resources of the game. Outside of a pass.
+    /// `count` より小さい番号ごとに、GPU が item を計算する。`key` は、ゲームの resource の中での list の名前。pass の外で呼ぶ。
     public static GpuList<T> Fill<T>(string key, int count, Func<int, T> item)
     {
         Split.KeepFill();
@@ -42,7 +42,7 @@ static class Gpu
         return new GpuList<T>(new BufferRef(0, 0), count, false, items);
     }
 
-    /// The same, but only the items that are there go into the list, in no order. It has room for `most`.
+    /// 同じだが、`item` が null でない答えを返したものだけが、順を決めずに list に入る。`most` 個まで入る。
     public static GpuList<T> Collect<T>(string key, int count, int most, Func<int, T?> item) where T : struct
     {
         Split.KeepFill();
@@ -52,66 +52,66 @@ static class Gpu
         return new GpuList<T>(new BufferRef(0, 0), most, true, items);
     }
 
-    /// `corner` as a value: it tells where the corner with a number is, and what it passes on to the pixels.
+    /// `corner` を値にする。`corner` は、番号の角がどこにあり、pixel へ何を渡すかを答える。
     public static GpuCorners<V> Corners<V>(Func<int, Corner<V>> corner)
     {
         Split.Keep();
         throw new Exception("only the compiler of tcs makes a function for the GPU");
     }
 
-    /// The same for a draw of many: `corner` also gets which one of them it is.
+    /// いくつも描くときの `corner` を値にする。`corner` は、何個目かも受け取る。
     public static GpuCorners<V> ManyCorners<V>(Func<int, int, Corner<V>> corner)
     {
         Split.Keep();
         throw new Exception("only the compiler of tcs makes a function for the GPU");
     }
 
-    /// `pixel` as a value: it tells the color of a pixel from what the three corners passed on, mixed. A pixel for which it gives null stays as it is.
+    /// `pixel` を値にする。`pixel` は、3 つの角が渡したものを混ぜた値から、pixel の色を答える。null を答えた pixel は、前のまま残る。
     public static GpuPixels<V> Pixels<V>(Func<V, Color?> pixel)
     {
         Split.Keep();
         throw new Exception("only the compiler of tcs makes a function for the GPU");
     }
 
-    /// The same, but `pixel` also tells how far away the pixel is.
+    /// 同じだが、`pixel` は pixel の depth も答える。
     public static GpuPixels<V> DeepPixels<V>(Func<V, Pixel?> pixel)
     {
         Split.Keep();
         throw new Exception("only the compiler of tcs makes a function for the GPU");
     }
 
-    /// The same for a pass with more targets than one: `pixel` gives a record with a part for each of them, in their order. A part is a Color or a Vec4.
+    /// target がいくつもある pass のための `pixel` を値にする。`pixel` は、target ごとの色を部品に持つ record を答える。部品は `Color` か `Vec4` で、target の順に並べる。
     public static GpuPixels<V> TargetPixels<V, P>(Func<V, P?> pixel) where P : struct
     {
         Split.Keep();
         throw new Exception("only the compiler of tcs makes a function for the GPU");
     }
 
-    /// For a draw that leaves the colors as they are and only tells how far away things are, as a shadow map needs it. `isThere` tells whether a pixel is drawn.
+    /// 色を前のまま残して、depth だけを書く draw のための値。shadow map に使う。`isThere` は、その pixel を描くかを答える。
     public static GpuPixels<V> DepthOnly<V>(Func<V, bool> isThere)
     {
         Split.Keep();
         throw new Exception("only the compiler of tcs makes a function for the GPU");
     }
 
-    /// Draws triangles with functions that are values, `many` times.
+    /// 値にした関数で三角形を描く。`many` は描く回数。
     public static void DrawWith<V>(int corners, GpuCorners<V> corner, GpuPixels<V> pixel, DrawOptions options, int many = 1) => Split.Draw(corners, many, corner.Code, pixel.Code, options);
 
-    /// Draws triangles. A pixel for which `pixel` gives null stays as it is.
+    /// 三角形を描く。`pixel` が null を答えた pixel は、前のまま残る。
     public static void Draw<V>(int corners, Func<int, Corner<V>> corner, Func<V, Color?> pixel, DrawOptions options)
     {
         Split.Keep();
         for (var i = 0; i + 2 < corners; i += 3) Picture.Triangle(corner(i), corner(i + 1), corner(i + 2), passed => Dot.Flat(pixel(passed)));
     }
 
-    /// The same, but `pixel` also tells how far away the pixel is. So something else than the triangle can be there.
+    /// 同じだが、`pixel` は pixel の depth も答える。三角形の面と違う形を描ける。
     public static void DrawDeep<V>(int corners, Func<int, Corner<V>> corner, Func<V, Pixel?> pixel, DrawOptions options)
     {
         Split.Keep();
         for (var i = 0; i + 2 < corners; i += 3) Picture.Triangle(corner(i), corner(i + 1), corner(i + 2), passed => Dot.Deep(pixel(passed)));
     }
 
-    /// The same, `many` times. `corner` also gets which one it is.
+    /// 同じものを `many` 回描く。`corner` は、何個目かも受け取る。
     public static void DrawMany<V>(int corners, int many, Func<int, int, Corner<V>> corner, Func<V, Color?> pixel, DrawOptions options)
     {
         Split.Keep();
@@ -121,7 +121,7 @@ static class Gpu
         }
     }
 
-    /// `DrawMany` with pixels that also tell how far away they are.
+    /// depth も答える `pixel` で、`many` 回描く。
     public static void DrawManyDeep<V>(int corners, int many, Func<int, int, Corner<V>> corner, Func<V, Pixel?> pixel, DrawOptions options)
     {
         Split.Keep();
@@ -131,15 +131,16 @@ static class Gpu
         }
     }
 
-    /// a, b and c mixed: every number by its shares.
+    /// a、b、c を、それぞれの割合で混ぜる。
     public static V Mix<V>(V a, V b, V c, float ofA, float ofB, float ofC) => a;
 
+    /// texture の uv の所の色。GPU で動く関数の中でだけ呼べる。
     public static Color Sample(TextureRef texture, Vec2 uv) => throw new Exception("only in a function that runs on the GPU");
 
-    /// How much x grows from this pixel to the next one to the right. Only in a function of pixels.
+    /// x が、右隣の pixel までにどれだけ増えるか。pixel の関数の中でだけ呼べる。
     public static float Ddx(float x) => throw new Exception("only in a function that runs on the GPU");
 
-    /// How much x grows from this pixel to the next one below.
+    /// x が、下隣の pixel までにどれだけ増えるか。pixel の関数の中でだけ呼べる。
     public static float Ddy(float x) => throw new Exception("only in a function that runs on the GPU");
 }
 
@@ -150,7 +151,7 @@ record struct Dot(Color Color, float? Depth)
     public static Dot? Deep(Pixel? pixel) => pixel is { } there ? new Dot(there.Color, there.Depth) : null;
 }
 
-/// The picture that Gpu.Draw fills when no GPU does it.
+/// GPU が描かないときに、`Gpu.Draw` が描き込む絵。
 static class Picture
 {
     static int width = 0;
@@ -224,7 +225,7 @@ static class Picture
         [shader("fragment")] float4 fs_main(float2 uv : TEXCOORD0) : SV_Target { return LUB_SAMPLE(picture, uv); }
         """;
 
-    /// Puts the picture on the screen.
+    /// 絵を画面に出す。
     public static void Show()
     {
         List<byte> bytes = [];
@@ -241,7 +242,7 @@ static class Picture
     }
 }
 
-/// What the compiler calls in the place of the functions of Gpu that take a function.
+// What the compiler calls in the place of the functions of Gpu that take a function.
 static class Split
 {
     public static void Draw(int corners, int many, GpuCode corner, GpuCode pixel, DrawOptions options)
@@ -276,7 +277,7 @@ static class Split
         [shader("compute")][numthreads(1, 1, 1)] void cs_main() { items[u.at] = 0; }
         """;
 
-    /// What the compiler calls in the place of Gpu.Fill and Gpu.Collect. An item has `size` numbers.
+    // What the compiler calls in the place of Gpu.Fill and Gpu.Collect. An item has `size` numbers.
     public static BufferRef Fill(string key, string shader, string text, int count, int most, int size, bool isSome, int number, List<Vec4> words, List<TextureRef> textures, List<BufferRef> lists)
     {
         var end = Math.Max(most, 1) * size;
