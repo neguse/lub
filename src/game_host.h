@@ -48,6 +48,14 @@ typedef struct LubDebugHooks {
   bool (*profile_site)(struct App *of, char *out, size_t size);
 } LubDebugHooks;
 
+// The state of a game between two frames, as bytes.
+typedef struct GameState {
+  uint8_t *bytes; // given back with free
+  size_t size, space;
+  void *program;    // tells what the bytes mean, for LubAppHooks.drop
+  bool just_loaded; // App.JustLoaded of the frame that comes after it
+} GameState;
+
 // The player's side of App.Use and App.Step. child is the app it opens, with
 // resources, physics, sound and input of its own; player is what open gave.
 typedef struct LubAppHooks {
@@ -71,12 +79,14 @@ typedef struct LubAppHooks {
   void (*restart)(void *player);
   // out comes zero-filled; what it points to lies in the frame memory of owner.
   void (*status)(void *player, struct App *owner, LubAppStatus *out);
-  // The state of the game, to be given to load and once to drop. NULL with why
-  // in error.
-  void *(*save)(void *player, char *error, size_t error_size);
+  // Writes the state of the game into out, whose room is used again. The
+  // program in it is to be given to drop once. false with why in error, and
+  // without one.
+  bool (*save)(void *player, GameState *out, char *error, size_t error_size);
   // false with why in error, and the game is as before.
-  bool (*load)(void *player, const void *state, char *error, size_t error_size);
-  void (*drop)(void *state);
+  bool (*load)(void *player, const GameState *state, char *error,
+               size_t error_size);
+  void (*drop)(void *program);
 } LubAppHooks;
 
 // Writes where in the game the call that runs was made: one "file:line" for

@@ -2,7 +2,9 @@
 // game itself is, one by one inside of its frame.
 #include "opened.h"
 #include "api_internal.h"
+#include "pages.h"
 #include "player.h"
+#include "tcs-runtime/tcs_state.h"
 #include <SDL3/SDL.h>
 #include <stdlib.h>
 #include <string.h>
@@ -86,59 +88,56 @@ static void status(void *opened, App *owner, LubAppStatus *out) {
   out->reload_notes_count = now.note_count;
 }
 
-// A state and the program that it was saved under, which says what the bytes
-// mean.
-typedef struct Saved {
-  Program *program;
-  TcsBytes state;
-  bool just_loaded; // App.JustLoaded of the frame that comes after it
-} Saved;
+// Else no page of a long list would be shared once what is in front of the list
+// has grown.
+_Static_assert(TCS_STATE_PART % PAGE_BYTES == 0,
+               "a long list begins where a page does");
 
-static void drop(void *saved) {
-  Saved *s = (Saved *)saved;
-  program_drop(s->program);
-  free(s->state.bytes);
-  free(s);
-}
+// The bytes of a state mean something only together with the program that it
+// was saved under.
+static void drop(void *program) { program_drop((Program *)program); }
 
-static void *save(void *opened, char *error, size_t error_size) {
+static bool save(void *opened, GameState *out, char *error, size_t error_size) {
   const Opened *o = (const Opened *)opened;
-  const Player *player = o->player;
-  TcsHeap *heap = player_heap(player);
+  TcsHeap *heap = player_heap(o->player);
   if (!heap) {
     SDL_strlcpy(error, "the app does not run", error_size);
-    return NULL;
+    return false;
   }
-  Saved *s = (Saved *)calloc(1, sizeof(Saved));
-  if (!s)
-    return NULL;
-  s->program = program_keep(player_program(player));
-  s->just_loaded = o->app->just_loaded;
-  if (tcs_save(heap, &s->state))
-    return s;
-  SDL_strlcpy(error, tcs_why(heap), error_size);
-  drop(s);
-  return NULL;
+  TcsBytes state = {out->bytes, out->size, out->space};
+  bool is_saved = tcs_save(heap, &state);
+  // In any case, for the room can have moved
+  out->bytes = state.bytes;
+  out->size = state.size;
+  out->space = state.space;
+  if (!is_saved) {
+    SDL_strlcpy(error, tcs_why(heap), error_size);
+    return false;
+  }
+  out->program = program_keep(player_program(o->player));
+  out->just_loaded = o->app->just_loaded;
+  return true;
 }
 
 // The VM can move a state over to other code. A program that is linked in takes
 // only what it can have saved itself.
-static bool load_state(TcsHeap *heap, const Program *now, const Saved *s) {
-  return now->ops ? now->ops->load_state(heap, s->program->tcs, s->state.bytes,
-                                         s->state.size)
-                  : tcs_load(heap, s->state.bytes, s->state.size);
+static bool load_state(TcsHeap *heap, const Program *now, const Program *was,
+                       const GameState *state) {
+  return now->ops
+             ? now->ops->load_state(heap, was->tcs, state->bytes, state->size)
+             : tcs_load(heap, state->bytes, state->size);
 }
 
-static bool load(void *opened, const void *saved, char *error,
+static bool load(void *opened, const GameState *state, char *error,
                  size_t error_size) {
   const Opened *o = (const Opened *)opened;
   const Player *player = o->player;
-  const Saved *s = (const Saved *)saved;
   TcsHeap *heap = player_heap(player);
   const Program *now = player_program(player);
-  if (heap && load_state(heap, now, s)) {
+  const Program *was = (const Program *)state->program;
+  if (heap && load_state(heap, now, was, state)) {
     // What other code made is made again
-    o->app->just_loaded = s->just_loaded || s->program->tcs != now->tcs;
+    o->app->just_loaded = state->just_loaded || was->tcs != now->tcs;
     return true;
   }
   SDL_strlcpy(error, heap ? tcs_why(heap) : "the app does not run", error_size);
