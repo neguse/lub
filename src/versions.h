@@ -52,10 +52,7 @@ void version_give(Versions *all, Version *v, int64_t number);
 // What had it is no more
 void version_drop(Versions *all, const Version *v);
 
-// `to` is an older copy, or all 0. Without memory it knows no number, and what
-// a game declares behind a versions_set_back to it has to be given again.
-void versions_copy(Versions *to, const Versions *from);
-// Everything that has a version keeps its place. saved is all 0 for a game that
-// begins.
+// Everything that has a version keeps its place. saved is what all was once, of
+// which only the table counts, or all 0 for a game that begins.
 void versions_set_back(Versions *all, const Versions *saved);
 void versions_free(Versions *all);

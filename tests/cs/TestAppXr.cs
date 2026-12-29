@@ -50,7 +50,7 @@ class TestAppXr : IGame
 {
     // 0..3: no eyes passed, 4..7: eyes passed, 8..11: eyes passed but Xr = false, 12..15: eyes passed while advancing with AppTimeline
     const int Frames = 18;
-    AppTimeline timeline = new AppTimeline { Capacity = 4, FirstSlot = 200 };
+    AppTimeline timeline = new AppTimeline { MaxBytes = 1000000, FirstSlot = 200 };
     int frame = 0;
 
     public void Init()
@@ -114,7 +114,7 @@ class TestAppXr : IGame
         }
         // Init runs here, before a Step that is right
         if (frame == Frames + 2)
-            Check.That(App.Save(other, 300) == null, "Save failed");
+            Check.That(App.Save(other, 0) == null, "Save failed");
         Check.That(App.Step(other, rt, dt, new StepInput { }), "Step failed after one that was an error");
         Gfx.RequestRead("app_xr_init", rt, frame);
         if (Gfx.TakeRead("app_xr_init") is not { } taken)

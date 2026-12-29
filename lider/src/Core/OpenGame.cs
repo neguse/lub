@@ -100,12 +100,12 @@ class OpenGame
             draft.CopyPending = true;
     }
 
-    // Sets the number of frames to record (0 disables recording)
-    public void Keep(int frames)
+    // Records the frames of the saved version from now on, as many as go into this many MB with all other states that lider keeps (0 disables recording)
+    public void Keep(int megabytes)
     {
         if (Saved.Timeline is { } t)
             t.Clear();
-        Saved.Timeline = frames > 0 ? new AppTimeline { Capacity = frames } : null;
+        Saved.Timeline = megabytes > 0 ? new AppTimeline { MaxBytes = megabytes * 1024 * 1024 } : null;
     }
 
     // Number of recorded frames

@@ -7,7 +7,7 @@
 //   - F6 goes back and F7 goes forward. Pressing F6 at the oldest frame does not move
 //   - Pressing F7 at the newest frame runs the game for 1 frame, adds it to the recorded frames, and pauses there
 //   - F5 while lider is hidden, and F5 when nothing is recorded, do not pause
-//   - Recording 0 frames (--rewind 0) turns recording off
+//   - No memory for the recorded frames (--rewind 0) turns recording off
 // Checks run after lider advances the game (after Lider.Frame). Frames are counted from when the game starts running.
 using Lub;
 using LiderCore;
@@ -102,7 +102,7 @@ class TestRewind : IGame
         {
             if (Count() != at - lider.FramesBack())
                 fail = $"oldest: count {Count()}, want {at - lider.FramesBack()}";
-            lider.KeepFrames(0);
+            lider.KeepFramesIn(0);
             if (fail == "" && lider.KeptFrames() != 0)
                 fail = $"--rewind 0 kept {lider.KeptFrames()} frames";
             lider.Press(Key.F5);
