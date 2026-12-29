@@ -30,6 +30,9 @@ typedef struct Process {
   // device is opened.
   SDL_Window *window;
   int cfg_w, cfg_h; // Width / Height from App.Config. 0 = keep the default
+  // MaxPixelDensity from App.Config: the most pixels drawn for a unit of window
+  // coordinates. 0 = as many as the display has
+  float max_density;
   // > 0: the main image has this size instead of the window's drawable. Set
   // by lub_host_start without a window, and for --capture and --control: a
   // window larger than the screen gets shrunk, and on Retina the pixels are
@@ -63,6 +66,12 @@ typedef struct Process {
   SDL_Gamepad *gamepads[LUB_GAMEPAD_SLOTS];
   SDL_JoystickID gamepad_ids[LUB_GAMEPAD_SLOTS];
 
+  // What the apps are heard on. NULL: nothing is heard, without a window, and
+  // with --fixed-dt. Such a run is the same every time, and a device opens when
+  // the machine lets it, and then goes by its own clock. On the web, where it
+  // opens in the call, --fixed-dt has one.
+  AudioDevice *audio_device;
+
   // Effective frame delta time in seconds, passed to UI and Frame(dt).
   // Normally measured from the real frame clock and clamped so a debugger
   // pause or window drag does not produce a giant step.
@@ -92,6 +101,8 @@ typedef struct Process {
   // --readback-fixed-latency: App.readback_fixed_latency whatever the game's
   // Config says
   bool readback_fixed_latency;
+  // --gpu-validation and --vulkan-render-pass, which the backend reads in init
+  bool gpu_validation, vulkan_render_pass;
   // Set when the window is closed or the XR session ends (App.Quit uses the
   // App's quit_requested)
   bool quit_requested;
@@ -117,8 +128,8 @@ typedef struct App {
   Versions versions;
   PhysState phys;
   Phys3dState phys3;
-  // Created lazily on the first lub_audio_* call (including starting the
-  // device). If it is still NULL, audio has never been used.
+  // Created lazily on the first lub_audio_* call. If it is still NULL, audio
+  // has never been used.
   AudioState *audio;
   PipelineCache pip_cache;
   uint64_t frame_index;
@@ -131,13 +142,16 @@ typedef struct App {
   // frames without a VM), so nothing is swept while the code is being fixed.
   int64_t resource_frame;
 
-  DigestState digest;  // --digest (host opts)
+  DigestState digest;  // --digest, --digest-trace (host opts)
   bool quit_requested; // Set by App.Quit
   bool captures_mouse; // Input.CaptureMouse
   int32_t exit_code;   // Quit code (0 = success)
   // Set by App.Restart. The next frame is a last one (quitting), and the game
   // is made anew behind it
   bool restart_requested;
+  // Set by App.Restart of the app that opened this one, whose word wins over
+  // that of the game: over App.Quit too, and over an end that has come
+  bool restart_by_opener;
   // Where the game is. in_init: from its creation to its first frame, when
   // App.Config may be called. quitting: App.Quitting of this frame.
   // just_loaded: no frame has ended yet with this code and this state
@@ -147,6 +161,10 @@ typedef struct App {
   // What App.TakeError gives next (malloc, NULL = nothing)
   char *error;
 
+  // The size that the game draws at (app_size), as it was last told: what
+  // Gfx.Size gave before Init, and after that by each WindowResizeEvent. The
+  // game holds on to it, so App.Save writes it with the state
+  int told_w, told_h;
   // Input read by Input.* (input.h), and the events of this frame
   InputState input;
   LubInputEvent *events;
@@ -210,7 +228,7 @@ typedef struct App {
   // for the app that draws to the window (set by each frame begin), the target
   // App.Step passed for an opened app (only during App.Step, 0 otherwise).
   // main_w / main_h are its size; for an opened app, the size of the last
-  // Step, returned by Gfx.Size.
+  // Step.
   uintptr_t main_color, main_depth;
   SglPixelFormat main_fmt;
   int main_w, main_h;
@@ -233,7 +251,8 @@ bool process_init(Process *proc, LubStr backend, bool headless);
 // Shut down the backend and destroy the window (after every app_shutdown,
 // before SDL_Quit)
 void process_shutdown(Process *proc);
-bool app_init(App *app, Process *proc);
+// opened_by: that of App
+bool app_init(App *app, Process *proc, App *opened_by);
 // A game begins, the first one of the app or, after a restart, one in the place
 // of another. What a game makes while it runs is as in the beginning: the
 // settings of App.Config, the physics worlds, the apps it opened and the states
@@ -241,6 +260,15 @@ bool app_init(App *app, Process *proc);
 // declared by a key stay, but only those with a number of Io need not be given
 // again.
 void app_begin(App *app);
+// The size that the game draws at, which Gfx.Size returns: that of the target
+// of App.Step for an opened app, else that of the main image
+// (process_main_rect).
+void app_size(App *app, int *w, int *h);
+// Adds an event to those that Input.Events returns in the next frame.
+void app_add_event(App *app, const LubInputEvent *e);
+// Before each frame: adds the event that tells the game of the size that it
+// draws at, when that is not the one it was last told.
+void app_tell_size(App *app);
 bool app_backend_init(App *app); // call after Init has run; returns false
                                  // on backend init failure
 // A screen frame starts with process_frame_begin; after the context callbacks,
@@ -264,13 +292,18 @@ void app_shutdown(App *app);
 // followed by a NUL). false when out of memory
 bool app_set_args(App *app, LubStr args);
 
-// Scale from window coordinates (SDL mouse) to framebuffer pixels.
-// 1 except for high pixel density windows (metal backend).
-float process_pixel_density(Process *proc);
-
-// Rectangle of the main target (framebuffer pixels).
-// On devices with a notch or home indicator it is the safe area, and the origin
-// for game drawing and input is its top-left corner. Otherwise it is the whole
-// window (x = y = 0). A fixed size (Process.fixed_w) replaces the window, and
+// The pixels of the picture that fills the window: those of the display, or
+// fewer on a high pixel density window (Process.max_density), where the system
+// stretches the picture. A fixed size (Process.fixed_w) replaces them, and
 // without a window it is Width / Height from App.Config.
+void process_picture_size(Process *proc, int *w, int *h);
+
+// Rectangle of the main image in that picture.
+// On devices with a notch or home indicator it is the safe area, and the origin
+// for game drawing and input is its top-left corner. Otherwise it is all of it
+// (x = y = 0).
 void process_main_rect(Process *proc, int *x, int *y, int *w, int *h);
+
+// Pixels of the main image for a unit of the UI, which counts in window
+// coordinates.
+void process_ui_scale(Process *proc, float *sx, float *sy);

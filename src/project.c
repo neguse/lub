@@ -2,6 +2,7 @@
 #include "project.h"
 #include "csproj.h"
 #include "files.h"
+#include "log.h"
 #include "path_util.h"
 #include "watch.h"
 #include <SDL3/SDL.h>
@@ -60,7 +61,7 @@ struct Project {
 
 static void *checked(void *memory) {
   if (!memory) {
-    SDL_Log("lub: out of memory");
+    log_error("lub: out of memory");
     abort();
   }
   return memory;
@@ -332,7 +333,7 @@ static void take_standard_library(Project *p) {
   FileSource pack;
   FileError why;
   if (!files_pack(&pack, lub_tcs_system_pack, lub_tcs_system_pack_size, &why)) {
-    SDL_Log("lub: the standard library: %s", why.text);
+    log_error("lub: the standard library: %s", why.text);
     abort();
   }
   for (int i = 0; i < pack.pack.count; i++) {

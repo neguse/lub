@@ -19,7 +19,7 @@ static class Operators
             return Ordered(body, at, relation, left, right);
         }
         if (Folding.ArithmeticOf(by) is not { } arithmetic) throw new Exception("&& and || are conditions");
-        if (Conversions.Settle(body, NumberOf(left)) is not { } a || Conversions.Settle(body, NumberOf(right)) is not { } b) return Operands.Fail(at);
+        if (Conversions.Settle(body, Operands.NumberOf(left)) is not { } a || Conversions.Settle(body, Operands.NumberOf(right)) is not { } b) return Operands.Fail(at);
         if (HasOperators(body, a.Type) || HasOperators(body, b.Type)) return Written(body, at, SignOf(by), [AsSide(left, a), AsSide(right, b)]);
         return arithmetic switch
         {
@@ -31,11 +31,8 @@ static class Operators
 
     static bool IsText(Operand operand) => operand.Form is Typed value && value.Type == Types.String;
 
-    // 'a' is a number wherever one can stand.
-    static Operand NumberOf(Operand operand) => operand.Form is CharacterOperand x ? Operands.Known(operand.At, Types.Int, x.Number) : operand;
-
     // An operator that is written takes 'a' and a switch as any other place does: the one becomes no byte, the other may.
-    static Operand AsSide(Operand side, Typed settled) => side.Form is CharacterOperand or SwitchOperand ? side : new Operand(side.At, settled);
+    static Operand AsSide(Operand side, Typed settled) => side.Form is CharacterOperand or SwitchOperand ? side : side with { Form = settled };
 
     static string SignOf(BinaryOperator by) => by switch
     {
@@ -130,7 +127,7 @@ static class Operators
 
     static Operand Ordered(BodyReader body, Place at, Relation by, Operand left, Operand right)
     {
-        if (Conversions.Settle(body, NumberOf(left)) is not { } a || Conversions.Settle(body, NumberOf(right)) is not { } b) return Operands.Fail(at);
+        if (Conversions.Settle(body, Operands.NumberOf(left)) is not { } a || Conversions.Settle(body, Operands.NumberOf(right)) is not { } b) return Operands.Fail(at);
         if (Numbers.KindOf(a.Type) is { } x && Numbers.KindOf(b.Type) is { } y) return Compared(at, by, Numbers.Common(x, y), a, x, b, y);
         if (a.Type != b.Type || !body.Contents.IsEnum(a.Type)) return Wrong(body, at, Sign(by), a, b);
         if (a.Constant is EnumConstant one && b.Constant is EnumConstant other) return Operands.Known(at, Types.Bool, Folding.Compare(by, one.Number, other.Number));
@@ -161,7 +158,7 @@ static class Operators
     {
         if (left.Form is NullOperand) return AgainstNull(body, at, isEqual, right);
         if (right.Form is NullOperand) return AgainstNull(body, at, isEqual, left);
-        if (Conversions.Settle(body, NumberOf(left)) is not { } a || Conversions.Settle(body, NumberOf(right)) is not { } b) return Operands.Fail(at);
+        if (Conversions.Settle(body, Operands.NumberOf(left)) is not { } a || Conversions.Settle(body, Operands.NumberOf(right)) is not { } b) return Operands.Fail(at);
         if (a.Constant is { } known && b.Constant is { } other && AreSame(body, a, known, b, other) is { } same) return Operands.Known(at, Types.Bool, same == isEqual);
         var table = body.Table();
         var ofA = table.InMaybe(a.Type);
@@ -201,7 +198,7 @@ static class Operators
 
     static Operand AgainstNull(BodyReader body, Place at, bool isEqual, Operand other)
     {
-        if (Conversions.Settle(body, other) is not { } value) return Operands.Fail(at);
+        if (Conversions.Settle(body, Operands.NumberOf(other)) is not { } value) return Operands.Fail(at);
         if (body.Table().InMaybe(value.Type) == null) return body.Fail(at, $"{body.A(value.Type)} is never null");
         return Operands.Of(at, Types.Bool, new IsCase(value.Code, isEqual ? 0 : 1));
     }
@@ -234,8 +231,8 @@ static class Operators
 
     public static Operand Unary(BodyReader body, Place at, UnaryOperator by, Operand of)
     {
-        if (Conversions.Settle(body, NumberOf(of)) is not { } value) return Operands.Fail(at);
-        if (by == UnaryOperator.Minus && HasOperators(body, value.Type)) return Written(body, at, "-", [new Operand(of.At, value)]);
+        if (Conversions.Settle(body, Operands.NumberOf(of)) is not { } value) return Operands.Fail(at);
+        if (by == UnaryOperator.Minus && HasOperators(body, value.Type)) return Written(body, at, "-", [of with { Form = value }]);
         var sign = by == UnaryOperator.Minus ? "-" : by == UnaryOperator.Not ? "!" : "~";
         if (by != UnaryOperator.Not && Numbers.KindOf(value.Type) is { } given && (by == UnaryOperator.Minus || Numbers.IsWhole(given)))
         {
@@ -254,7 +251,7 @@ static class Operators
 
     public static Operand Cast(BodyReader body, Place at, TypeId to, Operand of)
     {
-        if (to == TypeTable.Unknown || Conversions.Settle(body, NumberOf(of)) is not { } value) return Operands.Fail(at);
+        if (to == TypeTable.Unknown || Conversions.Settle(body, Operands.NumberOf(of)) is not { } value) return Operands.Fail(at);
         if (Numbers.KindOf(to) is not { } wanted) throw new Exception("a cast to what is no number");
         if (Numbers.KindOf(value.Type) is not { } given)
             return body.Fail(at, body.Table().InMaybe(value.Type) is { } inside ? Lookup.WhyMaybe(body, inside) : body.Contents.IsEnum(value.Type) ? $"the enum {body.Show(value.Type)} has no numbers; a switch gives one for each name" : $"{body.A(value.Type)} does not become {body.A(to)}");

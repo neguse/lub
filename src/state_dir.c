@@ -1,5 +1,6 @@
 // The state directory of the run (src/state_dir.h).
 #include "state_dir.h"
+#include "log.h"
 
 #include "path_util.h"
 
@@ -119,12 +120,12 @@ bool state_dir_open(const char *dir) {
   g_open = g_temporary = false;
   if (!dir) {
 #ifdef __EMSCRIPTEN__
-    SDL_Log("lub: the web player has no temporary directory");
+    log_error("lub: the web player has no temporary directory");
     return false;
 #else
     if (!make_temporary(g_dir, sizeof g_dir)) {
-      SDL_Log("lub: cannot create a temporary state directory: %s",
-              strerror(errno));
+      log_error("lub: cannot create a temporary state directory: %s",
+                strerror(errno));
       return false;
     }
     g_temporary = true;
@@ -136,11 +137,11 @@ bool state_dir_open(const char *dir) {
     int n = SDL_snprintf(g_dir, sizeof g_dir, "%s%s", cwd ? cwd : "", dir);
     SDL_free(cwd);
     if (n <= 0 || (size_t)n >= sizeof g_dir) {
-      SDL_Log("lub: --state-dir %s: the path is too long", dir);
+      log_error("lub: --state-dir %s: the path is too long", dir);
       return false;
     }
     if (!SDL_CreateDirectory(g_dir)) {
-      SDL_Log("lub: --state-dir %s: %s", dir, SDL_GetError());
+      log_error("lub: --state-dir %s: %s", dir, SDL_GetError());
       return false;
     }
   }

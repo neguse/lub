@@ -85,5 +85,6 @@ class UseSprites
         text.DrawGlyph(into, seven, x + 90 + text.GlyphAdvance(seven), 300, Color.Hex(0x80C0FF));
         Check.That(text.Ascent() > 0 && text.Descent() < 0 && text.Px == 24, "the sizes of the font");
         Check.Near(text.Width("AV", 2), text.Width("AV") * 2, "Width grows with the scale");
+        Check.Near(text.Width("A鬱V"), text.Width("AV"), "a character that the font does not have is skipped");
     }
 }

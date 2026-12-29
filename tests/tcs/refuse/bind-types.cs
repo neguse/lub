@@ -78,7 +78,7 @@ static class Bats
 static class Bags
 {
     static int A(int? a) => a ?? "3"; //! string
-    static byte B(byte? a) => a ?? 300; //! int does not become a byte
+    static byte B(byte? a) => a ?? 300; //! this number does not fit into a byte
     static int C(int? a) => a ?? null; //! null
     static long D(int? a, long b) => a ?? b;
     static int E(int? a, long b) => a ?? b; //! long

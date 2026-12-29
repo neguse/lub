@@ -13,11 +13,13 @@ struct Compiler {
   bool built;           // tcs has got files
   SDL_Thread *clearing; // uses the heap until it has ended
   // The request that runs
+  const char *command; // of tcs
   const SourceText *changed;
   int32_t changed_count;
   int32_t next; // the file that tcs is most likely to read now
   int32_t exit_code;
   // The answer. The texts of the errors lie one behind the other.
+  bool wrote; // `size` bytes, which may be none
   uint8_t *bytes;
   size_t size, space;
   BuildError *errors;
@@ -60,6 +62,7 @@ static void forget_answer(Compiler *c) {
   for (int32_t i = 0; i < c->text_count; i++)
     free(c->texts[i]);
   c->text_count = c->error_count = 0;
+  c->wrote = false;
   c->size = 0;
 }
 
@@ -76,16 +79,19 @@ static void forget_answer(Compiler *c) {
 #define COMPILER ((Compiler *)tcs_host(heap))
 
 // tcs vm <out> [--gone <path>]... [[--lib] <file>]...
+// tcs format [--lib] <file>
 NATIVE(Machine_Host_Arguments) {
   UNUSED;
   Compiler *c = COMPILER;
-  int32_t count = 2;
+  bool builds = strcmp(c->command, "vm") == 0;
+  int32_t count = builds ? 2 : 1;
   for (int32_t i = 0; i < c->changed_count; i++)
     count += !c->changed[i].text || c->changed[i].is_library ? 2 : 1;
   TcsList *all = tcs_list(heap, types->result, count);
   TcsString **word = (TcsString **)all->items;
-  *word++ = tcs_string_z(heap, "vm");
-  *word++ = tcs_string_z(heap, "memory");
+  *word++ = tcs_string_z(heap, c->command);
+  if (builds)
+    *word++ = tcs_string_z(heap, "memory");
   for (int32_t i = 0; i < c->changed_count; i++) {
     if (c->changed[i].text)
       continue;
@@ -126,13 +132,13 @@ NATIVE(Machine_Host_Write) {
   Compiler *c = COMPILER;
   const TcsList *bytes = *(TcsList **)arguments[1];
   c->size = (size_t)bytes->count;
-  if (c->size > c->space) {
+  if (!c->bytes || c->size > c->space) {
     free(c->bytes);
-    c->bytes = (uint8_t *)malloc(c->size);
-    c->space = c->bytes ? c->size : 0;
+    c->bytes = (uint8_t *)malloc(c->size + 1);
+    c->space = c->bytes ? c->size + 1 : 0;
   }
-  *(bool *)into = c->bytes != NULL;
-  if (c->bytes)
+  *(bool *)into = c->wrote = c->bytes != NULL;
+  if (c->wrote && c->size)
     memcpy(c->bytes, bytes->items, c->size);
 }
 
@@ -201,9 +207,11 @@ static void stopped(Compiler *c) {
   c->built = false;
 }
 
-Build compiler_build(Compiler *c, const SourceText *changed, int32_t count) {
+static Build run(Compiler *c, const char *command, const SourceText *changed,
+                 int32_t count) {
   end_clearing(c);
   forget_answer(c);
+  c->command = command;
   c->changed = changed;
   c->changed_count = count;
   c->next = 0;
@@ -218,7 +226,15 @@ Build compiler_build(Compiler *c, const SourceText *changed, int32_t count) {
     begin_clearing(c);
   c->changed = NULL;
   c->changed_count = 0;
-  bool is_good = c->built && c->exit_code == 0;
+  bool is_good = c->built && c->exit_code == 0 && c->wrote;
   return (Build){is_good ? c->bytes : NULL, is_good ? c->size : 0, c->errors,
                  c->error_count};
+}
+
+Build compiler_build(Compiler *c, const SourceText *changed, int32_t count) {
+  return run(c, "vm", changed, count);
+}
+
+Build compiler_format(Compiler *c, const SourceText *file) {
+  return run(c, "format", file, 1);
 }

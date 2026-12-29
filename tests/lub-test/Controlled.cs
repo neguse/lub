@@ -84,11 +84,14 @@ public sealed class Controlled
     /// <summary>Ends stdin, as a program that stops driving lub does.</summary>
     public void CloseInput() => _process.StandardInput.Close();
 
+    /// <summary>Closes stdout, as a program that stops reading the answers does: lub cannot write its lines.</summary>
+    public void CloseOutput() => _out.Dispose();
+
     /// <summary>Closes stdin and stdout, as a program that has gone does: lub reads no more commands and cannot write its lines.</summary>
     public void Abandon()
     {
-        _process.StandardInput.Close();
-        _out.Dispose();
+        CloseInput();
+        CloseOutput();
     }
 
     /// <summary>Waits until lub ends, without reading its stdout, and returns its exit code, or null if it still runs after the limit.</summary>

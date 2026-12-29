@@ -16,6 +16,7 @@ public static class Control
         yield return new Test("control.contract", ["tools", "control", "process"], Contract);
         yield return new Test("control.clock", ["tools", "control", "process"], Clock);
         yield return new Test("control.pad-tick", ["tools", "control", "process"], PadTick);
+        yield return new Test("control.unread", ["tools", "control", "process"], Unread);
         yield return new Test("control.lider", ["lider", "control"], Lider);
         yield return new Test("control.tcs-c", ["tools", "control", "process"], TcsC) { Timeout = TimeSpan.FromMinutes(30) };
         yield return new Test("control.dotnet", ["tools", "control", "process"], Dotnet) { Timeout = TimeSpan.FromMinutes(30) };
@@ -126,6 +127,36 @@ public static class Control
         finally
         {
             lub.Kill();
+        }
+    }
+
+    /// <summary>lub ends with exit code 1 when it cannot write a line, as nobody reads them any more. After quit it ends as it was asked to, and nobody missed an answer but that of quit.
+    /// So it does whichever way it was started: a program that .NET starts ignores SIGPIPE, and one that a shell starts does not.</summary>
+    private static async Task Unread(Run run)
+    {
+        await Prepare.Lub(run);
+        // It writes a line in every frame, also in the last
+        var dir = Talking(run);
+        string[][] starts = OperatingSystem.IsWindows() ? [[run.Site.Lub]] : [[run.Site.Lub], ["perl", "-e", "$SIG{PIPE} = 'DEFAULT'; exec @ARGV", run.Site.Lub]];
+        foreach (var start in starts)
+        {
+            foreach (var (command, want) in new[] { ("""{"cmd":"run","frames":1}""", 1), ("""{"cmd":"quit"}""", 0) })
+            {
+                var lub = run.Drive(start[0], [.. start[1..], .. run.GameArgs(["Game.csproj", "--virtual"], null)], cwd: dir);
+                try
+                {
+                    await lub.Must("""{"cmd":"run","frames":1}""", TimeSpan.FromMinutes(5));
+                    lub.CloseOutput();
+                    await lub.Write(command);
+                    var code = await lub.Ended(TimeSpan.FromMinutes(1));
+                    run.Check(code == want, $"started by {start[0]}, lub ended with {code}, not {want}, when it could not answer {command}");
+                    run.Check(lub.Stderr.Contains("lub: --control cannot write to stdout", StringComparison.Ordinal), "lub does not say why it ends");
+                }
+                finally
+                {
+                    lub.Kill();
+                }
+            }
         }
     }
 
@@ -622,16 +653,12 @@ public static class Control
         }
     }
 
-    /// <summary>The template game on .NET, which has --control but not --virtual, so each option of a virtual run is given.</summary>
+    /// <summary>The template game on .NET, driven with --virtual.</summary>
     private static async Task Dotnet(Run run)
     {
         var dir = Talking(run);
         var exe = await Prepare.GameOnDotnet(run, "control", Path.Combine(dir, "Game.csproj"));
-        int runs = 0;
-        await SameAsVm(run, dir, "the game on .NET",
-            () => run.Drive(exe, run.GameArgs(["--control", "--headless", "--fixed-dt", "0.0166666666666667", "--state-dir", Path.Combine(run.Temp, "state" + runs++)], null),
-                Prepare.NativeLib(run.Site), dir),
-            "System.DivideByZeroException: Attempted to divide by zero.");
+        await SameAsVm(run, dir, "the game on .NET", () => run.Control(exe, [], cwd: dir), "System.DivideByZeroException: Attempted to divide by zero.");
     }
 
     /// <summary>The template game made with tcs c, driven with --virtual. Beyond what every mode does, a bug in a function that the engine calls and a frame that never ends
@@ -678,10 +705,12 @@ public static class Control
             + string.Join("\n", cLines) + "\n---\n" + string.Join("\n", vmLines));
         run.Check(cLines.Contains("""{"event":"error","frame":1,"in":"Frame","text":"divided by zero"}"""), "no error of the filter in:\n" + string.Join("\n", cLines));
 
-        // A frame that never ends: the watchdog answers the run that waits on it, and the player ends with 1, on both players alike
+        // A frame that never ends: the watchdog answers the run that waits on it, and the player ends with 1 (which --exit-file gets too), on both players alike
         async Task<List<string>> Hung(string player, string[] args)
         {
-            var lub = run.Control(player, args, env, dir);
+            var ended = Path.Combine(run.Temp, "ended");
+            File.Delete(ended);
+            var lub = run.Control(player, [.. args, "--exit-file", ended], env, dir);
             try
             {
                 await lub.Must("""{"cmd":"run","frames":1}""", TimeSpan.FromMinutes(5));
@@ -694,6 +723,7 @@ public static class Control
                     && answer["error"]!.GetValue<string>() == "Frame has not returned in 10 seconds, so lub ends (exit code 1)", "the answer to the hung frame: " + answer.ToJsonString());
                 run.Check(took.Elapsed >= TimeSpan.FromSeconds(10) && took.Elapsed < TimeSpan.FromSeconds(15), $"the hung frame was answered after {took.Elapsed}");
                 run.Check(code == 1, "lub exited with " + code + " after the hung frame");
+                run.Check(File.Exists(ended) && File.ReadAllText(ended) == "1\n", "--exit-file did not get the 1 of the hung frame");
                 run.Check(lub.Stderr.Contains("lub: Frame has not returned in 10 seconds", StringComparison.Ordinal), "no line on stderr says which call did not return");
                 return [.. lub.Lines];
             }

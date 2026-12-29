@@ -10,6 +10,7 @@ namespace Bind;
 class Written
 {
     public bool IsTaken = false;
+    public bool IsWrong = false; // the code in Functions says nothing, and not every type in Uses is known
     public required Place Name; // where it stood when the piece was read
     public List<Use> Uses = [];
     public List<Template> Functions = []; // the piece itself, then its lambdas
@@ -37,7 +38,10 @@ class Written
 record struct Finding(Place At, TypeId Type, Constant? Constant, bool IsPlaced);
 
 // A function where it is called, with the types for its T's: those of its type first, then its own.
-record struct Use(Target Target, List<TypeId> Arguments, Place At);
+record struct Use(Target Target, List<TypeId> Arguments, Place At)
+{
+    public bool IsKnown() => !Arguments.Contains(TypeTable.Unknown);
+}
 union Target(Method, LambdaTarget, Ability);
 record struct LambdaTarget(int Function); // in Functions of the same piece
 

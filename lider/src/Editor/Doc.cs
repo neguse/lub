@@ -110,8 +110,7 @@ class Doc
         Saves++;
     }
 
-    // If the file of an unedited doc changed on disk, copies in only the changed lines.
-    // Keeps it in undo and keeps the cursor on the same character. Treated the same as a save
+    // If the file of an unedited doc changed on disk, takes its text over. Treated the same as a save
     public void FollowDisk()
     {
         if (Path == "" || IsDirty())
@@ -125,12 +124,27 @@ class Doc
         diskStamp = stamp;
         if (Io.LoadText(Path).Text is not { } text)
             return;
-        var lines = SplitFile(text).Lines;
+        if (!TakeOver(Ink.Make(Lines, SplitFile(text).Lines)))
+            return;
+        Clean();
+        Saves++;
+    }
+
+    // Puts another version of the text in the place of this one, as an edit that is undone alone. Only the lines from the first to the last different one are replaced,
+    // and the cursors stay at their characters. false if the text is the same
+    public bool TakeOver(Ink ink)
+    {
+        var lines = ink.After;
         var (head, tail) = LineDiff.CommonEnds(Lines, lines);
         if (head == Lines.Count && head == lines.Count)
-            return;
-        var (cursorLine, cursorCol, _, _) = GetSelection(false);
-        var ink = InkBefore(cursorLine, cursorCol);
+            return false;
+        List<int> moved = [];
+        for (var i = 0; i < Selections.Count; i += 2)
+        {
+            var (line, col) = ink.Moved(Selections[i], Selections[i + 1]);
+            moved.Add(line);
+            moved.Add(col);
+        }
         // No newline stands behind the last line of a doc, so what changes at the end goes with the newline in front of it
         var count = Lines.Count;
         var changed = lines.Skip(head).Take(lines.Count - tail - head);
@@ -140,51 +154,21 @@ class Doc
             Replace(head, LineSize(head), count, LineSize(count), changed.Select(line => $"\n{line}").Join(""));
         else
             Replace(1, 1, count, LineSize(count), changed.Join("\n"));
-        Clean();
-        Saves++;
-        var (line, col) = InkPosition(ink);
-        SetCaret(line, col);
+        Selections = moved;
+        MergeCursors();
+        return true;
     }
 
-    // Puts text in the place of what stands from (line1, col1) up to just before (line2, col2)
+    // Puts text in the place of what stands from (line1, col1) up to just before (line2, col2). The time below 0 is far from that of any edit, so undo takes nothing else
+    // back with it
     void Replace(int line1, int col1, int line2, int col2, string text)
     {
+        RedoStack = [];
+        var time = -Sys.Seconds();
         if (line1 != line2 || col1 != col2)
-            Remove(line1, col1, line2, col2);
+            RawRemove(line1, col1, line2, col2, UndoStack, time);
         if (text != "")
-            Insert(line1, col1, text);
-    }
-
-    // Number of non-whitespace bytes before line, col
-    int InkBefore(int line, int col)
-    {
-        var n = 0;
-        for (var i = 1; i <= line && i <= Lines.Count; i++)
-        {
-            var text = Lines[i - 1];
-            for (var at = 0; at < text.ByteCount() && (i < line || at < col - 1); at++)
-                if (!Str.IsSpace(text.ByteAt(at)))
-                    n++;
-        }
-        return n;
-    }
-
-    // The position where the number of non-whitespace bytes reaches n
-    (int Line, int Col) InkPosition(int n)
-    {
-        for (var line = 1; line <= Lines.Count; line++)
-        {
-            var text = Lines[line - 1];
-            for (var at = 0; at < text.ByteCount(); at++)
-            {
-                if (Str.IsSpace(text.ByteAt(at)))
-                    continue;
-                if (n <= 0)
-                    return (line, at + 1);
-                n--;
-            }
-        }
-        return (Lines.Count, LineSize(Lines.Count));
+            RawInsert(line1, col1, text, UndoStack, time);
     }
 
     // Puts text in as an unsaved edit (undo returns to the current text). false if the text is the same or empty

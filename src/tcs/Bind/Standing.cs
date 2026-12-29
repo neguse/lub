@@ -19,6 +19,7 @@ class Standing
     HashSet<TypeNumber> interfaces = []; // those through which the last search came to a method
     // While it is asked.
     List<Entry> visited = [];
+    HashSet<Entry> unclear = [];
     Dictionary<FieldKey, HashSet<Entry>> harmless = []; // those from which no way leads to one that sets the field
     Dictionary<Ask, List<Entry>>? methods = null; // what each ask can come to
 
@@ -28,20 +29,23 @@ class Standing
         if (entry.IsWatched || entry.Calls != null || entry.Does is { } does && does.Any(one => interfaces.Contains(one.Ask.Interface))) IsOld = true;
     }
 
-    // What is wrong with the calls in these entries.
-    public List<Error> Find(List<Entry> all)
+    // What is wrong with the calls in these entries. `open` are those of which nobody knows all that runs there. Of a call that comes to one of them
+    // nothing is said: when that one is right, the field may keep its value.
+    public List<Error> Find(List<Entry> all, HashSet<Entry> open)
     {
         visited = all;
+        unclear = open;
         harmless = [];
         methods = null;
         interfaces = [];
         foreach (var entry in all) entry.IsWatched = false;
         List<Error> wrong = [];
         foreach (var entry in all)
-            foreach (var call in entry.Calls ?? [])
+            foreach (var call in unclear.Contains(entry) ? [] : entry.Calls ?? [])
                 if (WhyNot(call) is { } why && Entries.PieceOf(entry) is { } piece && piece.Reading is { } reading) wrong.Add(new Error(reading.Placed(call.At), why));
         IsOld = wrong.Count > 0;
         visited = [];
+        unclear = [];
         return wrong;
     }
 
@@ -52,8 +56,10 @@ class Standing
         return FindSetter(call) is { } setter ? $"{NameOf(call.On)} gets another value in {NameOfMethod(setter)} before {call.Name} is done with it; put it into a local first" : null;
     }
 
+    // The first of those that set the field, or null when nobody does or the call comes to one that is unclear.
     Entry? FindSetter(FieldCall call)
     {
+        Entry? found = null;
         var seen = harmless.GetOrNull(call.On) ?? [];
         harmless[call.On] = seen;
         List<Entry> open = [.. call.Runs];
@@ -65,17 +71,21 @@ class Standing
             if (seen.Contains(entry)) continue;
             seen.Add(entry);
             entry.IsWatched = true;
-            if (entry.Sets is { } sets && sets.Contains(call.On))
+            var isUnclear = unclear.Contains(entry);
+            if (isUnclear || entry.Sets is { } sets && sets.Contains(call.On))
             {
                 // Those on the way here are not harmless.
                 harmless.Remove(call.On);
-                return entry;
+                if (isUnclear) return null;
+                found = found ?? entry;
+                // Behind it only one that is unclear makes a difference.
+                if (unclear.Count == 0) return found;
             }
             foreach (var need in entry.Needs)
                 if (need.Entry.Source is MethodSource or AnswerSource) open.Add(need.Entry);
             foreach (var ask in entry.Asks ?? []) AddMethods(open, ask);
         }
-        return null;
+        return found;
     }
 
     // Those of every class that is one: which of them the object is, nobody knows.

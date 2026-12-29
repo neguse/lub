@@ -6,15 +6,15 @@ using Lub;
 
 class TestStorageFormat : IGame
 {
-    const string float4Decl = "RWTexture2D<float4> dst";
-    const string float4Value = "float4(40001.0, 0.0, 0.0, 1.0)";
+    const string Float4Decl = "RWTexture2D<float4> dst";
+    const string Float4Value = "float4(40001.0, 0.0, 0.0, 1.0)";
 
     List<StorageFormatCase> cases = [
         new StorageFormatCase
         {
-            Decl = float4Decl,
+            Decl = Float4Decl,
             Format = GfxPixelFormat.Rgba32f,
-            Value = float4Value,
+            Value = Float4Value,
             Expect = 40001,
             Tolerance = 0.25f,
         },
@@ -30,7 +30,7 @@ class TestStorageFormat : IGame
         {
             Decl = "[format(\"rgba32f\")] RWTexture2D<float4> dst",
             Format = GfxPixelFormat.Rgba32f,
-            Value = float4Value,
+            Value = Float4Value,
             Expect = 40001,
             Tolerance = 0.25f,
         },
@@ -83,7 +83,7 @@ class TestStorageFormat : IGame
 
         if (verified)
         {
-            var sh = Gfx.UseComputeShader("mismatch_cs", Compute(float4Decl, float4Value));
+            var sh = Gfx.UseComputeShader("mismatch_cs", Compute(Float4Decl, Float4Value));
             var tex = Gfx.UseTextureEmpty("mismatch", 1, 1, GfxPixelFormat.Rgba16f, storageOpts);
             if (mismatchTried)
             {

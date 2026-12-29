@@ -7,7 +7,7 @@ namespace LubTest.Tests;
 
 /// <summary>The tests/cs tests on the web player page (player.html), opened in headless chromium with WebGPU on swiftshader.
 /// The list is tests/cs/tests.json: the web runs all of runtime, visual and special, except webSkip.
-/// Pass or fail is the exit code, as on native. The page returns no exit code, so the value the runtime wrote to the file named by LUB_EXIT_FILE (in MEMFS) is read.
+/// Pass or fail is the exit code, as on native. The page returns no exit code, so the value the runtime wrote to the file that --exit-file names (in MEMFS) is read.
 /// Even with exit code 0, a WebGPU validation error or a page error fails the test.
 /// The visual tests capture the same frame as the native golden and end; the picture is checked by the native golden tests.
 /// The site must be served first (cd web &amp;&amp; npm run preview, or npm run dev), and its address given with --web-url.
@@ -16,20 +16,18 @@ namespace LubTest.Tests;
 /// The browser is CHROMIUM_PATH, else the chromium Playwright installed, else the system chromium.</summary>
 public static class Web
 {
-    // The player page is opened with a size, so that MainTex is drawn small (swiftshader takes time in proportion to the pixels drawn).
-    // The size the page sets does not show in Gfx.Size, so the tests that derive pixels from Gfx.Size are opened without one (drawn at the size of the game window)
-    private const string Page = "player.html?w=64&h=64";
-    private const string FollowWindow = "player.html";
+    // The page is the window of the test. It is small because swiftshader takes time in proportion to the pixels drawn, but not as small as 64x64: chromium shows such a page only once a second
+    private static readonly ViewportSize Small = new() { Width = 256, Height = 144 };
     private const string ExitFile = "/tmp/lub-exit";
     private const string CaptureFile = "/capture.png";
 
     /// <summary>What the page reported after a run.</summary>
     private sealed record Report(List<string> Log, List<string> GpuErrors, int DestroyedBuffers, int DestroyedTextures, int CaptureBytes);
 
-    /// <summary>One opening of the page: launch arguments after the common ones, words for the game (App.Args), the page, a script inserted before the page's own,
-    /// the expected exit code, and a further check of what the page reported (null if it passes).</summary>
-    private sealed record Launch(string Label = "", string[]? Args = null, string[]? Words = null, string PageUrl = Page, string? Init = null,
-        int ExitCode = 0, Func<Report, string?>? Check = null, string? Entry = null);
+    /// <summary>One opening of the page: launch arguments after the common ones, words for the game (App.Args), a script inserted before the page's own,
+    /// the expected exit code, a further check of what the page reported (null if it passes), and the pixels that the display has for a unit of CSS.</summary>
+    private sealed record Launch(string Label = "", string[]? Args = null, string[]? Words = null, string? Init = null,
+        int ExitCode = 0, Func<Report, string?>? Check = null, string? Entry = null, int Density = 1);
 
     private static readonly string[] FixedDt = ["--fixed-dt", CsRuntime.FixedDt];
 
@@ -42,6 +40,7 @@ public static class Web
     private static Dictionary<string, Launch[]> Launches() => new()
     {
         ["TestFixedDt"] = [.. new[] { "0.0125", CsRuntime.FixedDt }.Select(dt => new Launch(dt, ["--fixed-dt", dt]))],
+        ["TestAudioDevice"] = [new(Words: ["opens=at-once"])],
         // The test checks the capture PNG in its last frame, through the mount out (the top of the page's file system)
         ["TestReadbackCapture"] = [.. new[] { "load", "no-load" }.Select(word => new Launch(word,
             ["--capture", "/readback.png", "--capture-frame", "5", "--mount", "out=/", .. FixedDt], ["out=out/readback.png", word]))],
@@ -50,9 +49,7 @@ public static class Web
         ["TestBufferRecordingOrder"] = [new(Check: Destroys)],
         // The GPU time of a pass is measured with timestamp-query (the swiftshader of chromium has it)
         ["TestGpuPassTime"] = [new(Check: r => r.Log.Any(l => l.Contains("gpu pass time: timed", StringComparison.Ordinal)) ? null : "the GPU pass times were not measured")],
-        ["TestPick"] = [new(PageUrl: FollowWindow)],
-        ["TestPickFrame"] = [new(PageUrl: FollowWindow)],
-        ["TestWindowSize"] = [new(PageUrl: FollowWindow)],
+        ["TestUiDensity"] = [new(Words: ["dense"], Density: 3)],
         ["TestGamepad"] = [new(Init: "mock-gamepad.js")],
         ["TestKeyMods"] = [new(Init: "mock-remapped-ctrl.js")],
         // A saving page and a reading page are opened in order: the files in save/ persist across pages (IndexedDB is shared by the pages of one browser context).
@@ -89,6 +86,10 @@ public static class Web
         }
         // The judging works: a player that fails to start writes exit code 1 (so a 0 is not read as a pass)
         yield return new Test("web.TestMissingEntry", ["web"], run => One(run, "TestMissingEntry", common, [new(ExitCode: 1)])) { Timeout = TimeSpan.FromMinutes(10) };
+        // What WebGPU cannot do ends the player there too
+        yield return new Test("web.backend-options", ["web"], run => One(run, "TestIndexedDraw", common,
+            [.. new[] { "--gpu-validation", "--vulkan-render-pass" }.Select(option => new Launch(option, [option], ExitCode: 1,
+                Check: r => r.Log.Any(l => l.Contains($"lub: {option} needs the backend vulkan", StringComparison.Ordinal) && l.Contains("not webgpu", StringComparison.Ordinal)) ? null : "no line says that WebGPU cannot do it"))])) { Timeout = TimeSpan.FromMinutes(10) };
     }
 
     private static readonly SemaphoreSlim Starting = new(1, 1);
@@ -154,13 +155,16 @@ public static class Web
 
     public static string Script(Site site, string name) => "(() => {\n" + File.ReadAllText(site.Path_("tests", "lub-test", "Web", name)) + "\n})();";
 
+    /// <summary>One entry of tests/cs on the page, with these words for it. What it prints is in the log of the run.</summary>
+    public static Task One(Run run, string entry, params string[] words) => One(run, entry, [], [new(Words: words)]);
+
     private static async Task One(Run run, string name, string[] common, Launch[] launches)
     {
         run.Check(run.Site.WebUrl != null, "give the address of the served site with --web-url (cd web && npm run preview)");
         await Prepare.CsTests(run);
         lock (Starting) _files ??= Files(run.Site);
         var failures = new List<string>();
-        var context = await (await Browser(run)).NewContextAsync();
+        var context = await (await Browser(run)).NewContextAsync(new() { ViewportSize = Small });
         try
         {
             foreach (var launch in launches)
@@ -191,15 +195,17 @@ public static class Web
         };
         try
         {
+            if (launch.Density != 1)
+                await (await context.NewCDPSessionAsync(page)).SendAsync("Emulation.setDeviceMetricsOverride",
+                    new() { ["width"] = Small.Width, ["height"] = Small.Height, ["deviceScaleFactor"] = launch.Density, ["mobile"] = false });
             await page.AddInitScriptAsync(Script(site, "instrument.js"));
             if (launch.Init != null) await page.AddInitScriptAsync(Script(site, launch.Init));
-            await page.GotoAsync(site.WebUrl!.TrimEnd('/') + "/" + launch.PageUrl, new() { WaitUntil = WaitUntilState.Load });
+            await page.GotoAsync(site.WebUrl!.TrimEnd('/') + "/player.html", new() { WaitUntil = WaitUntilState.Load });
             var entry = launch.Entry ?? name;
-            string[] argv = ["tests/cs/all.tcsb", "--entry", entry, .. common, .. launch.Args ?? [], .. launch.Words is { } words ? ["--", .. words] : Array.Empty<string>()];
-            var env = new Dictionary<string, string> { ["LUB_EXIT_FILE"] = ExitFile };
+            string[] argv = ["tests/cs/all.tcsb", "--entry", entry, "--exit-file", ExitFile, .. common, .. launch.Args ?? [], .. launch.Words is { } words ? ["--", .. words] : Array.Empty<string>()];
             // The module stays base64 (the page decodes .tcsb itself); the other files become bytes here
             await page.EvaluateAsync("""
-                ({ files, entry, argv, env }) => {
+                ({ files, entry, argv }) => {
                   const decoded = {};
                   for (const [path, content] of Object.entries(files)) {
                     if (path.endsWith(".tcsb")) { decoded[path] = content; continue; }
@@ -208,9 +214,9 @@ public static class Web
                     for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
                     decoded[path] = bytes;
                   }
-                  window.postMessage({ type: "setFiles", files: decoded, entry, argv, env }, "*");
+                  window.postMessage({ type: "setFiles", files: decoded, entry, argv }, "*");
                 }
-                """, new { files = _files, entry, argv, env });
+                """, new { files = _files, entry, argv });
             const string readExit = "(file) => { try { return window.FS.readFile(file, { encoding: 'utf8' }); } catch { return null; } }";
             var exited = page.WaitForFunctionAsync(readExit, ExitFile, new() { PollingInterval = 50, Timeout = 60000 });
             await Task.WhenAny(exited, failed.Task);

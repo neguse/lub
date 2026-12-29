@@ -18,8 +18,8 @@
 //     per combination of attachment formats and a VkFramebuffer created each
 //     time a pass begins. Pipelines are created with the VkRenderPass for the
 //     same format combination and are also compatible with VkRenderPasses that
-//     differ in load op. LUB_VK_RENDER_PASS=1 draws this way on any device, and
-//     the lavapipe golden tests verify this path.
+//     differ in load op. --vulkan-render-pass draws this way on any device, as
+//     the test cs.TestDrawStates.parts does.
 //
 //   * Single graphics queue, kFramesInFlight = 2. One command buffer is open
 //     from begin_frame to end_frame; passes, copies and compute all record
@@ -30,6 +30,14 @@
 //     and bound through per-draw descriptor sets. Each frame slot allocates
 //     sets from a list of pools that grows on demand; begin_frame resets them
 //     and releases the pools the slot's previous frame left unused.
+//   * The pipelines of a shader that can be edited (ShaderDesc.is_live) are
+//     linked from four parts, the pipeline libraries of
+//     VK_EXT_graphics_pipeline_library: the vertex input, the vertex shader,
+//     the fragment shader, and the output. Pipelines share the parts that they
+//     have in common, so an edit compiles the stage that changed once and links
+//     the rest, however many pipelines use it.
+//     The driver cannot optimize across the parts, and what they draw takes the
+//     GPU a little longer. So all other pipelines are compiled whole.
 //   * Descriptor set layouts are built per shader from ShaderReflection.
 //     The SPIR-V is the SHADER_TARGET_SDLGPU output, so spirv_binding in
 //     spirv_layout.h decides the set and binding of each resource.
@@ -45,6 +53,9 @@
 #include "backend.h"
 #include "gpu_stats.h"
 #include "gpu_time.h"
+#include "log.h"
+#include "memory_blocks.h"
+#include "pixel_format.h"
 #include "spirv_layout.h"
 #if defined(LUB_HAS_OPENXR)
 #include "xr.h"
@@ -89,6 +100,36 @@ static PFN_vkWaitSemaphores vkb_WaitSemaphores;
 // of stalling the main loop, which keeps processing events such as quit.
 #define KACQUIRE_TIMEOUT_NS 100000000ull
 
+// --- device memory ----------------------------------------------------------
+// vkAllocateMemory takes long, and a device promises no more than 4096 of them
+// (maxMemoryAllocationCount). So buffers and images get parts of blocks, except
+// large ones and those that the driver wants to have memory of their own.
+#define KMEM_BLOCK_MIN ((VkDeviceSize)8 * 1024 * 1024)
+#define KMEM_BLOCK_MAX ((VkDeviceSize)64 * 1024 * 1024)
+#define KMEM_PART_MAX (KMEM_BLOCK_MAX / 4)
+
+typedef struct VkbMemoryBlock {
+  MemoryBlock parts; // First: the pool holds a pointer to it
+  VkDeviceMemory mem;
+  uint8_t *map;
+} VkbMemoryBlock;
+
+typedef struct VkbMemory {
+  VkDeviceMemory mem;
+  VkDeviceSize offset, size;
+  uint8_t *map;          // The bytes, if they were asked for as HOST_VISIBLE
+  VkbMemoryBlock *block; // NULL: all of mem belongs to it
+  MemoryPool *pool;      // Of block
+} VkbMemory;
+
+// An image has to keep bufferImageGranularity away from a buffer in the same
+// memory. With blocks of their own they never meet.
+typedef enum VkbMemoryUse {
+  VKB_MEMORY_BUFFERS,
+  VKB_MEMORY_IMAGES,
+  VKB_MEMORY_USES,
+} VkbMemoryUse;
+
 // --- upload arena -----------------------------------------------------------
 // Per-frame transient upload memory (uniforms, buffer/texture updates).
 // Chunked linear allocator over host-visible buffers; reset when the frame
@@ -97,7 +138,7 @@ static PFN_vkWaitSemaphores vkb_WaitSemaphores;
 typedef struct VkbBuffer {
   VkBuffer buf;
   uint64_t gen;
-  VkDeviceMemory mem;
+  VkbMemory mem;
   size_t bytes;
   SglBufferType type;
 } VkbBuffer;
@@ -105,8 +146,7 @@ typedef struct VkbBuffer {
 typedef struct ArenaChunk {
   VkBuffer buf;
   uint64_t gen;
-  VkDeviceMemory mem;
-  uint8_t *map;
+  VkbMemory mem;
   size_t cap, off;
   VkbBuffer whole; // What frame_buffer ranges point to
 } ArenaChunk;
@@ -161,7 +201,7 @@ typedef struct FrameCtx {
 typedef struct VkbImage {
   VkImage img;
   uint64_t gen;
-  VkDeviceMemory mem;
+  VkbMemory mem;
   VkImageView view;        // sampled/storage view (depth: DEPTH aspect only)
   VkImageView attach_view; // attachment view (full aspect); color: == view
   VkSampler sampler;
@@ -190,6 +230,48 @@ typedef struct SetInfo {
   SetBindingInfo b[KSET_MAX_BINDINGS];
 } SetInfo;
 
+// What a graphics pipeline is made of besides its shaders, sorted by the part
+// that takes it in. All of it is 4 bytes wide, so there is no padding and
+// memcmp compares it.
+typedef struct PipelineState {
+  struct {
+    VkPrimitiveTopology topology;
+  } input;
+  struct {
+    VkCullModeFlags cull;
+  } vertex;
+  struct {
+    VkBool32 depth_test, depth_write;
+    VkCompareOp depth_compare;
+  } fragment;
+  struct {
+    uint32_t n_colors;
+    VkFormat colors[SGL_MAX_COLOR_TARGETS];
+    VkFormat depth;                            // VK_FORMAT_UNDEFINED: none
+    VkPipelineColorBlendAttachmentState blend; // the same for every color
+  } output;
+} PipelineState;
+
+// One part of pipelines, a pipeline library
+typedef struct VkbPart {
+  VkGraphicsPipelineLibraryFlagBitsEXT kind;
+  PipelineState state; // what this kind takes in, and 0 for the rest
+  VkPipeline pipe;
+  struct VkbPart *next;
+} VkbPart;
+
+// The vertex or the fragment shader that live shaders have in common, with the
+// parts made of it
+typedef struct VkbStage {
+  int shaders; // how many have it. It goes with the last one
+  uint32_t *code;
+  size_t bytes;
+  SetInfo sets[4];         // empty where the sets are those of the other stage
+  VkPipelineLayout layout; // of the parts
+  VkbPart *parts;
+  struct VkbStage *next;
+} VkbStage;
+
 typedef struct VkbShader {
   ShaderReflection refl;
   VkShaderModule vs, fs, cs;
@@ -197,25 +279,10 @@ typedef struct VkbShader {
   SetInfo sets[4];
   int n_sets; // 4 graphics, 3 compute
   VkPipelineLayout layout;
+  // What its pipelines are linked from. NULL: they are compiled whole
+  VkbStage *vertex, *fragment;
   VkPipeline compute_pipe; // compute collapses shader+pipeline
-  uint64_t vs_hash, fs_hash; // throwaway
 } VkbShader;
-
-// throwaway: a pipeline out of parts, each of them made once (LUB_PARTS=1)
-static bool parts_on(void) {
-  static int on = -1;
-  if (on < 0)
-    on = getenv("LUB_PARTS") != NULL;
-  return on == 1;
-}
-static uint64_t part_hash(uint64_t h, const void *data, size_t size) {
-  const uint8_t *p = (const uint8_t *)data;
-  if (!h)
-    h = 14695981039346656037ull;
-  for (size_t i = 0; i < size; ++i)
-    h = (h ^ p[i]) * 1099511628211ull;
-  return h;
-}
 
 typedef struct VkbPipeline {
   VkPipeline pipe;
@@ -250,13 +317,15 @@ typedef struct VkbState {
   VkPhysicalDevice phys;
   uint32_t api;               // the device's Vulkan version
   bool dynamic_rendering;     // If false, passes are drawn with VkRenderPass
-  const char *device_exts[6]; // extensions vkb_init enables on the device
+  bool pipeline_parts;        // Live shaders get their pipelines in parts
+  const char *device_exts[8]; // extensions vkb_init enables on the device
   uint32_t n_device_exts;
   // Vertex and fragment shaders can write to storage
   // (vertexPipelineStoresAndAtomics and fragmentStoresAndAtomics are enabled)
   bool vertex_stores;
   bool fragment_stores;
   VkDevice device;
+  MemoryPool memory[VK_MAX_MEMORY_TYPES][VKB_MEMORY_USES];
   VkQueue queue;
   uint32_t qfam;
   VkDeviceSize ub_align;
@@ -312,6 +381,11 @@ typedef struct VkbState {
 
   RenderPassEntry render_passes[KMAX_RENDER_PASSES];
   int n_render_passes;
+
+  VkbStage *stages; // of the live shaders
+  // The inputs and the outputs. An edit of a shader makes no new ones, so they
+  // stay until the end.
+  VkbPart *parts;
 
   // Dummy resources for unbound descriptor slots (parity with the d3d12
   // backend's null SRV/UAV writes; Vulkan descriptors can't be null).
@@ -404,23 +478,6 @@ static VkFormat vkb_format(SglPixelFormat fmt) {
   }
 }
 
-static int vkb_bytes_per_pixel(SglPixelFormat fmt) {
-  switch (fmt) {
-  case SGL_PF_R8:
-    return 1;
-  case SGL_PF_RG8:
-  case SGL_PF_R16F:
-  case SGL_PF_DEPTH16:
-    return 2;
-  case SGL_PF_RGBA16F:
-    return 8;
-  case SGL_PF_RGBA32F:
-    return 16;
-  default:
-    return 4;
-  }
-}
-
 static VkImageAspectFlags vkb_aspect(VkFormat fmt, bool sampled_view) {
   switch (fmt) {
   case VK_FORMAT_D16_UNORM:
@@ -450,9 +507,136 @@ static bool vkb_find_mem_type(uint32_t type_bits, VkMemoryPropertyFlags props,
   return false;
 }
 
+static bool vkb_map(VkDeviceMemory mem, uint8_t **out) {
+  return vkMapMemory(g.device, mem, 0, VK_WHOLE_SIZE, 0, (void **)out) ==
+         VK_SUCCESS;
+}
+
+static VkDeviceMemory vkb_allocate(VkDeviceSize bytes, uint32_t type,
+                                   const void *next) {
+  VkMemoryAllocateInfo ai = {
+      .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+      .pNext = next,
+      .allocationSize = bytes,
+      .memoryTypeIndex = type,
+  };
+  VkDeviceMemory mem;
+  if (vkAllocateMemory(g.device, &ai, NULL, &mem) != VK_SUCCESS)
+    return VK_NULL_HANDLE;
+  gpu_stats_create(GPU_STAT_MEMORY, bytes);
+  return mem;
+}
+
+// Also unmaps it.
+static void vkb_free(VkDeviceMemory mem, VkDeviceSize bytes) {
+  vkFreeMemory(g.device, mem, NULL);
+  gpu_stats_destroy(GPU_STAT_MEMORY, bytes);
+}
+
+static void vkb_free_block(VkbMemoryBlock *b) {
+  if (!b)
+    return;
+  vkb_free(b->mem, b->parts.size);
+  memory_block_shutdown(&b->parts);
+  free(b);
+}
+
+// Adds a block with room for a part of size bytes.
+static bool vkb_add_block(MemoryPool *pool, uint32_t type, VkDeviceSize size) {
+  VkDeviceSize bytes = KMEM_BLOCK_MIN;
+  for (int i = 0; i < pool->count && bytes < KMEM_BLOCK_MAX; ++i)
+    bytes *= 2;
+  while (bytes < size)
+    bytes *= 2;
+  // With little memory left, a smaller block may still be there
+  VkDeviceMemory mem = vkb_allocate(bytes, type, NULL);
+  while (!mem && bytes / 2 >= size) {
+    bytes /= 2;
+    mem = vkb_allocate(bytes, type, NULL);
+  }
+  if (!mem)
+    return false;
+  VkbMemoryBlock *b = (VkbMemoryBlock *)calloc(1, sizeof(VkbMemoryBlock));
+  if (!b) {
+    vkb_free(mem, bytes);
+    return false;
+  }
+  b->mem = mem;
+  if (!memory_block_init(&b->parts, bytes) ||
+      !memory_pool_add(pool, &b->parts)) {
+    vkb_free_block(b);
+    return false;
+  }
+  return true;
+}
+
+// Memory for what need describes. dedicated names the buffer or the image.
+static bool vkb_memory_alloc(const VkMemoryRequirements2 *need,
+                             const VkMemoryDedicatedRequirements *wants,
+                             const VkMemoryDedicatedAllocateInfo *dedicated,
+                             VkMemoryPropertyFlags props, VkbMemoryUse use,
+                             VkbMemory *out) {
+  *out = (VkbMemory){0};
+  const VkMemoryRequirements *mr = &need->memoryRequirements;
+  uint32_t type;
+  if (!vkb_find_mem_type(mr->memoryTypeBits, props, &type))
+    return false;
+  bool map = (props & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0;
+  VkbMemory m = {.size = mr->size};
+  if (mr->size > KMEM_PART_MAX || wants->prefersDedicatedAllocation ||
+      wants->requiresDedicatedAllocation) {
+    m.mem = vkb_allocate(mr->size, type, dedicated);
+    if (!m.mem)
+      return false;
+    if (map && !vkb_map(m.mem, &m.map)) {
+      vkb_free(m.mem, m.size);
+      return false;
+    }
+  } else {
+    m.pool = &g.memory[type][use];
+    MemoryBlock *b =
+        memory_pool_take(m.pool, mr->size, mr->alignment, &m.offset);
+    if (!b && vkb_add_block(m.pool, type, mr->size))
+      b = memory_pool_take(m.pool, mr->size, mr->alignment, &m.offset);
+    if (!b)
+      return false;
+    m.block = (VkbMemoryBlock *)b;
+    m.mem = m.block->mem;
+    // Memory can be mapped only once at a time, so the block stays mapped
+    if (map && !m.block->map && !vkb_map(m.mem, &m.block->map)) {
+      vkb_free_block(
+          (VkbMemoryBlock *)memory_pool_give(m.pool, b, m.offset, m.size));
+      return false;
+    }
+    if (map)
+      m.map = m.block->map + m.offset;
+  }
+  *out = m;
+  return true;
+}
+
+// The GPU must be done with it.
+static void vkb_memory_free(VkbMemory m) {
+  if (m.block)
+    vkb_free_block((VkbMemoryBlock *)memory_pool_give(m.pool, &m.block->parts,
+                                                      m.offset, m.size));
+  else if (m.mem)
+    vkb_free(m.mem, m.size);
+}
+
+static void vkb_memory_shutdown(void) {
+  for (uint32_t type = 0; type < VK_MAX_MEMORY_TYPES; ++type)
+    for (int use = 0; use < VKB_MEMORY_USES; ++use) {
+      MemoryPool *pool = &g.memory[type][use];
+      while (pool->count)
+        vkb_free_block((VkbMemoryBlock *)memory_pool_pop(pool));
+      memory_pool_shutdown(pool);
+    }
+}
+
 static bool vkb_alloc_buffer(VkDeviceSize bytes, VkBufferUsageFlags usage,
                              VkMemoryPropertyFlags props, VkBuffer *out_buf,
-                             VkDeviceMemory *out_mem) {
+                             VkbMemory *out_mem) {
   VkBufferCreateInfo bi = {
       .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
       .size = bytes,
@@ -461,27 +645,29 @@ static bool vkb_alloc_buffer(VkDeviceSize bytes, VkBufferUsageFlags usage,
   };
   if (vkCreateBuffer(g.device, &bi, NULL, out_buf) != VK_SUCCESS)
     return false;
-  VkMemoryRequirements mr;
-  vkGetBufferMemoryRequirements(g.device, *out_buf, &mr);
-  uint32_t idx;
-  if (!vkb_find_mem_type(mr.memoryTypeBits, props, &idx)) {
-    vkDestroyBuffer(g.device, *out_buf, NULL);
-    *out_buf = VK_NULL_HANDLE;
-    return false;
-  }
-  VkMemoryAllocateInfo ai = {
-      .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-      .allocationSize = mr.size,
-      .memoryTypeIndex = idx,
+  VkMemoryDedicatedRequirements wants = {
+      .sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS};
+  VkMemoryRequirements2 mr = {.sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2,
+                              .pNext = &wants};
+  vkGetBufferMemoryRequirements2(
+      g.device,
+      &(VkBufferMemoryRequirementsInfo2){
+          .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_REQUIREMENTS_INFO_2,
+          .buffer = *out_buf,
+      },
+      &mr);
+  VkMemoryDedicatedAllocateInfo dedicated = {
+      .sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO,
+      .buffer = *out_buf,
   };
-  if (vkAllocateMemory(g.device, &ai, NULL, out_mem) != VK_SUCCESS ||
-      vkBindBufferMemory(g.device, *out_buf, *out_mem, 0) != VK_SUCCESS) {
+  if (!vkb_memory_alloc(&mr, &wants, &dedicated, props, VKB_MEMORY_BUFFERS,
+                        out_mem) ||
+      vkBindBufferMemory(g.device, *out_buf, out_mem->mem, out_mem->offset) !=
+          VK_SUCCESS) {
     vkDestroyBuffer(g.device, *out_buf, NULL);
     *out_buf = VK_NULL_HANDLE;
-    if (*out_mem) {
-      vkFreeMemory(g.device, *out_mem, NULL);
-      *out_mem = VK_NULL_HANDLE;
-    }
+    vkb_memory_free(*out_mem);
+    *out_mem = (VkbMemory){0};
     return false;
   }
   return true;
@@ -560,7 +746,7 @@ static uint64_t vkb_submit_cmd(VkCommandBuffer cmd, bool signal_present) {
       .pSignalSemaphoreInfos = signals,
   };
   if (vkQueueSubmit2(g.queue, 1, &si, VK_NULL_HANDLE) != VK_SUCCESS)
-    SDL_Log("vk: vkQueueSubmit2 failed");
+    log_error("vk: vkQueueSubmit2 failed");
   g.last_submit_value = value;
   if (cmd == g.frames[g.slot].cmd)
     vkb_readbacks_submitted(value);
@@ -574,7 +760,7 @@ static uint64_t vkb_submit_cmd(VkCommandBuffer cmd, bool signal_present) {
 typedef struct Zombie {
   uint64_t fence_value;
   VkBuffer buf;
-  VkDeviceMemory mem;
+  VkbMemory mem;
   VkImage img;
   VkImageView view;
   VkImageView view2;
@@ -622,8 +808,7 @@ static void vkb_zombie_free(const Zombie *z) {
     vkDestroyImage(g.device, z->img, NULL);
   if (z->buf)
     vkDestroyBuffer(g.device, z->buf, NULL);
-  if (z->mem)
-    vkFreeMemory(g.device, z->mem, NULL);
+  vkb_memory_free(z->mem);
 }
 
 static void vkb_drain_zombies(void) {
@@ -654,7 +839,7 @@ static void vkb_arena_reset(Arena *a) {
     ArenaChunk *c = &a->chunks[i];
     if (i > 0 && c->off == 0) {
       vkDestroyBuffer(g.device, c->buf, NULL);
-      vkFreeMemory(g.device, c->mem, NULL);
+      vkb_memory_free(c->mem);
       continue;
     }
     c->off = 0;
@@ -666,7 +851,7 @@ static void vkb_arena_reset(Arena *a) {
 static void vkb_arena_release_all(Arena *a) {
   for (int i = 0; i < a->count; ++i) {
     vkDestroyBuffer(g.device, a->chunks[i].buf, NULL);
-    vkFreeMemory(g.device, a->chunks[i].mem, NULL);
+    vkb_memory_free(a->chunks[i].mem);
   }
   a->count = 0;
 }
@@ -682,13 +867,13 @@ static bool vkb_upload_alloc(size_t bytes, size_t align, UploadAlloc *out) {
       out->buf = c->buf;
       out->gen = c->gen;
       out->offset = off;
-      out->cpu = c->map + off;
+      out->cpu = c->mem.map + off;
       out->whole = &c->whole;
       return true;
     }
   }
   if (a->count == KARENA_CHUNK_CAP) {
-    SDL_Log("vk: upload arena chunk cap exceeded");
+    log_error("vk: upload arena chunk cap exceeded");
     return false;
   }
   // The count is limited, so later chunks are made larger.
@@ -704,14 +889,7 @@ static bool vkb_upload_alloc(size_t bytes, size_t align, UploadAlloc *out) {
                         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                             VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                         &c.buf, &c.mem)) {
-    SDL_Log("vk: upload chunk alloc failed (%zu bytes)", cap);
-    return false;
-  }
-  if (vkMapMemory(g.device, c.mem, 0, VK_WHOLE_SIZE, 0, (void **)&c.map) !=
-      VK_SUCCESS) {
-    SDL_Log("vk: upload chunk map failed");
-    vkDestroyBuffer(g.device, c.buf, NULL);
-    vkFreeMemory(g.device, c.mem, NULL);
+    log_error("vk: upload chunk alloc failed (%zu bytes)", cap);
     return false;
   }
   c.gen = ++g.last_gen;
@@ -723,7 +901,7 @@ static bool vkb_upload_alloc(size_t bytes, size_t align, UploadAlloc *out) {
   out->buf = back->buf;
   out->gen = back->gen;
   out->offset = 0;
-  out->cpu = back->map;
+  out->cpu = back->mem.map;
   out->whole = &back->whole;
   return true;
 }
@@ -761,7 +939,7 @@ static VkRenderPass vkb_render_pass(int n_colors, const VkFormat *colors,
       return e->pass;
   }
   if (g.n_render_passes == KMAX_RENDER_PASSES) {
-    SDL_Log("vk: more than %d render passes", KMAX_RENDER_PASSES);
+    log_error("vk: more than %d render passes", KMAX_RENDER_PASSES);
     return VK_NULL_HANDLE;
   }
   VkAttachmentDescription atts[SGL_MAX_COLOR_TARGETS + 1];
@@ -812,7 +990,7 @@ static VkRenderPass vkb_render_pass(int n_colors, const VkFormat *colors,
   };
   RenderPassEntry *e = &g.render_passes[g.n_render_passes];
   if (vkCreateRenderPass(g.device, &ci, NULL, &e->pass) != VK_SUCCESS) {
-    SDL_Log("vk: vkCreateRenderPass failed");
+    log_error("vk: vkCreateRenderPass failed");
     return VK_NULL_HANDLE;
   }
   e->n_colors = n_colors;
@@ -859,7 +1037,7 @@ static bool vkb_begin_render_pass(bool resume) {
   };
   Zombie z = {0};
   if (vkCreateFramebuffer(g.device, &fci, NULL, &z.framebuffer) != VK_SUCCESS) {
-    SDL_Log("vk: vkCreateFramebuffer failed");
+    log_error("vk: vkCreateFramebuffer failed");
     return false;
   }
   vkb_zombie_push(&z);
@@ -1067,7 +1245,7 @@ static bool vkb_create_swapchain(void) {
   VkSurfaceCapabilitiesKHR caps;
   if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g.phys, g.surface, &caps) !=
       VK_SUCCESS) {
-    SDL_Log("vk: surface caps query failed");
+    log_error("vk: surface caps query failed");
     return false;
   }
   VkExtent2D extent = caps.currentExtent;
@@ -1133,7 +1311,7 @@ static bool vkb_create_swapchain(void) {
   };
   VkSwapchainKHR sc;
   if (vkCreateSwapchainKHR(g.device, &sci, NULL, &sc) != VK_SUCCESS) {
-    SDL_Log("vk: vkCreateSwapchainKHR failed");
+    log_error("vk: vkCreateSwapchainKHR failed");
     return false;
   }
   vkb_destroy_swapchain_sems();
@@ -1144,7 +1322,7 @@ static bool vkb_create_swapchain(void) {
   uint32_t n = 0;
   vkGetSwapchainImagesKHR(g.device, g.swapchain, &n, NULL);
   if (n > KMAX_SWAPCHAIN_IMAGES) {
-    SDL_Log("vk: too many swapchain images (%u)", n);
+    log_error("vk: too many swapchain images (%u)", n);
     return false;
   }
   vkGetSwapchainImagesKHR(g.device, g.swapchain, &n, g.sc_images);
@@ -1154,7 +1332,7 @@ static bool vkb_create_swapchain(void) {
                                     VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
     if (vkCreateSemaphore(g.device, &si, NULL, &g.render_done_sems[i]) !=
         VK_SUCCESS) {
-      SDL_Log("vk: render-done semaphore create failed");
+      log_error("vk: render-done semaphore create failed");
       return false;
     }
   }
@@ -1178,19 +1356,20 @@ vkb_debug_cb(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
   (void)severity;
   (void)types;
   (void)user;
-  SDL_Log("vk[validation]: %s", data->pMessage);
+  log_error("vk[validation]: %s", data->pMessage);
   return VK_FALSE;
 }
 
 // The features lub needs, from core 1.2 / 1.3 or from KHR extensions on a
 // 1.1 device. Fills exts with the extensions to enable (not the swapchain).
-// Dynamic rendering is optional, and whether it is available is returned in
-// *dynamic.
+// Dynamic rendering and the parts of pipelines are optional, and whether they
+// are available is returned in *dynamic and *parts.
 static bool vkb_device_support(VkPhysicalDevice dev, uint32_t api,
                                const char **exts, uint32_t *n_exts,
-                               bool *dynamic) {
+                               bool *dynamic, bool *parts) {
   *n_exts = 0;
   *dynamic = false;
+  *parts = false;
   if (api < VK_API_VERSION_1_1)
     return false;
   uint32_t n = 0;
@@ -1205,58 +1384,81 @@ static bool vkb_device_support(VkPhysicalDevice dev, uint32_t api,
     free(props);
     return false;
   }
-  // Extensions the device needs below its version, in dependency order.
-  // The optional ones (dynamic rendering and its dependencies) are all left
-  // unused if even one is missing.
+  // Extensions the device needs below its version (UINT32_MAX: at any version),
+  // in dependency order. The optional ones of one use are all left unused if
+  // even one is missing.
+  enum { NEEDED, DYNAMIC, PARTS, USES };
   struct {
     const char *name;
     uint32_t core;
-    bool optional;
+    int use;
   } wanted[] = {
-      {VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME, VK_API_VERSION_1_2, false},
-      {VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME, VK_API_VERSION_1_3, false},
-      {VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME, VK_API_VERSION_1_2, true},
-      {VK_KHR_DEPTH_STENCIL_RESOLVE_EXTENSION_NAME, VK_API_VERSION_1_2, true},
-      {VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME, VK_API_VERSION_1_3, true},
+      {VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME, VK_API_VERSION_1_2, NEEDED},
+      {VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME, VK_API_VERSION_1_3, NEEDED},
+      {VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME, VK_API_VERSION_1_2, DYNAMIC},
+      {VK_KHR_DEPTH_STENCIL_RESOLVE_EXTENSION_NAME, VK_API_VERSION_1_2,
+       DYNAMIC},
+      {VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME, VK_API_VERSION_1_3, DYNAMIC},
+      {VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME, UINT32_MAX, PARTS},
+      {VK_EXT_GRAPHICS_PIPELINE_LIBRARY_EXTENSION_NAME, UINT32_MAX, PARTS},
   };
-  bool found[SDL_arraysize(wanted)];
-  bool ok = true, dynamic_ok = getenv("LUB_VK_RENDER_PASS") == NULL;
+  bool has[USES] = {true, !g.proc->vulkan_render_pass, true};
   for (size_t i = 0; i < SDL_arraysize(wanted); ++i) {
-    found[i] = api >= wanted[i].core;
-    for (uint32_t j = 0; j < n && !found[i]; ++j)
-      found[i] = strcmp(props[j].extensionName, wanted[i].name) == 0;
-    if (!found[i] && wanted[i].optional)
-      dynamic_ok = false;
-    else if (!found[i])
-      ok = false;
+    bool found = api >= wanted[i].core;
+    for (uint32_t j = 0; j < n && !found; ++j)
+      found = strcmp(props[j].extensionName, wanted[i].name) == 0;
+    if (!found)
+      has[wanted[i].use] = false;
   }
   free(props);
-  if (!ok)
+  if (!has[NEEDED])
     return false;
-  uint32_t n_optional = 0;
-  for (size_t i = 0; i < SDL_arraysize(wanted); ++i) {
-    if (api >= wanted[i].core || (wanted[i].optional && !dynamic_ok))
-      continue;
-    exts[(*n_exts)++] = wanted[i].name;
-    n_optional += wanted[i].optional ? 1u : 0u;
-  }
   VkPhysicalDeviceSynchronization2Features sync2 = {
       .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES};
+  VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT parts_features = {
+      .sType =
+          VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT,
+      .pNext = &sync2};
   VkPhysicalDeviceDynamicRenderingFeatures dynamic_features = {
       .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES,
-      .pNext = &sync2};
+      .pNext = has[PARTS] ? (void *)&parts_features : (void *)&sync2};
   VkPhysicalDeviceTimelineSemaphoreFeatures timeline = {
       .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES,
-      .pNext = dynamic_ok ? (void *)&dynamic_features : (void *)&sync2};
+      .pNext = has[DYNAMIC] ? (void *)&dynamic_features : (void *)&sync2};
   VkPhysicalDeviceFeatures2 f2 = {
       .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
       .pNext = &timeline};
   vkGetPhysicalDeviceFeatures2(dev, &f2);
   if (!timeline.timelineSemaphore || !sync2.synchronization2)
     return false;
-  *dynamic = dynamic_ok && dynamic_features.dynamicRendering;
-  if (!*dynamic)
-    *n_exts -= n_optional; // The optional ones come last
+  has[DYNAMIC] = has[DYNAMIC] && dynamic_features.dynamicRendering;
+  // Pipelines for a VkRenderPass are never in parts: these would have to be
+  // told apart by render pass as well, and that only for drivers older than the
+  // extension.
+  has[PARTS] =
+      has[PARTS] && has[DYNAMIC] && parts_features.graphicsPipelineLibrary;
+  if (has[PARTS]) {
+    VkPhysicalDeviceGraphicsPipelineLibraryPropertiesEXT linking = {
+        .sType =
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_PROPERTIES_EXT};
+    VkPhysicalDeviceProperties2 p2 = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2,
+        .pNext = &linking};
+    vkGetPhysicalDeviceProperties2(dev, &p2);
+    // Without fast linking, a link may take the driver as long as a compile,
+    // and drawing would get slower for nothing. Without the other one, both
+    // stages have to say the same about how a value is interpolated, or the
+    // picture is undefined. A game writes the stages in two texts, and nothing
+    // compares them.
+    has[PARTS] =
+        linking.graphicsPipelineLibraryFastLinking &&
+        linking.graphicsPipelineLibraryIndependentInterpolationDecoration;
+  }
+  for (size_t i = 0; i < SDL_arraysize(wanted); ++i)
+    if (has[wanted[i].use] && api < wanted[i].core)
+      exts[(*n_exts)++] = wanted[i].name;
+  *dynamic = has[DYNAMIC];
+  *parts = has[PARTS];
   return true;
 }
 
@@ -1288,7 +1490,7 @@ static bool vkb_load_device_commands(void) {
                  g.api >= commands[i].core ? "" : "KHR");
     *commands[i].fn = vkGetDeviceProcAddr(g.device, name);
     if (!*commands[i].fn) {
-      SDL_Log("vk: %s is missing", name);
+      log_error("vk: %s is missing", name);
       return false;
     }
   }
@@ -1299,7 +1501,7 @@ static bool vkb_pick_device(void) {
   uint32_t n = 0;
   vkEnumeratePhysicalDevices(g.instance, &n, NULL);
   if (n == 0) {
-    SDL_Log("vk: no physical devices");
+    log_error("vk: no physical devices");
     return false;
   }
   VkPhysicalDevice devs[16];
@@ -1320,8 +1522,9 @@ static bool vkb_pick_device(void) {
     vkGetPhysicalDeviceProperties(devs[i], &props);
     const char *exts[SDL_arraysize(g.device_exts)];
     uint32_t n_exts = 0;
-    bool dynamic = false;
-    if (!vkb_device_support(devs[i], props.apiVersion, exts, &n_exts, &dynamic))
+    bool dynamic = false, parts = false;
+    if (!vkb_device_support(devs[i], props.apiVersion, exts, &n_exts, &dynamic,
+                            &parts))
       continue;
 
     // Need one family with graphics (+ present with a window).
@@ -1364,20 +1567,22 @@ static bool vkb_pick_device(void) {
       g.qfam = (uint32_t)fam;
       g.api = props.apiVersion;
       g.dynamic_rendering = dynamic;
+      g.pipeline_parts = parts;
       memcpy(g.device_exts, exts, sizeof(exts));
       g.n_device_exts = n_exts;
     }
   }
   if (best_score < 0) {
-    SDL_Log("vk: no device with Vulkan 1.1 + synchronization2 + "
-            "timelineSemaphore + present support");
+    log_error("vk: no device with Vulkan 1.1 + synchronization2 + "
+              "timelineSemaphore + present support");
     return false;
   }
   VkPhysicalDeviceProperties props;
   vkGetPhysicalDeviceProperties(g.phys, &props);
-  SDL_Log("vk: adapter: %s (Vulkan %u.%u, %s)", props.deviceName,
+  SDL_Log("vk: adapter: %s (Vulkan %u.%u, %s%s)", props.deviceName,
           VK_API_VERSION_MAJOR(g.api), VK_API_VERSION_MINOR(g.api),
-          g.dynamic_rendering ? "dynamic rendering" : "render pass");
+          g.dynamic_rendering ? "dynamic rendering" : "render pass",
+          g.pipeline_parts ? ", pipeline parts" : "");
   g.ub_align = props.limits.minUniformBufferOffsetAlignment;
   if (g.ub_align < 16)
     g.ub_align = 16;
@@ -1402,6 +1607,7 @@ static bool vkb_pick_device(void) {
 
 static bool vkb_make_dummies(void);
 static BackendImage vkb_make_image(const ImageDesc *desc);
+static void vkb_destroy_parts(VkbPart *parts);
 
 static bool vkb_init(Process *proc) {
   g.proc = proc;
@@ -1411,16 +1617,15 @@ static bool vkb_init(Process *proc) {
     return false;
 #else
   if (g.xr) {
-    SDL_Log("OpenXR is unavailable in this build");
+    log_error("OpenXR is unavailable in this build");
     return false;
   }
 #endif
 
-  bool want_debug = getenv("LUB_VK_DEBUG") != NULL;
+  bool want_debug = proc->gpu_validation;
 #if !defined(NDEBUG)
   want_debug = true;
 #endif
-  // Validation layer only when it's actually installed.
   bool have_validation = false;
   if (want_debug) {
     uint32_t nl = 0;
@@ -1434,6 +1639,12 @@ static bool vkb_init(Process *proc) {
         have_validation = true;
     }
   }
+  // A debug build goes on without the layer, as nobody asked for it
+  if (proc->gpu_validation && !have_validation) {
+    log_error("lub: --gpu-validation needs the validation layer of Vulkan "
+              "(VK_LAYER_KHRONOS_validation), which is not installed");
+    return false;
+  }
 
   // The window's surface; neither with XR nor without a window
   bool window = !g.xr && proc->window;
@@ -1441,7 +1652,8 @@ static bool vkb_init(Process *proc) {
   const char *const *sdl_exts =
       window ? SDL_Vulkan_GetInstanceExtensions(&n_sdl_ext) : NULL;
   if (window && !sdl_exts) {
-    SDL_Log("vk: SDL_Vulkan_GetInstanceExtensions failed: %s", SDL_GetError());
+    log_error("vk: SDL_Vulkan_GetInstanceExtensions failed: %s",
+              SDL_GetError());
     return false;
   }
   const char *exts[16];
@@ -1454,7 +1666,8 @@ static bool vkb_init(Process *proc) {
   const char *layers[1] = {"VK_LAYER_KHRONOS_validation"};
   VkApplicationInfo appi = {
       .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
-      .pApplicationName = "lub",
+      .pApplicationName =
+          SDL_GetAppMetadataProperty(SDL_PROP_APP_METADATA_NAME_STRING),
       .apiVersion = VK_API_VERSION_1_3,
   };
   VkInstanceCreateInfo ici = {
@@ -1472,7 +1685,7 @@ static bool vkb_init(Process *proc) {
   } else
 #endif
       if (vkCreateInstance(&ici, NULL, &g.instance) != VK_SUCCESS) {
-    SDL_Log("vk: vkCreateInstance failed");
+    log_error("vk: vkCreateInstance failed");
     return false;
   }
   if (have_validation) {
@@ -1495,7 +1708,7 @@ static bool vkb_init(Process *proc) {
 
   if (window &&
       !SDL_Vulkan_CreateSurface(proc->window, g.instance, NULL, &g.surface)) {
-    SDL_Log("vk: SDL_Vulkan_CreateSurface failed: %s", SDL_GetError());
+    log_error("vk: SDL_Vulkan_CreateSurface failed: %s", SDL_GetError());
     return false;
   }
 
@@ -1515,9 +1728,15 @@ static bool vkb_init(Process *proc) {
       .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES,
       .synchronization2 = VK_TRUE,
   };
+  VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT parts = {
+      .sType =
+          VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT,
+      .pNext = &sync2,
+      .graphicsPipelineLibrary = VK_TRUE,
+  };
   VkPhysicalDeviceDynamicRenderingFeatures dynamic = {
       .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES,
-      .pNext = &sync2,
+      .pNext = g.pipeline_parts ? (void *)&parts : (void *)&sync2,
       .dynamicRendering = VK_TRUE,
   };
   VkPhysicalDeviceTimelineSemaphoreFeatures timeline = {
@@ -1537,25 +1756,15 @@ static bool vkb_init(Process *proc) {
   };
   g.vertex_stores = features.vertexPipelineStoresAndAtomics;
   g.fragment_stores = features.fragmentStoresAndAtomics;
-  const char *dev_exts[SDL_arraysize(g.device_exts) + 3];
+  const char *dev_exts[SDL_arraysize(g.device_exts) + 1];
   uint32_t n_dev_exts = 0;
   for (uint32_t i = 0; i < g.n_device_exts; ++i)
     dev_exts[n_dev_exts++] = g.device_exts[i];
   if (window)
     dev_exts[n_dev_exts++] = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
-  VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT gpl = {
-      .sType =
-          VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT,
-      .pNext = &timeline,
-      .graphicsPipelineLibrary = VK_TRUE,
-  };
-  if (parts_on()) {
-    dev_exts[n_dev_exts++] = VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME;
-    dev_exts[n_dev_exts++] = VK_EXT_GRAPHICS_PIPELINE_LIBRARY_EXTENSION_NAME;
-  }
   VkDeviceCreateInfo dci = {
       .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
-      .pNext = parts_on() ? (void *)&gpl : (void *)&timeline,
+      .pNext = &timeline,
       .queueCreateInfoCount = 1,
       .pQueueCreateInfos = &qci,
       .enabledExtensionCount = n_dev_exts,
@@ -1569,7 +1778,7 @@ static bool vkb_init(Process *proc) {
   } else
 #endif
       if (vkCreateDevice(g.phys, &dci, NULL, &g.device) != VK_SUCCESS) {
-    SDL_Log("vk: vkCreateDevice failed");
+    log_error("vk: vkCreateDevice failed");
     return false;
   }
   if (!vkb_load_device_commands())
@@ -1595,7 +1804,7 @@ static bool vkb_init(Process *proc) {
   VkSemaphoreCreateInfo sci = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
                                .pNext = &tci};
   if (vkCreateSemaphore(g.device, &sci, NULL, &g.timeline) != VK_SUCCESS) {
-    SDL_Log("vk: timeline semaphore create failed");
+    log_error("vk: timeline semaphore create failed");
     return false;
   }
   g.fence_next = 1;
@@ -1608,7 +1817,7 @@ static bool vkb_init(Process *proc) {
         .queueFamilyIndex = g.qfam,
     };
     if (vkCreateCommandPool(g.device, &pci, NULL, &f->pool) != VK_SUCCESS) {
-      SDL_Log("vk: command pool create failed");
+      log_error("vk: command pool create failed");
       return false;
     }
     VkCommandBufferAllocateInfo cai = {
@@ -1618,14 +1827,14 @@ static bool vkb_init(Process *proc) {
         .commandBufferCount = 1,
     };
     if (vkAllocateCommandBuffers(g.device, &cai, &f->cmd) != VK_SUCCESS) {
-      SDL_Log("vk: command buffer alloc failed");
+      log_error("vk: command buffer alloc failed");
       return false;
     }
     VkSemaphoreCreateInfo asi = {.sType =
                                      VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
     if (vkCreateSemaphore(g.device, &asi, NULL, &f->acquire_sem) !=
         VK_SUCCESS) {
-      SDL_Log("vk: acquire semaphore create failed");
+      log_error("vk: acquire semaphore create failed");
       return false;
     }
   }
@@ -1636,7 +1845,7 @@ static bool vkb_init(Process *proc) {
         .queryCount = KFRAMES_IN_FLIGHT * GPU_TIME_STAMPS,
     };
     if (vkCreateQueryPool(g.device, &qci, NULL, &g.ts_pool) != VK_SUCCESS) {
-      SDL_Log("vk: timestamp query pool create failed; no GPU pass times");
+      log_error("vk: timestamp query pool create failed; no GPU pass times");
       g.ts_pool = VK_NULL_HANDLE;
     }
   }
@@ -1648,7 +1857,7 @@ static bool vkb_init(Process *proc) {
     };
     if (vkCreateCommandPool(g.device, &pci, NULL, &g.oneshot_pool) !=
         VK_SUCCESS) {
-      SDL_Log("vk: one-shot command pool create failed");
+      log_error("vk: one-shot command pool create failed");
       return false;
     }
   }
@@ -1724,7 +1933,7 @@ static bool vkb_make_dummies(void) {
   // Every Vulkan device can use rgba8 as storage
   if (!g.dummy_tex || !g.dummy_storage[SGL_PF_RGBA8] || !g.dummy_ubuf ||
       !g.dummy_sbuf) {
-    SDL_Log("vk: dummy resource creation failed");
+    log_error("vk: dummy resource creation failed");
     return false;
   }
   return true;
@@ -1745,6 +1954,7 @@ static void vkb_shutdown(Process *proc) {
     vkb_destroy_buffer((BackendBuffer)g.dummy_ubuf);
   if (g.dummy_sbuf)
     vkb_destroy_buffer((BackendBuffer)g.dummy_sbuf);
+  vkb_destroy_parts(g.parts);
   vkb_free_zombies_now();
   free(g_zombies);
   g_zombies = NULL;
@@ -1776,8 +1986,10 @@ static void vkb_shutdown(Process *proc) {
   if (g.xr)
     lubxr_shutdown();
 #endif
-  if (g.device)
+  if (g.device) {
+    vkb_memory_shutdown();
     vkDestroyDevice(g.device, NULL);
+  }
   if (g.surface)
     vkDestroySurfaceKHR(g.instance, g.surface, NULL);
   if (g.messenger) {
@@ -1818,16 +2030,6 @@ static void vkb_timestamps_resolve(int slot) {
         (r == VK_SUCCESS || r == VK_NOT_READY) && f->ts_written[i] && raw[i][1]
             ? (uint64_t)((double)(raw[i][0] & g.ts_mask) * g.ts_period)
             : GPU_TIME_NONE;
-  if (SDL_getenv("LUB_SPAN")) { // throwaway: from the first command to the last one, with the dispatches
-    uint64_t low = UINT64_MAX, high = 0;
-    for (uint32_t i = 0; i < f->ts_count; i++)
-      if (ns[i] != GPU_TIME_NONE) {
-        low = ns[i] < low ? ns[i] : low;
-        high = ns[i] > high ? ns[i] : high;
-      }
-    if (high > low)
-      SDL_Log("times: gpu span %.4f ms", (double)(high - low) / 1e6);
-  }
   gpu_time_resolved(f->ts_frame, ns, f->ts_count);
   memset(f->ts_written, 0, f->ts_count);
   f->ts_count = 0;
@@ -1918,7 +2120,7 @@ static bool vkb_blit_to_swapchain(VkCommandBuffer cmd, VkbImage *main) {
     g.need_recreate = true;
   if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) {
     if (r != VK_TIMEOUT && r != VK_NOT_READY && r != VK_ERROR_OUT_OF_DATE_KHR)
-      SDL_Log("vk: vkAcquireNextImageKHR failed (%d)", (int)r);
+      log_error("vk: vkAcquireNextImageKHR failed (%d)", (int)r);
     return false;
   }
   VkImage sc = g.sc_images[g.bb_index];
@@ -1955,9 +2157,9 @@ static void vkb_end_frame(Process *proc) {
   vkb_submit_cmd(cmd, /*signal_present=*/g.have_acquired);
   g.recording = false;
   if (g_skipped_draws || g_skipped_dispatches) {
-    SDL_Log("vk: skipped %d draws and %d dispatches this frame: descriptor "
-            "sets or uniforms could not be allocated (last error %d)",
-            g_skipped_draws, g_skipped_dispatches, (int)g_desc_error);
+    log_error("vk: skipped %d draws and %d dispatches this frame: descriptor "
+              "sets or uniforms could not be allocated (last error %d)",
+              g_skipped_draws, g_skipped_dispatches, (int)g_desc_error);
     g_skipped_draws = g_skipped_dispatches = 0;
     g_desc_error = VK_SUCCESS;
   }
@@ -1975,7 +2177,7 @@ static void vkb_end_frame(Process *proc) {
     if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR)
       g.need_recreate = true;
     else if (r != VK_SUCCESS)
-      SDL_Log("vk: vkQueuePresentKHR failed (%d)", (int)r);
+      log_error("vk: vkQueuePresentKHR failed (%d)", (int)r);
   }
 
 #if defined(LUB_HAS_OPENXR)
@@ -2218,14 +2420,14 @@ static BackendBuffer vkb_make_buffer(SglBufferType type, const void *data,
   if (!vkb_alloc_buffer(bytes, vkb_buffer_usage(type),
                         VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &buf->buf,
                         &buf->mem)) {
-    SDL_Log("vk: make_buffer: create failed (%zu bytes)", bytes);
+    log_error("vk: make_buffer: create failed (%zu bytes)", bytes);
     free(buf);
     return 0;
   }
   if (!(data ? vkb_upload_buffer_bytes(buf, data, bytes)
              : vkb_clear_buffer(buf))) {
     vkDestroyBuffer(g.device, buf->buf, NULL);
-    vkFreeMemory(g.device, buf->mem, NULL);
+    vkb_memory_free(buf->mem);
     free(buf);
     return 0;
   }
@@ -2294,10 +2496,10 @@ static bool vkb_clear_image(VkbImage *im) {
 // rows (bufferRowLength = 0), so no pitch alignment pass is needed.
 static bool vkb_upload_image_bytes(VkbImage *im, const void *data,
                                    size_t bytes) {
-  int bpp = vkb_bytes_per_pixel(im->fmt);
+  int bpp = pixel_format_bytes(im->fmt);
   size_t need = (size_t)im->w * bpp * (size_t)im->h;
   if (bytes < need) {
-    SDL_Log("vk: image upload: %zu bytes < expected %zu", bytes, need);
+    log_error("vk: image upload: %zu bytes < expected %zu", bytes, need);
     return false;
   }
   UploadAlloc ua;
@@ -2366,31 +2568,34 @@ static BackendImage vkb_make_image(const ImageDesc *d) {
       .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
   };
   if (vkCreateImage(g.device, &ii, NULL, &im->img) != VK_SUCCESS) {
-    SDL_Log("vk: make_image: create failed (%dx%d fmt=%d)", d->w, d->h,
-            (int)d->fmt);
+    log_error("vk: make_image: create failed (%dx%d fmt=%d)", d->w, d->h,
+              (int)d->fmt);
     free(im);
     return 0;
   }
-  VkMemoryRequirements mr;
-  vkGetImageMemoryRequirements(g.device, im->img, &mr);
-  uint32_t idx;
-  if (!vkb_find_mem_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                         &idx)) {
-    vkDestroyImage(g.device, im->img, NULL);
-    free(im);
-    return 0;
-  }
-  VkMemoryAllocateInfo mai = {
-      .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-      .allocationSize = mr.size,
-      .memoryTypeIndex = idx,
+  VkMemoryDedicatedRequirements wants = {
+      .sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS};
+  VkMemoryRequirements2 mr = {.sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2,
+                              .pNext = &wants};
+  vkGetImageMemoryRequirements2(
+      g.device,
+      &(VkImageMemoryRequirementsInfo2){
+          .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_REQUIREMENTS_INFO_2,
+          .image = im->img,
+      },
+      &mr);
+  VkMemoryDedicatedAllocateInfo dedicated = {
+      .sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO,
+      .image = im->img,
   };
-  if (vkAllocateMemory(g.device, &mai, NULL, &im->mem) != VK_SUCCESS ||
-      vkBindImageMemory(g.device, im->img, im->mem, 0) != VK_SUCCESS) {
-    SDL_Log("vk: make_image: memory alloc/bind failed");
+  if (!vkb_memory_alloc(&mr, &wants, &dedicated,
+                        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, VKB_MEMORY_IMAGES,
+                        &im->mem) ||
+      vkBindImageMemory(g.device, im->img, im->mem.mem, im->mem.offset) !=
+          VK_SUCCESS) {
+    log_error("vk: make_image: memory alloc/bind failed");
     vkDestroyImage(g.device, im->img, NULL);
-    if (im->mem)
-      vkFreeMemory(g.device, im->mem, NULL);
+    vkb_memory_free(im->mem);
     free(im);
     return 0;
   }
@@ -2405,9 +2610,9 @@ static BackendImage vkb_make_image(const ImageDesc *d) {
       .subresourceRange = {vkb_aspect(im->vkfmt, true), 0, 1, 0, 1},
   };
   if (vkCreateImageView(g.device, &vi, NULL, &im->view) != VK_SUCCESS) {
-    SDL_Log("vk: make_image: view create failed");
+    log_error("vk: make_image: view create failed");
     vkDestroyImage(g.device, im->img, NULL);
-    vkFreeMemory(g.device, im->mem, NULL);
+    vkb_memory_free(im->mem);
     free(im);
     return 0;
   }
@@ -2415,10 +2620,10 @@ static BackendImage vkb_make_image(const ImageDesc *d) {
     vi.subresourceRange.aspectMask = vkb_aspect(im->vkfmt, false);
     if (vkCreateImageView(g.device, &vi, NULL, &im->attach_view) !=
         VK_SUCCESS) {
-      SDL_Log("vk: make_image: attach view create failed");
+      log_error("vk: make_image: attach view create failed");
       vkDestroyImageView(g.device, im->view, NULL);
       vkDestroyImage(g.device, im->img, NULL);
-      vkFreeMemory(g.device, im->mem, NULL);
+      vkb_memory_free(im->mem);
       free(im);
       return 0;
     }
@@ -2444,12 +2649,12 @@ static BackendImage vkb_make_image(const ImageDesc *d) {
                           : VK_SAMPLER_ADDRESS_MODE_REPEAT,
   };
   if (vkCreateSampler(g.device, &si, NULL, &im->sampler) != VK_SUCCESS) {
-    SDL_Log("vk: make_image: sampler create failed");
+    log_error("vk: make_image: sampler create failed");
     if (im->attach_view != im->view)
       vkDestroyImageView(g.device, im->attach_view, NULL);
     vkDestroyImageView(g.device, im->view, NULL);
     vkDestroyImage(g.device, im->img, NULL);
-    vkFreeMemory(g.device, im->mem, NULL);
+    vkb_memory_free(im->mem);
     free(im);
     return 0;
   }
@@ -2461,7 +2666,7 @@ static BackendImage vkb_make_image(const ImageDesc *d) {
       vkDestroyImageView(g.device, im->attach_view, NULL);
     vkDestroyImageView(g.device, im->view, NULL);
     vkDestroyImage(g.device, im->img, NULL);
-    vkFreeMemory(g.device, im->mem, NULL);
+    vkb_memory_free(im->mem);
     free(im);
     return 0;
   }
@@ -2504,13 +2709,13 @@ static void vkb_set_info_add(SetInfo *sets, int n_sets, SpirvBinding at,
                              VkDescriptorType type,
                              SglPixelFormat storage_fmt) {
   if (at.set < 0 || at.set >= n_sets || at.binding < 0) {
-    SDL_Log("vk: resource outside the layout (set %d binding %d)", at.set,
-            at.binding);
+    log_error("vk: resource outside the layout (set %d binding %d)", at.set,
+              at.binding);
     return;
   }
   SetInfo *s = &sets[at.set];
   if (s->count >= KSET_MAX_BINDINGS) {
-    SDL_Log("vk: set binding cap exceeded");
+    log_error("vk: set binding cap exceeded");
     return;
   }
   for (int i = 0; i < s->count; ++i)
@@ -2587,7 +2792,82 @@ static bool vkb_create_set_layout(const SetInfo *info,
   return vkCreateDescriptorSetLayout(g.device, &ci, NULL, out) == VK_SUCCESS;
 }
 
+// The pipelines linked from the parts have to be destroyed before. A part is in
+// use for as long as one of them is, and what is parked first is freed first.
+static void vkb_destroy_parts(VkbPart *parts) {
+  while (parts) {
+    VkbPart *part = parts;
+    parts = part->next;
+    gpu_stats_destroy(GPU_STAT_PIPELINE_PART, 0);
+    Zombie z = {0};
+    z.pipe = part->pipe;
+    vkb_zombie_push(&z);
+    free(part);
+  }
+}
+
+// The stage of a live shader: that of another one if its code and what it binds
+// are the same. resources and uniforms are the sets of the stage.
+// NULL if it cannot be made.
+static VkbStage *vkb_take_stage(const VkbShader *sh, const uint32_t *code,
+                                size_t bytes, int resources, int uniforms) {
+  SetInfo sets[4] = {0};
+  sets[resources] = sh->sets[resources];
+  sets[uniforms] = sh->sets[uniforms];
+  for (VkbStage *st = g.stages; st; st = st->next)
+    if (st->bytes == bytes && memcmp(st->code, code, bytes) == 0 &&
+        memcmp(st->sets, sets, sizeof(sets)) == 0) {
+      st->shaders++;
+      return st;
+    }
+
+  VkbStage *st = (VkbStage *)calloc(1, sizeof(VkbStage));
+  uint32_t *copy = (uint32_t *)malloc(bytes);
+  VkDescriptorSetLayout dsl[4] = {0};
+  dsl[resources] = sh->dsl[resources];
+  dsl[uniforms] = sh->dsl[uniforms];
+  VkPipelineLayoutCreateInfo pli = {
+      .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+      .flags = VK_PIPELINE_LAYOUT_CREATE_INDEPENDENT_SETS_BIT_EXT,
+      .setLayoutCount = SDL_arraysize(dsl),
+      .pSetLayouts = dsl,
+  };
+  if (!st || !copy ||
+      vkCreatePipelineLayout(g.device, &pli, NULL, &st->layout) != VK_SUCCESS) {
+    log_error("vk: the stage of a shader could not be made");
+    free(copy);
+    free(st);
+    return NULL;
+  }
+  memcpy(copy, code, bytes);
+  memcpy(st->sets, sets, sizeof(sets));
+  st->code = copy;
+  st->bytes = bytes;
+  st->shaders = 1;
+  st->next = g.stages;
+  g.stages = st;
+  return st;
+}
+
+static void vkb_drop_stage(VkbStage *st) {
+  if (!st || --st->shaders > 0)
+    return;
+  VkbStage **at = &g.stages;
+  while (*at != st)
+    at = &(*at)->next;
+  *at = st->next;
+  vkb_destroy_parts(st->parts);
+  // Below Vulkan 1.3, a layout has to outlive the pipelines created with it
+  Zombie z = {0};
+  z.layout = st->layout;
+  vkb_zombie_push(&z);
+  free(st->code);
+  free(st);
+}
+
 static void vkb_free_shader_objects(VkbShader *sh) {
+  vkb_drop_stage(sh->vertex);
+  vkb_drop_stage(sh->fragment);
   Zombie z = {0};
   for (int i = 0; i < 4; ++i)
     z.dsl[i] = sh->dsl[i];
@@ -2607,7 +2887,7 @@ static VkShaderModule vkb_make_module(const uint32_t *code, size_t bytes) {
   };
   VkShaderModule mod = VK_NULL_HANDLE;
   if (vkCreateShaderModule(g.device, &ci, NULL, &mod) != VK_SUCCESS)
-    SDL_Log("vk: vkCreateShaderModule failed (%zu bytes)", bytes);
+    log_error("vk: vkCreateShaderModule failed (%zu bytes)", bytes);
   return mod;
 }
 
@@ -2628,7 +2908,7 @@ static BackendShader vkb_make_shader(const ShaderDesc *d) {
                                  &sh->dsl[i]);
   } else {
     if (!d->vs_spirv || !d->fs_spirv) {
-      SDL_Log("vk: make_shader: missing vs/fs blob");
+      log_error("vk: make_shader: missing vs/fs blob");
       free(sh);
       return 0;
     }
@@ -2636,9 +2916,9 @@ static BackendShader vkb_make_shader(const ShaderDesc *d) {
          !g.vertex_stores) ||
         (vkb_stage_writes_storage(&sh->refl, SGL_STAGE_FRAGMENT) &&
          !g.fragment_stores)) {
-      SDL_Log("vk: make_shader: the device can't write storage from a vertex "
-              "or fragment shader (vertexPipelineStoresAndAtomics / "
-              "fragmentStoresAndAtomics)");
+      log_error("vk: make_shader: the device can't write storage from a vertex "
+                "or fragment shader (vertexPipelineStoresAndAtomics / "
+                "fragmentStoresAndAtomics)");
       free(sh);
       return 0;
     }
@@ -2659,22 +2939,23 @@ static BackendShader vkb_make_shader(const ShaderDesc *d) {
                                &sh->dsl[SPIRV_SET_FRAGMENT_UNIFORMS]);
   }
   if (!ok) {
-    SDL_Log("vk: descriptor set layout create failed");
+    log_error("vk: descriptor set layout create failed");
     vkb_free_shader_objects(sh);
     free(sh);
     return 0;
   }
 
+  bool in_parts = d->is_live && g.pipeline_parts && !d->cs_spirv;
   VkPipelineLayoutCreateInfo pli = {
       .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
-      .flags = parts_on() && !d->cs_spirv
-                   ? VK_PIPELINE_LAYOUT_CREATE_INDEPENDENT_SETS_BIT_EXT
-                   : 0,
+      // The layouts of its parts have this too, or they would not go together
+      .flags =
+          in_parts ? VK_PIPELINE_LAYOUT_CREATE_INDEPENDENT_SETS_BIT_EXT : 0,
       .setLayoutCount = (uint32_t)sh->n_sets,
       .pSetLayouts = sh->dsl,
   };
   if (vkCreatePipelineLayout(g.device, &pli, NULL, &sh->layout) != VK_SUCCESS) {
-    SDL_Log("vk: vkCreatePipelineLayout failed");
+    log_error("vk: vkCreatePipelineLayout failed");
     vkb_free_shader_objects(sh);
     free(sh);
     return 0;
@@ -2697,7 +2978,7 @@ static BackendShader vkb_make_shader(const ShaderDesc *d) {
     };
     if (vkCreateComputePipelines(g.device, VK_NULL_HANDLE, 1, &ci, NULL,
                                  &sh->compute_pipe) != VK_SUCCESS) {
-      SDL_Log("vk: vkCreateComputePipelines failed");
+      log_error("vk: vkCreateComputePipelines failed");
       vkb_free_shader_objects(sh);
       free(sh);
       return 0;
@@ -2708,19 +2989,22 @@ static BackendShader vkb_make_shader(const ShaderDesc *d) {
 
   sh->vs = vkb_make_module(d->vs_spirv, d->vs_bytes);
   sh->fs = vkb_make_module(d->fs_spirv, d->fs_bytes);
-  if (!sh->vs || !sh->fs) {
+  if (in_parts) {
+    sh->vertex =
+        vkb_take_stage(sh, d->vs_spirv, d->vs_bytes, SPIRV_SET_VERTEX_RESOURCES,
+                       SPIRV_SET_VERTEX_UNIFORMS);
+    sh->fragment = vkb_take_stage(sh, d->fs_spirv, d->fs_bytes,
+                                  SPIRV_SET_FRAGMENT_RESOURCES,
+                                  SPIRV_SET_FRAGMENT_UNIFORMS);
+    ok = sh->vertex && sh->fragment;
+  }
+  if (!sh->vs || !sh->fs || !ok) {
     vkb_free_shader_objects(sh);
     free(sh);
     return 0;
   }
   gpu_stats_create(GPU_STAT_SHADER, 0);
   gpu_stats_create(GPU_STAT_SHADER, 0);
-  if (parts_on()) {
-    sh->vs_hash = part_hash(part_hash(0, d->vs_spirv, d->vs_bytes), sh->sets,
-                            2 * sizeof(SetInfo));
-    sh->fs_hash = part_hash(part_hash(0, d->fs_spirv, d->fs_bytes),
-                            sh->sets + 2, 2 * sizeof(SetInfo));
-  }
   return (uintptr_t)sh;
 }
 
@@ -2784,58 +3068,241 @@ static void vkb_blend_state(SglBlend b,
   out->alphaBlendOp = kVkbBlendOp[b.op_alpha];
 }
 
-// throwaway
-typedef struct Part {
-  uint64_t key;
-  VkPipeline pipe;
-  struct Part *next;
-} Part;
-static Part *g_all_parts[256];
+static PipelineState vkb_pipeline_state(const PipelineDesc *d) {
+  PipelineState s = {0};
+  switch (d->primitive) {
+  case SGL_PRIM_LINES:
+    s.input.topology = VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
+    break;
+  case SGL_PRIM_LINE_STRIP:
+    s.input.topology = VK_PRIMITIVE_TOPOLOGY_LINE_STRIP;
+    break;
+  case SGL_PRIM_POINTS:
+    s.input.topology = VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
+    break;
+  case SGL_PRIM_TRIANGLE_STRIP:
+    s.input.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
+    break;
+  case SGL_PRIM_TRIANGLES:
+  default:
+    s.input.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    break;
+  }
+  s.vertex.cull = d->cull == SGL_CULL_BACK    ? VK_CULL_MODE_BACK_BIT
+                  : d->cull == SGL_CULL_FRONT ? VK_CULL_MODE_FRONT_BIT
+                                              : VK_CULL_MODE_NONE;
+  // What does not look at the depth has the same part in a pass without depth
+  if (d->has_depth && (d->depth_test || d->depth_write)) {
+    s.fragment.depth_test = VK_TRUE;
+    s.fragment.depth_write = d->depth_write ? VK_TRUE : VK_FALSE;
+    s.fragment.depth_compare =
+        d->depth_test ? VK_COMPARE_OP_LESS_OR_EQUAL : VK_COMPARE_OP_ALWAYS;
+  }
+  int nct = d->n_color_targets > 0 ? d->n_color_targets : 0;
+  if (nct > SGL_MAX_COLOR_TARGETS)
+    nct = SGL_MAX_COLOR_TARGETS;
+  s.output.n_colors = (uint32_t)nct;
+  for (int i = 0; i < nct; ++i)
+    s.output.colors[i] = vkb_format(d->color_fmts[i]);
+  s.output.depth =
+      d->has_depth ? vkb_format(d->depth_fmt) : VK_FORMAT_UNDEFINED;
+  vkb_blend_state(d->blend, &s.output.blend);
+  return s;
+}
 
-// ci has what this part needs; its pNext may already have the formats.
-static VkPipeline part_get(const char *name, uint64_t key,
-                           VkGraphicsPipelineCreateInfo ci,
-                           VkGraphicsPipelineLibraryFlagsEXT which,
-                           const VkDescriptorSetLayout *sets) {
-  key = part_hash(key, &which, sizeof which);
-  for (Part *e = g_all_parts[key & 255]; e; e = e->next)
-    if (e->key == key)
-      return e->pipe;
-  uint64_t from = SDL_GetTicksNS();
-  if (sets) {
-    VkPipelineLayoutCreateInfo pli = {
-        .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
-        .flags = VK_PIPELINE_LAYOUT_CREATE_INDEPENDENT_SETS_BIT_EXT,
-        .setLayoutCount = 4,
-        .pSetLayouts = sets,
+// A whole pipeline of the shader, or the part `kind` of one (0: whole). A part
+// gets the state it does not take in as well, and the driver ignores that.
+static VkPipeline vkb_create_pipeline(const VkbShader *sh,
+                                      const PipelineState *s,
+                                      VkPipelineLayout layout,
+                                      VkGraphicsPipelineLibraryFlagsEXT kind) {
+  // Vertex pulling: shaders read vertices from storage buffers, so the
+  // pipeline declares no vertex input.
+  VkPipelineVertexInputStateCreateInfo vin = {
+      .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
+  };
+  VkPipelineInputAssemblyStateCreateInfo ia = {
+      .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
+      .topology = s->input.topology,
+  };
+  VkPipelineViewportStateCreateInfo vps = {
+      .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
+      .viewportCount = 1,
+      .scissorCount = 1,
+  };
+  VkPipelineRasterizationStateCreateInfo rs = {
+      .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+      .polygonMode = VK_POLYGON_MODE_FILL,
+      .cullMode = s->vertex.cull,
+      // D3D-style: clockwise front, paired with the flipped viewport.
+      .frontFace = VK_FRONT_FACE_CLOCKWISE,
+      .lineWidth = 1.0f,
+  };
+  VkPipelineMultisampleStateCreateInfo ms = {
+      .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
+      .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT,
+  };
+  VkPipelineDepthStencilStateCreateInfo ds = {
+      .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
+      .depthTestEnable = s->fragment.depth_test,
+      .depthWriteEnable = s->fragment.depth_write,
+      .depthCompareOp = s->fragment.depth_compare,
+  };
+  VkPipelineColorBlendAttachmentState blends[SGL_MAX_COLOR_TARGETS];
+  for (uint32_t i = 0; i < s->output.n_colors; ++i)
+    blends[i] = s->output.blend;
+  VkPipelineColorBlendStateCreateInfo cb = {
+      .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
+      .attachmentCount = s->output.n_colors,
+      .pAttachments = blends,
+  };
+  VkDynamicState dyn[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+  VkPipelineDynamicStateCreateInfo dyns = {
+      .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+      .dynamicStateCount = 2,
+      .pDynamicStates = dyn,
+  };
+  // Passes never attach stencil (pStencilAttachment stays NULL), so the
+  // pipeline's stencil format is UNDEFINED even for D24S8 depth targets.
+  VkPipelineRenderingCreateInfo pri = {
+      .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
+      .colorAttachmentCount = s->output.n_colors,
+      .pColorAttachmentFormats = s->output.colors,
+      .depthAttachmentFormat = s->output.depth,
+      .stencilAttachmentFormat = VK_FORMAT_UNDEFINED,
+  };
+  VkGraphicsPipelineLibraryCreateInfoEXT library = {
+      .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT,
+      .pNext = &pri,
+      .flags = kind,
+  };
+
+  VkPipelineShaderStageCreateInfo stages[2];
+  uint32_t n_stages = 0;
+  if (!kind ||
+      kind == VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT)
+    stages[n_stages++] = (VkPipelineShaderStageCreateInfo){
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+        .stage = VK_SHADER_STAGE_VERTEX_BIT,
+        .module = sh->vs,
+        .pName = "main",
     };
-    if (vkCreatePipelineLayout(g.device, &pli, NULL, &ci.layout) != VK_SUCCESS)
+  if (!kind || kind == VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT)
+    stages[n_stages++] = (VkPipelineShaderStageCreateInfo){
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+        .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
+        .module = sh->fs,
+        .pName = "main",
+    };
+  // When drawing with VkRenderPass, create it compatible with the render pass
+  // for the same format combination (load ops do not affect compatibility).
+  VkRenderPass render_pass = VK_NULL_HANDLE;
+  if (!g.dynamic_rendering) {
+    render_pass = vkb_render_pass((int)s->output.n_colors, s->output.colors,
+                                  s->output.depth, VK_ATTACHMENT_LOAD_OP_LOAD);
+    if (!render_pass)
       return VK_NULL_HANDLE;
   }
-  VkGraphicsPipelineLibraryCreateInfoEXT lib = {
-      .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT,
-      .pNext = ci.pNext,
-      .flags = which,
+  VkGraphicsPipelineCreateInfo ci = {
+      .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
+      .pNext = kind                  ? (void *)&library
+               : g.dynamic_rendering ? (void *)&pri
+                                     : NULL,
+      .flags = kind ? VK_PIPELINE_CREATE_LIBRARY_BIT_KHR : 0,
+      .stageCount = n_stages,
+      .pStages = stages,
+      .pVertexInputState = &vin,
+      .pInputAssemblyState = &ia,
+      .pViewportState = &vps,
+      .pRasterizationState = &rs,
+      .pMultisampleState = &ms,
+      .pDepthStencilState = &ds,
+      .pColorBlendState = &cb,
+      .pDynamicState = &dyns,
+      .layout = layout,
+      .renderPass = render_pass,
   };
-  ci.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-  ci.pNext = &lib;
-  ci.flags = VK_PIPELINE_CREATE_LIBRARY_BIT_KHR;
-  Part *e = (Part *)calloc(1, sizeof(Part));
-  e->key = key;
+  VkPipeline pipe = VK_NULL_HANDLE;
   if (vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &ci, NULL,
-                                &e->pipe) != VK_SUCCESS)
-    SDL_Log("vk: a part of a pipeline failed: %s", name);
-  e->next = g_all_parts[key & 255];
-  g_all_parts[key & 255] = e;
-  SDL_Log("times: part %s %.2f ms", name,
-          (double)(SDL_GetTicksNS() - from) / 1e6);
-  return e->pipe;
+                                &pipe) != VK_SUCCESS)
+    log_error("vk: vkCreateGraphicsPipelines failed");
+  return pipe;
+}
+
+// The part of a pipeline of a live shader. It is created from the state that it
+// is told apart by, and from nothing else. So a state that is forgotten here is
+// wrong in every picture, and not only when two pipelines share the part.
+static VkPipeline vkb_part(VkbShader *sh, const PipelineState *s,
+                           VkGraphicsPipelineLibraryFlagBitsEXT kind) {
+  PipelineState own = {0};
+  VkPipelineLayout layout = VK_NULL_HANDLE;
+  VkbPart **parts = &g.parts;
+  switch (kind) {
+  case VK_GRAPHICS_PIPELINE_LIBRARY_VERTEX_INPUT_INTERFACE_BIT_EXT:
+    own.input = s->input;
+    break;
+  case VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT:
+    own.vertex = s->vertex;
+    layout = sh->vertex->layout;
+    parts = &sh->vertex->parts;
+    break;
+  case VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT:
+    own.fragment = s->fragment;
+    layout = sh->fragment->layout;
+    parts = &sh->fragment->parts;
+    break;
+  default:
+    own.output = s->output;
+    break;
+  }
+  for (VkbPart *part = *parts; part; part = part->next)
+    if (part->kind == kind && memcmp(&part->state, &own, sizeof(own)) == 0)
+      return part->pipe;
+
+  VkPipeline pipe = vkb_create_pipeline(sh, &own, layout, kind);
+  if (!pipe)
+    return VK_NULL_HANDLE;
+  VkbPart *part = (VkbPart *)calloc(1, sizeof(VkbPart));
+  *part = (VkbPart){.kind = kind, .state = own, .pipe = pipe, .next = *parts};
+  *parts = part;
+  gpu_stats_create(GPU_STAT_PIPELINE_PART, 0);
+  return pipe;
+}
+
+static VkPipeline vkb_link_pipeline(VkbShader *sh, const PipelineState *s) {
+  static const VkGraphicsPipelineLibraryFlagBitsEXT kinds[] = {
+      VK_GRAPHICS_PIPELINE_LIBRARY_VERTEX_INPUT_INTERFACE_BIT_EXT,
+      VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT,
+      VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT,
+      VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT,
+  };
+  VkPipeline parts[SDL_arraysize(kinds)];
+  for (size_t i = 0; i < SDL_arraysize(kinds); ++i) {
+    parts[i] = vkb_part(sh, s, kinds[i]);
+    if (!parts[i])
+      return VK_NULL_HANDLE;
+  }
+  VkPipelineLibraryCreateInfoKHR libraries = {
+      .sType = VK_STRUCTURE_TYPE_PIPELINE_LIBRARY_CREATE_INFO_KHR,
+      .libraryCount = SDL_arraysize(parts),
+      .pLibraries = parts,
+  };
+  VkGraphicsPipelineCreateInfo ci = {
+      .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
+      .pNext = &libraries,
+      .layout = sh->layout,
+  };
+  VkPipeline pipe = VK_NULL_HANDLE;
+  if (vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &ci, NULL,
+                                &pipe) != VK_SUCCESS)
+    log_error("vk: the parts of a pipeline could not be linked");
+  return pipe;
 }
 
 static BackendPipeline vkb_make_pipeline(const PipelineDesc *d) {
   VkbShader *sh = (VkbShader *)d->shader;
   if (!sh) {
-    SDL_Log("vk: make_pipeline: null shader");
+    log_error("vk: make_pipeline: null shader");
     return 0;
   }
   VkbPipeline *p = (VkbPipeline *)calloc(1, sizeof(VkbPipeline));
@@ -2848,7 +3315,7 @@ static BackendPipeline vkb_make_pipeline(const PipelineDesc *d) {
 
   if (d->is_compute) {
     if (!sh->compute_pipe) {
-      SDL_Log("vk: make_pipeline: shader is not compute");
+      log_error("vk: make_pipeline: shader is not compute");
       free(p);
       return 0;
     }
@@ -2857,197 +3324,10 @@ static BackendPipeline vkb_make_pipeline(const PipelineDesc *d) {
     return (uintptr_t)p;
   }
 
-  // Vertex pulling: shaders read vertices from storage buffers, so the
-  // pipeline declares no vertex input.
-  VkPipelineVertexInputStateCreateInfo vin = {
-      .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
-  };
-
-  VkPrimitiveTopology topo;
-  switch (d->primitive) {
-  case SGL_PRIM_LINES:
-    topo = VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
-    break;
-  case SGL_PRIM_LINE_STRIP:
-    topo = VK_PRIMITIVE_TOPOLOGY_LINE_STRIP;
-    break;
-  case SGL_PRIM_POINTS:
-    topo = VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
-    break;
-  case SGL_PRIM_TRIANGLE_STRIP:
-    topo = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
-    break;
-  case SGL_PRIM_TRIANGLES:
-  default:
-    topo = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-    break;
-  }
-  VkPipelineInputAssemblyStateCreateInfo ia = {
-      .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
-      .topology = topo,
-  };
-  VkPipelineViewportStateCreateInfo vps = {
-      .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
-      .viewportCount = 1,
-      .scissorCount = 1,
-  };
-  VkPipelineRasterizationStateCreateInfo rs = {
-      .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
-      .polygonMode = VK_POLYGON_MODE_FILL,
-      .cullMode = d->cull == SGL_CULL_BACK    ? VK_CULL_MODE_BACK_BIT
-                  : d->cull == SGL_CULL_FRONT ? VK_CULL_MODE_FRONT_BIT
-                                              : VK_CULL_MODE_NONE,
-      // D3D-style: clockwise front, paired with the flipped viewport.
-      .frontFace = VK_FRONT_FACE_CLOCKWISE,
-      .lineWidth = 1.0f,
-  };
-  VkPipelineMultisampleStateCreateInfo ms = {
-      .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
-      .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT,
-  };
-  VkPipelineDepthStencilStateCreateInfo ds = {
-      .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
-  };
-  if (d->has_depth) {
-    ds.depthTestEnable = (d->depth_test || d->depth_write) ? VK_TRUE : VK_FALSE;
-    ds.depthWriteEnable = d->depth_write ? VK_TRUE : VK_FALSE;
-    ds.depthCompareOp =
-        d->depth_test ? VK_COMPARE_OP_LESS_OR_EQUAL : VK_COMPARE_OP_ALWAYS;
-  }
-
-  int nct = d->n_color_targets > 0 ? d->n_color_targets : 0;
-  if (nct > SGL_MAX_COLOR_TARGETS)
-    nct = SGL_MAX_COLOR_TARGETS;
-  VkPipelineColorBlendAttachmentState blends[SGL_MAX_COLOR_TARGETS];
-  VkFormat color_fmts[SGL_MAX_COLOR_TARGETS];
-  vkb_blend_state(d->blend, &blends[0]);
-  for (int i = 0; i < nct; ++i) {
-    blends[i] = blends[0];
-    color_fmts[i] = vkb_format(d->color_fmts[i]);
-  }
-  VkPipelineColorBlendStateCreateInfo cb = {
-      .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
-      .attachmentCount = (uint32_t)nct,
-      .pAttachments = blends,
-  };
-  VkDynamicState dyn[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
-  VkPipelineDynamicStateCreateInfo dyns = {
-      .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
-      .dynamicStateCount = 2,
-      .pDynamicStates = dyn,
-  };
-
-  VkFormat depth_fmt =
-      d->has_depth ? vkb_format(d->depth_fmt) : VK_FORMAT_UNDEFINED;
-  // Passes never attach stencil (pStencilAttachment stays NULL), so the
-  // pipeline's stencil format is UNDEFINED even for D24S8 depth targets.
-  VkPipelineRenderingCreateInfo pri = {
-      .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
-      .colorAttachmentCount = (uint32_t)nct,
-      .pColorAttachmentFormats = color_fmts,
-      .depthAttachmentFormat = depth_fmt,
-      .stencilAttachmentFormat = VK_FORMAT_UNDEFINED,
-  };
-
-  VkPipelineShaderStageCreateInfo stages[2] = {
-      {
-          .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-          .stage = VK_SHADER_STAGE_VERTEX_BIT,
-          .module = sh->vs,
-          .pName = "main",
-      },
-      {
-          .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-          .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
-          .module = sh->fs,
-          .pName = "main",
-      },
-  };
-  // When drawing with VkRenderPass, create it compatible with the render pass
-  // for the same format combination (load ops do not affect compatibility).
-  VkRenderPass render_pass = VK_NULL_HANDLE;
-  if (!g.dynamic_rendering) {
-    render_pass =
-        vkb_render_pass(nct, color_fmts, depth_fmt, VK_ATTACHMENT_LOAD_OP_LOAD);
-    if (!render_pass) {
-      free(p);
-      return 0;
-    }
-  }
-  VkGraphicsPipelineCreateInfo ci = {
-      .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
-      .pNext = g.dynamic_rendering ? &pri : NULL,
-      .stageCount = 2,
-      .pStages = stages,
-      .pVertexInputState = &vin,
-      .pInputAssemblyState = &ia,
-      .pViewportState = &vps,
-      .pRasterizationState = &rs,
-      .pMultisampleState = &ms,
-      .pDepthStencilState = d->has_depth ? &ds : NULL,
-      .pColorBlendState = &cb,
-      .pDynamicState = &dyns,
-      .layout = sh->layout,
-      .renderPass = render_pass,
-  };
-  uint64_t times_from = SDL_GetTicksNS(); // throwaway
-  VkPipeline libraries[4];
-  VkPipelineLibraryCreateInfoKHR linked = {
-      .sType = VK_STRUCTURE_TYPE_PIPELINE_LIBRARY_CREATE_INFO_KHR,
-      .libraryCount = 4,
-      .pLibraries = libraries,
-  };
-  if (parts_on()) {
-    VkDescriptorSetLayout for_vs[4] = {sh->dsl[0], sh->dsl[1]};
-    VkDescriptorSetLayout for_fs[4] = {VK_NULL_HANDLE, VK_NULL_HANDLE,
-                                       sh->dsl[2], sh->dsl[3]};
-    uint64_t formats = part_hash(0, &nct, sizeof nct);
-    formats = part_hash(formats, color_fmts, sizeof color_fmts[0] * (size_t)nct);
-    formats = part_hash(formats, &depth_fmt, sizeof depth_fmt);
-    formats = part_hash(formats, &d->blend, sizeof d->blend);
-    libraries[0] = part_get(
-        "input", part_hash(0, &topo, sizeof topo),
-        (VkGraphicsPipelineCreateInfo){.pVertexInputState = &vin,
-                                       .pInputAssemblyState = &ia},
-        VK_GRAPHICS_PIPELINE_LIBRARY_VERTEX_INPUT_INTERFACE_BIT_EXT, NULL);
-    libraries[1] = part_get(
-        "corners", part_hash(sh->vs_hash, &d->cull, sizeof d->cull),
-        (VkGraphicsPipelineCreateInfo){.pNext = &pri,
-                                       .stageCount = 1,
-                                       .pStages = &stages[0],
-                                       .pViewportState = &vps,
-                                       .pRasterizationState = &rs,
-                                       .pDynamicState = &dyns},
-        VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT, for_vs);
-    uint64_t of_depth = part_hash(sh->fs_hash, &d->has_depth, sizeof(bool));
-    of_depth = part_hash(of_depth, &d->depth_test, sizeof(bool));
-    of_depth = part_hash(of_depth, &d->depth_write, sizeof(bool));
-    libraries[2] = part_get(
-        "pixels", of_depth,
-        (VkGraphicsPipelineCreateInfo){.pNext = &pri,
-                                       .stageCount = 1,
-                                       .pStages = &stages[1],
-                                       .pMultisampleState = &ms,
-                                       .pDepthStencilState =
-                                           d->has_depth ? &ds : NULL},
-        VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT, for_fs);
-    libraries[3] = part_get(
-        "output", formats,
-        (VkGraphicsPipelineCreateInfo){.pNext = &pri,
-                                       .pMultisampleState = &ms,
-                                       .pColorBlendState = &cb},
-        VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT, NULL);
-    ci = (VkGraphicsPipelineCreateInfo){
-        .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
-        .pNext = &linked,
-        .layout = sh->layout,
-    };
-  }
-  bool times_failed = vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &ci, NULL,
-                                &p->pipe) != VK_SUCCESS;
-  SDL_Log("times: pipeline %.2f ms", (double)(SDL_GetTicksNS() - times_from) / 1e6);
-  if (times_failed) {
-    SDL_Log("vk: vkCreateGraphicsPipelines failed");
+  PipelineState s = vkb_pipeline_state(d);
+  p->pipe = sh->vertex ? vkb_link_pipeline(sh, &s)
+                       : vkb_create_pipeline(sh, &s, sh->layout, 0);
+  if (!p->pipe) {
     free(p);
     return 0;
   }
@@ -3539,16 +3819,16 @@ static void vkb_draw(int base, int count, int instance_count) {
 static void vkb_dispatch(Process *proc, const ComputeDispatchDesc *d) {
   (void)proc;
   if (!g.recording) {
-    SDL_Log("vk: dispatch: no open frame");
+    log_error("vk: dispatch: no open frame");
     return;
   }
   if (g.in_pass) {
-    SDL_Log("vk: dispatch: called inside a render pass");
+    log_error("vk: dispatch: called inside a render pass");
     return;
   }
   VkbPipeline *p = (VkbPipeline *)d->pipeline;
   if (!p || !p->is_compute || !p->compute_pipe) {
-    SDL_Log("vk: dispatch: not a compute pipeline");
+    log_error("vk: dispatch: not a compute pipeline");
     return;
   }
   VkCommandBuffer cmd = g.frames[g.slot].cmd;
@@ -3697,25 +3977,13 @@ static void vkb_dispatch(Process *proc, const ComputeDispatchDesc *d) {
 // --- readback
 // -----------------------------------------------------------------------
 
-static int vkb_readback_src_bpp(SglPixelFormat fmt) {
-  switch (fmt) {
-  case SGL_PF_RGBA8:
-  case SGL_PF_BGRA8:
-    return 4;
-  case SGL_PF_R8:
-    return 1;
-  default:
-    return 0;
-  }
-}
-
 // A readback records its copy into the frame command buffer, so it reads
 // what the frame recorded before it, and completes with the frame's submit.
 // The request keeps the timeline value of that submit; poll checks it and
 // only blocks when asked to wait.
 typedef struct VkbReadbackRequest {
   VkBuffer buf;
-  VkDeviceMemory mem;
+  VkbMemory mem;
   int w, h;
   SglPixelFormat src_fmt;
   uint64_t fence_value; // 0 until the command buffer holding the copy is
@@ -3744,9 +4012,9 @@ static bool vkb_request_readback_image(Process *proc, BackendImage image, int w,
   VkbImage *im = (VkbImage *)image;
   if (!im || !im->img || w <= 0 || h <= 0)
     return false;
-  int bpp = vkb_readback_src_bpp(src_fmt);
+  int bpp = pixel_format_readback_bytes(src_fmt);
   if (bpp == 0) {
-    SDL_Log("vk: readback: unsupported format %d", (int)src_fmt);
+    log_error("vk: readback: unsupported format %d", (int)src_fmt);
     return false;
   }
   VkbReadbackRequest *req =
@@ -3761,7 +4029,7 @@ static bool vkb_request_readback_image(Process *proc, BackendImage image, int w,
                         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                             VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                         &req->buf, &req->mem)) {
-    SDL_Log("vk: readback: alloc failed");
+    log_error("vk: readback: alloc failed");
     free(req);
     return false;
   }
@@ -3770,7 +4038,7 @@ static bool vkb_request_readback_image(Process *proc, BackendImage image, int w,
   RecordCtx ctx = vkb_record_begin();
   if (!ctx.ok) {
     vkDestroyBuffer(g.device, req->buf, NULL);
-    vkFreeMemory(g.device, req->mem, NULL);
+    vkb_memory_free(req->mem);
     free(req);
     return false;
   }
@@ -3831,45 +4099,18 @@ static ReadbackPollStatus vkb_poll_readback(BackendReadback h, bool wait,
   }
 
   int w = req->w, h_ = req->h;
-  size_t src_pitch = (size_t)w * vkb_readback_src_bpp(req->src_fmt);
+  size_t src_pitch = (size_t)w * pixel_format_readback_bytes(req->src_fmt);
   size_t dst_stride = (size_t)w * 4;
-  uint8_t *mapped = NULL;
   uint8_t *rgba = (uint8_t *)malloc(dst_stride * h_);
-  bool ok = rgba && vkMapMemory(g.device, req->mem, 0, VK_WHOLE_SIZE, 0,
-                                (void **)&mapped) == VK_SUCCESS;
-  if (ok) {
-    for (int y = 0; y < h_; ++y) {
-      const uint8_t *srow = mapped + src_pitch * y;
-      uint8_t *drow = rgba + dst_stride * y;
-      if (req->src_fmt == SGL_PF_RGBA8) {
-        memcpy(drow, srow, src_pitch);
-      } else if (req->src_fmt == SGL_PF_BGRA8) {
-        for (int x = 0; x < w; ++x) {
-          drow[x * 4 + 0] = srow[x * 4 + 2];
-          drow[x * 4 + 1] = srow[x * 4 + 1];
-          drow[x * 4 + 2] = srow[x * 4 + 0];
-          drow[x * 4 + 3] = srow[x * 4 + 3];
-        }
-      } else { // R8
-        for (int x = 0; x < w; ++x) {
-          uint8_t v = srow[x];
-          drow[x * 4 + 0] = v;
-          drow[x * 4 + 1] = v;
-          drow[x * 4 + 2] = v;
-          drow[x * 4 + 3] = 255;
-        }
-      }
-    }
-    vkUnmapMemory(g.device, req->mem);
+  if (rgba) {
+    pixel_format_to_rgba8(req->src_fmt, req->mem.map, src_pitch, w, h_, rgba);
   } else {
-    SDL_Log("vk: readback: map failed");
-    free(rgba);
+    log_error("vk: readback: out of memory");
   }
   vkDestroyBuffer(g.device, req->buf, NULL);
-  vkFreeMemory(g.device, req->mem, NULL);
+  vkb_memory_free(req->mem);
   req->buf = VK_NULL_HANDLE;
-  req->mem = VK_NULL_HANDLE;
-  if (!ok)
+  if (!rgba)
     return READBACK_POLL_ERROR;
   out->w = w;
   out->h = h_;
@@ -3926,7 +4167,7 @@ static XrCapture vkb_request_xr_capture(Process *proc, BackendReadback *out) {
                         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                             VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                         &req->buf, &req->mem)) {
-    SDL_Log("vk: XR capture: readback alloc failed");
+    log_error("vk: XR capture: readback alloc failed");
     free(req);
     return XR_CAPTURE_LATER;
   }

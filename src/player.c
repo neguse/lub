@@ -2,6 +2,7 @@
 #include "player.h"
 #include "api_internal.h"
 #include "game_host.h"
+#include "log.h"
 #include "path_util.h"
 #include "watchdog.h"
 #include <SDL3/SDL.h>
@@ -216,7 +217,7 @@ static bool start(Player *p, TcsGame game) {
   p->program = program_keep(p->newest);
   p->heap = tcs_heap_new(p->program->tcs, lub_api_ctx(p->app));
   if (!p->heap) {
-    SDL_Log("lub: out of memory");
+    log_error("lub: out of memory");
     return false;
   }
   if (control_on())
@@ -265,9 +266,9 @@ void player_refuse(Player *p, ReloadEnd end, const BuildError *errors,
   }
   if (count > MOST_TOLD)
     add_text(&p->error_text, "and %d more\n", (int)(count - MOST_TOLD));
-  SDL_Log("lub: %s %s, because of this:\n%s", p->title,
-          p->is_running ? "goes on as it was" : "can not start",
-          text_of(&p->error_text));
+  log_error("lub: %s %s, because of this:\n%s", p->title,
+            p->is_running ? "goes on as it was" : "can not start",
+            text_of(&p->error_text));
   p->end = p->trouble = end;
 }
 
@@ -347,6 +348,11 @@ bool player_take(Player *p, Program *program, const char *changed,
     return true;
   }
   if (!program->ops->reload(p->heap, program->tcs)) {
+    // A game that ends does not start over for a change. If it asked for that,
+    // App.Status would give the change as the reason of a later App.Restart,
+    // which starts the newest program anyway
+    if (game_host_quits(p->app))
+      return true;
     SDL_Log("lub: %s: %s starts again, because its state can not go on: %s",
             changed, p->title, tcs_why(p->heap));
     p->app->restart_requested = true;
@@ -372,6 +378,17 @@ bool player_take(Player *p, Program *program, const char *changed,
           (double)(SDL_GetTicksNS() - began) / 1e6, text_of(&lines));
   free(lines.text);
   return true;
+}
+
+void player_take_only(Player *p, Program *program, const char *name,
+                      uint64_t began, char *why) {
+  if (!program || !player_take(p, program, name, began, &why))
+    player_refuse(p, RELOAD_FAILED,
+                  &(BuildError){program ? "" : name, 0, 0,
+                                why ? why : "there is no memory for it"},
+                  1);
+  program_drop(program);
+  free(why);
 }
 
 // ---- player.h

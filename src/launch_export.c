@@ -6,6 +6,7 @@
 #include "build_once.h"
 #include "extension.h"
 #include "files.h"
+#include "log.h"
 #include "path_util.h"
 #include "player_launch.h"
 #include "vm_origin.h"
@@ -49,7 +50,7 @@ static Origin *open_exported(const RunOptions *options, const char **module) {
     files_from_cwd(program, path, sizeof path);
     bytes = files_read(NULL, path, &size, &error);
     if (!bytes)
-      SDL_Log("lub: %s", error.text);
+      log_error("lub: %s", error.text);
   }
   if (!bytes)
     return NULL;
@@ -72,7 +73,7 @@ static bool finish(void) {
   if (went_well)
     SDL_Log("export: wrote %s", export_out_dir());
   else
-    SDL_Log("export: failed");
+    log_error("export: failed");
   return went_well;
 }
 
@@ -88,13 +89,15 @@ SDL_AppResult launch_export(RunOptions *options) {
   static const RunKind kind = {open_exported, NULL, NULL, finish};
   const char *os = options->words[0];
   if (options->word_count != 2 || !options->out) {
-    SDL_Log("usage: lub export <web|linux|windows|macos|ios|android> <entry> "
-            "-o <dir>");
+    log_error("usage: lub export <web|linux|windows|macos|ios|android> <entry> "
+              "-o <dir>");
     return SDL_APP_FAILURE;
   }
-  if (options->controlled || options->host.backend.len > 0) {
-    SDL_Log("lub: export draws nothing and runs one frame, so it takes no "
-            "--control and no --backend");
+  if (options->controlled || options->host.backend.len > 0 ||
+      options->host.gpu_validation || options->host.vulkan_render_pass) {
+    log_error("lub: export draws nothing and runs one frame, so it takes no "
+              "--control, --backend, --gpu-validation or "
+              "--vulkan-render-pass");
     return SDL_APP_FAILURE;
   }
   // What is left of another export would be shipped too
@@ -102,11 +105,15 @@ SDL_AppResult launch_export(RunOptions *options) {
   if (SDL_GetPathInfo(options->out, NULL))
     SDL_EnumerateDirectory(options->out, found, &is_empty);
   if (!is_empty) {
-    SDL_Log("export: %s is not empty", options->out);
+    log_error("export: %s is not empty", options->out);
     return SDL_APP_FAILURE;
   }
   if (!export_begin(os, options->out))
     return SDL_APP_FAILURE;
+  // The frame runs as for someone who has never played: what the developer
+  // saved would decide what is shipped, and the frame would write over it
+  if (options->host.state_dir.len == 0)
+    options->host.state_dir_temporary = true;
   const char *program = options->words[1] = launch_find(options->words[1]);
   launch_place(&options->host, program);
   if (options->entry)

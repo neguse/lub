@@ -1,0 +1,7 @@
+<Project>
+  <!-- The sources that lider has only on .NET. They stand outside of lider/src, because to tcs every .cs below a .csproj is part of the program,
+       and in a file of their own, because lub refuses a .csproj with Compile items. -->
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)*.cs" Link="dotnet/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

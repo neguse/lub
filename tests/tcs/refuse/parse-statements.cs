@@ -12,6 +12,7 @@ class A
         goto end; //! there is no goto
         checked { b++; } //! there is no checked
         unchecked { b++; } //! there is no unchecked
+        b = unchecked(int.MaxValue + 1); //! there is no unchecked; whole numbers wrap without it, but among constants alone what does not fit is an error: put one into a local first
         unsafe { b++; } //! there is no unsafe
         fixed (int* p = b) { b++; } //! there is no fixed
         yield return 1; //! there is no yield

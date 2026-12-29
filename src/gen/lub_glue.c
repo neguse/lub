@@ -44,12 +44,13 @@ typedef struct Callback {
   TcsHeap *heap;
   TcsFunc *func;
 } Callback;
-typedef struct { TcsString * backend; int32_t width; int32_t height; int32_t resource_sweep_after_frames; int32_t readback_depth; bool readback_fixed_latency; } G_ConfigOptions;
+typedef struct { int32_t has; float value; } G_Maybe_float;
+typedef struct { TcsString * backend; int32_t width; int32_t height; G_Maybe_float max_pixel_density; int32_t resource_sweep_after_frames; int32_t readback_depth; bool readback_fixed_latency; } G_ConfigOptions;
 typedef struct { int32_t has; LubVec2 value; } G_Maybe_Vec2;
 typedef struct { int32_t has; int32_t value; } G_Maybe_int;
 typedef struct { bool keyboard; bool mouse; bool gamepad; G_Maybe_Vec2 mouse_at; TcsList * events; bool xr; TcsList * eyes; G_Maybe_int keep; G_Maybe_int replay; } G_StepInput;
 typedef struct { int32_t which; union { LubKeyDownEvent key_down_event; LubKeyUpEvent key_up_event; LubMouseDownEvent mouse_down_event; LubMouseUpEvent mouse_up_event; LubMouseMoveEvent mouse_move_event; LubMouseWheelEvent mouse_wheel_event; LubWindowResizeEvent window_resize_event; } of; } G_InputEvent;
-typedef struct { bool running; int32_t reloads; int32_t restarts; TcsList * build_errors; TcsList * reload_notes; } G_AppStatus;
+typedef struct { bool running; int32_t reloads; int32_t restarts; TcsList * build_errors; TcsList * reload_notes; G_Maybe_int exit_code; } G_AppStatus;
 typedef struct { TcsString * path; int32_t line; int32_t column; TcsString * text; } G_BuildError;
 typedef struct { TcsString * path; int32_t more; TcsString * declared; TcsString * text; } G_ReloadNote;
 typedef struct { int32_t has; LubXrView value; } G_Maybe_XrView;
@@ -96,7 +97,6 @@ typedef struct { TcsString * path; TcsString * name; TcsString * text; TcsString
 typedef struct { TcsString * type; TcsString * path; TcsString * id; } G_InspectInstance;
 typedef struct { TcsString * site; float seconds; int32_t bytes; int32_t allocs; } G_ProfileLine;
 typedef struct { TcsString * site; TcsString * holder; int32_t count; int32_t bytes; } G_KeptObject;
-typedef struct { int32_t has; float value; } G_Maybe_float;
 typedef struct { TcsString * site; TcsString * target; G_Maybe_float seconds; int32_t draws; } G_GpuPass;
 typedef struct { int32_t version; LubVec2 gravity; float fixed_dt; int32_t substeps; int32_t max_steps; bool sleep; bool continuous; float hit_event_threshold; } G_WorldOptions2d;
 typedef struct { int32_t version; LubPhys2dBodyType type; LubVec2 position; float angle; LubVec2 velocity; float angular_velocity; bool awake; bool fixed_rotation; bool bullet; bool enabled; bool sleep; float sleep_threshold; float gravity_scale; float linear_damping; float angular_damping; } G_BodyOptions2d;
@@ -183,6 +183,10 @@ static void in_ConfigOptions(LubContext *ctx, const G_ConfigOptions *from, LubCo
   to->backend = text(from->backend);
   to->width = from->width;
   to->height = from->height;
+  if (from->max_pixel_density.has) {
+    to->has_max_pixel_density = true;
+    to->max_pixel_density = from->max_pixel_density.value;
+  }
   to->resource_sweep_after_frames = from->resource_sweep_after_frames;
   to->readback_depth = from->readback_depth;
   to->readback_fixed_latency = from->readback_fixed_latency;
@@ -292,6 +296,10 @@ static void out_AppStatus(TcsHeap *heap, const TcsType *type, const LubAppStatus
   to->reload_notes = tcs_list(heap, type->members[4].type, from->reload_notes_count);
   for (int32_t i4 = 0; i4 < from->reload_notes_count; i4++) {
     out_ReloadNote(heap, &from->reload_notes[i4], &((G_ReloadNote *)to->reload_notes->items)[i4]);
+  }
+  if (from->has_exit_code) {
+    to->exit_code.has = 1;
+    to->exit_code.value = from->exit_code;
   }
 }
 
@@ -3236,6 +3244,21 @@ void Lub_Font_Kern(TcsHeap *heap, void *into, void *const *arguments, const TcsS
   (*to) = r_out;
 }
 
+void Lub_Ui_Size(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
+  (void)into;
+  (void)arguments;
+  (void)types;
+  LubContext *ctx = tcs_host(heap);
+  float r_width;
+  memset(&r_width, 0, sizeof(r_width));
+  float r_height;
+  memset(&r_height, 0, sizeof(r_height));
+  done(heap, ctx, lub_ui_size(ctx, &r_width, &r_height));
+  struct { float width; float height; } *to = into;
+  to->width = r_width;
+  to->height = r_height;
+}
+
 void Lub_Ui_Render(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
   (void)into;
   (void)arguments;
@@ -5744,6 +5767,31 @@ void Lubx_Vorbis_Decode(TcsHeap *heap, void *into, void *const *arguments, const
   }
 }
 
+void Lubx_Vorbis_UseSound(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
+  (void)into;
+  (void)arguments;
+  (void)types;
+  LubContext *ctx = tcs_host(heap);
+  TcsString *const *p_key = arguments[0];
+  assert(types->parameters[0]->size == sizeof(*p_key));
+  G_ByteSource const *p_file = arguments[1];
+  assert(types->parameters[1]->size == sizeof(*p_file));
+  LubByteSource a_file;
+  in_ByteSource(ctx, &(*p_file), &a_file);
+  int32_t const *p_version = arguments[2];
+  assert(types->parameters[2]->size == sizeof(*p_version));
+  LubSoundRef r_out;
+  memset(&r_out, 0, sizeof(r_out));
+  bool has = done(heap, ctx, lubx_vorbis_use_sound(ctx, text((*p_key)), &a_file, *p_version, &r_out));
+  G_Maybe_SoundRef *to = into;
+  assert(types->result->size == sizeof(*to));
+  memset(to, 0, sizeof(*to));
+  if (has) {
+    to->has = 1;
+    to->value = r_out;
+  }
+}
+
 const TcsExternal lub_externals[] = {
   {"Lub_App_Config", Lub_App_Config},
   {"Lub_App_Quit", Lub_App_Quit},
@@ -5822,6 +5870,7 @@ const TcsExternal lub_externals[] = {
   {"Lub_Font_Glyph", Lub_Font_Glyph},
   {"Lub_Font_GlyphMesh", Lub_Font_GlyphMesh},
   {"Lub_Font_Kern", Lub_Font_Kern},
+  {"Lub_Ui_Size", Lub_Ui_Size},
   {"Lub_Ui_Render", Lub_Ui_Render},
   {"Lub_Ui_BeginWindow", Lub_Ui_BeginWindow},
   {"Lub_Ui_EndWindow", Lub_Ui_EndWindow},
@@ -5965,5 +6014,6 @@ const TcsExternal lub_externals[] = {
   {"Lub_Phys3d_Teleport", Lub_Phys3d_Teleport},
   {"Lub_Phys3d_SetTarget", Lub_Phys3d_SetTarget},
   {"Lubx_Vorbis_Decode", Lubx_Vorbis_Decode},
+  {"Lubx_Vorbis_UseSound", Lubx_Vorbis_UseSound},
 };
 const int32_t lub_externals_count = (int32_t)(sizeof(lub_externals) / sizeof(lub_externals[0]));

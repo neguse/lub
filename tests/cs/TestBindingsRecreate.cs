@@ -15,7 +15,7 @@ class TestBindingsRecreate : IGame
         }
         """;
 
-    const int sweep = 2;
+    const int Sweep = 2;
 
     List<Binding> kept = [];
     int frames = 0;
@@ -25,7 +25,7 @@ class TestBindingsRecreate : IGame
 
     public void Init()
     {
-        App.Config(new ConfigOptions { ResourceSweepAfterFrames = sweep });
+        App.Config(new ConfigOptions { ResourceSweepAfterFrames = Sweep });
     }
 
     // Stage 1: a small resource with R = 1, G = 0. Stage 2 onward: a large resource with R = 0, G = 1.
@@ -87,7 +87,7 @@ class TestBindingsRecreate : IGame
             // Stop declaring "item" and wait for the sweep
             sweepWait++;
             BindingsTestUtil.EmptyMainPass();
-            if (sweepWait < sweep + 4)
+            if (sweepWait < Sweep + 4)
                 return;
             Gfx.BeginPass(new PassOptions { Target = rt, ClearColor = new Color(0, 0, 0) });
             stage = 4;

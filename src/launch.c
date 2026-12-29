@@ -2,6 +2,7 @@
 // run a program, to check, edit or export one.
 #include "api_internal.h"
 #include "debug.h"
+#include "log.h"
 #ifdef LUB_HAS_COMPILER
 #include "build_once.h"
 #endif
@@ -9,7 +10,6 @@
 #include "files.h"
 #include "opened.h"
 #include "path_util.h"
-#include "player_args.h"
 #include "player_launch.h"
 #include "run.h"
 #include "vm_origin.h"
@@ -51,9 +51,24 @@ static void print_usage(void) {
       "  --capture PNG              save a frame to PNG and exit\n"
       "  --capture-frame N          frame number to capture\n"
       "  --fixed-dt S               fixed frame dt in seconds (0 < S <= 0.25, "
-      "tests/replay)\n"
+      "tests/replay),\n"
+      "                             and no audio device\n"
       "  --readback-fixed-latency   deliver Gfx.RequestRead on frame N+2\n"
       "  --digest                   print per-frame API call digests\n"
+      "  --digest-trace             print the values that go into them, too\n"
+      "  --profile N                log where the CPU spends its time, every N "
+      "frames\n"
+      "  --gpu-stats N              log how many resources the GPU holds, "
+      "every N frames\n"
+      "  --gpu-validation           check how lub uses the GPU: with the "
+      "validation layer\n"
+      "                             of Vulkan or the debug layer of D3D12, "
+      "which has to be\n"
+      "                             installed, or with the checks of SDL "
+      "(sdlgpu)\n"
+      "  --vulkan-render-pass       draw with VkRenderPass, as on a device "
+      "without\n"
+      "                             dynamic rendering\n"
       "  --headless                 show no window, open no audio device, "
       "read no OS input,\n"
       "                             connect to no D-Bus\n"
@@ -63,6 +78,7 @@ static void print_usage(void) {
       "  --state-dir DIR            write the saves (save/) under DIR, not in "
       "the user's\n"
       "                             data directory\n"
+      "  --exit-file FILE           write the exit code to FILE\n"
       "  --debug                    a person is debugging: a call into the "
       "game may take\n"
       "                             any time (below)\n"
@@ -86,10 +102,6 @@ static void print_usage(void) {
       "A call into the game (Init, Frame) that has not returned in %d seconds "
       "ends lub\n"
       "with exit code 1, unless --debug.\n"
-      "\n"
-      "env:\n"
-      "  LUB_PROFILE=1              enable CPU profiler "
-      "(LUB_PROFILE_START_FRAME/FRAME/EVERY/LABEL)\n"
       "\n"
       "--control: one JSON object per line. Frames run, reloads apply and "
       "input comes\n"
@@ -192,13 +204,13 @@ static SDL_AppResult launch_run(RunOptions *options) {
 static SDL_AppResult launch_check(int argc, char **argv) {
 #ifdef LUB_HAS_COMPILER
   if (argc != 3 || !path_ends_with(argv[2], ".csproj")) {
-    SDL_Log("usage: lub check <Entry>.csproj");
+    log_error("usage: lub check <Entry>.csproj");
     return SDL_APP_FAILURE;
   }
   // cs-lib/ is what lub carries
   FileError error;
   if (!files_mount(&(FileMounting){0}, &error)) {
-    SDL_Log("lub: %s", error.text);
+    log_error("lub: %s", error.text);
     return SDL_APP_FAILURE;
   }
   BuiltOnce built = build_once(argv[2]);
@@ -208,7 +220,7 @@ static SDL_AppResult launch_check(int argc, char **argv) {
 #else
   (void)argc;
   (void)argv;
-  SDL_Log("lub check: this lub does not compile");
+  log_error("lub check: this lub does not compile");
   return SDL_APP_FAILURE;
 #endif
 }
@@ -216,6 +228,7 @@ static SDL_AppResult launch_check(int argc, char **argv) {
 // ---- lub_player.h
 
 SDL_AppResult lub_player_init(int argc, char **argv, const LubPlayer *player) {
+  log_start();
   // Nobody is there to answer the dialog of an assertion in a run without a
   // window. The environment variable SDL_ASSERT wins
   SDL_SetHint(SDL_HINT_ASSERT, "abort");
@@ -230,7 +243,7 @@ SDL_AppResult lub_player_init(int argc, char **argv, const LubPlayer *player) {
     return launch_check(argc, argv);
   bool edits = !strcmp(command, "edit"), exports = !strcmp(command, "export");
   RunOptions options;
-  if (!run_options(&options, argc, argv, edits || exports ? 2 : 1))
+  if (!player_args_read(&options, argc, argv, edits || exports ? 2 : 1))
     return SDL_APP_FAILURE;
   for (int i = 0; i < options.extension_count; i++)
     if (!extension_link_library(options.extensions[i]))
@@ -242,7 +255,7 @@ SDL_AppResult lub_player_init(int argc, char **argv, const LubPlayer *player) {
 #if defined(LUB_HAS_COMPILER) && !defined(__EMSCRIPTEN__)
   return launch_export(&options);
 #else
-  SDL_Log("lub export: this lub does not export");
+  log_error("lub export: this lub does not export");
   return SDL_APP_FAILURE;
 #endif
 }

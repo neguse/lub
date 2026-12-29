@@ -3,7 +3,7 @@
 // Emscripten-only for now. Uses the browser's native WebGPU API via
 // emdawnwebgpu. Shaders arrive as WGSL source from shader.cpp.
 //
-// Bind group layout (matches shader.cpp's remap_wgsl_groups):
+// Bind group layout (matches shader.cpp's wgsl_place_for_name):
 //   @group(0): uniform buffers (b0, b1)
 //   @group(1): textures, samplers, storage buffers, storage textures
 #ifdef __EMSCRIPTEN__
@@ -12,36 +12,19 @@
 #include "backend.h"
 #include "gpu_stats.h"
 #include "gpu_time.h"
+#include "log.h"
+#include "pixel_format.h"
 #include "shader.h"
 #include "webxr.h"
 
 #include <SDL3/SDL.h>
 #include <emscripten/emscripten.h>
+#include <emscripten/html5.h>
 #include <webgpu/webgpu.h>
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-// ---- EM_JS canvas helpers -------------------------------------------------
-// The site's entry page and a player page opened with ?w=&h= decide the render
-// resolution from window._canvasWidth / _canvasHeight. Pages without it
-// (export, a player page opened without a size) render at the pixel size of the
-// SDL window that the game sees through Gfx.Size (Width / Height from
-// App.Config).
-// clang-format off
-EM_JS(int, wg_canvas_width, (void),
-      { return (window._canvasWidth || 0) | 0; })
-EM_JS(int, wg_canvas_height, (void),
-      { return (window._canvasHeight || 0) | 0; })
-// clang-format on
-
-static void wg_target_size(Process *proc, int *w, int *h) {
-  *w = wg_canvas_width();
-  *h = wg_canvas_height();
-  if (*w <= 0 || *h <= 0)
-    SDL_GetWindowSizeInPixels(proc->window, w, h);
-}
 
 // ---- helpers ---------------------------------------------------------------
 
@@ -665,7 +648,17 @@ fail:
 
 // ---- bring-up (surface) -----------------------------------------------------
 
-static void wg_configure_surface(Process *proc, uint32_t w, uint32_t h) {
+// The canvas has the pixels of what is copied to it, both eyes side by side
+// during an XR session and the main image otherwise, and the browser stretches
+// them over the box of the canvas. Configuring gives it these pixels.
+static void wg_canvas_size(Process *proc, int *w, int *h) {
+  if (lubwebxr_size(w, h))
+    *w *= 2;
+  else
+    process_picture_size(proc, w, h);
+}
+
+static void wg_configure_surface(uint32_t w, uint32_t h) {
   // Only copies touch it: the main image or the eyes in, and the capture of
   // an XR frame out.
   WGPUSurfaceConfiguration cfg = {
@@ -750,7 +743,7 @@ static void wg_ts_init(void) {
     ok = g_ts[r].read != NULL;
   }
   if (!ok) {
-    SDL_Log("[webgpu] timestamp query create failed; no GPU pass times");
+    log_error("[webgpu] timestamp query create failed; no GPU pass times");
     wg_ts_shutdown();
   }
 }
@@ -850,13 +843,13 @@ static bool wg_timestamp(Process *proc, uint32_t index) {
 static bool wg_init(Process *proc) {
   g_dev = emscripten_webgpu_get_device();
   if (!g_dev) {
-    SDL_Log("[webgpu] emscripten_webgpu_get_device returned NULL");
+    log_error("[webgpu] emscripten_webgpu_get_device returned NULL");
     return false;
   }
 
   g_instance = wgpuCreateInstance(NULL);
   if (!g_instance) {
-    SDL_Log("[webgpu] wgpuCreateInstance failed");
+    log_error("[webgpu] wgpuCreateInstance failed");
     return false;
   }
 
@@ -869,21 +862,21 @@ static bool wg_init(Process *proc) {
   };
   g_surface = wgpuInstanceCreateSurface(g_instance, &surf_desc);
   if (!g_surface) {
-    SDL_Log("[webgpu] surface create failed");
+    log_error("[webgpu] surface create failed");
     return false;
   }
 
   g_queue = wgpuDeviceGetQueue(g_dev);
   int cw, ch;
-  wg_target_size(proc, &cw, &ch);
-  wg_configure_surface(proc, (uint32_t)cw, (uint32_t)ch);
+  wg_canvas_size(proc, &cw, &ch);
+  wg_configure_surface((uint32_t)cw, (uint32_t)ch);
 
   for (int i = 0; i < WG_MAX_UB_SLOTS; ++i) {
     WgUniformRing *r = &g_ub[i];
     r->cpu = (uint8_t *)calloc(1, WG_UB_RING_SIZE);
     r->buf = wg_make_uniform_buffer(WG_UB_RING_SIZE);
     if (!r->cpu || !r->buf) {
-      SDL_Log("[webgpu] uniform ring create failed");
+      log_error("[webgpu] uniform ring create failed");
       return false;
     }
     r->cap = WG_UB_RING_SIZE;
@@ -902,7 +895,7 @@ static bool wg_init(Process *proc) {
   g_dummy_sbuf =
       (WgBuffer *)wg_make_buffer(SGL_BUFFER_STORAGE, zeros, sizeof(zeros));
   if (!g_dummy_tex || !g_dummy_sbuf) {
-    SDL_Log("[webgpu] placeholder resource create failed");
+    log_error("[webgpu] placeholder resource create failed");
     return false;
   }
 
@@ -988,17 +981,13 @@ static void wg_begin_frame(Process *proc, int *out_w, int *out_h) {
   wg_chunks_reset();
   wg_bg_cache_sweep();
 
-  int cw, ch;
-  wg_target_size(proc, &cw, &ch);
-
-  bool xr = lubwebxr_active();
-  bool needs_resize = proc->pending_resize ||
-                      (proc->last_w != 0 && cw != proc->last_w) ||
-                      (proc->last_h != 0 && ch != proc->last_h);
-  if (needs_resize) {
-    proc->pending_resize = false;
+  int cw, ch, now_w = 0, now_h = 0;
+  wg_canvas_size(proc, &cw, &ch);
+  // SDL gives the canvas the pixels of the display when the window changes
+  emscripten_get_canvas_element_size("#canvas", &now_w, &now_h);
+  if (cw != now_w || ch != now_h) {
     wg_release_surface_texture();
-    wg_configure_surface(proc, (uint32_t)cw, (uint32_t)ch);
+    wg_configure_surface((uint32_t)cw, (uint32_t)ch);
   }
 
   WGPUSurfaceTexture surf_tex = {0};
@@ -1014,7 +1003,7 @@ static void wg_begin_frame(Process *proc, int *out_w, int *out_h) {
     if (surf_tex.status == WGPUSurfaceGetCurrentTextureStatus_Outdated ||
         surf_tex.status == WGPUSurfaceGetCurrentTextureStatus_Lost ||
         surf_tex.status == WGPUSurfaceGetCurrentTextureStatus_Timeout) {
-      wg_configure_surface(proc, (uint32_t)cw, (uint32_t)ch);
+      wg_configure_surface((uint32_t)cw, (uint32_t)ch);
       WGPUSurfaceTexture retry = {0};
       wgpuSurfaceGetCurrentTexture(g_surface, &retry);
       ok = (retry.status == WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal ||
@@ -1026,28 +1015,25 @@ static void wg_begin_frame(Process *proc, int *out_w, int *out_h) {
   if (ok && surf_tex.texture) {
     g_swapchain_tex = surf_tex.texture;
     gpu_stats_create(GPU_STAT_SURFACE_TEXTURE, 0);
-    cw = (int)wgpuTextureGetWidth(surf_tex.texture);
-    ch = (int)wgpuTextureGetHeight(surf_tex.texture);
   } else {
     if (surf_tex.texture)
       wgpuTextureRelease(surf_tex.texture);
-    SDL_Log("[webgpu] surface acquire failed (status=%d)",
-            (int)surf_tex.status);
+    log_error("[webgpu] surface acquire failed (status=%d)",
+              (int)surf_tex.status);
   }
 
   // Create the per-frame command encoder.
   WGPUCommandEncoderDescriptor enc_desc = {0};
   g_enc = wgpuDeviceCreateCommandEncoder(g_dev, &enc_desc);
-  if (xr) {
-    if (!wg_prepare_xr(proc, cw / 2, ch))
-      SDL_Log("[webgpu] XR targets unavailable");
+  int eye_w = 0, eye_h = 0;
+  if (lubwebxr_size(&eye_w, &eye_h)) {
+    if (!wg_prepare_xr(proc, eye_w, eye_h))
+      log_error("[webgpu] XR targets unavailable");
   } else if (g_xr_width)
     wg_release_xr();
 
-  if (out_w)
-    *out_w = cw;
-  if (out_h)
-    *out_h = ch;
+  int x = 0, y = 0;
+  process_main_rect(proc, &x, &y, out_w, out_h);
 }
 
 // Puts the drawn eyes side by side on the surface.
@@ -1074,15 +1060,12 @@ static void wg_copy_main(Process *proc) {
   WgImage *main = (WgImage *)proc->main_color;
   if (g_xr_width || !main || !g_swapchain_tex)
     return;
-  uint32_t w = wgpuTextureGetWidth(g_swapchain_tex);
-  uint32_t h = wgpuTextureGetHeight(g_swapchain_tex);
   WGPUTexelCopyTextureInfo src = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
   WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
   src.texture = main->tex;
   dst.texture = g_swapchain_tex;
-  uint32_t mw = wgpuTextureGetWidth(main->tex);
-  uint32_t mh = wgpuTextureGetHeight(main->tex);
-  WGPUExtent3D extent = {mw < w ? mw : w, mh < h ? mh : h, 1};
+  WGPUExtent3D extent = {wgpuTextureGetWidth(main->tex),
+                         wgpuTextureGetHeight(main->tex), 1};
   wgpuCommandEncoderCopyTextureToTexture(g_enc, &src, &dst, &extent);
 }
 
@@ -1200,24 +1183,9 @@ static BackendImage wg_make_image(const ImageDesc *d) {
   if (!d->render_target && d->data && d->data_bytes > 0) {
     WGPUTexelCopyTextureInfo dst_info = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
     dst_info.texture = wi->tex;
-    int bpp = 4;
-    if (d->fmt == SGL_PF_R8)
-      bpp = 1;
-    else if (d->fmt == SGL_PF_RG8)
-      bpp = 2;
-    else if (d->fmt == SGL_PF_R16F)
-      bpp = 2;
-    else if (d->fmt == SGL_PF_RG16F)
-      bpp = 4;
-    else if (d->fmt == SGL_PF_RGBA16F)
-      bpp = 8;
-    else if (d->fmt == SGL_PF_R32F)
-      bpp = 4;
-    else if (d->fmt == SGL_PF_RGBA32F)
-      bpp = 16;
     WGPUTexelCopyBufferLayout layout = {
         .offset = 0,
-        .bytesPerRow = (uint32_t)(d->w * bpp),
+        .bytesPerRow = (uint32_t)(d->w * pixel_format_bytes(d->fmt)),
         .rowsPerImage = (uint32_t)d->h,
     };
     WGPUExtent3D extent = {
@@ -1623,7 +1591,7 @@ static BackendPipeline wg_make_pipeline(const PipelineDesc *d) {
 
   wp->render = wgpuDeviceCreateRenderPipeline(dev, &rpd);
   if (!wp->render) {
-    SDL_Log("[webgpu] render pipeline create failed");
+    log_error("[webgpu] render pipeline create failed");
     wgpuPipelineLayoutRelease(wp->layout);
     wgpuBindGroupLayoutRelease(wp->bgl0);
     wgpuBindGroupLayoutRelease(wp->bgl1);
@@ -1666,7 +1634,7 @@ static void wg_update_buffer(BackendBuffer h, const void *data, size_t bytes) {
     bd.size = wgpuBufferGetSize(wb->buf);
     WGPUBuffer buf = wgpuDeviceCreateBuffer(g_dev, &bd);
     if (!buf) {
-      SDL_Log("[webgpu] update_buffer: buffer recreate failed");
+      log_error("[webgpu] update_buffer: buffer recreate failed");
       return;
     }
     wg_retire((WgRetired){.buf = wb->buf});
@@ -1701,7 +1669,7 @@ static void wg_update_image(BackendImage h, const void *data, size_t bytes) {
     WGPUTexture tex = wgpuDeviceCreateTexture(g_dev, &td);
     WGPUTextureView view = tex ? wgpuTextureCreateView(tex, NULL) : NULL;
     if (!view) {
-      SDL_Log("[webgpu] update_image: texture recreate failed");
+      log_error("[webgpu] update_image: texture recreate failed");
       if (tex)
         wgpuTextureRelease(tex);
       return;
@@ -1717,38 +1685,10 @@ static void wg_update_image(BackendImage h, const void *data, size_t bytes) {
     wi->used_serial = 0;
   }
 
-  int bpp = 4;
-  switch (wi->fmt) {
-  case SGL_PF_R8:
-    bpp = 1;
-    break;
-  case SGL_PF_RG8:
-    bpp = 2;
-    break;
-  case SGL_PF_R16F:
-    bpp = 2;
-    break;
-  case SGL_PF_RG16F:
-    bpp = 4;
-    break;
-  case SGL_PF_RGBA16F:
-    bpp = 8;
-    break;
-  case SGL_PF_R32F:
-    bpp = 4;
-    break;
-  case SGL_PF_RGBA32F:
-    bpp = 16;
-    break;
-  default:
-    bpp = 4;
-    break;
-  }
-
   WGPUTexelCopyTextureInfo dst_info = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
   dst_info.texture = wi->tex;
   WGPUTexelCopyBufferLayout layout = {
-      .bytesPerRow = w * (uint32_t)bpp,
+      .bytesPerRow = w * (uint32_t)pixel_format_bytes(wi->fmt),
       .rowsPerImage = hh,
   };
   WGPUExtent3D extent = {w, hh, 1};
@@ -2023,9 +1963,9 @@ static void wg_apply_bindings(const BindingsDesc *b) {
   }
   WGPUBindGroup bg = wg_bg_get(g_cur_pipeline->bgl1, &build);
   if (!bg) {
-    SDL_Log("[webgpu] WARN: createBindGroup(group1) failed, count=%d "
-            "tex_count=%d bgl1=%p",
-            build.count, b->texture_count, (void *)g_cur_pipeline->bgl1);
+    log_error("[webgpu] WARN: createBindGroup(group1) failed, count=%d "
+              "tex_count=%d bgl1=%p",
+              build.count, b->texture_count, (void *)g_cur_pipeline->bgl1);
     return;
   }
   if (bg == g_bound.groups[1])
@@ -2044,7 +1984,7 @@ static void wg_write_uniform(int slot, const void *data, size_t bytes) {
   if (r->cur_bytes == n && memcmp(r->cpu + r->cur_off, data, n) == 0)
     return;
   if (r->head + WG_UB_SIZE > r->cap && !wg_grow_uniform_ring(r)) {
-    SDL_Log("[webgpu] uniform ring grow failed");
+    log_error("[webgpu] uniform ring grow failed");
     return;
   }
   memcpy(r->cpu + r->head, data, n);
@@ -2221,45 +2161,6 @@ typedef struct WgReadbackRequest {
   WGPUMapAsyncStatus status;
 } WgReadbackRequest;
 
-static int wg_readback_bpp(SglPixelFormat fmt) {
-  switch (fmt) {
-  case SGL_PF_RGBA8:
-  case SGL_PF_BGRA8:
-    return 4;
-  case SGL_PF_R8:
-    return 1;
-  default:
-    return 0;
-  }
-}
-
-static void wg_readback_convert_rgba8(SglPixelFormat fmt, const uint8_t *src,
-                                      uint32_t stride, uint8_t *dst, int w,
-                                      int h) {
-  for (int y = 0; y < h; ++y) {
-    const uint8_t *row = src + (size_t)y * stride;
-    uint8_t *out = dst + (size_t)y * (size_t)w * 4;
-    if (fmt == SGL_PF_RGBA8) {
-      memcpy(out, row, (size_t)w * 4);
-    } else if (fmt == SGL_PF_BGRA8) {
-      for (int x = 0; x < w; ++x) {
-        out[x * 4 + 0] = row[x * 4 + 2];
-        out[x * 4 + 1] = row[x * 4 + 1];
-        out[x * 4 + 2] = row[x * 4 + 0];
-        out[x * 4 + 3] = row[x * 4 + 3];
-      }
-    } else if (fmt == SGL_PF_R8) {
-      for (int x = 0; x < w; ++x) {
-        uint8_t v = row[x];
-        out[x * 4 + 0] = v;
-        out[x * 4 + 1] = v;
-        out[x * 4 + 2] = v;
-        out[x * 4 + 3] = 255;
-      }
-    }
-  }
-}
-
 static void wg_readback_release_buf(WgReadbackRequest *req) {
   if (!req || !req->buf)
     return;
@@ -2292,7 +2193,7 @@ static void wg_readback_callback(WGPUMapAsyncStatus status,
 // the map; poll_readback returns the result once the map has completed.
 static bool wg_readback_texture(Process *proc, WGPUTexture tex, int w, int h,
                                 SglPixelFormat src_fmt, BackendReadback *out) {
-  int bpp = wg_readback_bpp(src_fmt);
+  int bpp = pixel_format_readback_bytes(src_fmt);
   if (bpp == 0)
     return false;
 
@@ -2400,8 +2301,8 @@ static ReadbackPollStatus wg_poll_readback(BackendReadback h, bool wait,
   uint8_t *rgba = (uint8_t *)malloc(dst_bytes);
   if (!rgba)
     return READBACK_POLL_ERROR;
-  wg_readback_convert_rgba8(req->src_fmt, mapped, req->src_stride, rgba, req->w,
-                            req->h);
+  pixel_format_to_rgba8(req->src_fmt, mapped, req->src_stride, req->w, req->h,
+                        rgba);
   wg_readback_release_buf(req);
 
   out->w = req->w;

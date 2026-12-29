@@ -11,6 +11,9 @@ static class Assets
 {
     // The complaint of each file that can not be used now
     static Dictionary<string, string> told = [];
+    // The version of each file that Wav or Ogg could not read. It is tried again when the file has changed
+    static Dictionary<string, int> notWav = [];
+    static Dictionary<string, int> notOgg = [];
 
     /// vertex と fragment の Slang の file から、shader を宣言する。
     public static ShaderRef? Shader(string key, string vsPath, string fsPath)
@@ -36,30 +39,41 @@ static class Assets
     public static SoundRef? Wav(string key, string path)
     {
         var file = Io.LoadBytes(path);
-        var sound = file.Data is { } bytes
-            ? Audio.KeepSound(key, file.Version) ?? Declare(key, Audio.Decode(bytes), file.Version)
-            : null;
-        return Checked(path, file, sound);
+        SoundRef? sound = null;
+        if (file.Data is { } bytes)
+        {
+            sound = Audio.KeepSound(key, file.Version);
+            if (sound == null && notWav.GetOrNull(path) != file.Version)
+                sound = Declare(key, Audio.Decode(bytes), file.Version);
+        }
+        return Checked(path, file, sound, notWav);
     }
 
-    /// Ogg Vorbis の file を宣言する。
-    /// file が変わるまで、戻した sample を使い続ける。
+    /// Ogg Vorbis の file を、`Vorbis.UseSound` で宣言する。
+    /// 長い曲でも、ゲームを止めずに、宣言した frame から鳴らせる。
+    /// file が変わるまで、作った sample を使い続ける。
     public static SoundRef? Ogg(string key, string path)
     {
         var file = Io.LoadBytes(path);
-        var sound = file.Data is { } bytes
-            ? Audio.KeepSound(key, file.Version) ?? Declare(key, Vorbis.Decode(bytes), file.Version)
-            : null;
-        return Checked(path, file, sound);
+        SoundRef? sound = null;
+        if (file.Data is { } bytes)
+        {
+            sound = Audio.KeepSound(key, file.Version);
+            if (sound == null && notOgg.GetOrNull(path) != file.Version)
+                sound = Vorbis.UseSound(key, bytes, file.Version);
+        }
+        return Checked(path, file, sound, notOgg);
     }
 
     static SoundRef? Declare(string key, DecodedAudio? decoded, int version) => decoded is { } audio
         ? Audio.UseSound(key, audio.Samples, audio.Channels, audio.Rate, version)
         : null;
 
-    static SoundRef? Checked(string path, LoadedBytes file, SoundRef? sound)
+    static SoundRef? Checked(string path, LoadedBytes file, SoundRef? sound, Dictionary<string, int> unread)
     {
-        Tell(path, file.Data != null && sound == null ? "it is no sound of this kind" : file.Error);
+        var isUnread = file.Data != null && sound == null;
+        if (isUnread) unread[path] = file.Version;
+        Tell(path, isUnread ? "it is no sound of this kind" : file.Error);
         return sound;
     }
 

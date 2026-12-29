@@ -1,4 +1,4 @@
-// Two SpriteBatches with keys of their own have the same shaders and the same pipeline: the counts of LUB_GPU_STATS say so (../expect.txt).
+// Two SpriteBatches with keys of their own have the same shaders and the same pipeline: the counts of --gpu-stats say so (../expect.txt).
 using Lub;
 using Lubx;
 

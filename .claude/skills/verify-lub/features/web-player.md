@@ -20,7 +20,7 @@ browser の player page (`web/player.html`) は、lub を wasm で動かし、`-
 Preconditions:
 
 - emsdk で `emcmake cmake --preset wasm-release` と `cmake --build build/wasm` が通る。
-- `web/` で `npm ci`、`npm run gen-format` (dotnet の `wasm-tools` workload が要る)、`npm run build`。
+- `web/` で `npm ci`、`npm run build`。
 - `npm run preview -- --port 4173` で site が出ている。
 - 確かめるゲームの `.tcsb` (`$LUB export linux Game.csproj -o $R/dist` が作る `$R/dist/Game.tcsb`)。
 

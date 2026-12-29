@@ -58,7 +58,6 @@ class Lider : IGame
         }
         if (Options.Width > 0)
             App.Config(new ConfigOptions { Width = Options.Width, Height = Options.Height });
-        Fonts.PixelRatio = Options.PixelRatio;
         Costs.Enabled = Options.Profile;
         Game.Project = Options.Game != "" ? Paths.Normalize(Options.Game) : "";
         Pictures.Init(Stage, Game);
@@ -130,7 +129,7 @@ class Lider : IGame
         // The keyboard is with the game while its window has the focus, the mouse while it is on its picture
         var mouse = Input.MousePos();
         Pictures.Point(Stage, Game, mouse.X, mouse.Y);
-        Pictures.Step(Stage, Game, Fonts.PixelRatio, w.OnGame(), MouseForGame(w, mouse.X, mouse.Y), dt);
+        Pictures.Step(Stage, Game, Fonts.OnPanels(Stage.Eye.Unrolled()).Density, w.OnGame(), MouseForGame(w, mouse.X, mouse.Y), dt);
         // XR draws only to the eyes (DrawScene)
         if (display)
             ScreenView.Draw(w.Screens, width, height, w.InSpace is { } behind ? behind.Content.Picture() : null);
@@ -289,11 +288,11 @@ class Lider : IGame
     }
 
     // Where the bar of the recorded frames is on the display (null if not shown)
-    public PixelRect? TimelinePlace() => Timeline.Place(Game, Pictures.Saved.ContentRect, Slide.Area);
+    public PixelRect? TimelinePlace() => Timeline.Place(Game, Pictures.Saved.ContentRect, Slide.Area, Gfx.Size().Height);
 
     // ---- Who gets an input
 
-    // The keyboard goes to the window that has the focus, the mouse to what it points at, and the rest to the game
+    // The keyboard goes to the window that has the focus, and the mouse to what it points at
     public void TakeEvent(InputEvent e)
     {
         switch (e)
@@ -304,7 +303,8 @@ class Lider : IGame
             case MouseUpEvent mouse: MouseUp(mouse); break;
             case MouseMoveEvent mouse: MouseMove(mouse); break;
             case MouseWheelEvent mouse: MouseWheel(mouse); break;
-            case WindowResizeEvent: Game.Send(e); break;
+            // lider looks at Gfx.Size in every frame, and lub tells the game the size of its own picture
+            case WindowResizeEvent: break;
         }
     }
 

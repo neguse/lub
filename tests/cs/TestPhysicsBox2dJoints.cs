@@ -8,7 +8,7 @@ class TestPhysicsBox2dJoints : IGame
 {
     WorldRef2d? world = null;
     int frame = 0;
-    const int frames = 120;
+    const int Frames = 120;
 
     static bool Near(float got, float want, float tolerance) => Math.Abs(got - want) <= tolerance;
 
@@ -152,7 +152,7 @@ class TestPhysicsBox2dJoints : IGame
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.015f, 0.015f, 0.02f) });
         Gfx.EndPass();
         frame++;
-        if (frame < frames) return;
+        if (frame < Frames) return;
 
         var moved = Phys2d.BodyState(motorBody);
         // 2 seconds at 0.5 per second from x = -2

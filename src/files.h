@@ -122,6 +122,9 @@ struct FileSource {
 // A source on a prefix: the first segment of a relative path
 typedef struct FileMount {
   char prefix[FILES_PREFIX_MAX];
+  // Whether the app has the prefix wherever it runs (cs-lib, and what its
+  // project declares), and not only in a run that is given it
+  bool declared;
   FileSource source;
 } FileMount;
 
@@ -156,12 +159,13 @@ typedef struct FileMountDecl {
 
 // What a project declares (src/csproj.h)
 typedef struct FileProject {
-  char app[FILES_PREFIX_MAX]; // the name AppData goes under
+  char name[FILES_PATH_MAX]; // of the .csproj: Cave.csproj is Cave
   FileMountDecl mounts[FILES_MOUNTS_MAX];
   int count;
 } FileProject;
 
-// cs-lib as a zip of stored entries (cmake/Pack.cmake)
+// cs-lib as a zip of stored entries (cmake/Pack.cmake), or nothing in a player
+// that does not compile (src/no_cs_lib.c)
 extern const unsigned char lub_cs_lib_pack[];
 extern const size_t lub_cs_lib_pack_size;
 
@@ -185,7 +189,7 @@ typedef struct FileMounting {
 } FileMounting;
 
 // Sets the mounts of the process, once, before anything reads. The started
-// app gets cs-lib on the pack embedded in lub, then the mounts it declares,
+// app gets cs-lib on the pack embedded in lub (if any), then what it declares,
 // then its defaults, then each override, which gives the prefix a host
 // directory in place of what it had, or adds it. lub edit's game gets cs-lib,
 // the mounts it declares, and the overrides of those prefixes and of cs-lib. A
@@ -229,8 +233,8 @@ bool files_stat(const FileView *view, const char *path, FileStat *out);
 // path and one that goes above the root (with view NULL, a relative path
 // outside every mount)
 bool files_names(const FileView *view, const char *path, FileError *err);
-// Whether path is under a mount of view (cs-lib/..., or a declared prefix)
-bool files_mounted(const FileView *view, const char *path);
+// The mount of view that path is under, or NULL
+const FileMount *files_mounted(const FileView *view, const char *path);
 // Free the result with files_free (SDL_free)
 char *files_read(const FileView *view, const char *path, size_t *len,
                  FileError *err);

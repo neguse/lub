@@ -106,18 +106,13 @@ class LiderTest
         var b = ViewportPoint(PointAt(at.Angle + at.W * 0.5f / Space.R, at.Y - at.H * 0.5f));
         return new Vec4(a.X, a.Y, b.X, b.Y);
     }
-    public float PixelRatio() => lider.Fonts.PixelRatio;
-    public void SetPixelRatio(float ratio)
-    {
-        lider.Fonts.PixelRatio = ratio;
-    }
     // Shows everything in this part of the display only
     public void SetArea(float x, float y, float w, float h)
     {
         lider.Slide.Area = new PixelRect { X = x, Y = y, W = w, H = h };
     }
 
-    // ---- Keys and the mouse, as lub gives them
+    // ---- Keys, the mouse and the window, as lub gives them
 
     public void KeyDown(Key key, long mods = 0)
     {
@@ -168,6 +163,8 @@ class LiderTest
     public void MouseMove(float x, float y) => lider.TakeEvent(new MouseMoveEvent(new Vec2(x, y), new Vec2(0, 0)));
     public void MouseUp(float x, float y, MouseButton button = MouseButton.Left) => lider.TakeEvent(new MouseUpEvent(button, new Vec2(x, y)));
     public void MouseWheel(float notches) => lider.TakeEvent(new MouseWheelEvent(new Vec2(0, notches)));
+    // The window of lider takes another size, as far as lider is told
+    public void ResizeWindow(int width, int height) => lider.TakeEvent(new WindowResizeEvent(width, height));
 
     public void Click(float x, float y, MouseButton button = MouseButton.Left)
     {

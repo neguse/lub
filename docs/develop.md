@@ -26,10 +26,10 @@ CMake のターゲットは、下のものほど多くを含む。
 
 | ターゲット | 中身 |
 | --- | --- |
-| `lub_objs` | エンジン。`cs-lib/` のソースも中に持つ (`cmake/Pack.cmake`) |
-| `lub_shared` | `lub_objs` を共有ライブラリにしたもの (`liblub.so`、`lub.dll`、`liblub.dylib`) |
+| `lub_objs` | エンジン |
+| `lub_shared` | `lub_objs` を共有ライブラリにしたもの (`liblub.so`、`lub.dll`、`liblub.dylib`)。`cs-lib/` のソースも持つ |
 | `lub_vm_player` | tcs VM と、ゲームを動かすループ。コンパイラの要らない所 (Web のプレイヤー、iOS) は、これで `.tcsb` を動かす |
-| `lub_compiler` | プロジェクトのファイルを見張るところと、C にした tcs |
+| `lub_compiler` | プロジェクトのファイルを見張るところと、C にした tcs と、ゲームと一緒にコンパイルする `cs-lib/` と標準ライブラリのソース (`cmake/Pack.cmake`) |
 | `lub_editor` | lider と、lider の使うかな漢字変換 (`third_party/jamo`) |
 | `lub` | 上のすべて |
 
@@ -43,6 +43,7 @@ CMake のターゲットは、下のものほど多くを含む。
 | `src/tcs-runtime/`、`src/tcs-vm/` | tcs の作ったプログラムが使う C と、VM |
 | `cs-lib/` | Lub API の宣言 (`Lub.ref.cs`) とその値の型 (`lub/`)、Lubx API (`lubx/`) |
 | `tools/lub-gen/` | `Lub.ref.cs` から、C のヘッダ、VM と .NET のつなぎ、サイトの API リファレンスを書く |
+| `tools/names/` | C# の名前の付け方を調べるために、すべての C# を 1 つに入れたプロジェクト。ビルドはしない |
 | `dotnet/` | .NET でゲームを動かすところ |
 | `lider/` | エディタ。lub の上で動く TinyC# のアプリである ([lider/README.md](../lider/README.md)) |
 | `web/` | サイト lub.neguse.net と Web のプレイヤー ([web/README.md](../web/README.md)) |
@@ -87,10 +88,12 @@ commit フックが、変えたファイルを整形し、文書を調べる。�
 
 ```sh
 scripts/format.sh            # 全部のソースを整形する (clang-format、dotnet format、prettier)
-scripts/format.sh --check    # 整形されているかだけを調べる
+scripts/format.sh --check    # 整形されているかと、C# の名前の付け方を調べる
 scripts/docs-lint.sh         # 太字、切れたリンク、無いファイルの名前を調べる
 scripts/gen-api.sh --check   # 生成するファイルが宣言と合っているかを調べる
 ```
+
+TinyC# のファイルは、`scripts/tcs.sh format <file>...` でも、`lub edit` で保存しても、`dotnet format` と同じ形になる ([tcs の設計](tcs/design.md#11-整形))。
 
 ## テスト
 
@@ -102,7 +105,8 @@ dotnet run --project tests/lub-test --                           # 全部
 dotnet run --project tests/lub-test -- --label cs                # ラベルで選ぶ
 dotnet run --project tests/lub-test -- --name TestFixedDt        # 名前の正規表現で選ぶ
 dotnet run --project tests/lub-test -- --label golden --update-goldens   # 正解の画像を作り直す
-dotnet run --project tests/lub-test -- --label leak --leak-frames 60000  # サンプルを長く動かし、メモリと GPU の資源が増えないことを見る
+dotnet run --project tests/lub-test -- --label leak --leak-frames 60000  # 長く動かし、メモリと GPU の資源が増えないことを見る
+dotnet run --project tests/lub-test -- costs                     # マニュアルの「速さの目安」の表を、この機械で測り直す
 ./build/lub tests/cs/<Entry>.csproj                              # tests/cs の 1 つを手で動かす
 ```
 
@@ -118,9 +122,12 @@ scripts/tcs-test.sh                                              # 名前の一�
 | --- | --- |
 | `tests/tcs/` | tcs、標準ライブラリ、VM (`--label tcs`) |
 | `samples/`、`templates/` | 同じ入力で遊び、3 つの実行モードの画像、ログ、エンジンの呼び方が同じこと (`--label samples`) |
-| `tests/cs/` | Lub API と Lubx API。ゲームと同じ形で書き、3 つの実行モードで動かして、終了コードで判定する。一覧は `tests/cs/tests.json`、判定の関数は `tests/cs/Check.cs` |
+| `tests/cs/` | Lub API と Lubx API。ゲームと同じ形で書き、3 つの実行モードで動かして、終了コードで判定する。一覧は `tests/cs/tests.json`、判定の関数は `tests/cs/Check.cs`。音のデバイスを待たないことは、Linux の音のサービスの偽物 (`tests/c/sound_service.c`) で試す |
+| `tests/apps/` | `App.Use` で 2 つのゲームを開くゲームと、開かれるゲーム |
+| `tests/leak/` | 長く動かして、メモリと GPU の資源が増えないことを見るゲーム (`--label leak`。サンプルも同じように動かす) |
 | `tests/golden/` | `tests/cs/` のうち、描いたものを比べるテストの正解の画像 |
 | `tests/c/` | C の部品 (CMake の `lub_*_smoke`) |
+| `tests/xr/` | XR のゲームの終わり方。ヘッドセットの代わりに、OpenXR のランタイムの偽物 (`tests/c/openxr_runtime.c`) で動かす |
 | `tests/vm/` | ホットリロード、拡張、デバッガなど、プレイヤーの動きを調べるゲーム |
 | `tests/dotnet/` | .NET とエンジンのつなぎ |
 | `tests/cmake/` | ほかの CMake のプロジェクトから `find_package(lub)` で使えること |
@@ -213,6 +220,18 @@ scripts/tcs.sh c /tmp/game.c "${libraries[@]}" templates/game/Game.cs
 cmake -S . -B build-game -G Ninja -DCMAKE_BUILD_TYPE=Release -DLUB_GAME_C=/tmp/game.c
 cmake --build build-game --target lub
 cd templates/game && ../../build-game/lub
+```
+
+`App.Use` で別のゲームを開くゲームには、開かれるゲームの C も `LUB_GAME_APPS` で渡す。`<module>=<C のファイル>` を `;` でつなぐ。module は、ゲームが `App.Use` に渡す文字列と同じに書く。C のファイルは絶対パスで書く。
+
+```sh
+scripts/tcs.sh c /tmp/launcher.c "${libraries[@]}" tests/apps/launcher/Launcher.cs
+scripts/tcs.sh c /tmp/one.c "${libraries[@]}" tests/apps/one/Game.cs
+scripts/tcs.sh c /tmp/two.c "${libraries[@]}" tests/apps/two/Game.cs
+cmake -S . -B build-game -G Ninja -DCMAKE_BUILD_TYPE=Release -DLUB_GAME_C=/tmp/launcher.c \
+  "-DLUB_GAME_APPS=apps/one/Game.csproj=/tmp/one.c;apps/two/Game.csproj=/tmp/two.c"
+cmake --build build-game --target lub
+cd tests && ../build-game/lub
 ```
 
 Android のアプリも、同じ C から作る。shader のコンパイラは Android に無いので、`lub export android` が書いたディレクトリをデータとして入れる。

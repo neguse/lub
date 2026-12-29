@@ -26,6 +26,11 @@ typedef struct ShaderUniformMember {
   char name[32];
   int offset_floats;
   int comp_count; // mat4 = 16, vec3 = 3, vec4 = 4, etc.
+  // The values lie in runs of run_floats, and a run begins every stride_floats.
+  // A run is a row of a matrix or an element of an array, or all the values
+  // when there is no gap between them.
+  int run_floats;
+  int stride_floats;
 } ShaderUniformMember;
 
 typedef struct ShaderUniformBlock {

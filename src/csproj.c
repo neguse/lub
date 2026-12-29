@@ -193,18 +193,13 @@ static bool mount_item(void *user, const char *tag, size_t len) {
 bool csproj_mounts(const FileSource *source, const char *csproj,
                    FileProject *out, FileError *err) {
   SDL_zerop(out);
-  // The name of the app: the name of its project, lowercased
   const char *slash = SDL_strrchr(csproj, '/'), *bs = SDL_strrchr(csproj, '\\');
   const char *base = slash && (!bs || slash > bs) ? slash + 1
                      : bs                         ? bs + 1
                                                   : csproj;
   const char *dot = SDL_strrchr(base, '.');
   size_t n = dot && dot > base ? (size_t)(dot - base) : SDL_strlen(base);
-  if (n >= sizeof(out->app))
-    n = sizeof(out->app) - 1;
-  for (size_t i = 0; i < n; i++)
-    out->app[i] = (char)SDL_tolower((unsigned char)base[i]);
-  out->app[n] = '\0';
+  SDL_snprintf(out->name, sizeof(out->name), "%.*s", (int)n, base);
   size_t len = 0;
   char *text = source ? source->ops->read(source, csproj, &len, err)
                       : (char *)SDL_LoadFile(csproj, &len);

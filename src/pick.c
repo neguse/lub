@@ -2,6 +2,7 @@
 #include "pick.h"
 #include "api_internal.h"
 #include "app.h"
+#include "log.h"
 #include "pass.h"
 #include "pipeline.h"
 #include "resources.h"
@@ -287,7 +288,7 @@ static void destroy_kept(PickState *p) {
 
 // Creates the shader that combines the vertex shader of the original shader
 // with PICK_FS (only once)
-static bool ensure_pick_shader(ResEntry *sh) {
+static bool ensure_pick_shader(const App *app, ResEntry *sh) {
   if (sh->u.sh.pick_h)
     return true;
   char err[1024];
@@ -295,7 +296,8 @@ static bool ensure_pick_shader(ResEntry *sh) {
   ShaderReflection refl;
   if (!shader_compile_for_backend(sh->u.sh.vs_src, PICK_FS, &vsb, &fsb, &refl,
                                   err, sizeof(err))) {
-    SDL_Log("pick: cannot compile the pick shader for '%s': %s", sh->key, err);
+    log_error("pick: cannot compile the pick shader for '%s': %s", sh->key,
+              err);
     shader_blob_free(&vsb);
     shader_blob_free(&fsb);
     return false;
@@ -304,7 +306,8 @@ static bool ensure_pick_shader(ResEntry *sh) {
                    .vs_bytes = vsb.bytes,
                    .fs_spirv = fsb.spirv,
                    .fs_bytes = fsb.bytes,
-                   .refl = &refl};
+                   .refl = &refl,
+                   .is_live = app->host.is_live};
   sh->u.sh.pick_h = backend_make_shader(&sd);
   shader_blob_free(&vsb);
   shader_blob_free(&fsb);
@@ -400,7 +403,7 @@ static ReplayResult replay(App *app, PickState *p) {
     const PickDraw *d = &p->draws[i];
     ResEntry *sh = res_table_get_by_handle(&app->res, d->shader);
     if (!sh || sh->kind != RES_SHADER || !sh->u.sh.vs_src ||
-        !ensure_pick_shader(sh))
+        !ensure_pick_shader(app, sh))
       continue;
     const ShaderReflection *refl = &sh->u.sh.pick_refl;
     BackendPipeline pip = pipeline_cache_get(

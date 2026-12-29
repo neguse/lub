@@ -49,6 +49,7 @@ typedef struct LubConfigOptions {
   LubStr backend;
   int32_t width;
   int32_t height;
+  bool has_max_pixel_density; float max_pixel_density;
   int32_t resource_sweep_after_frames;
   int32_t readback_depth;
   bool readback_fixed_latency;
@@ -305,6 +306,7 @@ typedef struct LubAppStatus {
   int32_t restarts;
   const LubBuildError *build_errors; int32_t build_errors_count;
   const LubReloadNote *reload_notes; int32_t reload_notes_count;
+  bool has_exit_code; int32_t exit_code;
 } LubAppStatus;
 
 typedef enum LubXrEye {
@@ -1912,6 +1914,7 @@ LUB_API LubStatus lub_font_kern(LubContext *ctx, const LubByteSource *font, int3
 
 // ---- Ui
 
+LUB_API LubStatus lub_ui_size(LubContext *ctx, float *out_width, float *out_height);
 LUB_API LubStatus lub_ui_render(LubContext *ctx);
 LUB_API LubStatus lub_ui_begin_window(LubContext *ctx, LubStr title, bool *out);
 LUB_API LubStatus lub_ui_end_window(LubContext *ctx);
@@ -2076,6 +2079,7 @@ LUB_API LubStatus lub_phys3d_set_target(LubContext *ctx, LubBodyRef3d body, LubV
 // ---- Vorbis
 
 LUB_API LubStatus lubx_vorbis_decode(LubContext *ctx, const LubByteSource *file, LubDecodedAudio *out);
+LUB_API LubStatus lubx_vorbis_use_sound(LubContext *ctx, LubStr key, const LubByteSource *file, int32_t version, LubSoundRef *out);
 
 #ifdef __cplusplus
 }

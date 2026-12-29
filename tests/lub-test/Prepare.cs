@@ -67,8 +67,9 @@ public static class Prepare
     });
 
     /// <summary>The program in a directory as the C of `tcs c`: an executable of its own, build-tcs-c/&lt;name&gt;, which starts the game.
-    /// All of them come out of one build directory, one after the other, so the engine is compiled once.</summary>
-    public static async Task<string> GameInC(Run run, string name, string directory)
+    /// All of them come out of one build directory, one after the other, so the engine is compiled once.
+    /// apps are the games that it opens with App.Use: the module as the game names it, and the directory of the program. That can be the directory of the game itself.</summary>
+    public static async Task<string> GameInC(Run run, string name, string directory, params (string Module, string Directory)[] apps)
     {
         var site = run.Site;
         var build = site.Path_("build-tcs-c");
@@ -79,40 +80,45 @@ public static class Prepare
             var written = Path.Combine(build, "written", name + ".c");
             Directory.CreateDirectory(Path.GetDirectoryName(written)!);
             await run.MustTcs(["c", written, .. Sources(site, directory)]);
+            var game = Path.Combine(build, "game.c");
+            var linked = new List<string>();
+            foreach (var (module, program) in apps)
+            {
+                var c = program == directory ? game : Path.Combine(build, "written", $"{name}-{linked.Count}.c");
+                if (c != game) await run.MustTcs(["c", c, .. Sources(site, program)]);
+                linked.Add(module + "=" + c);
+            }
             await site.WithCmake(async () =>
             {
-                var game = Path.Combine(build, "game.c");
                 File.Move(written, game, overwrite: true);
                 // Another game may have been compiled since this one was written
                 File.SetLastWriteTimeUtc(game, DateTime.UtcNow);
-                await BuildLub(run, build, "-DLUB_GAME_C=" + game);
-                File.Copy(Path.Combine(build, site.Windows ? "lub.exe" : "lub"), exe, overwrite: true);
+                await BuildLub(run, build, "-DLUB_GAME_C=" + game, "-DLUB_GAME_APPS=" + string.Join(';', linked));
+                await run.CopyProgram(Path.Combine(build, site.Windows ? "lub.exe" : "lub"), exe);
                 return 0;
             });
         });
         return exe;
     }
 
-    /// <summary>The program of a .csproj on .NET, built into build-dotnet/&lt;name&gt;/: an executable, which starts the game. It needs NativeLib in its environment.</summary>
+    /// <summary>The program of a .csproj on .NET, built into build-dotnet/&lt;name&gt;/: an executable, which starts the game. It calls the shared library of the lub build of the run.</summary>
     public static async Task<string> GameOnDotnet(Run run, string name, string project)
     {
         var site = run.Site;
         var build = site.Path_("build-dotnet", name);
         await Target(run, "lub_shared");
         // A sample takes no warnings here either: its .csproj leaves them to the IDE
-        await site.Need("dotnet:" + name, () => run.Must("dotnet", ["build", project, "-warnaserror", "-p:LubRoot=" + site.Root.Replace('\\', '/'), "-nologo", "-v", "q", "-o", build], timeout: TimeSpan.FromMinutes(20)));
+        await site.Need("dotnet:" + name, () => run.Must("dotnet", ["build", project, "-warnaserror", "-p:LubRoot=" + site.Root.Replace('\\', '/'), "-p:LubNativeDir=" + site.Build.Replace('\\', '/'), "-nologo", "-v", "q", "-o", build], timeout: TimeSpan.FromMinutes(20)));
         var program = Path.GetFileNameWithoutExtension(project);
         return Path.Combine(build, site.Windows ? program + ".exe" : program);
     }
 
     /// <summary>All of tests/cs in one program, in C and on .NET. A test is selected with --entry.</summary>
-    public static Task<string> CsTestsInC(Run run) => GameInC(run, "tests", run.Site.Path_("tests", "cs"));
+    public static Task<string> CsTestsInC(Run run)
+    {
+        var directory = run.Site.Path_("tests", "cs");
+        return GameInC(run, "tests", directory, (Path.GetFileName(AllTcsb(run.Site)), directory));
+    }
 
     public static Task<string> CsTestsOnDotnet(Run run) => GameOnDotnet(run, "tests", CsProject(run.Site, "TestFixedDt"));
-
-    /// <summary>The shared library that .NET execution calls (the facade P/Invokes it), as LUB_NATIVE_LIB.</summary>
-    public static Dictionary<string, string?> NativeLib(Site site) => new()
-    {
-        ["LUB_NATIVE_LIB"] = Path.Combine(site.Build, site.Windows ? "lub.dll" : site.Mac ? "liblub.dylib" : "liblub.so"),
-    };
 }

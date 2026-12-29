@@ -8,18 +8,11 @@ public static class CsSteps
         var list = new CsList(site);
         // .NET execution and the C of tcs share the C runtime with the tcs VM player, so they are run on one OS
         string[] runners = site.Linux ? ["vm", "dotnet", "c"] : ["vm"];
-        Task<Output> On(Run run, string runner, string entry, IEnumerable<string> args, IDictionary<string, string?>? env = null) =>
-            runner switch
-            {
-                "vm" => CsRuntime.OnVm(run, entry, site.Backend, args, env),
-                "dotnet" => CsRuntime.OnDotnet(run, entry, args, env),
-                _ => CsRuntime.OnC(run, entry, args, env),
-            };
 
         foreach (var runner in runners)
         {
             foreach (var dt in new[] { "0.0125", CsRuntime.FixedDt })
-                yield return new Test($"cs.TestFixedDt.{dt}.{runner}", ["cs", "cs-steps"], run => On(run, runner, "TestFixedDt", ["--fixed-dt", dt]));
+                yield return new Test($"cs.TestFixedDt.{dt}.{runner}", ["cs", "cs-steps"], run => CsRuntime.On(run, runner, "TestFixedDt", ["--fixed-dt", dt]));
         }
 
         // The backend reuses the binds of the previous draw; each draw must still render with its own state.
@@ -35,7 +28,39 @@ public static class CsSteps
         }
         // A fragment shader writes to a storage texture, which sdlgpu cannot do, so this runs on vulkan only
         if (site.Linux && site.Pair("vulkan") is { } vulkan)
+        {
             yield return new Test("cs.TestUnboundStorage.vulkan", ["cs", "cs-steps", "vulkan"], run => CsRuntime.OnVm(run, "TestUnboundStorage", vulkan, list.Args));
+            // The game holds more buffers and textures than the memory allocations a device promises (4096), and makes half of them new again and again.
+            // The backend gives them parts of large allocations, so it asks the driver only a few times in the whole run
+            yield return new Test("cs.TestManyResources.memory", ["cs", "cs-steps", "vulkan"], async run =>
+            {
+                var output = await CsRuntime.OnVm(run, "TestManyResources", vulkan, [.. list.Args, "--gpu-stats", "300"]);
+                var created = System.Text.RegularExpressions.Regex.Match(output.Text, @"label=shutdown .*memory_created=(\d+)");
+                run.Check(created.Success, "lub printed no GPU statistics at shutdown");
+                run.Check(int.Parse(created.Groups[1].Value) is > 0 and < 100, $"the driver was asked for memory {created.Groups[1].Value} times");
+            });
+            // While lub watches the files of a game, its pipelines are linked from parts. A game that is only played gets each of them whole, and draws the same.
+            // There is a part for whatever is different between the draws of the test, also where no picture shows it: 4 inputs (how the corners are joined),
+            // the vertex shader with 3 kinds of culling, the fragment shaders with 3 and 1 kinds of depth, and 8 outputs (6 for the formats of the targets and of
+            // the depth, 2 more for the other blends).
+            yield return new Test("cs.TestDrawStates.parts", ["cs", "cs-steps", "vulkan"], async run =>
+            {
+                string[] args = [.. list.Args, "--gpu-stats", "300"];
+                int Parts(Output output)
+                {
+                    var created = System.Text.RegularExpressions.Regex.Match(output.Text, @"label=shutdown .*pipeline_parts_created=(\d+)");
+                    run.Check(created.Success, "lub printed no count of the parts of pipelines at shutdown");
+                    return int.Parse(created.Groups[1].Value);
+                }
+                int parts = Parts(await CsRuntime.OnVm(run, "TestDrawStates", vulkan, args));
+                run.Check(parts == 19, $"the project was played with {parts} parts of pipelines, not 19");
+                // A device without dynamic rendering draws with VkRenderPass, and there is no part for that. --vulkan-render-pass draws that way on any device
+                run.Check(Parts(await CsRuntime.OnVm(run, "TestDrawStates", vulkan, [.. args, "--vulkan-render-pass"])) == 0, "a VkRenderPass was drawn with parts of pipelines");
+                run.Check(Parts(await CsRuntime.OnVm(run, "TestDrawStates", vulkan, [.. args, "--entry", "TestDrawStates"], module: Prepare.AllTcsb(site))) == 0, "the packed game was played with parts of pipelines");
+                run.Check(Parts(await CsRuntime.OnC(run, "TestDrawStates", args, pair: vulkan)) == 0, "the game in C was played with parts of pipelines");
+                run.Check(Parts(await CsRuntime.OnDotnet(run, "TestDrawStates", args, pair: vulkan)) == 0, "the game on .NET was played with parts of pipelines");
+            });
+        }
 
         if (site.Linux)
         {
@@ -48,7 +73,7 @@ public static class CsSteps
                     var state = Path.Combine(run.Temp, "state");
                     var data = Path.Combine(run.Temp, "data");
                     Directory.CreateDirectory(data);
-                    await On(run, runner, "TestSaveDir", [.. list.Args, "--state-dir", state], new Dictionary<string, string?> { ["XDG_DATA_HOME"] = data });
+                    await CsRuntime.On(run, runner, "TestSaveDir", [.. list.Args, "--state-dir", state], new Dictionary<string, string?> { ["XDG_DATA_HOME"] = data });
                     var saved = Path.Combine(state, "save", "lub-test", "scores.txt");
                     run.Check(File.Exists(saved) && File.ReadAllText(saved).Trim() == "saved", "expected 'saved' in " + saved);
                     run.Check(Directory.GetFileSystemEntries(data).Length == 0, "the run wrote into the user's data directory " + data);
@@ -57,7 +82,7 @@ public static class CsSteps
                 foreach (var word in new[] { "load", "no-load" })
                 {
                     yield return new Test($"cs.TestReadbackCapture.{word}.{runner}", ["cs", "cs-steps"], run =>
-                        On(run, runner, "TestReadbackCapture", [.. list.Args, "--capture", Path.Combine(run.Temp, "capture.png"), "--capture-frame", "5",
+                        CsRuntime.On(run, runner, "TestReadbackCapture", [.. list.Args, "--capture", Path.Combine(run.Temp, "capture.png"), "--capture-frame", "5",
                             "--fixed-dt", CsRuntime.FixedDt, "--mount", "out=" + run.Temp, "--", "out=out/capture.png", word]));
                 }
             }
@@ -65,8 +90,8 @@ public static class CsSteps
             yield return new Test("cs.TestBlendValue.digest", ["cs", "cs-steps"], async run =>
             {
                 string[] args = [.. list.Args, "--fixed-dt", CsRuntime.FixedDt, "--digest"];
-                var vm = await On(run, "vm", "TestBlendValue", args);
-                foreach (var other in runners.Skip(1)) SameDigests(run, "vm", vm, other, await On(run, other, "TestBlendValue", args));
+                var vm = await CsRuntime.On(run, "vm", "TestBlendValue", args);
+                foreach (var other in runners.Skip(1)) SameDigests(run, "vm", vm, other, await CsRuntime.On(run, other, "TestBlendValue", args));
             });
             // Bindings made new every frame, reused, and cleared and refilled make the same C API calls, however the program runs
             yield return new Test("cs.TestBindingsDigest", ["cs", "cs-steps"], async run =>
@@ -76,7 +101,7 @@ public static class CsSteps
                 {
                     foreach (var mode in new[] { "new", "reuse", "clear" })
                     {
-                        var output = await On(run, runner, "TestBindingsDigest", ["--fixed-dt", CsRuntime.FixedDt, "--digest", "--", "mode=" + mode]);
+                        var output = await CsRuntime.On(run, runner, "TestBindingsDigest", ["--fixed-dt", CsRuntime.FixedDt, "--digest", "--", "mode=" + mode]);
                         first ??= output;
                         SameDigests(run, "vm new", first, runner + " " + mode, output);
                     }

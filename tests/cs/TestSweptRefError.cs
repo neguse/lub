@@ -4,7 +4,7 @@ using Lub;
 
 class TestSweptRefError : IGame
 {
-    const int sweep = 2;
+    const int Sweep = 2;
 
     int frame = 0;
     BufferRef? buf = null;
@@ -14,7 +14,7 @@ class TestSweptRefError : IGame
 
     public void Init()
     {
-        App.Config(new ConfigOptions { ResourceSweepAfterFrames = sweep });
+        App.Config(new ConfigOptions { ResourceSweepAfterFrames = Sweep });
     }
 
     void DrawSwept()

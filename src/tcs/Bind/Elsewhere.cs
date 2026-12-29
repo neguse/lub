@@ -42,7 +42,7 @@ class Elsewhere
         foreach (var need in entry.Needs) all.Add(need with { At = before.Placed(need.At) });
         if (piece.Written is { } written && written.IsTaken) Bodies.Read(piece);
         if (piece.Reading is not { } reading || piece.Written is not { } now) return all;
-        foreach (var use in now.Uses)
+        foreach (var use in now.Uses.Where(use => use.IsKnown()))
             if (use.Target is Method method) all.Add(new Need(Entries.EntryOfMethod(method, use.Arguments), reading.Placed(use.At)));
             else if (use.Target is Ability ability) all.Add(new Need(Entries.EntryOfAnswer(ability, use.Arguments[0]), reading.Placed(use.At)));
         return all;

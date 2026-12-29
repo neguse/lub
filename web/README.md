@@ -5,12 +5,18 @@
 - `index.html` (`lider/main.ts`): サイトの入口。ブラウザの中でエディタ (lider、`../lider/`) を動かす。
   lider は lub のエディタの wasm (`build/wasm/edit/lub.js`。lub の wasm の build の `lub_edit`) に入っていて、page はそれを `edit` の引数で起動する。
   ゲームの C# も、page の中の lub が読む。
-  project は MEMFS に置き、保存のたびに IndexedDB に写す。保存された `.cs` は、lub がそれを読む前に page が整形する (下の「保存と整形」)。
-  右下のメニューから、Doc の page、サンプル (`#sample=<名前>`)、zip の保存と読み込みを開く。`?gist=<id か URL>` で公開の gist を開く。
+  project は MEMFS に置き、保存のたびに IndexedDB に写す。
+  右下のメニューから、紹介と Doc の page、サンプル (`#sample=<名前>`)、zip の保存と読み込みを開く。`?gist=<id か URL>` で公開の gist を開く。
 - `player.html` (`player/main.ts`): エディタを通らない tcs VM の player (`build/wasm/vm/lub.js`)。`tests/cs` の検査が使う。
   page を開いて postMessage で `.tcsb` と、ゲームが読む file を渡すと起動する (下の「player の page を動かす」)。
 - `docs.html` (`docs/main.ts`): ガイド (`docs/manual/*.md`) と API reference (`cs-lib/Lub.ref.cs` の説明)。
+- `intro/` (`intro/Intro.csproj`): lub の紹介。lub のゲームとして書いた、動くスライドである。
+  page は `lub export web` が書いた 1 枚の HTML で、dev では vite のミドルウェアが要求ごとに書き出し、build では `dist/intro/index.html` に置く (`vite.config.ts`)。
+  最後のスライドに自分のソースを映すので、`intro/*.cs` は 1 行を 98 文字までで書く。
+  native で動かすときは `lub web/intro/Intro.csproj`。
 - `lider.html`: 前の lider の page の URL。query と hash を付けたまま入口へ移る。
+
+lub が描く WebGPU の device は、どの page でも `lib/device.mjs` が作る。`lub export web` が書く page にも、同じファイルがそのまま入る (`src/export_web.c`)。
 
 ## 前提アセット(ローカルビルド由来・gitignore)
 
@@ -25,15 +31,9 @@ cmake --build build/wasm -j
 cmake --build build/wasm --target lub_edit  # 要 rustup の wasm32-unknown-emscripten と dotnet
 # 3. slang-wasm (web/public/slang/…) … シェーダコンパイラ
 npm run fetch-slang                     # postinstall でも走る
-# 4. C# の整形 (web/format-assets/) … 要 dotnet SDK + wasm-tools workload
-npm run gen-format
+# 4. lub の Release のビルド … 紹介の page を書き出す
+scripts/build-release.sh                # リポジトリルートで。macOS では --build-dir build-mac を付ける。Windows では scripts/build-release.ps1
 ```
-
-## 保存と整形
-
-整形は CSharpier が、.NET の wasm として worker の中でする (`src/tcs-format`、`lib/format-worker.ts`)。
-lub は、変わったファイルを見に行く前に `Module.filesReady` を呼ぶ (`src/watch.c`)。page はそこで保存されたファイルに気づき、整形して書き戻すまで `false` を返す。だから、1 回の保存でゲームが作り直されるのは 1 回だけで、使われるのは整形した後のソースである。
-整形の用意ができる前に保存したファイルは、そのまま使われる。
 
 ## shader と MEMFS
 
@@ -51,6 +51,7 @@ page は main() の前に、ゲームが読み得るファイルを fetch して
 ## player の page を動かす
 
 `setFiles` を 1 回送ると、file を MEMFS に置いて lub を起動する。`argv` は lub の引数である。`syncFiles` は、動いている間に file を置き直す。
+canvas は page いっぱいに広がり、ゲームはその大きさで描く。`--capture` か `--control` を付けると、native と同じく `App.Config` の `Width` × `Height` で描き、canvas に引き伸ばす。
 
 `argv` に `--control` を入れると、native の標準入力の代わりに `window.lubControl.send(line)` が命令を受ける。命令と答えは native と同じで、`docs/manual/11-export-and-run.md` にある。
 
@@ -66,6 +67,8 @@ const lines = await window.lubControl.send('{"cmd":"run","frames":10,"capture":"
 const png = window.FS.readFile("/ten.png");
 ```
 
+入口の page も、`?control` を付けて開くと同じ `window.lubControl` で動かせる。付けると lider に `--control` が付くので、命令を送るまで 1 frame も進まない。
+
 - `send` は、前の答えの後に lub が書いた行を配列で返す。最後の行がその命令の答えで、前の行はその間の event である。
 - `send` は、前の答えを待たずに続けて呼べる。答えは送った順に返る。
 - ブラウザの描画の 1 回に 1 frame 進むので、`run` の N frame には描画 N 回の時間がかかる。
@@ -75,11 +78,11 @@ const png = window.FS.readFile("/ten.png");
 
 ```bash
 npm run dev               # Vite dev server (http://localhost:5173/)
-npm run build             # 本番ビルド -> dist/。Cloudflare に置けるかも確かめる
+npm run build             # 本番ビルド -> dist/
 npm run gen-api           # docs サイト用 API reference JSON を再生成 (dev/build にも組み込み済)
-npm run gen-format        # C# の整形を作り直す (src/tcs-format を変えたとき)
 npm run format            # prettier (format:check は CI 用)
-npm run deploy            # build + wrangler deploy
+npm run deploy            # build + cf deploy
+npm run deploy:check      # dist/ を Cloudflare に置けるか調べる (ファイルは送らない)
 ```
 
 ## Headless verification
@@ -94,10 +97,10 @@ dotnet run -p:Web=true --project tests/lub-test -- --label web-site --web-url ht
 
 | label | file | 中身 |
 | --- | --- | --- |
-| `web-site` | `Tests/WebSite.cs` | 入口の page。起動、保存した編集の反映、通らない build の診断、通らない project での起動、並べる表示、サンプル、メニューと Doc の page、保存した .cs の整形、同じ origin の 404 |
+| `web-site` | `Tests/WebSite.cs` | 入口の page。起動、保存した編集の反映、通らない build の診断、通らない project での起動、並べる表示、サンプル、メニューと Doc の page、エディタで保存した .cs の整形、同じ origin の 404。紹介の page を、最初から最後まで進める |
 | `web-site` | `Tests/WebXr.cs` | 入口の page の lider を XR で。両目の絵とその色とずれ、見つめた窓の focus、両手の trigger と grip と stick とボタン、画面のキーボード、XR の始まりと終わり。headset は page に入れる偽物 (`Web/mock-headset.js`) |
 | `web` | `Tests/Web.cs` | `tests/cs` の test を全部 player の page で走らせ、終了コードを確かめる。走らせない test とその理由は `tests/cs/tests.json` の `webSkip` |
-| `web-export` | `Tests/WebExport.cs` | `lub export web` が書いた page を 1 枚だけで開き、テストが PASS を出すことと、shader の cache と写した file を確かめる。web の player (`build/wasm/vm/`) が要る |
+| `web-export` | `Tests/WebExport.cs` | `lub export web` が書いた page を 1 枚だけで開き、テストが PASS を出すこと、ブラウザの console の error に出る行、shader の cache と写した file を確かめる。web の player (`build/wasm/vm/`) が要る |
 
 ## Browser requirements
 
@@ -112,4 +115,4 @@ dotnet run -p:Web=true --project tests/lub-test -- --label web-site --web-url ht
 
 - web の `--capture` は、指定した frame の swapchain を buffer に copy し、map が終わるまで次の frame を始めずに待ってから PNG を書く。
 - sdlgpu backend は web 非対応。web は `webgpu` のみ。
-- Cloudflare には、25 MiB を超えるファイルを置けない。`npm run build` は最後に、何も送らない `wrangler deploy --dry-run` で `dist/` を調べ、置けないファイルがあれば失敗する。
+- Cloudflare には、25 MiB を超えるファイルを置けない。CI と `scripts/pre-push.sh` は、build の後に `npm run deploy:check` で `dist/` を調べ、置けないファイルがあれば失敗する。

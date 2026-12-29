@@ -4,7 +4,7 @@ namespace LibMath;
 
 static class Program
 {
-    const int points = 2000;
+    const int Points = 2000;
     static int state = 0;
 
     // "name = hash", one function per line.
@@ -67,7 +67,7 @@ static class Program
         int step = binary ? 4 : 2;
         for (int r = 0; r < ranges.Count; r += step)
         {
-            for (int i = 0; i < points; i++)
+            for (int i = 0; i < Points; i++)
             {
                 float a = Next(ranges[r], ranges[r + 1]);
                 float b = binary ? Next(ranges[r + 2], ranges[r + 3]) : 0f;

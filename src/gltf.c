@@ -5,6 +5,7 @@
 
 #define CGLTF_IMPLEMENTATION
 #include "cgltf.h"
+#include "log.h"
 
 #include "files.h"
 #include "gltf.h"
@@ -245,8 +246,7 @@ static bool load_primitive(GltfPrimitive *out, const cgltf_primitive *prim,
         is_read = true;
       }
     if (!is_read && !*warned_unknown) {
-      fprintf(stderr, "load_gltf: ignoring unsupported attribute(s) in %s\n",
-              path);
+      log_error("load_gltf: ignoring unsupported attribute(s) in %s", path);
       *warned_unknown = true;
     }
   }

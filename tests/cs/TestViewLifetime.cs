@@ -4,10 +4,10 @@ using Lub;
 
 class TestViewLifetime : IGame
 {
-    const string fontPath = "data/fonts/MPLUS1p-subset.ttf";
+    const string FontPath = "data/fonts/MPLUS1p-subset.ttf";
     // Code points of "い" and "ほ"
-    const int cpI = 0x3044;
-    const int cpHo = 0x307B;
+    const int CpI = 0x3044;
+    const int CpHo = 0x307B;
 
     int frame = 0;
     int step = 0;
@@ -85,24 +85,24 @@ class TestViewLifetime : IGame
     // Calls the same function twice, and checks that what the first call returned is still the same.
     bool FirstFrame()
     {
-        if (Io.LoadBytes(fontPath).Data is not { } ttf)
+        if (Io.LoadBytes(FontPath).Data is not { } ttf)
         {
-            Check.That(frame < 300, $"font did not load: {fontPath}");
+            Check.That(frame < 300, $"font did not load: {FontPath}");
             return false;
         }
 
         held = ttf;
 
-        var glyph = Font.Glyph(ttf, cpI, 32) ?? throw new Exception("no glyph");
+        var glyph = Font.Glyph(ttf, CpI, 32) ?? throw new Exception("no glyph");
         var coverage = Copy(glyph.Coverage);
-        _ = Font.Glyph(ttf, cpHo, 64);
+        _ = Font.Glyph(ttf, CpHo, 64);
         Same(glyph.Coverage, coverage, (a, b) => a == b, "font.glyph");
 
-        var mesh = Font.GlyphMesh(ttf, cpHo) ?? throw new Exception("no glyph mesh");
+        var mesh = Font.GlyphMesh(ttf, CpHo) ?? throw new Exception("no glyph mesh");
         var positions = Copy(mesh.Mesh.Positions);
         var indices = Copy(mesh.Mesh.Indices);
-        _ = Font.GlyphMesh(ttf, cpI);
-        _ = Font.GlyphMesh(ttf, cpHo, 0.0005f);
+        _ = Font.GlyphMesh(ttf, CpI);
+        _ = Font.GlyphMesh(ttf, CpHo, 0.0005f);
         Same(mesh.Mesh.Positions, positions, (a, b) => a == b, "font.glyph_mesh positions");
         Same(mesh.Mesh.Indices, indices, (a, b) => a == b, "font.glyph_mesh indices");
 

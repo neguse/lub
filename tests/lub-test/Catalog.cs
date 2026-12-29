@@ -10,8 +10,10 @@ public static class Catalog
         tests.AddRange(Tests.CsRuntime.All(site));
         tests.AddRange(Tests.CsSteps.All(site));
         tests.AddRange(Tests.CsSteps.ShaderCache(site));
+        tests.AddRange(Tests.Sound.All(site));
         tests.AddRange(Tests.Samples.All(site));
         tests.AddRange(Tests.Backends.All(site));
+        tests.AddRange(Tests.Options.All(site));
         tests.AddRange(Tests.Golden.All(site));
         tests.AddRange(Tests.Kit.All(site));
 #if WEB
@@ -30,6 +32,7 @@ public static class Catalog
         tests.AddRange(Tests.Control.All(site));
         tests.AddRange(Tests.Virtual.All(site));
         tests.AddRange(Tests.VmProjects.All(site));
+        tests.AddRange(Tests.Xr.All(site));
         tests.AddRange(Tests.Files.All(site));
         tests.AddRange(Tests.Lider.All(site));
         tests.AddRange(Tests.Tcs.All(site));

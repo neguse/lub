@@ -76,7 +76,7 @@ static class Making
 
     public static Operand ReadWith(BodyReader body, Place at, WithSyntax syntax)
     {
-        var of = Conversions.Settle(body, Expressions.Read(body, syntax.Of));
+        var of = Conversions.Settle(body, Operands.NumberOf(Expressions.Read(body, syntax.Of)));
         List<Operand> values = [];
         foreach (var setting in syntax.Settings) values.Add(Expressions.Read(body, setting.Value));
         if (of is not { } value) return Operands.Fail(at);

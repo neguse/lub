@@ -3,9 +3,7 @@
 // OS, so that a question costs next to nothing while nothing happens: inotify,
 // kqueue, ReadDirectoryChangesW, each read without waiting and without a
 // thread. Where the OS has nothing to say (the files of a web page, a network
-// drive, no more watches to be had) the answer is yes ten times a second. A
-// page that works on files after they are saved says with Module.filesReady, a
-// function, when it is done with them: until then the answer is no.
+// drive, no more watches to be had) the answer is yes ten times a second.
 //
 // A yes says neither what changed nor that something did: look at the files.
 // A no is certain for what was watched before the look at the files.

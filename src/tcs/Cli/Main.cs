@@ -17,6 +17,7 @@ static class Tcs
         "il" => Check.ShowIl(arguments),
         "c" => ToC.Run(arguments),
         "vm" => ToVm.Run(arguments),
+        "format" => Format.Run(arguments),
         _ => Usage(),
     };
 
@@ -26,6 +27,7 @@ static class Tcs
         Host.Error("       tcs il <file>...       shows what the program means to the layers behind Bind");
         Host.Error("       tcs c <out> <file>...  writes the program as one file of C");
         Host.Error("       tcs vm <out> [--gone <path>]... <file>... writes the program as the module that the tcs VM runs");
+        Host.Error("       tcs format <file>...   writes each file anew with its white space as `dotnet format whitespace` has it");
         Host.Error("  A file that ends in .ref.cs, or that has --lib in front of it, is a file of a library.");
         return 2;
     }

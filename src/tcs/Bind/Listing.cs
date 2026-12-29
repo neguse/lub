@@ -59,7 +59,7 @@ static class Listing
         foreach (var part in list.Parts)
         {
             if (!part.IsSpread) continue;
-            if (Conversions.Settle(body, part.Value) is not { } spread) isRight = false;
+            if (Conversions.Settle(body, Operands.NumberOf(part.Value)) is not { } spread) isRight = false;
             else if (body.Table().InList(spread.Type) is not { } from)
             {
                 body.Wrong(part.Value.At, $".. takes a List, not {body.A(spread.Type)}{HintFor(body, spread.Type)}");
@@ -124,7 +124,7 @@ static class Listing
         if (body.Contents.ContainerOf(to) == ContainerKind.HashSet) return Writer.Make(at, new Evaluate(Calls.OnObject(body, at, made, to, "Add", [item])));
         var pair = item is NewValue ? item : body.Hold(first, at, item);
         var types = body.Contents.ArgumentsOf(to);
-        return Writer.Make(at, new Evaluate(Calls.OnObject(body, at, made, to, "Set", [Conversions.Part(pair, 0, types[0]), Conversions.Part(pair, 1, types[1])])));
+        return Writer.Make(at, new Evaluate(Calls.OnObject(body, at, made, to, "Put", [Conversions.Part(pair, 0, types[0]), Conversions.Part(pair, 1, types[1])])));
     }
 
     // From the first item to the last, each in `local` while `inside` runs. The list can be read again and again.

@@ -48,8 +48,11 @@ static class Program
     {
         List<int> none = [];
         List<Shape> all = [new Ring(3), new Named("n", new Point(1, 2, false), Side.Left), 7, "seven", none];
-        foreach (var one in all) Console.WriteLine($"{Tell(one)} -> {Tell(Engine.Turned(one))}");
+        foreach (var one in all) Console.WriteLine($"{Tell(one)} -> {Tell(Engine.Turned(one))} -> {Tell(TurnedTwice(one))}");
     }
+
+    // A large value goes on to the engine as it was handed to the function.
+    static Shape TurnedTwice(Shape shape) => Engine.Turned(Engine.Turned(shape));
 
     static void Lists()
     {

@@ -20,6 +20,7 @@ class TestCompare : IGame
     int savedBefore = 0;
     int draftBefore = 0;
     int pictureW = 0;
+    Window? moved = null;
     Document? doc = null;
 
     public void Init()
@@ -90,7 +91,10 @@ class TestCompare : IGame
             Test.Check(lider.DraftLabel() == "編集中", $"label {lider.DraftLabel()}");
             lider.TogglePause();
             pictureW = lider.DraftPictureW();
-            lider.SetPixelRatio(0.5f);
+            // On the code screen its picture has the size of a panel
+            var beside = lider.Backdrop().Windows[1];
+            moved = beside;
+            lider.MoveToNextScreen(beside);
             stage = 41;
         }
         else if (stage == 41)
@@ -101,8 +105,10 @@ class TestCompare : IGame
         }
         else if (stage == 42)
         {
-            Test.Check(Math.Abs(lider.DraftPictureW() * 2 - pictureW) <= 1, $"the picture of the running draft is {lider.DraftPictureW()} px wide in half of {pictureW} px");
-            lider.SetPixelRatio(1);
+            var window = moved ?? throw new Exception("no draft window");
+            var px = (int)(window.Size.X * PanelView.BasePxW / PanelView.BaseW);
+            Test.Check(px != pictureW && lider.DraftPictureW() == px, $"the picture of the running draft is {lider.DraftPictureW()} px wide, want {px} (it was {pictureW} beside the saved version)");
+            w.MoveTo(window, lider.Backdrop());
             Ed.Retype(doc ?? throw new Exception("no doc"), "return 100;", "100", "100 +");
             stage = 5;
         }

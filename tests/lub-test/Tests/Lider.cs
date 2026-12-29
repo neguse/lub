@@ -21,6 +21,8 @@ public static class Lider
         }
         foreach (var dir in Directory.GetDirectories(Path.Combine(lider, "tests", "editor")).Order(StringComparer.Ordinal))
             yield return new Test("lider.editor." + Path.GetFileName(dir), ["lider"], run => Editor(run, dir));
+        // The C# compiler takes lider too, which is what an IDE goes by
+        yield return new Test("lider.dotnet", ["lider"], run => Prepare.GameOnDotnet(run, "lider", Path.Combine(lider, "src", "Lider.csproj")));
     }
 
     /// <summary>lider's font, which lider reads as data/ of its project, so a project that runs lider's code has data/ next to its .csproj, as lider/src does.</summary>

@@ -87,6 +87,75 @@ Bob
 done
 > lines
 
+==== what is put into a list, a dictionary and a grid
+namespace Cave;
+record struct Cell(int X, int Y);
+union Tile(int, Cell);
+class Hero
+{
+    public string Name = "Ann";
+    public Dictionary<string, int> Marks = [("a", 1)];
+}
+static class Game
+{
+    static List<int> items = [0, 0];
+    static Dictionary<string, int> scores = [];
+    static Grid<int> cave = Grid<int>.Make(3, 3, 0);
+    static Dictionary<string, Tile> tiles = [];
+    static Dictionary<int, Hero> heroes = [];
+    static Dictionary<string, List<int>> rows = [];
+    static Dictionary<string, Grid<Cell>> maps = [];
+    static void Main()
+    {
+        items[1] = 3;
+        scores["a"] = 4;
+        cave[1, 2] = 5;
+        scores["a"] += 6;
+        cave[1, 2] -= 7;
+        tiles["a"] = 8;
+        tiles["b"] = new Cell(9, 10);
+        heroes[1] = new Hero { };
+        heroes[1].Name = "Bob";
+        heroes[1].Marks["a"] = 11;
+        rows["a"] = [12];
+        rows["a"][0] = 13;
+        maps["a"] = Grid<Cell>.Make(1, 1, new Cell(0, 0));
+        maps["a"][0, 0] = maps["a"][0, 0] with { X = 16 };
+        for (var i = 0; i < 3; i++) Put(cave, i);
+        Dictionary<string, int> own = [("b", 17), ("c", 18)];
+        Console.WriteLine($"{scores["a"]} {cave[2, 0]} {own.Count}");
+    }
+    static void Put<T>(Grid<T> into, T one)
+    {
+        into[2, 0] = one;
+    }
+}
+----
+> watch lines
+> main
+10 2 2
+done
+> values
+6:26 Name = "Ann"
+7:44 Marks = {1}
+20:9 [] = 3
+21:9 [] = 4
+22:9 [] = 5
+23:9 [] = 10
+24:9 [] = -2
+25:9 [] = 8
+26:9 [] = Cell { X = 9, Y = 10 }
+27:9 [] = Hero { Name = "Bob", … }
+28:9 Name = "Bob"
+29:9 [] = 11
+30:9 [] = [1]
+31:9 [] = 13
+32:9 [] = [1, 1]
+33:9 [] = Cell { X = 16, Y = 0 }
+34:18 i = 0
+34:32 i = 3
+35:39 own = {2}
+40:9 [] = 2
 ==== what the lines cost
 using Host;
 namespace Cave;

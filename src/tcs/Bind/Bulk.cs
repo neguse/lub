@@ -7,6 +7,9 @@ record struct Bulk(int Count, int Depth, int Types)
     // As many values, and as many types. What stands for the T's can make more types than anybody would wait for.
     public const int Most = 4096;
     public const int Deepest = 100;
+    // The fields of an object stand side by side, and so do all statics. No value takes more than 8 bytes for each that it is made of, so what holds as
+    // many as 512 of the largest has room in the VM (MOST_SIZE in vm_read.c).
+    public const int MostSideBySide = 512 * Most;
     public static readonly Bulk Alone = new Bulk(1, 1, 1);
     public static readonly Bulk TooMany = new Bulk(1, 1, Most + 1);
 

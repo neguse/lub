@@ -40,9 +40,10 @@ typedef struct OpenApp {
 typedef struct StateSlot {
   int32_t slot;
   // What App.Save has written, of the player of the opener (NULL if none), and
-  // what the version numbers of the app stood for then
+  // what the version numbers of the app stood for and which size it knew then
   void *state;
   Versions versions;
+  int told_w, told_h;
   // Input written by StepInput.Keep (NULL if none)
   InputState *input;
   LubInputEvent *events;
@@ -74,16 +75,31 @@ static bool depth_fit(Depth *depth, int w, int h) {
   return depth->image != 0;
 }
 
+// Nothing that the game before asked for is left when the new one runs Init,
+// which can ask for the same again.
+static void open_app_restart(App *owner, OpenApp *o) {
+  App *child = o->app;
+  child->ended = child->quit_requested = false;
+  child->exit_code = 0;
+  child->restart_requested = child->restart_by_opener = false;
+  owner->host.apps->restart(o->player);
+}
+
 // One frame of the opened app, whose main target is set: what is new in its
-// program, Frame, and behind the last one the restart that was asked for. false
-// when Frame did not run to its end.
+// program, Frame, and behind the last one the restart that was asked for. An
+// app that has ended had its last frame, so it is made anew in front of this
+// one, which leaves no frame without a picture. false when Frame did not run to
+// its end.
 static bool open_app_frame(App *owner, OpenApp *o, float dt, bool closes) {
   App *child = o->app;
   ui_set_enabled(false);
   if (!closes)
     owner->host.apps->update(o->player);
-  bool ends = closes || child->quit_requested;
-  child->quitting = ends || child->restart_requested;
+  if (child->ended)
+    open_app_restart(owner, o);
+  child->quitting = closes || child->quit_requested ||
+                    child->restart_requested || child->restart_by_opener;
+  app_tell_size(child);
   child->in_init = false;
   child->stopped = false;
   child->declare_epoch++;
@@ -97,10 +113,12 @@ static bool open_app_frame(App *owner, OpenApp *o, float dt, bool closes) {
   pick_frame_end(child);
   child->nevents = 0;
   app_frame_end(child);
-  child->ended = ends;
-  if (child->quitting && !ends) {
-    child->restart_requested = false;
-    owner->host.apps->restart(o->player);
+  if (child->quitting) {
+    // Where the game asked for both, it ends, as in lub_host_frame_end
+    child->ended =
+        closes || (child->quit_requested && !child->restart_by_opener);
+    if (!child->ended)
+      open_app_restart(owner, o);
   }
   child->quitting = false;
   ui_set_enabled(true);
@@ -206,11 +224,10 @@ LubStatus lub_app_use(LubContext *ctx, LubStr key, LubStr module, LubStr entry,
       s->cap = cap;
     }
     want.app = (App *)calloc(1, sizeof(App));
-    if (!want.app || !app_init(want.app, app->proc)) {
+    if (!want.app || !app_init(want.app, app->proc, app)) {
       free(want.app);
       return lub_api_fail(app, "app_use: out of memory");
     }
-    want.app->opened_by = app;
     // The opened app's relative paths go to its own project, and of the mounts
     // it has cs-lib only
     char root[FILES_PATH_MAX];
@@ -406,18 +423,21 @@ LubStatus lub_app_step(LubContext *ctx, LubAppRef ref, LubTextureRef target,
     child->xr_vp[i] = input->eyes[i].view_projection;
   }
   step_input(&child->input, shown, input);
-  if (!events_copy(&child->events, events, nevents))
-    return lub_api_fail(app, "app_step: out of memory");
-  child->nevents = nevents;
+  child->nevents = 0;
+  for (int32_t i = 0; i < nevents; ++i)
+    // The size of another window. app_tell_size tells the app of its own
+    if (events[i].which != LUB_INPUT_EVENT_WINDOW_RESIZE_EVENT)
+      app_add_event(child, &events[i]);
   if (input->has_keep) {
     StateSlot *st = state_get(app->open_apps, input->keep);
     if (st && !st->input)
       st->input = (InputState *)malloc(sizeof(InputState));
     // Not from `events`, which are those of this slot when it is replayed too
-    if (!st || !st->input || !events_copy(&st->events, child->events, nevents))
+    if (!st || !st->input ||
+        !events_copy(&st->events, child->events, child->nevents))
       return lub_api_fail(app, "app_step: out of memory");
     *st->input = child->input;
-    st->nevents = nevents;
+    st->nevents = child->nevents;
   }
 
   child->xr_hidden = !input->xr;
@@ -428,7 +448,7 @@ LubStatus lub_app_step(LubContext *ctx, LubAppRef ref, LubTextureRef target,
   child->main_w = te->u.tex.w;
   child->main_h = te->u.tex.h_;
   *out = false;
-  if (!child->ended) {
+  if (!child->ended || child->restart_by_opener) {
     child->replaying = input->has_replay;
     *out = open_app_frame(app, o, dt, false);
     child->replaying = false;
@@ -469,6 +489,9 @@ LubStatus lub_app_status(LubContext *ctx, LubAppRef ref, LubAppStatus *out) {
   if (!o)
     return closed(app, "app_status");
   app->host.apps->status(o->player, app, out);
+  out->running = out->running && !o->app->ended;
+  out->has_exit_code = o->app->ended;
+  out->exit_code = o->app->exit_code;
   return LUB_OK;
 }
 
@@ -488,6 +511,8 @@ LubStatus lub_app_save(LubContext *ctx, LubAppRef ref, int32_t slot,
         app->host.apps->drop(st->state);
       st->state = state;
       versions_copy(&st->versions, &o->app->versions);
+      st->told_w = o->app->told_w;
+      st->told_h = o->app->told_h;
       return LUB_NONE;
     }
   }
@@ -509,6 +534,8 @@ LubStatus lub_app_load(LubContext *ctx, LubAppRef ref, int32_t slot,
     open_app_update(app, o);
     if (app->host.apps->load(o->player, st->state, error, sizeof(error))) {
       versions_set_back(&o->app->versions, &st->versions);
+      o->app->told_w = st->told_w;
+      o->app->told_h = st->told_h;
       return LUB_NONE;
     }
   }

@@ -7,9 +7,9 @@ using Lub;
 
 class TestStoragePreserve : IGame
 {
-    const int frameCount = 3;
-    const int perFrame = 2;
-    const int n = frameCount * perFrame;
+    const int FrameCount = 3;
+    const int PerFrame = 2;
+    const int N = FrameCount * PerFrame;
 
     int frames = 0;
 
@@ -33,9 +33,9 @@ class TestStoragePreserve : IGame
         var shC = Gfx.UseComputeShader("cs", cs);
         var shR = Gfx.UseShader("sh", vs, fs);
         var acc = Gfx.UseBuffer("acc", zeros, 1);
-        var img = Gfx.UseTextureEmpty("img", n, 1, GfxPixelFormat.Rgba32f,
+        var img = Gfx.UseTextureEmpty("img", N, 1, GfxPixelFormat.Rgba32f,
             new TextureOptions { Target = true, Storage = true, Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp });
-        var rt = Gfx.UseTextureEmpty("rt", n, 1, GfxPixelFormat.Rgba8,
+        var rt = Gfx.UseTextureEmpty("rt", N, 1, GfxPixelFormat.Rgba8,
             new TextureOptions { Target = true, Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp });
 
         if (frames == 1)
@@ -43,11 +43,11 @@ class TestStoragePreserve : IGame
             Gfx.BeginPass(new PassOptions { Target = img, ClearColor = new Color(0, 0, 0, 0) });
             Gfx.EndPass();
         }
-        if (frames <= frameCount)
+        if (frames <= FrameCount)
         {
-            for (var k = 0; k < perFrame; k++)
+            for (var k = 0; k < PerFrame; k++)
             {
-                var texel = (frames - 1) * perFrame + k;
+                var texel = (frames - 1) * PerFrame + k;
                 Gfx.Dispatch(shC, 1, 1, 1,
                     [
                         new Binding("acc", acc),
@@ -56,7 +56,7 @@ class TestStoragePreserve : IGame
                     ]);
             }
         }
-        if (frames == frameCount)
+        if (frames == FrameCount)
         {
             Gfx.BeginPass(new PassOptions { Target = rt, ClearColor = new Color(0, 0, 0) });
             Gfx.Draw(shR, 3, [new Binding("img", img), new Binding("acc", acc)],
@@ -67,19 +67,19 @@ class TestStoragePreserve : IGame
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();
 
-        if (frames < frameCount)
+        if (frames < FrameCount)
             return;
-        if (frames == frameCount) Gfx.RequestRead("storage_preserve", rt, 1);
+        if (frames == FrameCount) Gfx.RequestRead("storage_preserve", rt, 1);
         if (Gfx.TakeRead("storage_preserve") is not { } read)
             return;
-        Check.That(read.Id == 1 && read.Width == n && read.Height == 1, "test_storage_preserve: unexpected readback result");
+        Check.That(read.Id == 1 && read.Width == N && read.Height == 1, "test_storage_preserve: unexpected readback result");
         List<string> bad = [];
-        for (var x = 0; x < n; x++)
+        for (var x = 0; x < N; x++)
         {
             var r = read.Pixels.At(x * 4);
             var g = read.Pixels.At(x * 4 + 1);
-            if (r != 255 || g != n)
-                bad.Add($"px {x}: img {r} want 255, acc {g} want {n}");
+            if (r != 255 || g != N)
+                bad.Add($"px {x}: img {r} want 255, acc {g} want {N}");
         }
         Check.That(bad.Count == 0, $"test_storage_preserve: {bad.Join("; ")}");
         Check.Pass();

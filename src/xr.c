@@ -1,4 +1,5 @@
 #include "xr.h"
+#include "log.h"
 #define XR_USE_GRAPHICS_API_VULKAN
 #include <SDL3/SDL.h>
 #ifdef SDL_PLATFORM_ANDROID
@@ -57,7 +58,7 @@ static bool ok(XrResult result, const char *name) {
   char message[XR_MAX_RESULT_STRING_SIZE] = {0};
   if (x.instance)
     xrResultToString(x.instance, result, message);
-  SDL_Log("openxr: %s failed: %d %s", name, result, message);
+  log_error("openxr: %s failed: %d %s", name, result, message);
   return false;
 }
 
@@ -72,7 +73,7 @@ static bool init_android_loader(void) {
   JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
   jobject activity = (jobject)SDL_GetAndroidActivity();
   if (!env || !activity) {
-    SDL_Log("openxr: no Android activity: %s", SDL_GetError());
+    log_error("openxr: no Android activity: %s", SDL_GetError());
     return false;
   }
   if ((*env)->GetJavaVM(env, &x.vm) != JNI_OK) {
@@ -118,7 +119,7 @@ bool lubxr_init(void) {
   }
   free(extensions);
   if (!ok(result, "enumerate extensions") || !vulkan) {
-    SDL_Log("openxr: XR_KHR_vulkan_enable2 is required");
+    log_error("openxr: XR_KHR_vulkan_enable2 is required");
     return false;
   }
   const char *names[3] = {XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME};
@@ -127,10 +128,14 @@ bool lubxr_init(void) {
     names[n_names++] = "XR_VALVE_frame_controller_interaction";
   XrInstanceCreateInfo info = {
       .type = XR_TYPE_INSTANCE_CREATE_INFO,
-      .applicationInfo = {.applicationName = "lub",
-                          .engineName = "lub",
+      .applicationInfo = {.engineName = "lub",
                           .apiVersion = XR_API_VERSION_1_0},
       .enabledExtensionNames = names};
+  // The person in the headset sees it. A letter cut in two would make it no
+  // UTF-8, which OpenXR does not allow
+  SDL_utf8strlcpy(info.applicationInfo.applicationName,
+                  SDL_GetAppMetadataProperty(SDL_PROP_APP_METADATA_NAME_STRING),
+                  sizeof(info.applicationInfo.applicationName));
 #ifdef SDL_PLATFORM_ANDROID
   names[n_names++] = XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME;
   XrInstanceCreateInfoAndroidKHR android = {
@@ -156,7 +161,7 @@ bool lubxr_init(void) {
   XR_CHECK(requirements_fn(x.instance, x.system, &requirements));
   XrVersion version = XR_MAKE_VERSION(1, 3, 0);
   if (version < requirements.minApiVersionSupported) {
-    SDL_Log("openxr: runtime requires a Vulkan version newer than 1.3");
+    log_error("openxr: runtime requires a Vulkan version newer than 1.3");
     return false;
   }
   if (version > requirements.maxApiVersionSupported)
@@ -182,7 +187,7 @@ bool lubxr_create_instance(const VkInstanceCreateInfo *info,
   VkResult result;
   XR_CHECK(x.create_instance(x.instance, &xr, instance, &result));
   if (result != VK_SUCCESS)
-    SDL_Log("openxr: Vulkan instance failed: %d", result);
+    log_error("openxr: Vulkan instance failed: %d", result);
   return result == VK_SUCCESS;
 }
 
@@ -206,7 +211,7 @@ bool lubxr_create_device(const VkDeviceCreateInfo *info,
   VkResult result;
   XR_CHECK(x.create_device(x.instance, &xr, device, &result));
   if (result != VK_SUCCESS)
-    SDL_Log("openxr: Vulkan device failed: %d", result);
+    log_error("openxr: Vulkan device failed: %d", result);
   return result == VK_SUCCESS;
 }
 
@@ -359,7 +364,7 @@ bool lubxr_start(VkInstance instance, VkPhysicalDevice physical,
       rgba = true;
   free(formats);
   if (!ok(result, "swapchain formats") || !rgba) {
-    SDL_Log("openxr: RGBA8 sRGB swapchain is required");
+    log_error("openxr: RGBA8 sRGB swapchain is required");
     return false;
   }
   XR_CHECK(xrEnumerateEnvironmentBlendModes(
@@ -454,12 +459,17 @@ void lubxr_shutdown(void) {
   memset(&x, 0, sizeof(x));
 }
 
+// From here on nothing is asked of the session but to be destroyed: a runtime
+// that lost it, or failed once, can fail again or never come back.
+static void leave_session(void) { x.running = x.focused = false; }
+
 bool lubxr_poll(bool *quit) {
   XrEventDataBuffer event = {.type = XR_TYPE_EVENT_DATA_BUFFER};
   XrResult result;
+  bool over = false;
   while ((result = xrPollEvent(x.instance, &event)) == XR_SUCCESS) {
     if (event.type == XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING)
-      *quit = true;
+      over = true;
     if (event.type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) {
       const XrEventDataSessionStateChanged *state = (const void *)&event;
       SDL_Log("openxr: session state=%d", state->state);
@@ -470,7 +480,7 @@ bool lubxr_poll(bool *quit) {
             .primaryViewConfigurationType =
                 XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO};
         if (!ok(xrBeginSession(x.session, &begin), "begin session"))
-          *quit = true;
+          over = true;
         else {
           x.running = true;
           x.display_time = 0;
@@ -480,16 +490,20 @@ bool lubxr_poll(bool *quit) {
         x.running = false;
       } else if (state->state == XR_SESSION_STATE_EXITING ||
                  state->state == XR_SESSION_STATE_LOSS_PENDING)
-        *quit = true;
+        over = true;
     }
     event = (XrEventDataBuffer){.type = XR_TYPE_EVENT_DATA_BUFFER};
   }
   if (result != XR_EVENT_UNAVAILABLE && !ok(result, "poll events"))
+    over = true;
+  if (over) {
+    leave_session();
     *quit = true;
-  return x.running && !*quit;
+  }
+  return x.running;
 }
 
-bool lubxr_begin_frame(void) {
+static bool begin_frame(void) {
   x.visible = false;
   x.rendered = 0;
   XrFrameWaitInfo wait = {.type = XR_TYPE_FRAME_WAIT_INFO};
@@ -542,9 +556,16 @@ bool lubxr_begin_frame(void) {
   return true;
 }
 
+bool lubxr_begin_frame(void) {
+  if (!x.running || begin_frame())
+    return true;
+  leave_session();
+  return false;
+}
+
 bool lubxr_end_frame(void) {
   if (!x.begun)
-    return false;
+    return true;
   bool submit = x.visible && x.rendered == 3;
   bool success = true;
   XrCompositionLayerProjectionView views[2] = {0};
@@ -578,6 +599,8 @@ bool lubxr_end_frame(void) {
                          .layers = layers};
   success = ok(xrEndFrame(x.session, &info), "end frame") && success;
   x.begun = x.visible = false;
+  if (!success)
+    leave_session();
   return success;
 }
 

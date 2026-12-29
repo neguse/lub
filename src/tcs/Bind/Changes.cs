@@ -37,6 +37,15 @@ class Changes
         entry.IsWritten = true;
         if (entry.RunsFirst || entry.Source is InitialSource) Order.IsOld = true;
         var to = new EntryWriter { Entries = Entries, Entry = entry, Contents = new Contents { Table = Table, Facts = Declared.Facts, For = reading }, Turn = Turn };
+        if (now is { } known && known.IsWrong) Specializer.Note(to, known);
+        else Fill(to, now);
+        if (now is { } taken && entry.Arguments.Count == 0) taken.Take();
+        Standing.See(entry);
+    }
+
+    void Fill(EntryWriter to, Written? now)
+    {
+        var entry = to.Entry;
         switch (entry.Source)
         {
             case MethodSource:
@@ -59,21 +68,17 @@ class Changes
                 entry.Type = AsBefore(entry.Number, new TypeInfo { Name = entry.Name, Shape = new ShapeWriter { To = to }.Write(x.Type) });
                 break;
         }
-        if (now is { } taken && entry.Arguments.Count == 0) taken.Take();
-        Standing.See(entry);
     }
 
     void WriteExternal(EntryWriter to, Method method)
     {
         var entry = to.Entry;
         if (Declared.Names.Types[method.In.Number] is not { } type) return;
-        var name = $"{(type.Space == "" ? "" : $"{type.Space}_")}{Table.NameOf(method.In)}_{method.Name}";
         var parameters = method.Parameters.Select(parameter => Table.Fill(parameter.Type, entry.Arguments));
-        if (!method.IsAlone && parameters.Count > 0) name = $"{name}_{Table.Short(parameters[0])}";
         if (method.Kind == MethodKind.Instance) parameters = [Table.MakeDeclared(method.In, entry.Arguments), .. parameters];
         var made = new External
         {
-            Name = name,
+            Name = Declared.NameInC(method, entry.Arguments),
             IsRuntime = Known.IsOfLibrary(type.Space),
             Parameters = parameters.Select(one => to.Type(one, Nowhere)),
             Result = to.Type(Table.Fill(method.Result, entry.Arguments), Nowhere),

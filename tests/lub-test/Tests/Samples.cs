@@ -41,10 +41,20 @@ public static class Samples
         foreach (var dir in games.Order(StringComparer.Ordinal))
         {
             var name = Path.GetFileName(dir);
-            var project = Directory.GetFiles(dir, "*.csproj").Single();
+            // A directory without one is no sample: an ignored obj/ outlives the sample it was made for
+            if (Directory.GetFiles(dir, "*.csproj") is not [var project]) continue;
             yield return new Test("samples." + name + ".dotnet", ["samples"], async run => await Same(run, project, ".NET", await Prepare.GameOnDotnet(run, name, project), []));
             if (site.Linux) yield return new Test("samples." + name + ".c", ["samples"], async run => await Same(run, project, "C", await Prepare.GameInC(run, name, dir), ["--debug"]));
         }
+        // A game that opens two others (App.Use), which stand outside of its own directory
+        if (!site.Linux) yield break;
+        var apps = site.Path_("tests", "apps");
+        yield return new Test("samples.apps.c", ["samples"], async run =>
+        {
+            var launcher = Path.Combine(apps, "launcher");
+            var program = await Prepare.GameInC(run, "apps", launcher, [.. new[] { "one", "two" }.Select(app => ($"apps/{app}/Game.csproj", Path.Combine(apps, app)))]);
+            await Same(run, Path.Combine(launcher, "Launcher.csproj"), "C", program, ["--debug"], "--mount", "apps=" + apps);
+        });
     }
 
     private sealed record Played(List<string> Lines, Dictionary<int, byte[]> Pictures);
@@ -53,15 +63,15 @@ public static class Samples
     private static readonly ConcurrentDictionary<string, Played> OnVm = new();
 
     // --debug: on a busy machine the first frame, which loads and compiles everything, can take longer than lub lets a frame take. .NET sets no limit
-    private static async Task Same(Run run, string project, string mode, string program, string[] args)
+    private static async Task Same(Run run, string project, string mode, string program, string[] args, params string[] both)
     {
         await run.Site.Need("sample:" + project, async () =>
         {
             await Prepare.Lub(run);
-            OnVm[project] = await Play(run, project, "VM", run.Site.Lub, [project, "--debug"]);
+            OnVm[project] = await Play(run, project, "VM", run.Site.Lub, [project, "--debug", .. both]);
         });
         var vm = OnVm[project];
-        var other = await Play(run, project, mode, program, args);
+        var other = await Play(run, project, mode, program, [.. args, .. both]);
         for (int i = 0; i < Math.Max(vm.Lines.Count, other.Lines.Count); i++)
         {
             var (a, b) = (vm.Lines.ElementAtOrDefault(i), other.Lines.ElementAtOrDefault(i));
@@ -77,7 +87,7 @@ public static class Samples
         Directory.CreateDirectory(dir);
         // Without a project the paths of a game go to the directory it is started in
         var lub = run.Drive(program, run.GameArgs([.. game, "--control", "--headless", "--digest", "--readback-fixed-latency", "--fixed-dt", CsRuntime.FixedDt,
-            "--state-dir", Path.Combine(dir, "state")], null), Prepare.NativeLib(run.Site), Path.GetDirectoryName(project));
+            "--state-dir", Path.Combine(dir, "state")], null), cwd: Path.GetDirectoryName(project));
         try
         {
             var at = Pictures(Path.GetFileName(Path.GetDirectoryName(project)!));

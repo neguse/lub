@@ -35,25 +35,25 @@ static class Style
     public const int Nagbar = 0x1a2142 << 8 | 0xff;
     public const int NagbarText = 0xe8ecf6 << 8 | 0xff;
 
-    const int normal = 0xccd4ee << 8 | 0xff;
-    const int comment = 0x606c92 << 8 | 0xff;
-    const int keyword = 0xa99cf5 << 8 | 0xff;
-    const int type = 0x6fc7e8 << 8 | 0xff;
-    const int number = 0xf09ac0 << 8 | 0xff;
-    const int text = 0x8fd0a8 << 8 | 0xff;
-    const int mark = 0x93a9d6 << 8 | 0xff;
-    const int function = 0x8fb4ff << 8 | 0xff;
+    const int Normal = 0xccd4ee << 8 | 0xff;
+    const int Comment = 0x606c92 << 8 | 0xff;
+    const int Keyword = 0xa99cf5 << 8 | 0xff;
+    const int Type = 0x6fc7e8 << 8 | 0xff;
+    const int Number = 0xf09ac0 << 8 | 0xff;
+    const int QuotedText = 0x8fd0a8 << 8 | 0xff;
+    const int Mark = 0x93a9d6 << 8 | 0xff;
+    const int Function = 0x8fb4ff << 8 | 0xff;
 
     // Amber is reserved for execution and values, so source uses no warm colors
     public static int Syntax(TokenColor color) => color switch
     {
-        TokenColor.Normal or TokenColor.Symbol => normal,
-        TokenColor.Comment => comment,
-        TokenColor.Keyword => keyword,
-        TokenColor.Type => type,
-        TokenColor.Number or TokenColor.Literal => number,
-        TokenColor.Text => text,
-        TokenColor.Operator => mark,
-        TokenColor.Function => function,
+        TokenColor.Normal or TokenColor.Symbol => Normal,
+        TokenColor.Comment => Comment,
+        TokenColor.Keyword => Keyword,
+        TokenColor.Type => Type,
+        TokenColor.Number or TokenColor.Literal => Number,
+        TokenColor.Text => QuotedText,
+        TokenColor.Operator => Mark,
+        TokenColor.Function => Function,
     };
 }

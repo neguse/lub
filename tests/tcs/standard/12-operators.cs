@@ -418,7 +418,7 @@ static class Bytes
 {
     static byte Of(bool isBat) => isBat switch { true => 1, false => 2 };
     static byte Of2(bool isBat) => (byte)(isBat ? 1 : 2);
-    static byte Of3(bool isBat) => isBat ? 1 : 2; //! write (byte) in front
+    static byte Of3(bool isBat) => isBat ? 1 : 2; //! write (byte)( ) around it
 }
 //---- 12.21: null beside a T? has its type
 class Bat { }

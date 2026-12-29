@@ -1,0 +1,32 @@
+# How C# is named (docs/coding.md). scripts/format.sh --check finds the names that are not so.
+root = true
+
+[*.cs]
+dotnet_naming_style.capital.capitalization = pascal_case
+dotnet_naming_style.small.capitalization = camel_case
+
+dotnet_naming_symbols.const.applicable_kinds = field, local
+dotnet_naming_symbols.const.required_modifiers = const
+dotnet_naming_rule.const.symbols = const
+dotnet_naming_rule.const.style = capital
+dotnet_naming_rule.const.severity = warning
+
+dotnet_naming_symbols.declared.applicable_kinds = namespace, class, struct, interface, enum, delegate, type_parameter, method, property
+dotnet_naming_rule.declared.symbols = declared
+dotnet_naming_rule.declared.style = capital
+dotnet_naming_rule.declared.severity = warning
+
+dotnet_naming_symbols.shared_field.applicable_kinds = field
+dotnet_naming_symbols.shared_field.applicable_accessibilities = public, internal, protected, protected_internal, private_protected
+dotnet_naming_rule.shared_field.symbols = shared_field
+dotnet_naming_rule.shared_field.style = capital
+dotnet_naming_rule.shared_field.severity = warning
+
+dotnet_naming_symbols.variable.applicable_kinds = parameter, local
+dotnet_naming_rule.variable.symbols = variable
+dotnet_naming_rule.variable.style = small
+dotnet_naming_rule.variable.severity = warning
+
+# The structs and functions of lub have the names that C gives them (include/lub/lub_host.h)
+[dotnet/Lub/*.cs]
+dotnet_diagnostic.IDE1006.severity = none

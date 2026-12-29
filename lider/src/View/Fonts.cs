@@ -8,8 +8,6 @@ class Fonts
     const string Ttf = "data/UDEVGothic-Regular.ttf";
     const float Px = 15;
 
-    // Px of the display per unit of the coordinates that lub gives (on the web these are CSS px, and the page tells the ratio)
-    public float PixelRatio = 1;
     // By density
     Dictionary<int, MonoText> made = [];
 
@@ -24,5 +22,5 @@ class Fonts
     public MonoText Plain() => Of(1);
 
     // For what is on the panels: as dense as the display shows them, when it is unrolled
-    public MonoText OnPanels(bool unrolled) => Of(unrolled ? PanelView.DensityFor((int)(Gfx.Size().Height * PixelRatio)) : 1);
+    public MonoText OnPanels(bool unrolled) => Of(unrolled ? PanelView.DensityFor(Gfx.Size().Height) : 1);
 }

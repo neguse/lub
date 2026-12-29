@@ -71,6 +71,44 @@ union State(Idle, Walk)
 }
 record struct Idle();
 record struct Walk(int N);
+//---- beside something else that is wrong, as long as the call does not come to that
+record struct Pos(int X)
+{
+    public int Plus(int n) => X + n;
+}
+class Ship
+{
+    public Pos At = new Pos(1);
+    public int Step() { At = new Pos(2); return 1; }
+    public int Wrong() => nothing; //! there is no nothing here
+    public int Both() { At = new Pos(3); return Wrong(); }
+    public int Ask(IStep step) => step.Next();
+    public int Go() => At.Plus(Step()); //! Ship.At gets another value in Ship.Step before Plus is done with it
+    public int GoOn() => At.Plus(Both());
+    public int GoWrong() => At.Plus(Wrong()) + At.Plus(1);
+    public int GoFar(IStep step) => At.Plus(Ask(step));
+    public IStep Make() => new Two { };
+    public int GoHere() => At.Plus(Step()) + nothing; //! there is no nothing here
+}
+interface IStep { int Next(); }
+class One : IStep
+{
+    public required Ship Of;
+    public int Next() => Of.Step();
+}
+class Two : IStep { public int Next() => nothing; } //! there is no nothing here
+//---- beside a type that can not be
+record struct Pos(int X)
+{
+    public int Plus(int n) => X + n;
+}
+class Ship
+{
+    public Pos At = new Pos(1);
+    public int Step() { At = new Pos(2); return 1; }
+    public int Count(HashSet<List<int>> all) => Step() + all.Count; //! can not be compared
+    public int Go() => At.Plus(Step()); //! Ship.At gets another value in Ship.Step before Plus is done with it
+}
 //---- a field of an object, whichever it is
 class Ship
 {

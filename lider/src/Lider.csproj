@@ -12,4 +12,5 @@
     <LubMount Include="work" Kind="WorkDir" />
   </ItemGroup>
   <Import Project="$(LubRoot)/dotnet/Lub/Game.props" />
+  <Import Project="../dotnet/Lider.props" />
 </Project>

@@ -6,8 +6,8 @@ using Lub;
 
 class TestResourceSweepDefault : IGame
 {
-    const int sweep = 120;
-    const int errorFrames = 200;
+    const int Sweep = 120;
+    const int ErrorFrames = 200;
 
     int frame = 0;
     static readonly List<float> data = [1.0f, 2.0f, 3.0f, 4.0f];
@@ -30,7 +30,7 @@ class TestResourceSweepDefault : IGame
             _ = Audio.UseSound("sweep_default_snd", data, 1, 48000, 1);
             return;
         }
-        if (frame <= 1 + errorFrames)
+        if (frame <= 1 + ErrorFrames)
         {
             Check.Error("an error frame", "empty data");
             List<float> empty = [];
@@ -39,10 +39,10 @@ class TestResourceSweepDefault : IGame
         }
 
         // Number of frames that ended without a declaration (excluding frames that ended with an error)
-        int ended = frame - 2 - errorFrames;
-        if (ended == sweep) Check.That(Gfx.KeepBuffer("sweep_default_last", 1) != null, $"an undeclared buffer must stay for {sweep} counted frames (frame {frame})");
-        if (ended <= sweep) return;
-        Check.That(Gfx.KeepBuffer("sweep_default_dropped", 1) == null, $"an undeclared buffer must be swept after {sweep} counted frames");
+        int ended = frame - 2 - ErrorFrames;
+        if (ended == Sweep) Check.That(Gfx.KeepBuffer("sweep_default_last", 1) != null, $"an undeclared buffer must stay for {Sweep} counted frames (frame {frame})");
+        if (ended <= Sweep) return;
+        Check.That(Gfx.KeepBuffer("sweep_default_dropped", 1) == null, $"an undeclared buffer must be swept after {Sweep} counted frames");
         Check.That(Audio.KeepSound("sweep_default_snd", 1) == null, "an undeclared sound must be swept, too");
         Check.That(Gfx.KeepBuffer("sweep_default_kept", 1) != null, "a buffer declared every frame must stay");
         Check.Pass();

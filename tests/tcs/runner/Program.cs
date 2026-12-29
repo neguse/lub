@@ -13,6 +13,7 @@ namespace TcsTests;
 //   standard/*.cs cases like those of refuse/, whose titles begin with the clauses of the C# standard that they show (tools/tcs-spec). One without
 //                 a `//!` is taken like a file of accept/
 //   programs/*.cs cases like those of refuse/ and standard/, of several files: a line `//-- name.cs` begins one
+//   format/*.cs   what tcs format makes of a file, and Roslyn too (Whitespace)
 //   run/*.cs      programs that print: taken like those of accept/. run/run.sh runs them
 //   the repo      all TinyC# in it: tcs reads the tree that the C# compiler reads, and takes itself, the engine with lubx, and every game as it
 //                 takes a file of accept/. A game is a folder with a .csproj, with all that stands in it and below, and with the same of
@@ -22,7 +23,7 @@ namespace TcsTests;
 //                 reads, the C# compiler reads as the same tree. The cases of refuse/, standard/ and programs/ with such an edit, with a word
 //                 exchanged for another of its kind, with a value, a type, a statement or a member put into something else, or with a name that
 //                 C# or .NET knows instead of one of theirs, in one place and everywhere: what tcs still takes, the C# compiler takes too, with
-//                 the same meaning
+//                 the same meaning. Where it refuses one, and says exactly what to write there (Advice), that is right there
 //   one name      accept/*.cs, run/*.cs and the right ones of standard/ and programs/, in which one thing gets the name of another that stands beside it in some
 //                 member: what tcs still takes, the C# compiler takes too, with the same meaning
 //   cut short     accept/parse-*.cs and the cases of refuse/parse-*.cs, up to each of their characters, as a file that is still being written: what tcs reads
@@ -35,6 +36,8 @@ namespace TcsTests;
 //   pack          made-up programs with every kind of instruction and type: what Pack writes is read back as the same
 //   names         a game with a type for each name that stands in the library, the engine and lubx: they mean what they meant, to tcs and to C#
 //   the library   what docs/tcs/language.md says about names of .NET and about calls in an initial value is what tcs and the libraries have
+//   tcs format    leaves the repo as it is, and brings all TinyC# of the above whose white space was damaged to what `dotnet format whitespace` makes of
+//                 it, without another change (Whitespace)
 //   docs/manual   the C# in the pages, as a part of a game, is taken like a file of accept/, but for the lines that say which error they give (Block)
 //   the errors    each text of an error in Parse and Bind stands in an error that one of the above expects (Said)
 //
@@ -78,7 +81,7 @@ static class Program
         var tests = Path.Combine(root, "tests", "tcs");
         var system = Path.Combine(root, "src", "tcs-system");
         var library = Files(system, "").Concat(Files(Path.Combine(system, "tcs"), "")).Select(file => file with { IsLibrary = true }).ToArray();
-        var self = Files(Path.Combine(root, "src", "tcs"), "*").Where(file => !file.IsIn("dotnet")).ToArray();
+        var self = Directory.GetDirectories(Path.Combine(root, "src", "tcs")).Where(folder => Path.GetFileName(folder) != "dotnet").Order(StringComparer.Ordinal).SelectMany(folder => Files(folder, "")).ToArray();
         var engine = Engine.SelectMany(folder => Files(Path.Combine(root, folder), "")).Select(file => file with { IsLibrary = true }).ToArray();
         var games = Games.SelectMany(folder => Directory.GetFiles(Path.Combine(root, folder), "*.csproj", SearchOption.AllDirectories))
             .GroupBy(project => Path.GetDirectoryName(project)!).OrderBy(game => game.Key, StringComparer.Ordinal)
@@ -195,6 +198,34 @@ static class Program
                 if (Unsound.Difference(tcs, words, body) is { } difference) Fail(name, difference);
             }
             ));
+        foreach (var file in Files(Path.Combine(tests, "format"), ""))
+            foreach (var (title, before, after, inCSharp) in Whitespace.Examples(file))
+                all.Add(($"{file.NameIn(tests)}: {title}", name =>
+                {
+                    if (Whitespace.Wrong(before, after, inCSharp) is { } wrong) Fail(name, wrong);
+                }
+                ));
+        void Format(string title, SourceText[] files, int damages) => all.Add(($"format {title}", name =>
+        {
+            foreach (var file in files)
+            {
+                if (Whitespace.Difference(file) is { } difference) Fail($"{name} {file.Path}", difference);
+                for (var seed = 0; seed < damages; seed++)
+                    if (Whitespace.Difference(file, seed) is { } other) Fail($"{name} {file.Path} damage {seed}", other);
+            }
+        }
+        ));
+        foreach (var file in repo.Concat(accept))
+            all.Add(($"format {file.NameIn(root)}", name =>
+            {
+                if ((Whitespace.Change(file) ?? Whitespace.Change(Windows(file))) is { } change) Fail(name, change);
+            }
+            ));
+        foreach (var file in repo) Format($"{file.NameIn(root)} with damages", [file], 4);
+        foreach (var (title, files) in right) Format(title, files, 4);
+        foreach (var file in accept) Format(file.NameIn(tests), [file], 40);
+        foreach (var seeds in Enumerable.Range(0, Written).Chunk(100))
+            Format($"written by the grammar with {seeds[0]} and on", [.. seeds.Select(seed => grammar.Write(seed)).Where(file => Tcs.Read(file.Text, file.IsLibrary).Errors.Count == 0 && Whitespace.IsClear(file))], 2);
         for (var i = 0; i < MadeUp; i++)
         {
             var seed = i;
@@ -236,6 +267,7 @@ static class Program
                 {
                     if (block.Expected.Count == 0)
                         foreach (var file in block.Files) Same(name, file, grammar);
+                    if (Tcs.Read(block.Whole.Text, false).Errors.Count == 0 && Whitespace.Change(block.Whole) is { } change) Fail(name, change);
                     Play(name, block.Files, block.Expected, tcsWithEngine, csharpWithEngine.Value);
                 }
                 ));
@@ -397,6 +429,26 @@ static class Program
         TcsOutline.Of(Tcs.Read(one.Text, one.IsLibrary).Syntax);
         if (one.Expected.Count == 0) Fail(name, "no line says //!");
         else Judge(name, mistakes, one.Expected);
+        Follow(name, [new SourceText("", one.Text, one.IsLibrary)], mistakes, tcs);
+    }
+
+    // Whoever writes what an error says to write there has not that wrong there any more.
+    static void Follow(string name, SourceText[] files, IReadOnlyList<Mistake> mistakes, Tcs tcs)
+    {
+        foreach (var mistake in mistakes)
+        {
+            var number = Array.FindIndex(files, file => mistake.Line > 0 && file.Path == mistake.Path);
+            if (number < 0 || Advice.In(mistake, files[number]) is not { } edit) continue;
+            var edited = edit.In(files[number]);
+            var own = $"{name}: {edit.Of(files[number])}, as the error says";
+            var behind = edit.At.Start + edit.Instead.Length;
+            if (Tcs.Read(edited.Text, edited.IsLibrary) is { Errors.Count: > 0 } parsed) Fail(own, Show(Tcs.Misread(parsed)));
+            else if (!CSharp.IsCastOrNumber(edited.Text, edit.At.Start, behind)) Fail(own, "that is only a part of what then stands there");
+            else if (tcs.Look(tcs.With([.. files[..number], edited, .. files[(number + 1)..]]), _ => { }) is { Count: > 0 } after
+                && after.Where(other => other.Path == mistake.Path && other.At.Start >= edit.At.Start && other.At.Start < behind && Advice.IsUseless(mistake, other)
+                    && !mistakes.Any(one => one != mistake && one.Text == other.Text && one.At.Start >= edit.At.Start && one.At.End <= edit.At.End)).ToArray() is { Length: > 0 } still)
+                Fail(own, TextsOf(still));
+        }
     }
 
     // Each line gives as many errors as it has to, with the texts it has to have, in this order.
@@ -424,8 +476,9 @@ static class Program
         var edited = edit.In(files[number]);
         if (Tcs.Read(edited.Text, edited.IsLibrary).Errors.Count > 0) return;
         var own = $"{name}: {edit.Of(files[number])}";
-        if (Compare(own, [.. files[..number], edited, .. files[(number + 1)..]], [], tcs, csharp).Count > 0) return;
-        if (grammar.Strange(edited) is { } strange) Fail(own, strange);
+        SourceText[] all = [.. files[..number], edited, .. files[(number + 1)..]];
+        if (Compare(own, all, [], tcs, csharp) is { Count: > 0 } mistakes) Follow(own, all, mistakes, tcs);
+        else if (grammar.Strange(edited) is { } strange) Fail(own, strange);
     }
 
     // One in so many of them, always the same ones, but not in step with a list that comes again and again in them.

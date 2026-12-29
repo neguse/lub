@@ -114,19 +114,19 @@ class GameWindows
 
     // ---- The frame
 
-    // Size of the picture in px: those that it takes on a flat screen of the display, on other screens those that the text of a panel of that size has
-    static int PxW(Window window, float pixelRatio) => (int)((window.ContentRect is { } at ? at.W : window.Size.X * PanelView.BasePxW / PanelView.BaseW) * pixelRatio);
-    static int PxH(Window window, float pixelRatio) => (int)((window.ContentRect is { } at ? at.H : window.Size.Y * PanelView.BasePxW / PanelView.BaseW) * pixelRatio);
+    // Size of the picture in px: those that it takes on a flat screen of the display, on other screens those that the text of a panel of that size has, whose density is given
+    static int PxW(Window window, int density) => (int)(window.ContentRect is { } at ? at.W : window.Size.X * PanelView.BasePxW / PanelView.BaseW * density);
+    static int PxH(Window window, int density) => (int)(window.ContentRect is { } at ? at.H : window.Size.Y * PanelView.BasePxW / PanelView.BaseW * density);
 
     // Runs the versions by one frame. keyboard and mouse tell whether these are with the game
-    public void Step(Stage stage, OpenGame game, float pixelRatio, bool keyboard, bool mouse, float dt)
+    public void Step(Stage stage, OpenGame game, int density, bool keyboard, bool mouse, float dt)
     {
         var w = stage.Work;
         // A game that is placed in Space gets the camera with which one looks into it, in the form of Xr.View (forward is -Z). It is that of the last frame
         var camera = stage.Eye.World * Mat4.Scale(new Vec3(1, 1, -1));
         if (Of(stage, game.Saved) is { } saved)
-            game.Step(dt, PxW(saved, pixelRatio), PxH(saved, pixelRatio), new GameInput(keyboard, mouse, saved == w.InSpace ? camera : null));
+            game.Step(dt, PxW(saved, density), PxH(saved, density), new GameInput(keyboard, mouse, saved == w.InSpace ? camera : null));
         if (game.Draft is { } beside && Of(stage, beside.Version) is { } window)
-            game.StepDraft(dt, PxW(window, pixelRatio), PxH(window, pixelRatio), new GameInput(keyboard, mouse, window == w.InSpace ? camera : null), w.Docs);
+            game.StepDraft(dt, PxW(window, density), PxH(window, density), new GameInput(keyboard, mouse, window == w.InSpace ? camera : null), w.Docs);
     }
 }

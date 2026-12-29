@@ -7,6 +7,9 @@
 #include "controller.h"
 #include "csproj.h"
 #include "game_host.h"
+#include "gpu_stats.h"
+#include "log.h"
+#include "path_util.h"
 #include "pick.h"
 #include "profile.h"
 #include "shader_cache.h"
@@ -24,6 +27,7 @@
 #include <string.h>
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
+#include <emscripten/html5.h>
 
 // EM_JS bodies are JavaScript; keep clang-format away from them (same guard as
 // src/host.c).
@@ -102,24 +106,35 @@ static float pad_axis(int axis, int value) {
   return (float)value / (value < 0 ? 32768.0f : 32767.0f);
 }
 
+// Pixels of the picture that fills the window for a unit of window coordinates,
+// in which SDL reports the mouse and the safe area. The two directions are
+// apart because each side of the picture is rounded to whole pixels.
+static void picture_scale(Process *proc, float *sx, float *sy) {
+  int ww = 0, wh = 0, w = 0, h = 0;
+  process_picture_size(proc, &w, &h);
+  bool known = proc->window && SDL_GetWindowSize(proc->window, &ww, &wh) &&
+               ww > 0 && wh > 0 && w > 0 && h > 0;
+  *sx = known ? (float)w / (float)ww : 1.0f;
+  *sy = known ? (float)h / (float)wh : 1.0f;
+}
+
+void process_ui_scale(Process *proc, float *sx, float *sy) {
+  *sx = *sy = 1.0f;
+  // A picture of a fixed size is the same on every machine, with all that is
+  // drawn in it
+  if (proc->fixed_w <= 0)
+    picture_scale(proc, sx, sy);
+}
+
 // Maps a point in window coordinates to main image pixels: main = window * s -
-// o. SDL reports the mouse in window coordinates, which on a high pixel
-// density window are points.
+// o.
 typedef struct WindowToMain {
   float sx, sy, ox, oy;
 } WindowToMain;
 
 static WindowToMain window_to_main(Process *proc) {
-  float density = process_pixel_density(proc);
-  WindowToMain m = {density, density, 0.0f, 0.0f};
-  int ww = 0, wh = 0;
-  if (proc->fixed_w > 0 && proc->fixed_h > 0 && proc->window &&
-      SDL_GetWindowSizeInPixels(proc->window, &ww, &wh) && ww > 0 && wh > 0) {
-    // A main image of fixed size is stretched over the whole window
-    m.sx *= (float)proc->fixed_w / (float)ww;
-    m.sy *= (float)proc->fixed_h / (float)wh;
-    return m;
-  }
+  WindowToMain m;
+  picture_scale(proc, &m.sx, &m.sy);
   int x = 0, y = 0, w = 0, h = 0;
   process_main_rect(proc, &x, &y, &w, &h);
   m.ox = (float)x;
@@ -152,7 +167,7 @@ static void gamepad_axes_settle(App *app) {
 // The pads that are there at startup are folded in as connected.
 static void gamepads_init(App *app) {
   if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
-    SDL_Log("gamepad init failed: %s", SDL_GetError());
+    log_error("gamepad init failed: %s", SDL_GetError());
     return;
   }
   int count = 0;
@@ -197,8 +212,28 @@ static bool read_declared(const FileSource *source, LubStr path,
     SDL_strlcpy(err.text, "the project's path is too long", sizeof(err.text));
   else if (csproj_mounts(source, csproj, out, &err))
     return true;
-  SDL_Log("lub: %s", err.text);
+  log_error("lub: %s", err.text);
   return false;
+}
+
+// Gives SDL the name of the game, that of its project or without one (NULL)
+// that of the program. The title of the window, the driver and the XR runtime
+// get it from there
+static void take_name(const char *project) {
+#ifdef __EMSCRIPTEN__
+  // The program of a page has no name
+  if (!project)
+    project = "lub";
+#elif defined(SDL_PLATFORM_WINDOWS)
+  // SDL gives that of the file, Cave.exe
+  char program[FILES_PATH_MAX];
+  const char *file =
+      SDL_GetAppMetadataProperty(SDL_PROP_APP_METADATA_NAME_STRING);
+  if (!project && path_ends_with(file, ".exe"))
+    project = path_basename_noext(file, program, sizeof(program));
+#endif
+  if (project)
+    SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_NAME_STRING, project);
 }
 
 // Sets the mounts of the process (src/files.h): those the game's project
@@ -211,13 +246,13 @@ static bool mount_files(const LubHostOpts *opts, FileSource *pack) {
        !lub_str_copy(opts->mounts, mounts, sizeof(mounts))) ||
       (opts && opts->defaults.len > 0 &&
        !lub_str_copy(opts->defaults, defaults, sizeof(defaults)))) {
-    SDL_Log("lub: --mount: too long");
+    log_error("lub: --mount: too long");
     return false;
   }
   FileError err;
   if (opts && opts->root_pack &&
       !files_pack(pack, opts->root_pack, opts->root_pack_size, &err)) {
-    SDL_Log("lub: the embedded app: %s", err.text);
+    log_error("lub: the embedded app: %s", err.text);
     return false;
   }
   FileProject project, game;
@@ -227,6 +262,7 @@ static bool mount_files(const LubHostOpts *opts, FileSource *pack) {
       return false;
     m.project = &project;
   }
+  take_name(m.project ? project.name : NULL);
   char game_csproj[FILES_PATH_MAX], game_dir[FILES_PATH_MAX];
   if (opts && opts->game.len > 0) {
     if (!read_declared(NULL, opts->game, &game))
@@ -237,7 +273,7 @@ static bool mount_files(const LubHostOpts *opts, FileSource *pack) {
     m.game = &game;
   }
   if (!files_mount(&m, &err)) {
-    SDL_Log("lub: %s", err.text);
+    log_error("lub: %s", err.text);
     return false;
   }
   return true;
@@ -250,15 +286,26 @@ static bool open_state_dir(const LubHostOpts *opts) {
     return true;
   char dir[1024];
   if (!lub_str_copy(opts->state_dir, dir, sizeof(dir))) {
-    SDL_Log("lub: the path of --state-dir is too long");
+    log_error("lub: the path of --state-dir is too long");
     return false;
   }
   return state_dir_open(dir);
 }
 
-#ifndef __EMSCRIPTEN__
-static void write_exit_file(int32_t code);
+// The file of --exit-file, or NULL. It is not in the App, because hang writes
+// it while the main thread is still in the game.
+static char *exit_file;
 
+static void write_exit_file(int32_t code) {
+  if (!exit_file)
+    return;
+  char line[32];
+  int n = SDL_snprintf(line, sizeof(line), "%d\n", (int)code);
+  if (!SDL_SaveFile(exit_file, line, (size_t)n))
+    log_error("lub: --exit-file %s: %s", exit_file, SDL_GetError());
+}
+
+#ifndef __EMSCRIPTEN__
 // A call into the game has not returned, and nothing can stop it, so the run
 // ends here, on the watchdog's thread, while the main thread is still in the
 // call. The program that drives lub reads a failed answer, not the end of
@@ -272,12 +319,14 @@ static void hang(const char *call, int seconds) {
   control_hang(why);
   state_dir_close();
   write_exit_file(1);
-  SDL_Log("lub: %s; --debug lets a call take as long as it takes", why);
+  log_error("lub: %s; --debug lets a call take as long as it takes", why);
   _Exit(1);
 }
 #endif
 
 LubContext *lub_host_create(const LubHostOpts *opts) {
+  // .NET starts here
+  log_start();
   // For the .NET host (dotnet/Lub), this is the entry point to SDL.
   // As in the player (src/main.c), make assertions abort instead of showing a
   // dialog. The SDL_ASSERT environment variable takes precedence.
@@ -311,7 +360,7 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
     return NULL;
   }
   if (!SDL_Init(SDL_INIT_VIDEO)) {
-    SDL_Log("SDL_Init failed: %s", SDL_GetError());
+    log_error("SDL_Init failed: %s", SDL_GetError());
     state_dir_close();
     return NULL;
   }
@@ -320,6 +369,7 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
   LubStr backend = {0};
   if (opts)
     backend = opts->backend;
+  gpu_stats_init(opts ? (uint64_t)opts->gpu_stats_every : 0);
   if (!proc || !app || !process_init(proc, backend, headless)) {
     free(app);
     free(proc);
@@ -327,7 +377,7 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
     state_dir_close();
     return NULL;
   }
-  if (!app_init(app, proc)) {
+  if (!app_init(app, proc, NULL)) {
     process_shutdown(proc);
     free(app);
     free(proc);
@@ -361,6 +411,12 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
   }
   if (opts) {
     app->digest.enabled = opts->digest;
+    app->digest.is_traced = opts->digest_trace;
+    profile_state_init(&app->profile, (uint64_t)opts->profile_every);
+    proc->gpu_validation = opts->gpu_validation;
+    proc->vulkan_render_pass = opts->vulkan_render_pass;
+    if (opts->exit_file.len > 0)
+      exit_file = SDL_strndup(opts->exit_file.ptr, (size_t)opts->exit_file.len);
     proc->readback_fixed_latency = opts->readback_fixed_latency;
     app->readback_fixed_latency = opts->readback_fixed_latency;
     app->proc->fixed_frame_dt =
@@ -381,6 +437,12 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
   }
   if (proc->window)
     gamepads_init(app);
+  bool is_heard = proc->window != NULL;
+#ifndef __EMSCRIPTEN__
+  is_heard = is_heard && proc->fixed_frame_dt <= 0.0;
+#endif
+  if (is_heard)
+    proc->audio_device = audio_device_create();
   // Without a window (--headless), what drives the game is where input comes
   // from, so it is focused
   if (!proc->window ||
@@ -398,32 +460,24 @@ LubStatus lub_host_start(LubContext *ctx) {
   Process *proc = app->proc;
   if (app->quit_requested)
     return LUB_OK;
+#ifndef __EMSCRIPTEN__
+  // On the web the window is the box that the page gives the canvas
   if (proc->window && proc->cfg_w > 0 && proc->cfg_h > 0)
     SDL_SetWindowSize(proc->window, proc->cfg_w, proc->cfg_h);
-#ifndef __EMSCRIPTEN__
-  // The page decides the size of the canvas on the web
+#endif
   if (!proc->window || proc->capture.pending || proc->controlled) {
     proc->fixed_w = proc->cfg_w > 0 ? proc->cfg_w : LUB_DEFAULT_WINDOW_W;
     proc->fixed_h = proc->cfg_h > 0 ? proc->cfg_h : LUB_DEFAULT_WINDOW_H;
   }
-#endif
   if (app_backend_init(app))
     return LUB_OK;
-  SDL_Log("lub: backend init failed");
+  log_error("lub: backend init failed");
   app->exit_code = 1;
   return lub_api_fail(app, "backend init failed");
 }
 
-// SDL reports the mouse in window coordinates. On a high pixel density window
-// (metal backend: Retina, iPhone) those are points, while everything the game
-// draws with is in framebuffer pixels (Gfx.Size), so input is scaled to match.
-float process_pixel_density(Process *proc) {
-  float density = proc->window ? SDL_GetWindowPixelDensity(proc->window) : 0.0f;
-  return density > 0.0f ? density : 1.0f;
-}
-
-void process_main_rect(Process *proc, int *x, int *y, int *w, int *h) {
-  *x = *y = *w = *h = 0;
+void process_picture_size(Process *proc, int *w, int *h) {
+  *w = *h = 0;
   if (proc->fixed_w > 0 && proc->fixed_h > 0) {
     *w = proc->fixed_w;
     *h = proc->fixed_h;
@@ -435,14 +489,27 @@ void process_main_rect(Process *proc, int *x, int *y, int *w, int *h) {
     return;
   }
   SDL_GetWindowSizeInPixels(proc->window, w, h);
+  int ww = 0, wh = 0;
+  if (proc->max_density > 0.0f && SDL_GetWindowSize(proc->window, &ww, &wh)) {
+    *w = SDL_min(*w, (int)SDL_lroundf((float)ww * proc->max_density));
+    *h = SDL_min(*h, (int)SDL_lroundf((float)wh * proc->max_density));
+  }
+}
+
+void process_main_rect(Process *proc, int *x, int *y, int *w, int *h) {
+  *x = *y = 0;
+  process_picture_size(proc, w, h);
   SDL_Rect safe;
-  if (!SDL_GetWindowSafeArea(proc->window, &safe) || safe.w <= 0 || safe.h <= 0)
+  // A picture of fixed size is stretched over the whole window
+  if (!proc->window || proc->fixed_w > 0 ||
+      !SDL_GetWindowSafeArea(proc->window, &safe) || safe.w <= 0 || safe.h <= 0)
     return;
-  float density = process_pixel_density(proc);
-  int x0 = (int)(safe.x * density + 0.5f);
-  int y0 = (int)(safe.y * density + 0.5f);
-  int x1 = (int)((safe.x + safe.w) * density + 0.5f);
-  int y1 = (int)((safe.y + safe.h) * density + 0.5f);
+  float sx, sy;
+  picture_scale(proc, &sx, &sy);
+  int x0 = (int)(safe.x * sx + 0.5f);
+  int y0 = (int)(safe.y * sy + 0.5f);
+  int x1 = (int)((safe.x + safe.w) * sx + 0.5f);
+  int y1 = (int)((safe.y + safe.h) * sy + 0.5f);
   if (x0 < 0 || y0 < 0 || x1 > *w || y1 > *h || x1 <= x0 || y1 <= y0)
     return;
   *x = x0;
@@ -538,24 +605,11 @@ static bool os_input_event(App *app, const SDL_Event *e, InputEvent *out) {
   }
 }
 
-static void add_event(App *app, const LubInputEvent *e) {
-  if (app->nevents == app->capevents) {
-    int32_t cap = app->capevents ? app->capevents * 2 : 32;
-    LubInputEvent *events =
-        (LubInputEvent *)realloc(app->events, (size_t)cap * sizeof(*events));
-    if (!events)
-      return;
-    app->events = events;
-    app->capevents = cap;
-  }
-  app->events[app->nevents++] = *e;
-}
-
 void game_host_input(App *app, const InputEvent *e) {
   input_fold(&app->input, e);
   LubInputEvent event;
   if (input_event(e, &event))
-    add_event(app, &event);
+    app_add_event(app, &event);
 }
 
 void game_host_sdl_event(App *app, const SDL_Event *e) {
@@ -568,12 +622,30 @@ void game_host_sdl_event(App *app, const SDL_Event *e) {
     app->proc->quit_requested = true;
   } else if (e->type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
     app->proc->pending_resize = true;
-    LubInputEvent event = {.which = LUB_INPUT_EVENT_WINDOW_RESIZE_EVENT};
-    event.of.window_resize_event =
-        (LubWindowResizeEvent){e->window.data1, e->window.data2};
-    add_event(app, &event);
   }
 }
+
+#ifdef __EMSCRIPTEN__
+// SDL takes the box of the canvas as the window and the pixels of the display
+// in it as its density, but it looks at them only when the browser window
+// changes. The page can lay the canvas out anew at any time, and the browser
+// window can go to another display.
+static void follow_canvas(SDL_Window *window) {
+  double box_w = 0, box_h = 0;
+  int w = 0, h = 0, pixel_w = 0, pixel_h = 0;
+  emscripten_get_element_css_size("#canvas", &box_w, &box_h);
+  int new_w = (int)SDL_lround(box_w), new_h = (int)SDL_lround(box_h);
+  // The canvas of a page that hides it for a while keeps its size
+  if (new_w <= 0 || new_h <= 0)
+    return;
+  float density = (float)emscripten_get_device_pixel_ratio();
+  SDL_GetWindowSize(window, &w, &h);
+  SDL_GetWindowSizeInPixels(window, &pixel_w, &pixel_h);
+  if (new_w != w || new_h != h || SDL_lroundf(w * density) != pixel_w ||
+      SDL_lroundf(h * density) != pixel_h)
+    SDL_SetWindowSize(window, new_w, new_h);
+}
+#endif
 
 void game_host_set(App *app, const GameHost *host) { app->host = *host; }
 
@@ -588,7 +660,7 @@ void lub_host_stopped(LubContext *ctx, const char *in, LubStr why) {
   if (export_active())
     export_fail();
 #endif
-  SDL_Log("the game stopped: %.*s", (int)why.len, why.ptr);
+  log_error("the game stopped: %.*s", (int)why.len, why.ptr);
   free(app->error);
   app->error = (char *)malloc((size_t)why.len + 1);
   if (app->error)
@@ -621,14 +693,18 @@ bool game_host_quits(const App *app) {
 LubHostStep lub_host_frame_begin(LubContext *ctx, float *dt) {
   App *app = lub_api_app(ctx);
   Process *proc = app->proc;
+#ifdef __EMSCRIPTEN__
+  follow_canvas(proc->window);
+#endif
   SDL_Event e;
   while (SDL_PollEvent(&e))
     game_host_sdl_event(app, &e);
 #if defined(LUB_HAS_OPENXR)
-  // Without a session there is no frame, not even a last one
+  // The headset says when a frame is due, so without a session there is none,
+  // except the last one, which draws nothing
   bool xr = proc->backend.kind == BACKEND_OPENXR;
-  if (xr && !lubxr_poll(&proc->quit_requested))
-    return game_host_quits(app) ? LUB_HOST_END : LUB_HOST_WAIT;
+  if (xr && !lubxr_poll(&proc->quit_requested) && !game_host_quits(app))
+    return LUB_HOST_WAIT;
 #endif
   bool quits = game_host_quits(app);
   // A game that ran no frame has nothing to put in order
@@ -651,6 +727,7 @@ LubHostStep lub_host_frame_begin(LubContext *ctx, float *dt) {
   }
   if (process_frame_waits_for_gpu(proc) || app_frame_waits_for_gpu(app))
     return LUB_HOST_WAIT;
+  app_tell_size(app);
   if (!proc->controlled)
     gamepad_axes_settle(app);
   uint64_t now = SDL_GetPerformanceCounter();
@@ -665,7 +742,7 @@ LubHostStep lub_host_frame_begin(LubContext *ctx, float *dt) {
     proc->frame_dt = 1.0 / 60.0;
   }
   proc->frame_prev_counter = now;
-  profile_frame_begin(&app->profile, app->frame_index);
+  profile_frame_begin(&app->profile);
   profile_begin_scope(&app->profile, "runtime.begin_frame");
   process_frame_begin(proc, &w, &h);
   app->main_color = proc->main_color;
@@ -674,7 +751,7 @@ LubHostStep lub_host_frame_begin(LubContext *ctx, float *dt) {
   app->main_w = w;
   app->main_h = h;
 #if defined(LUB_HAS_OPENXR)
-  if (xr)
+  if (xr && lubxr_active())
     proc->frame_dt = lubxr_frame_dt();
 #endif
   profile_end_scope(&app->profile, "runtime.begin_frame");
@@ -685,7 +762,9 @@ LubHostStep lub_host_frame_begin(LubContext *ctx, float *dt) {
   app->exporting = export_active();
 #endif
   app->declare_epoch++;
-  ui_new_frame(app, (float)proc->frame_dt, w, h);
+  float sx, sy;
+  process_ui_scale(proc, &sx, &sy);
+  ui_new_frame(app, (float)proc->frame_dt, w, h, sx, sy);
   pick_frame_begin(app);
   profile_begin_scope(&app->profile, "game.frame");
   *dt = (float)proc->frame_dt;
@@ -694,7 +773,6 @@ LubHostStep lub_host_frame_begin(LubContext *ctx, float *dt) {
 
 void lub_host_frame_end(LubContext *ctx) {
   App *app = lub_api_app(ctx);
-  uint64_t profile_frame = app->frame_index;
   profile_end_scope(&app->profile, "game.frame");
   input_frame_clear(&app->input);
   app->nevents = 0;
@@ -711,23 +789,13 @@ void lub_host_frame_end(LubContext *ctx) {
   app_frame_end(app);
   process_frame_end(app->proc);
   profile_end_scope(&app->profile, "runtime.end_frame");
-  profile_frame_end(&app->profile, profile_frame);
+  profile_frame_end(&app->profile, app->frame_index);
   // Quit in the last frame of App.Restart ends the game, too
   app->ended = app->exporting || (app->quitting && game_host_quits(app));
 }
 
 int32_t lub_host_exit_code(LubContext *ctx) {
   return lub_api_app(ctx)->exit_code;
-}
-
-static void write_exit_file(int32_t code) {
-  const char *path = SDL_getenv("LUB_EXIT_FILE");
-  if (!path || !*path)
-    return;
-  char line[32];
-  int n = SDL_snprintf(line, sizeof(line), "%d\n", (int)code);
-  if (!SDL_SaveFile(path, line, (size_t)n))
-    SDL_Log("LUB_EXIT_FILE %s: %s", path, SDL_GetError());
 }
 
 void lub_host_destroy(LubContext *ctx) {
@@ -738,7 +806,9 @@ void lub_host_destroy(LubContext *ctx) {
   control_end();
   watchdog_stop();
   write_exit_file(app->exit_code);
-  profile_report_at_exit(&app->profile);
+  SDL_free(exit_file);
+  exit_file = NULL;
+  profile_end(&app->profile, app->frame_index);
   ui_shutdown();
   app_shutdown(app);
   free(app);

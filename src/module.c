@@ -52,14 +52,8 @@ static void update(Origin *origin, Player *player) {
   uint64_t began = SDL_GetTicksNS();
   char *why = NULL;
   TcsProgram *tcs = read_module(m, &why);
-  Program *program = tcs ? program_of_vm(tcs) : NULL;
-  if (!program || !player_take(player, program, m->name, began, &why))
-    player_refuse(player, RELOAD_FAILED,
-                  &(BuildError){program ? "" : m->name, 0, 0,
-                                why ? why : "there is no memory for it"},
-                  1);
-  program_drop(program);
-  free(why);
+  player_take_only(player, tcs ? program_of_vm(tcs) : NULL, m->name, began,
+                   why);
   free(m->path);
   m->path = NULL;
 }
@@ -76,7 +70,7 @@ Origin *module_open(const char *path, const char *name) {
   Module *m = (Module *)calloc(1, sizeof(Module));
   if (!m)
     return NULL;
-  m->origin = (Origin){update, close_module, NULL, false};
+  m->origin = (Origin){.update = update, .free = close_module};
   m->path = strdup(path);
   m->name = strdup(name);
   if (!m->path || !m->name) {
@@ -104,11 +98,3 @@ Origin *origin_of(const char *path, const char *name) {
 #endif
   return module_open(path, name);
 }
-
-#ifndef LUB_HAS_COMPILER
-void live_edit(Origin *origin, const char *path, const char *text) {
-  (void)origin;
-  (void)path;
-  (void)text;
-}
-#endif

@@ -1,59 +1,31 @@
 #pragma once
-// The command line of every player (src/player_args.c), one argument at a time.
-// run_options (src/run.h) makes of it what a run is given.
-#include <stdbool.h>
+// The command line of every player (src/player_args.c). A program that is one
+// game, and the .NET side, read theirs with lub_host_args (lub/lub_host.h).
+#include "lub/lub_host.h"
 #include <stddef.h>
 
-typedef enum PlayerArg {
-  PLAYER_ARG_END,        // no arguments left
-  PLAYER_ARG_BAD,        // PlayerArgs.error says why
-  PLAYER_ARG_POSITIONAL, // not an option: the entry, or the os of lub export
-  PLAYER_ARG_ENTRY,
-  PLAYER_ARG_BACKEND,
-  PLAYER_ARG_EXTENSION,
-  PLAYER_ARG_CAPTURE,
-  PLAYER_ARG_CAPTURE_FRAME,
-  PLAYER_ARG_FIXED_DT,
-  PLAYER_ARG_OUT, // -o of lub export
-  PLAYER_ARG_DIGEST,
-  PLAYER_ARG_READBACK_FIXED_LATENCY,
-  PLAYER_ARG_HEADLESS,
-  PLAYER_ARG_WINDOW,
-  PLAYER_ARG_CONTROL,
-  PLAYER_ARG_STATE_DIR,
-  PLAYER_ARG_DEBUG,
-  PLAYER_ARG_VIRTUAL,
-  PLAYER_ARG_MOUNT,
-  PLAYER_ARG_COUNT
-} PlayerArg;
+#define RUN_WORDS 2
+#define RUN_EXTENSIONS 8
 
-typedef struct PlayerArgs {
-  int argc;
-  char **argv;
-  int next; // index in argv of the next argument to read
-  // index in argv of the first argument after "--": what follows is the
-  // app's (App.Args), and lub reads none of it. 0 when there is no "--"
-  int app;
-  unsigned seen; // bit (1 << PlayerArg) of each option read so far
-  // The switches of --virtual given so far, once argv has ended (k_virtual)
-  int virtual_next;
-  // The option read last, as written ("--entry"), for an error that names it
-  const char *option;
-  char error[128];
-} PlayerArgs;
+// What the command line gives a run.
+typedef struct RunOptions {
+  LubHostOpts host;
+  // What the command line has that is no option: the program, and under
+  // `lub export` the OS in front of it
+  const char *words[RUN_WORDS];
+  int word_count;
+  const char *entry;                      // --entry, NULL = none
+  const char *out;                        // -o, NULL = none
+  const char *extensions[RUN_EXTENSIONS]; // --extension
+  int extension_count;
+  bool controlled; // --control
+} RunOptions;
 
-// Reads the argument at args->next, and the value of an option that takes
-// one. *value is that value, or the positional argument itself. "--" ends
-// lub's arguments (args->app). Once they have ended, a --virtual among them
-// gives the switches it names that the command line did not give, as if they
-// were written last; PLAYER_ARG_STATE_DIR comes from it with *value NULL, for
-// a fresh temporary directory.
-PlayerArg player_arg_next(PlayerArgs *args, const char **value);
-
-// The app's arguments (after "--") as LubHostOpts.args takes them: each
-// followed by a NUL, in one block the caller frees with free(). NULL with
-// *len 0 when there are none.
-char *player_args_app(const PlayerArgs *args, size_t *len);
+// Reads the options from argv[first] on. What it points to stays good until the
+// process ends. false after a line that says why.
+bool player_args_read(RunOptions *out, int argc, char **argv, int first);
+// Adds "<prefix>=<dir>" to the lines of LubHostOpts.mounts or .defaults.
+bool player_args_add_line(LubStr *lines, const char *line);
 
 // What --virtual turns on here, as a command line ("--control --headless
 // ..."), for the help.

@@ -3,14 +3,14 @@ using Lub;
 
 class TestResourceSweptMessage : IGame
 {
-    const int sweep = 2;
+    const int Sweep = 2;
 
     int frame = 0;
     TextureRef? stale = null;
 
     public void Init()
     {
-        App.Config(new ConfigOptions { ResourceSweepAfterFrames = sweep });
+        App.Config(new ConfigOptions { ResourceSweepAfterFrames = Sweep });
     }
 
     public void Frame(float dt)
@@ -24,9 +24,9 @@ class TestResourceSweptMessage : IGame
             return;
         }
         // Stop declaring so that it is swept
-        if (frame < sweep + 4)
+        if (frame < Sweep + 4)
             return;
-        if (frame > sweep + 4)
+        if (frame > Sweep + 4)
         {
             Check.Pass();
             return;

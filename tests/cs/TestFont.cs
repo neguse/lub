@@ -4,9 +4,9 @@ using Lub;
 
 class TestFont : IGame
 {
-    const string fontPath = "data/fonts/MPLUS1p-subset.ttf";
+    const string FontPath = "data/fonts/MPLUS1p-subset.ttf";
     // A file that is not a font (input of corrupted data)
-    const string bogusPath = "TestFont.csproj";
+    const string BogusPath = "TestFont.csproj";
 
     int step = 0;
 
@@ -24,12 +24,12 @@ class TestFont : IGame
         Gfx.EndPass();
 
         // Bytes is a view valid for the frame, so reload it every frame and check in the frame where everything is available
-        var ttfFile = Io.LoadBytes(fontPath);
-        var bogusFile = Io.LoadBytes(bogusPath);
+        var ttfFile = Io.LoadBytes(FontPath);
+        var bogusFile = Io.LoadBytes(BogusPath);
         if (step == 0)
         {
-            Check.That(ttfFile.Status != IoStatus.Error, $"font file missing: {fontPath} {ttfFile.Error ?? "no error"}");
-            Check.That(bogusFile.Status != IoStatus.Error, $"bogus file missing: {bogusPath} {bogusFile.Error ?? "no error"}");
+            Check.That(ttfFile.Status != IoStatus.Error, $"font file missing: {FontPath} {ttfFile.Error ?? "no error"}");
+            Check.That(bogusFile.Status != IoStatus.Error, $"bogus file missing: {BogusPath} {bogusFile.Error ?? "no error"}");
             if (ttfFile.Data is not { } ttf || bogusFile.Data is not { } bogus)
                 return;
             step = 1;

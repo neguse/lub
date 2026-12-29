@@ -4,10 +4,12 @@
 #
 # Caches are keyed by the content of their inputs, and the same inputs reuse the same entry:
 #   - Install directory of third-party libraries (SDL, Box2D, Box3D, OpenXR loader) <build>/deps/ (scripts/deps-cache-key.sh, cmake/LubDeps.cmake)
-#   - the formatter of the site (content key: hash of the src/tcs-format tree)
 #   - slang prebuilt, emsdk, playwright browsers, npm
 # lub's own source changes with every PR, so compiles are cached with ccache (Linux, macOS, Windows, web).
 # master pushes create the cache and PRs read it (actions/cache branch scope).
+# Artifacts that jobs hand to later jobs of the same run are kept for 1 day (retention-days: 1), because nothing reads them after the run.
+# Past that, a rerun of only the failed jobs cannot fetch them: rerun all jobs.
+# The files of failed tests are for people to look at, so they keep the default of the repository.
 # Linux jobs pin the runner image to ubuntu-26.04. ubuntu-latest has periods where versions are mixed, and a different compiler rebuilds deps and misses ccache entirely.
 # Only the release bundle (kit) is built on ubuntu-24.04 so that it runs on environments with an older glibc.
 # ccache is not saved on PRs (saving per PR would keep growing the cache). A workflow_dispatch run on a branch saves into that branch's scope.
@@ -137,12 +139,12 @@ jobs:
           key: ccache-linux-${{ github.sha }}
           restore-keys: ccache-linux-
 
-      # mesa-vulkan-drivers = lavapipe (CPU Vulkan); the tests draw with --headless and need no display.
+      # mesa-vulkan-drivers = lavapipe (CPU Vulkan); the tests draw with --headless and need no display. vulkan-validationlayers is for the tests of --gpu-validation.
       # Only when building SDL3 (when the deps cache misses on the key), install the X11/Wayland/audio dev headers that the SDL3 build needs.
       - name: Install system deps
         uses: ./.github/actions/apt-install
         with:
-          packages: ninja-build libvulkan-dev mesa-vulkan-drivers ${{ steps.deps-cache.outputs.cache-hit != 'true' && 'libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev libdecor-0-dev libdrm-dev libgbm-dev libgl1-mesa-dev libegl1-mesa-dev libdbus-1-dev libudev-dev' || '' }}
+          packages: ninja-build libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers ${{ steps.deps-cache.outputs.cache-hit != 'true' && 'libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev libdecor-0-dev libdrm-dev libgbm-dev libgl1-mesa-dev libegl1-mesa-dev libdbus-1-dev libudev-dev' || '' }}
 
       # Pinned-version ccache (scripts/install-ccache.sh)
       - name: Install ccache
@@ -195,6 +197,21 @@ jobs:
       - name: Build
         run: bash scripts/build-release.sh
 
+      # The lub that web-build and web-export write pages with, and the shared libraries it loads. They wait for it, so it comes before the tests.
+      # The shared libraries are found via RUNPATH (absolute paths in the checkout), so put them back at the same path.
+      # Of the slang prebuilt, lub loads only the compiler library.
+      - name: Upload lub for web-build and web-export
+        if: matrix.part == 'runtime'
+        uses: actions/upload-artifact@v4
+        with:
+          name: lub-linux
+          path: |
+            build-release-linux/lub
+            build-release-linux/deps/lib/libSDL3.so.0
+            build-release-linux/deps/lib/libopenxr_loader.so.1
+            third_party/slang/lib/libslang-compiler.so.*
+          retention-days: 1
+
       - name: Tests (${{ matrix.part }})
         run: dotnet run --project tests/lub-test -- --logs "${RUNNER_TEMP}/lub-test-tmp" --backend sdlgpu:lavapipe --backend vulkan:lavapipe ${{ matrix.select }}
 
@@ -209,20 +226,6 @@ jobs:
         with:
           path: ~/.ccache
           key: ccache-linux-${{ github.sha }}
-
-      # The lub that web-export uses to write pages, and the shared libraries it loads.
-      # The shared libraries are found via RUNPATH (absolute paths in the checkout), so put them back at the same path.
-      # Of the slang prebuilt, lub loads only the compiler library.
-      - name: Upload lub for web-export
-        if: matrix.part == 'runtime'
-        uses: actions/upload-artifact@v4
-        with:
-          name: lub-linux
-          path: |
-            build-release-linux/lub
-            build-release-linux/deps/lib/libSDL3.so.0
-            build-release-linux/deps/lib/libopenxr_loader.so.1
-            third_party/slang/lib/libslang-compiler.so.*
 
       - name: Upload the files of failed tests
         if: failure()
@@ -541,10 +544,14 @@ jobs:
   # The site builds production only once, and deploy publishes as is the dist (web-dist) that the downstream web-verify and web-export checked.
   # Supply of the prerequisite assets (web/README.md):
   #   - lub player wasm: built in this job with emsdk
-  #   - the formatter (src/tcs-format, .NET as wasm): content key cache, published with dotnet only on a miss
+  #   - lub, which writes the page of the introduction: built by the linux job
   web-build:
     runs-on: ubuntu-26.04
     timeout-minutes: 120
+    # Read this run's artifact list to wait for the linux artifact
+    permissions:
+      contents: read
+      actions: read
     env:
       EMSDK_VERSION: 5.0.2
       CCACHE_MAXSIZE: 500M
@@ -557,10 +564,6 @@ jobs:
       - name: Submodules
         shell: bash
         run: git submodule update --init --depth 1 --jobs 8 third_party/SDL third_party/box2d third_party/box3d third_party/openxr third_party/jamo
-
-      - name: Formatter cache key
-        id: format
-        run: echo "sha=$(git rev-parse HEAD:src/tcs-format)" >> "$GITHUB_OUTPUT"
 
       # emsdk is placed at a fixed path (~/emsdk).
       # The setup-emsdk action extracts to a random temp path on every run, so the compiler path changes and the deps key (cmake/LubDeps.cmake) no longer matches.
@@ -604,7 +607,7 @@ jobs:
         shell: bash
         run: bash scripts/install-ccache.sh
 
-      # For tcs, which makes the C of itself and the module of lider in the editor, and for the formatter
+      # For tcs, which makes the C of itself and the module of lider in the editor
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
@@ -685,31 +688,31 @@ jobs:
         working-directory: web
         run: npm ci
 
-      # The formatter depends only on src/tcs-format, so PRs that do not touch it take it from the cache and skip the dotnet workload, too.
-      - name: Cache the formatter
-        id: format-cache
-        uses: actions/cache@v4
+      - name: Install the Vulkan loader
+        uses: ./.github/actions/apt-install
         with:
-          path: web/format-assets
-          key: format-${{ steps.format.outputs.sha }}-${{ hashFiles('web/scripts/gen-format.mjs', 'global.json') }}
+          packages: libvulkan1
 
-      # Workloads are installed per SDK version. Run inside the repo so they go into the SDK that the root global.json selects.
-      - name: Install wasm-tools workload
-        if: steps.format-cache.outputs.cache-hit != 'true'
-        run: dotnet workload install wasm-tools
+      - name: Wait for lub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/ci-fetch-artifact.sh lub-linux . '^linux \(runtime\)$'
+          chmod +x build-release-linux/lub
 
-      - name: Build the formatter
-        if: steps.format-cache.outputs.cache-hit != 'true'
-        working-directory: web
-        run: npm run gen-format
-
-      # At its end wrangler says whether Cloudflare takes the site (no file over 25 MiB), so that a PR learns it and not the deploy
       - name: Build site
         working-directory: web
         run: npm run build
 
+      # Whether Cloudflare takes the site (no file over 25 MiB), so that a PR learns it and not the deploy.
+      # Not a part of the build: cf reports its runs to Cloudflare unless the environment says no, and a build tells nobody of itself.
+      - name: Check that Cloudflare takes the site
+        working-directory: web
+        env:
+          CF_SEND_TELEMETRY: "false"
+        run: npm run deploy:check
+
       # web-verify and web-export wait for this, so hand it over as soon as it is ready.
-      # The web dist is only for passing to later jobs in the same run (checks and deploy) and is not used after the run.
       - uses: actions/upload-artifact@v4
         with:
           name: web-dist
@@ -728,6 +731,7 @@ jobs:
           path: |
             build/wasm-tcs/lub.js
             build/wasm-tcs/lub.wasm
+          retention-days: 1
 
       # The same as wasm: the programs of tests/tcs/run do what they do on .NET
       - name: Tests of tcs (tcs.run.emcc)
@@ -807,8 +811,8 @@ jobs:
           done
           dotnet run -p:Web=true --project tests/lub-test -- --logs "${RUNNER_TEMP}/lub-test-tmp" --label web --web-url http://localhost:4173/ --shard ${{ matrix.shard }}
 
-      # Site entry (lider): startup, applying saved edits, diagnostics, side-by-side view, samples, menu and Doc pages, formatting of saved .cs files (tests/lub-test/Tests/WebSite.cs), and lider in XR with a mock headset (tests/lub-test/Tests/WebXr.cs)
-      - name: Verify entry page
+      # Site entry (lider): startup, applying saved edits, diagnostics, side-by-side view, samples, menu and Doc pages, formatting of saved .cs files, and the introduction (tests/lub-test/Tests/WebSite.cs), and lider in XR with a mock headset (tests/lub-test/Tests/WebXr.cs)
+      - name: Verify the entry page and the introduction
         if: matrix.page == 'lider'
         run: |
           (cd web && npm run preview -- --port 4176) &
@@ -1156,6 +1160,7 @@ jobs:
         with:
           name: release-${{ matrix.target }}
           path: dist/lub-${{ matrix.target }}.*
+          retention-days: 1
 
   # Run on the iOS simulator (ios.yml). Called from here only on a tag (v*) push, and publish waits for it.
   # On a master push ios.yml runs on its own, and it does not run on PRs.
@@ -1206,11 +1211,12 @@ jobs:
           name: web-dist
           path: web/dist
 
-      - name: Deploy (wrangler)
+      - name: Deploy (cf)
         working-directory: web
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: npx wrangler deploy
+          CF_SEND_TELEMETRY: "false"
+        run: npx cf deploy ./dist
 
   # On a tag (v*) push, put the checked bundles (lub-<target>.tar.gz, lub-<target>.zip on Windows) on the GitHub release.
   # Tags containing `-` (such as v0.2.0-rc.1) become prereleases (not targeted by releases/latest).

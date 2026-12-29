@@ -4,9 +4,9 @@
 // one that it opened with App.Use.
 //
 // Where the program comes from is the Origin, a case of three: it is linked in
-// (a game made with `tcs c`, src/game_main.c), it is a module, or it is a
-// project that is being edited (src/vm_origin.h). A player asks it at the
-// border of each frame, and it answers with the functions below.
+// (a game made with `tcs c`, src/linked.h), it is a module, or it is a project
+// that is being edited (src/vm_origin.h). A player asks it at the border of
+// each frame, and it answers with the functions below.
 #include "app.h"
 #include "compiler.h"
 #include "controller.h"
@@ -52,9 +52,19 @@ struct Origin {
   // Gives the beginnings of the paths of the game's own sources, which are what
   // Sys looks at. NULL: all are.
   int32_t (*folders)(Origin *origin, const char *const **out);
+  // From now on, what an editor has for a source of the program, instead of the
+  // disk; NULL: the disk again. NULL for a program that is not built here.
+  void (*edit)(Origin *origin, const char *path, const char *text);
   // The program can change: what is wrong with it can still be put right.
   bool is_live;
 };
+
+// The program that is called `name` by whoever opens it. The player with the VM
+// reads it at path, which is of this machine and absolute: a .csproj is a
+// project, everything else a module (src/module.c). A game made with `tcs c`
+// has it linked in under the name (src/linked.c). NULL without memory; that
+// there is no such program is told to the player.
+Origin *origin_of(const char *path, const char *name);
 
 // The origin becomes the player's. The game is the class with the name `entry`,
 // or without one of that name the only class that is called so in a namespace.
@@ -83,6 +93,11 @@ void player_restart(Player *player);
 // what it has: *why, which is given back with free, is for player_refuse.
 bool player_take(Player *player, Program *program, const char *changed,
                  uint64_t began, char **why);
+// The same for an origin that has one program and never another: the player
+// takes it, or it refuses. Without a program, why says what is wrong with
+// `name`. program and why become the player's.
+void player_take_only(Player *player, Program *program, const char *name,
+                      uint64_t began, char *why);
 // There is no program because of these errors, or for a reason that no file has
 // (`end` is RELOAD_FAILED). The game goes on as it is.
 void player_refuse(Player *player, ReloadEnd end, const BuildError *errors,

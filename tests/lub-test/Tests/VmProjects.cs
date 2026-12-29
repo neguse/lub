@@ -2,7 +2,7 @@ namespace LubTest.Tests;
 
 /// <summary>Games that lub builds from their .csproj and plays (tests/vm/&lt;name&gt;/): hot reload, apps opened with App.Use, what Sys tells about a running app, C of a game.
 /// A game writes its own files, so each runs in a copy of its directory, which it sees as the mount `test`.
-/// The lines (NAME=VALUE) of a file `env` go to the environment, and a file `backend` names the one to draw with (Run.DirBackend).
+/// A file `args` has options for lub, and a file `backend` names the one to draw with (Run.DirBackend).
 /// The run has to end with 0, or with expect-crash.txt it has to fail; and the output has to hold each line of expect.txt or expect-crash.txt.</summary>
 public static class VmProjects
 {
@@ -37,14 +37,9 @@ public static class VmProjects
             await run.Must(compiler,
                 ["-shared", "-fPIC", "-O2", "-Wall", "-Wextra", "-Werror", "-I" + site.Path_("include"), "-I" + site.Path_("src", "tcs-runtime"), file, "-o", library]);
         }
-        var env = new Dictionary<string, string?>();
-        var envFile = Path.Combine(dir, "env");
-        foreach (var line in File.Exists(envFile) ? File.ReadAllLines(envFile) : [])
-        {
-            int eq = line.IndexOf('=');
-            if (eq > 0) env[line[..eq]] = line[(eq + 1)..];
-        }
-        var output = await run.Headless(player, [Path.Combine(game, "Game.csproj"), "--mount", "test=" + dir], run.DirBackend(dir), env, timeout: TimeSpan.FromMinutes(3));
+        var argsFile = Path.Combine(dir, "args");
+        string[] args = File.Exists(argsFile) ? File.ReadAllText(argsFile).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries) : [];
+        var output = await run.Headless(player, [Path.Combine(game, "Game.csproj"), "--mount", "test=" + dir, .. args], run.DirBackend(dir), timeout: TimeSpan.FromMinutes(3));
         var crash = Path.Combine(dir, "expect-crash.txt");
         var expect = Path.Combine(dir, "expect.txt");
         string? wanted = File.Exists(crash) ? crash : File.Exists(expect) ? expect : null;

@@ -28,6 +28,18 @@ class Specializer
         if (written.Calls is { } calls) to.Entry.Calls = calls.Select(call => writer.CopyFieldCall(call));
     }
 
+    // Of a wrong piece nothing is written. But the program goes on to all that it uses with types that are known, so what is wrong there is said at once.
+    public static void Note(EntryWriter to, Written wrong)
+    {
+        foreach (var use in wrong.Uses.Where(use => use.IsKnown()))
+            switch (use.Target)
+            {
+                case Method method: _ = to.Method(method, use.Arguments, use.At); break;
+                case Ability ability: _ = new Answers { To = to }.Ask(ability, use.Arguments[0], [Writer.Broken, Writer.Broken], use.At); break;
+                case LambdaTarget: break;
+            }
+    }
+
     FieldCall CopyFieldCall(WrittenCall call)
     {
         List<Entry> runs = [];

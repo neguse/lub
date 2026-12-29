@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+
 namespace LubTest.Tests;
 
 /// <summary>What ties a program to the engine, written by tools/lub-gen: the .NET half and the C glue.</summary>
@@ -12,6 +14,29 @@ public static class Bindings
             File.WriteAllText(c, (await run.Must("dotnet", ["run", "--project", "tests/dotnet/Layout"], timeout: TimeSpan.FromMinutes(20))).Stdout);
             await run.Must(Environment.GetEnvironmentVariable("CC") ?? "cc", ["-std=gnu11", "-fsyntax-only", "-Iinclude", c]);
         });
+        // A program that was carried to another machine has the directory of the build in it, which is not there. It finds the library beside itself, as .NET does
+        if (site.Linux)
+        {
+            yield return new Test("bindings.dotnet.carried", ["bindings"], async run =>
+            {
+                var directory = site.Path_("tests", "dotnet", "Small");
+                var built = Path.GetDirectoryName(await Prepare.GameOnDotnet(run, "Small", Directory.GetFiles(directory, "*.csproj").Single()))!;
+                var carried = Path.Combine(run.Temp, "carried");
+                await run.Must("cp", ["-r", built, carried]);
+                var settings = Path.Combine(carried, "Small.runtimeconfig.json");
+                var json = JsonNode.Parse(File.ReadAllText(settings))!;
+                run.Check(json["runtimeOptions"]!["configProperties"]!["Lub.NativeDir"]!.GetValue<string>().TrimEnd('/') == site.Build, "the program does not say where the library of the build is");
+                json["runtimeOptions"]!["configProperties"]!["Lub.NativeDir"] = "/nowhere/";
+                File.WriteAllText(settings, json.ToJsonString());
+                Task<Output> Play() => run.Headless(Path.Combine(carried, "Small"),
+                    ["--fixed-dt", "0.016", "--capture", Path.Combine(run.Temp, "small.png"), "--capture-frame", "20", "--mount", "fonts=" + site.Path_("tests", "cs", "data", "fonts")], cwd: directory);
+                var without = await Play();
+                run.Check(!without.Ok && without.Text.Contains("Unable to load shared library 'lub'", StringComparison.Ordinal), $"without the library, exited with {without.ExitCode}");
+                File.Copy(Path.Combine(site.Build, "liblub.so"), Path.Combine(carried, "liblub.so"));
+                var output = await Play();
+                run.Check(output.Ok && output.Stdout.Contains("last frame 21, played 1, sounds 1", StringComparison.Ordinal), "with the library beside it, the game did not run to its last frame");
+            });
+        }
         // The programs do the same whatever ties them to the engine. The C is built on one OS: the glue is that of the VM
         foreach (var way in site.Linux ? new[] { "vm", "c", "dotnet" } : ["vm", "dotnet"])
         {
@@ -55,7 +80,7 @@ public static class Bindings
             case "c":
                 return await run.Headless(await Prepare.GameInC(run, folder, directory), args, cwd: directory);
             default:
-                return await run.Headless(await Prepare.GameOnDotnet(run, folder, project), args, env: Prepare.NativeLib(site), cwd: directory);
+                return await run.Headless(await Prepare.GameOnDotnet(run, folder, project), args, cwd: directory);
         }
     }
 }

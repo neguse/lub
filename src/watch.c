@@ -402,18 +402,11 @@ static bool ask(Watch *w) {
 }
 
 #else
-#include <emscripten.h>
 
 struct Watch {
   bool polls;
   Uint64 polled;
 };
-
-// clang-format off
-EM_JS(bool, page_is_done, (void), {
-  return !Module["filesReady"] || Module["filesReady"]();
-});
-// clang-format on
 
 static bool open_watch(Watch *w) {
   (void)w;
@@ -464,10 +457,6 @@ bool watch_changed(Watch *w) {
   Uint64 now = SDL_GetTicks();
   if (now - w->polled < POLL_MS)
     return false;
-#ifdef __EMSCRIPTEN__
-  if (!page_is_done())
-    return false;
-#endif
   w->polled = now;
   return true;
 }

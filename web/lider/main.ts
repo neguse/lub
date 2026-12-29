@@ -2,15 +2,17 @@
 // lider is in the editor, lub_edit of the lub wasm build (wasm/edit/lub.{js,wasm}), which the page starts as `lub edit <the project's .csproj> -- <lider's arguments>` (lider/src/Core/Options.cs).
 // The game (project) is a directory with a .csproj in MEMFS, under HOME. lub builds it with the tcs inside of it.
 // HOME is work/ to lider, so lider names the project, the drafts and the file to open by work/<path from HOME>.
-// A .cs file that lider saves is formatted by the page before lub builds from it (formatSaves).
 // Project files are copied to IndexedDB on every save, and the next open starts from there.
 // Opening with ?gist=<gist id or URL> makes the files of the public gist the project and starts with only the game, without showing lider (F1 to edit).
 // That project is copied to a per-gist key and is not written to the regular project.
 // Opening with #sample=<sample name> makes the lub sample (samples/<name>) the project ("サンプル" in the menu).
 // That project is also copied to a per-sample key.
+// Opening with ?control starts lub with --control: no frame runs but by window.lubControl.send (../lib/control.ts).
 import { unzipSync, zipSync } from "fflate";
+import { controlRefuse } from "../lib/control";
+import { makeDevice } from "../lib/device.mjs";
 import { initSlang } from "../lib/slang-bridge";
-import { formatCs } from "../lib/format";
+import { startLub } from "../lib/start";
 import templateCsproj from "../../templates/game/Game.csproj?raw";
 
 const BASE = import.meta.env.BASE_URL;
@@ -33,8 +35,6 @@ const DRAFTS = `${HOME}/${DRAFTS_DIR}`;
 const FLAPPY = "samples/flappy/";
 const EMPTY = "samples/empty/";
 const POLL_MS = 50;
-// Number of columns that fit in the window (leaving room on the right to show values)
-const FORMAT_WIDTH = 88;
 const DB_NAME = "lider";
 const DB_STORE = "projects";
 // Called without authentication, so the number of calls per IP per hour is limited
@@ -286,14 +286,6 @@ function projectPaths(project: Files) {
   return new Map([...project].map(([p, b]) => [`${PROJECT_DIR}/${p}`, b]));
 }
 
-function resizeCanvas() {
-  const ratio = window.devicePixelRatio || 1;
-  canvas.width = Math.floor(canvas.clientWidth * ratio);
-  canvas.height = Math.floor(canvas.clientHeight * ratio);
-  (window as any)._canvasWidth = canvas.width;
-  (window as any)._canvasHeight = canvas.height;
-}
-
 // Runs lider and has lider open the project's game.
 // If not active, starts without showing lider (F1 shows it)
 function start(
@@ -302,47 +294,40 @@ function start(
   csproj: string,
   open: string,
   active: boolean,
+  controlled: boolean,
 ): Promise<any> {
-  return new Promise((resolve) => {
-    const m: any = {
-      canvas,
-      preinitializedWebGPUDevice: device,
-      print: (t: string) => console.log(t),
-      printErr: (t: string) => console.error(t),
-      locateFile: (p: string) => PLAYER_URL + p,
-      arguments: [
-        "edit",
-        `${PROJECT_DIR}/${csproj}`,
-        "--mount",
-        `work=${HOME}`,
-        "--",
-        "--root",
-        work(PROJECT_DIR),
-        "--open",
-        work(`${PROJECT_DIR}/${open}`),
-        "--follow-disk",
-        "--drafts",
-        work(DRAFTS_DIR),
-        "--pixel-ratio",
-        String(window.devicePixelRatio || 1),
-        ...(active ? ["--active"] : []),
-      ],
-      preRun: [
-        () => {
-          // Places the project files under HOME (they do not overlap the paths the player's data file preloads, so this does not wait for that unpacking)
-          m.FS.mkdirTree(DRAFTS);
-          for (const [p, b] of tree) writeFile(m.FS, `${HOME}/${p}`, b);
-          // The directory lider is started in (its mount work/)
-          m.FS.chdir(HOME);
-        },
-      ],
-      onRuntimeInitialized: () => resolve(m),
-    };
-    (window as any).Module = m;
-    const s = document.createElement("script");
-    s.src = PLAYER_URL + "lub.js";
-    document.body.appendChild(s);
-  });
+  const m: any = {
+    canvas,
+    preinitializedWebGPUDevice: device,
+    print: (t: string) => console.log(t),
+    printErr: (t: string) => console.error(t),
+    arguments: [
+      "edit",
+      `${PROJECT_DIR}/${csproj}`,
+      "--mount",
+      `work=${HOME}`,
+      ...(controlled ? ["--control"] : []),
+      "--",
+      "--root",
+      work(PROJECT_DIR),
+      "--open",
+      work(`${PROJECT_DIR}/${open}`),
+      "--follow-disk",
+      "--drafts",
+      work(DRAFTS_DIR),
+      ...(active ? ["--active"] : []),
+    ],
+    preRun: [
+      () => {
+        // Places the project files under HOME
+        m.FS.mkdirTree(DRAFTS);
+        for (const [p, b] of tree) writeFile(m.FS, `${HOME}/${p}`, b);
+        // The directory lider is started in (its mount work/)
+        m.FS.chdir(HOME);
+      },
+    ],
+  };
+  return startLub(PLAYER_URL, m);
 }
 
 function writeFile(FS: any, path: string, content: Uint8Array | string) {
@@ -425,50 +410,6 @@ function draftTimes(FS: any, files: Files) {
   return new Map(
     [...files.keys()].map((p) => [p, mtime(FS, `${DRAFTS}/${p}`)]),
   );
-}
-
-// Formats the .cs files that lider saves, before lub builds the game from them, so that a save is one build. lider takes the formatted text over (--follow-disk).
-// lub asks filesReady before it looks for changed files (src/watch.c). While a file is with the formatter the answer is no.
-// A file saved before the formatter is loaded, or where it does not run, stays as it was typed.
-function formatSaves(m: any) {
-  // The version (mtime) of each file that needs no formatting
-  const seen = mtimes(m.FS);
-  let runs = false;
-  let formatting = 0;
-  formatCs("", FORMAT_WIDTH).then(
-    () => {
-      runs = true;
-      console.log("[lider] formatter ready");
-    },
-    (e) => console.warn("[lider] 整形できないので、整形しない:", e),
-  );
-  m.filesReady = () => {
-    const now = mtimes(m.FS);
-    for (const [p, t] of now) {
-      if (seen.get(p) === t) continue;
-      seen.set(p, t);
-      if (!runs || !isSource(p)) continue;
-      formatting++;
-      format(m, p, seen).finally(() => formatting--);
-    }
-    for (const p of [...seen.keys()]) if (!now.has(p)) seen.delete(p);
-    return formatting === 0;
-  };
-}
-
-async function format(m: any, path: string, seen: Map<string, number>) {
-  const file = `${GAME}/${path}`;
-  const read = () => m.FS.readFile(file, { encoding: "utf8" });
-  try {
-    const text = read();
-    const formatted = await formatCs(text, FORMAT_WIDTH);
-    // What was saved in the meantime is newer, and filesReady sees it
-    if (formatted === text || read() !== text) return;
-    m.FS.writeFile(file, formatted);
-    seen.set(path, mtime(m.FS, file));
-  } catch (e) {
-    console.warn(`[lider] ${path} を整形できない:`, e);
-  }
 }
 
 function template(tree: Files, prefix: string): Files {
@@ -622,6 +563,7 @@ function bindTools(
     for (const file of Array.from(e.dataTransfer?.files ?? [])) {
       if (file.name.endsWith(".zip")) await importZip(file, keys);
       else if (m) {
+        // A window that shows the file takes the new text over (--follow-disk)
         writeFile(
           m.FS,
           `${GAME}/${file.name}`,
@@ -644,8 +586,11 @@ function showHint() {
 }
 
 async function main() {
+  const search = new URLSearchParams(location.search);
+  const controlled = search.has("control");
+  if (!controlled) controlRefuse("the page was not opened with ?control");
   if (!(navigator as any).gpu) fail("このブラウザは WebGPU が使えません");
-  const param = new URLSearchParams(location.search).get("gist");
+  const param = search.get("gist");
   const gist =
     param === null
       ? null
@@ -665,9 +610,9 @@ async function main() {
   bindTools(() => m, keys, gist, sample);
   say("読み込み中...");
   const paths = await fetchList();
-  const [all, adapter, saved, drafts] = await Promise.all([
+  const [all, device, saved, drafts] = await Promise.all([
     fetchTree(paths),
-    (navigator as any).gpu.requestAdapter(),
+    makeDevice().catch((e) => fail(`WebGPU を使えません: ${e.message}`)),
     // For gists and samples, start from the original if there is no copy
     loadFiles(keys.project).then(
       (p) =>
@@ -677,12 +622,6 @@ async function main() {
     loadFiles(keys.drafts),
     initSlang(),
   ]);
-  if (!adapter) fail("WebGPU の adapter を取れません");
-  const device = await adapter.requestDevice({
-    requiredFeatures: ["depth32float-stencil8", "float32-filterable"].filter(
-      (f) => adapter.features.has(f),
-    ),
-  });
   device.addEventListener("uncapturederror", (e: any) => {
     console.error("[webgpu]", e.error?.message ?? e.error);
   });
@@ -690,7 +629,6 @@ async function main() {
   const project = saved ?? template(all, FLAPPY);
   if (gist && !project.has(FONT)) project.set(FONT, await fetchBytes(FONT_URL));
   const csproj = findProject(project);
-  resizeCanvas();
   // Right-drag moves the window, so the browser menu is not shown
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
   // Keeps the browser from taking keys pressed with Alt (window operations), Ctrl+P (print), Ctrl+- (zoom out), Ctrl+B and Ctrl+E (browser panels), and F1 (help)
@@ -707,7 +645,6 @@ async function main() {
     },
     { capture: true },
   );
-  window.addEventListener("resize", resizeCanvas);
   m = await start(
     device,
     new Map([
@@ -719,17 +656,16 @@ async function main() {
     csproj,
     firstFile(project, csproj),
     !gist,
+    controlled,
   );
-  // The SDL window starts at the App.Config size, so the canvas size is passed in (Gfx.Size returns it)
-  window.dispatchEvent(new Event("resize"));
   canvas.focus();
   persist(m.FS, keys);
-  formatSaves(m);
   if (gist) showHint();
   say("ready");
 }
 
 main().catch((e) => {
+  controlRefuse("lub ended");
   status.classList.add("error");
   say(String(e?.message ?? e));
 });

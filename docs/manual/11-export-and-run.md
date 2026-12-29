@@ -21,6 +21,7 @@
 
 `.csproj` のあるディレクトリから下の `.cs` が、すべて 1 つのプログラムになる。`bin`、`obj`、`.` で始まるディレクトリは除く。
 動くのは `: IGame` と書いたクラスである。2 つ以上あれば `.csproj` と同じ名前のクラスが動き、ほかのクラスは `--entry` で選ぶ。名前空間は、同じ名前のクラスがほかに無ければ省ける。`Cave.Game` と `Forest.Game` があれば、`--entry Cave.Game` と書く。
+ウィンドウの題と、SteamVR のメニューに出るゲームの名前は、`.csproj` の名前になる。`Cave.csproj` なら `Cave` である。
 
 `lub Game.csproj` と `lub edit Game.csproj` には、次のオプションを付けられる。
 
@@ -33,18 +34,23 @@
 | `--extension LIB` | C で書いたライブラリを読み込む |
 | `--headless` | ウィンドウを出さず、音を鳴らさず、キーボードやマウスを読まずに動かす |
 | `--window` | ウィンドウを出す。`--virtual` で動かすところを見たいときに使う |
-| `--fixed-dt S` | `Frame` の `dt` を、いつも S 秒にする (0 より大きく 0.25 まで) |
+| `--fixed-dt S` | `Frame` の `dt` を、いつも S 秒にする (0 より大きく 0.25 まで)。音は鳴らさない |
 | `--capture PNG` | 1 フレームを PNG に書いて終わる |
 | `--capture-frame N` | `--capture` で撮るフレーム。1 から数え、書かなければ 30 |
 | `--control` | 標準入力の命令で動かす (下の「プログラムから動かす」) |
 | `--virtual` | `--control` と、いつも同じ結果になるためのオプションをまとめて付ける |
 | `--debug` | デバッガで止められるように、`Init` と `Frame` にかかる時間を見張らない |
 | `--digest` | エンジンの関数の呼び出しを、フレームごとに 1 つの値にまとめて出す。2 つの実行を比べるのに使う |
+| `--digest-trace` | `--digest` に加えて、そのもとになる値も 1 つずつ出す。2 つの実行がどの呼び出しから違うかを探すのに使う。`--control` とは一緒に使えない |
+| `--profile N` | N フレームごとに、CPU の時間の内訳をログに出す。終わるときには、残りのフレームの分を出す |
+| `--gpu-stats N` | N フレームごとと、終わるときに、GPU にあるバッファやテクスチャなどの数をログに出す |
+| `--gpu-validation` | エンジンの GPU の使い方を検査し、間違いをログに出す。`vulkan` と `openxr` は Vulkan の validation layer で、`d3d12` は D3D12 の debug layer で検査する。layer は lub に付いておらず、layer の無い機械では終了コード 1 で終わる。`sdlgpu` は SDL が検査し、Vulkan の layer があればそれも使う。ほかのバックエンドでは終了コード 1 で終わる |
+| `--vulkan-render-pass` | Vulkan の dynamic rendering を使わず、それが無いデバイスと同じように描く。`vulkan` と `openxr` のほかでは、終了コード 1 で終わる |
+| `--exit-file FILE` | 終わるときに、終了コードを FILE に書く。終了コードを受け取れない iOS のシミュレータと web で使う |
 | `--readback-fixed-latency` | GPU から読んだ値を、いつも 2 フレーム後に届ける (`ConfigOptions` の `ReadbackFixedLatency`) |
 
 - `--` より後ろは lub が読まず、ゲームが `App.Args()` で受け取る。`lub Game.csproj -- --level 3` なら `["--level", "3"]` になる。
 - 値の足りないオプション、2 回書いたオプション (`--mount` と `--extension` を除く)、知らないオプションがあれば、理由を出して終了コード 1 で終わる。
-- 環境変数 `LUB_PROFILE=1` を付けて動かすと、CPU の時間の内訳をログに出す。
 
 ## グラフィックスバックエンドとデバイス
 
@@ -98,7 +104,7 @@ lub Game.csproj --headless --fixed-dt 0.02 --capture title.png --capture-frame 6
 ```
 
 60 フレーム目を `title.png` に書いて終わる。`--fixed-dt` を付けると、機械の速さによらず、60 フレーム目はいつも同じ場面になる。
-画像の大きさは `App.Config` の `Width` と `Height` になる。`--headless` は、ディスプレイの無い機械でも動く。
+画像の大きさは、どの OS でも `App.Config` の `Width` と `Height` になる。`--headless` は、ディスプレイの無い機械でも動く。
 
 ## プログラムから動かす
 
@@ -138,6 +144,7 @@ $ lub Game.csproj --virtual
 
 答えは、命令ができたかどうかの `"ok"` と、それまでに動かしたフレームの数の `"frame"` を持つ。できなかった命令は、`"error"` に理由を書き、何も変えない。
 入力の命令は、次に動かすフレームに届く。
+標準入力を閉じると、`quit` と同じに終わる。標準出力を閉じて答えを読むのをやめると、lub は次の答えを書けないところで、終了コード 1 で終わる。
 
 ゲームが書いたログと、途中で止まったことは、答えの前に `"event"` の行で届く。
 
@@ -186,19 +193,21 @@ $ lub Game.csproj --virtual
 dotnet run -- --headless --capture title.png
 ```
 
-- `--` より後ろに `lub` のオプションを書ける。使えるのは `--entry`、`--backend`、`--mount`、`--state-dir`、`--headless`、`--fixed-dt`、`--capture`、`--capture-frame`、`--digest`、`--readback-fixed-latency`、`--control` である。ゲームへの引数は、もう 1 つ `--` を書いた後ろに置く。
+- `--` より後ろに、`lub Game.csproj` のオプションを書ける。使えないのは `--extension` だけである。ゲームへの引数は、もう 1 つ `--` を書いた後ろに置く。
 - ホットリロードは無い。`App.Restart`、`App.Use`、`Sys.Inspect` も使えない。
 - .NET の例外は、名前や文が `tcs VM` と違うことがある。
 
 ## C にする
 
-`tcs c` は、ゲームの C# とエンジンのライブラリの C# を、1 つの C のファイルにする。それを lub のソースと一緒にコンパイルすると、VM の入っていない `lub` ができる。それがゲームの実行ファイルで、引数なしで起動するとゲームが始まる。ファイルは、起動したときのディレクトリから読む。
+`tcs c` は、ゲームの C# とエンジンのライブラリの C# を、1 つの C のファイルにする。それを lub のソースと一緒にコンパイルすると、VM の入っていない `lub` ができる。それがゲームの実行ファイルで、引数なしで起動するとゲームが始まる。ゲームの名前は、実行ファイルの名前になる。ファイルは、起動したときのディレクトリから読む。`cs-lib/…` は入っていないので、ゲームが読むなら、使うファイルをそこへ写しておく。
 コンパイルには lub のソースと CMake が要る。手順は lub の [docs/develop.md](https://github.com/neguse/lub/blob/master/docs/develop.md) にある。
 
 `--control` の命令には、`tcs VM` と同じ答えと同じ画像を返す。違うのは次のところである。
 
-- ホットリロードと `inspect` は無く、命令しても失敗の答えになる。`App.Use` も使えない。
+- ホットリロードと `inspect` は無く、命令しても失敗の答えになる。
 - 再帰が深すぎるときは、フレームが途中で止まるのではなく、実行ファイルごと落ちる。
+
+`App.Use` で別のゲームを開くゲームは、開かれるゲームもそれぞれ C にして、1 つの実行ファイルに入れる。C# は変えなくてよい。`App.Use` に渡した module は、入れたゲームを選ぶ名前になる。入れていないゲームは開けず、`App.Status` の `BuildErrors` に出る。開かれたゲームがファイルを読む起点は、`tcs VM` と同じく、module のディレクトリである。
 
 ## 配る
 
@@ -215,11 +224,16 @@ lub は `Init` と、`App.Exporting()` が `true` の `Frame` を 1 回だけ動
 | --- | --- |
 | `Game.tcsb` | ゲームのバイトコード |
 | `Game.csproj` | マウントの宣言を読むため |
-| `Io` や `Assets` で読んだファイル | 元と同じパスに置く |
+| `Io` や `Assets` で読んだファイル | 元と同じパスに置く。`cs-lib/…` も入る |
 | `cache/shader/` | そのプラットフォームの形にコンパイルしたシェーダ |
 | `index.html` | `web` のとき。プレイヤーと上のものすべてを中に持ち、これだけで動く |
 
 `--entry` を付けて書き出すと、`.tcsb` と `.csproj` は、`--entry` に書いた名前になる (`--entry Cave.Game` なら `Cave.Game.tcsb`)。その `.tcsb` を起動すると、そのクラスが動く。
+
+書き出しの間、`save/` と `AppData` のマウントは空の一時ディレクトリを指し、終わると消える。自分の記録は書き換わらず、`dist` の中身も自分の記録では変わらない。`--state-dir` を付けると、そのディレクトリを使う。
+
+`.csproj` で宣言したマウント ([ファイルとアセット](09-io.md)) の下のファイルは、遊ぶ人のものなので入らない。
+宣言せずに `--mount` だけで渡した名前は、書き出したゲームには無い。その下のファイルを読むと、`lub export` はファイルの名前を出して失敗する。
 
 この 1 フレームで使わなかったファイルとシェーダは入らない。先の場面で使うものがあれば、`App.Exporting()` のときにまとめて読む。
 
@@ -237,6 +251,32 @@ void ReadAll()
 デスクトップでは、`dist` に `lub` の実行ファイルと、その隣にある共有ライブラリを置く。`lub` を引数なしで起動すると、隣の `.tcsb` が始まる。
 
 Web では、`index.html` を開くか、サーバに置く。WebGPU の使えるブラウザ (Chrome、Edge、Safari、Firefox) で動く。
+
+## 画面の大きさ
+
+PC のウィンドウは、`App.Config` の `Width` × `Height` で開く。
+iPhone と Web では、いつも画面いっぱいに描く。ノッチなどで隠れる所は使わない。
+
+いま描いている大きさは `Gfx.Size` が返す。端末の向きやブラウザの窓が変わると、その大きさも縦横の比も変わり、`WindowResizeEvent` が届く。比が変わっても形をゆがめない書き方は、[座標系と数学](04-coordinates.md) にある。
+
+スマホの画面は画素が細かく、全部を描くと GPU が間に合わないことがある。`MaxPixelDensity` で上限を決めると、少ない画素で描いた絵を、画面の大きさに引き伸ばす。
+
+```csharp statements
+App.Config(new ConfigOptions { MaxPixelDensity = 2 });
+```
+
+Web では、`index.html` の `canvas` に CSS で大きさを付ければ、ゲームはその箱いっぱいに描く。次の CSS を `<style>` に足すと、いつも 16:9 で画面の真ん中に置く。
+
+```css
+canvas {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  aspect-ratio: 16 / 9;
+  width: min(100vw, 100dvh * 16 / 9);
+  height: auto;
+}
+```
 
 ## Web ページと話す
 

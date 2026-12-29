@@ -18,7 +18,7 @@ static class Indexing
     // What stands in front of the [ ] and in it, for reading and for writing. null when it is wrong.
     public static Item? ReadItem(BodyReader body, Place at, IndexSyntax syntax)
     {
-        var of = Conversions.Settle(body, Expressions.Read(body, syntax.Of));
+        var of = Conversions.Settle(body, Operands.NumberOf(Expressions.Read(body, syntax.Of)));
         var values = syntax.At.Select(value => Expressions.Read(body, value));
         if (of is not { } container) return null;
         if (body.Table().InMaybe(container.Type) is { } inside)

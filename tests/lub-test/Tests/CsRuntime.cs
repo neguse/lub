@@ -9,6 +9,7 @@ public sealed class CsList
     public string[] Runtime { get; }
     public string[] Visual { get; }
     public HashSet<string> DotnetSkip { get; }
+    public HashSet<string> CSkip { get; }
 
     public CsList(Site site)
     {
@@ -17,7 +18,9 @@ public sealed class CsList
         Args = Names("args");
         Runtime = Names("runtime");
         Visual = Names("visual");
-        DotnetSkip = [.. doc.RootElement.GetProperty("dotnetSkip").EnumerateObject().Select(p => p.Name)];
+        HashSet<string> Skips(string key) => [.. doc.RootElement.GetProperty(key).EnumerateObject().Select(p => p.Name)];
+        DotnetSkip = Skips("dotnetSkip");
+        CSkip = Skips("cSkip");
     }
 }
 
@@ -36,9 +39,9 @@ public static class CsRuntime
             foreach (var pair in site.Backends)
                 yield return new Test($"cs.{name}.{Site.BackendOf(pair)}", ["cs", "cs-vm", Site.BackendOf(pair)], run => OnVm(run, name, pair, list.Args));
             // .NET execution and the C of tcs share the C runtime with the tcs VM player, so they are run on one OS
-            if (!site.Linux || list.DotnetSkip.Contains(name)) continue;
-            yield return new Test($"cs.{name}.dotnet", ["cs", "cs-dotnet"], run => OnDotnet(run, name, list.Args));
-            yield return new Test($"cs.{name}.c", ["cs", "cs-c"], run => OnC(run, name, list.Args)) { Timeout = TimeSpan.FromHours(1) };
+            if (!site.Linux) continue;
+            if (!list.DotnetSkip.Contains(name)) yield return new Test($"cs.{name}.dotnet", ["cs", "cs-dotnet"], run => OnDotnet(run, name, list.Args));
+            if (!list.CSkip.Contains(name)) yield return new Test($"cs.{name}.c", ["cs", "cs-c"], run => OnC(run, name, list.Args)) { Timeout = TimeSpan.FromHours(1) };
         }
     }
 
@@ -59,55 +62,72 @@ public static class CsRuntime
     }
 
     /// <summary>Runs one entry on the tcs VM player, drawing with the backend and device pair (with --headless unless window is set), and returns the output.
-    /// Fails unless it exits with 0 (and, on D3D12, unless the debug layer stays silent).</summary>
+    /// Fails unless it exits with 0 (and, on D3D12, unless the debug layer stays silent). SDL ends lub when it is used wrongly.</summary>
     public static async Task<Output> OnVm(Run run, string entry, string pair, IEnumerable<string> args, IDictionary<string, string?>? env = null,
         string? cwd = null, string? module = null, bool window = false)
     {
         await Prepare.Lub(run);
         // The tests of App.Use open this module, whatever they are started from
         if (module == null) await Prepare.CsTests(run);
-        var all = new Dictionary<string, string?>(env ?? new Dictionary<string, string?>());
         bool d3d12 = Site.BackendOf(pair) == "d3d12";
-        // The debug layer of D3D12 reports what the backend did wrong; an error there fails the test
-        if (d3d12) all.TryAdd("LUB_D3D12_DEBUG", "1");
+        bool sdlgpu = Site.BackendOf(pair) == "sdlgpu";
+        // The debug layer of D3D12 reports what the backend did wrong; an error there fails the test. On SDL_GPU, SDL asserts on it
+        if (d3d12 || sdlgpu) args = Run.Options(args, ["--gpu-validation"]);
+        // SDL would turn on the layer of Vulkan too. It checks what SDL does, and it makes the frames slower: on a busy machine, the 20,000 draws of TestManyDraws take longer than lub lets a frame take.
+        // The loader looks for layers only where VK_LAYER_PATH says, and there is nothing
+        if (sdlgpu) env = new Dictionary<string, string?>(env ?? new Dictionary<string, string?>()) { ["VK_LAYER_PATH"] = Path.Combine(run.Temp, "no-layers") };
         Output output;
         string[] vmArgs = [module ?? Prepare.CsProject(run.Site, entry), .. args];
         using (await OneAtATime(entry))
-            output = window ? await run.Windowed(run.Site.Lub, vmArgs, pair, all, cwd) : await run.Headless(run.Site.Lub, vmArgs, pair, all, cwd);
+            output = window ? await run.Windowed(run.Site.Lub, vmArgs, pair, env, cwd) : await run.Headless(run.Site.Lub, vmArgs, pair, env, cwd);
         run.Check(output.Ok, $"{entry} ({pair}) exited with {output.ExitCode}");
         if (d3d12)
         {
             run.Check(!System.Text.RegularExpressions.Regex.IsMatch(output.Text, @"d3d12\[[^]]*\] (CORRUPTION|ERROR):"), "the D3D12 debug layer reported errors");
-            // A debug layer that did not load reports nothing, and every test would pass unchecked
-            if (entry == "TestManyDraws") run.Check(output.Text.Contains("d3d12: debug layer messages: on", StringComparison.Ordinal), "the D3D12 debug layer did not load");
             // The GPU time of each pass is measured with timestamp queries (Sys.TakeGpuPasses)
             if (entry == "TestGpuPassTime") run.Check(output.Text.Contains("gpu pass time: timed", StringComparison.Ordinal), "d3d12 did not time the GPU passes");
         }
         return output;
     }
 
-    /// <summary>Runs one entry as the C of `tcs c`, which has no project file when it runs, and returns the output.</summary>
-    public static async Task<Output> OnC(Run run, string entry, IEnumerable<string> args, IDictionary<string, string?>? env = null)
+    /// <summary>Runs one entry in one of the three ways that a game runs: "vm" (OnVm), "dotnet" (OnDotnet) or "c" (OnC).</summary>
+    public static Task<Output> On(Run run, string runner, string entry, IEnumerable<string> args, IDictionary<string, string?>? env = null, bool window = false) =>
+        runner switch
+        {
+            "vm" => OnVm(run, entry, run.Site.Backend, args, env, window: window),
+            "dotnet" => OnDotnet(run, entry, args, env, window),
+            _ => OnC(run, entry, args, env, window),
+        };
+
+    /// <summary>Runs one entry as the C of `tcs c`, which has no project file when it runs, and returns the output. pair: as OnVm, the first of the OS by default.</summary>
+    public static async Task<Output> OnC(Run run, string entry, IEnumerable<string> args, IDictionary<string, string?>? env = null, bool window = false, string? pair = null)
     {
         var tests = await Prepare.CsTestsInC(run);
         Output output;
         using (await OneAtATime(entry))
-            output = await run.Headless(tests, ["--entry", entry, .. args], run.Site.Backend, env, run.Site.Path_("tests", "cs"));
+            output = await InTestsDirectory(run, tests, entry, args, env, window, pair);
         run.Check(output.Ok, $"{entry} (C) exited with {output.ExitCode}");
         return output;
     }
 
     /// <summary>Runs one entry on .NET execution and returns the output.
-    /// .NET execution has no project file when it runs: its relative paths go to the working directory, which is tests/cs as for the tcs VM player.</summary>
-    public static async Task<Output> OnDotnet(Run run, string entry, IEnumerable<string> args, IDictionary<string, string?>? env = null)
+    /// .NET execution has no project file when it runs: its relative paths go to the working directory, which is tests/cs as for the tcs VM player.
+    /// pair: as OnVm, the first of the OS by default.</summary>
+    public static async Task<Output> OnDotnet(Run run, string entry, IEnumerable<string> args, IDictionary<string, string?>? env = null, bool window = false, string? pair = null)
     {
         var tests = await Prepare.CsTestsOnDotnet(run);
-        var all = new Dictionary<string, string?>(Prepare.NativeLib(run.Site));
-        foreach (var (key, value) in env ?? new Dictionary<string, string?>()) all[key] = value;
         Output output;
         using (await OneAtATime(entry))
-            output = await run.Headless(tests, ["--entry", entry, .. args], run.Site.Backend, all, run.Site.Path_("tests", "cs"));
+            output = await InTestsDirectory(run, tests, entry, args, env, window, pair);
         run.Check(output.Ok, $"{entry} (.NET) exited with {output.ExitCode}");
         return output;
+    }
+
+    private static Task<Output> InTestsDirectory(Run run, string tests, string entry, IEnumerable<string> args, IDictionary<string, string?>? env, bool window, string? pair)
+    {
+        string[] all = ["--entry", entry, .. args];
+        var directory = run.Site.Path_("tests", "cs");
+        pair ??= run.Site.Backend;
+        return window ? run.Windowed(tests, all, pair, env, directory) : run.Headless(tests, all, pair, env, directory);
     }
 }

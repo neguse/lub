@@ -392,65 +392,177 @@ static void run_texture_target(ShaderTargetBackend target) {
   }
   report("compute-stage sampler", ok, NULL, err);
 
-  // A global outside a cbuffer lands in Slang's own uniform block, which
-  // lub's SPIR-V layout has no place for.
-  if (target == SHADER_TARGET_SDLGPU)
-    expect_fs("loose global", "float4 tint;", "tint", NULL,
+  // What lub binds nothing to. Slang puts the first in a uniform block of its
+  // own
+  expect_fs("loose global", "float4 tint;", "tint", NULL, "descriptor layout");
+  expect_fs("loose global behind a block",
+            "cbuffer Params { float4 tint; }; float4 loose;", "tint * loose",
+            NULL, "descriptor layout");
+  expect_fs("unused loose global", "float4 tint;", "float4(1, 1, 1, 1)", NULL,
+            NULL);
+  expect_fs("textures in a struct",
+            "struct Both { Texture2D t; SamplerState s; }; Both both;",
+            "both.t.Sample(both.s, i.uv)", NULL, "descriptor layout");
+  expect_fs("one texture in a struct",
+            "struct One { Texture2D t; }; One one; Texture2D t;",
+            "one.t.Load(int3(0, 0, 0))", NULL, "descriptor layout");
+  expect_fs("textures in a block",
+            "cbuffer Params { float4 tint; Texture2D t; SamplerState s; };",
+            "tint * t.Sample(s, i.uv)", NULL, "descriptor layout");
+  expect_fs("buffer in a block",
+            "cbuffer Params { float4 tint; StructuredBuffer<float4> b; };",
+            "tint * b[0]", NULL, "descriptor layout");
+  expect_fs("parameter block",
+            "struct Both { float4 tint; Texture2D t; SamplerState s; };\n"
+            "ParameterBlock<Both> both;",
+            "both.tint * both.t.Sample(both.s, i.uv)", NULL,
+            "descriptor layout");
+  expect_fs("parameter block of numbers",
+            "struct Tint { float4 tint; }; ParameterBlock<Tint> block;",
+            "block.tint", NULL, "descriptor layout");
+  expect_fs("array of blocks",
+            "struct Tint { float4 tint; }; ConstantBuffer<Tint> blocks[2];",
+            "blocks[0].tint + blocks[1].tint", NULL, "arrays are not");
+
+  // Textures and samplers of kinds that lub doesn't make
+  static const struct {
+    const char *decls, *read;
+  } kinds[] = {
+      {"TextureCube t; SamplerState s;", "t.Sample(s, float3(i.uv, 1))"},
+      {"Texture2DArray t; SamplerState s;", "t.Sample(s, float3(i.uv, 0))"},
+      {"Texture3D t; SamplerState s;", "t.Sample(s, float3(i.uv, 0))"},
+      {"Texture1D t; SamplerState s;", "t.Sample(s, i.uv.x)"},
+      {"Texture2DMS<float4> t;", "t.Load(int2(0, 0), 0)"},
+      {"Texture2D<uint4> t;", "t.Load(int3(0, 0, 0))"},
+      {"DepthTexture2D t; SamplerComparisonState s;",
+       "t.SampleCmpLevelZero(s, i.uv, 0.5)"},
+  };
+  for (size_t i = 0; i < sizeof kinds / sizeof *kinds; i++) {
+    expect_fs(kinds[i].decls, kinds[i].decls, kinds[i].read, NULL,
               "descriptor layout");
+    char unused[128];
+    snprintf(unused, sizeof unused, "unused %s", kinds[i].decls);
+    expect_fs(unused, kinds[i].decls, "float4(1, 1, 1, 1)", NULL, NULL);
+  }
+  if (target != SHADER_TARGET_WGSL) { // Slang has none of these there
+    expect_fs("Buffer", "Buffer<float4> t;", "t[0]", NULL, "descriptor layout");
+    expect_fs("Texture2D that is compared",
+              "Texture2D t; SamplerComparisonState s;",
+              "t.SampleCmpLevelZero(s, i.uv, 0.5)", NULL, "descriptor layout");
+    expect_fs("halves", "Texture2D<half4> t;", "t.Load(int3(0, 0, 0))", NULL,
+              NULL);
+  }
 }
 
-// Every WGSL resource declaration names the group the webgpu backend binds
-// it from: uniform blocks in group 0, everything else in group 1. Storage
-// textures are write-only, the only access WebGPU core allows.
-static void check_wgsl(const char *label, const ShaderBlob *b) {
+// Whether the WGSL declares the resource, which must then be where the
+// reflection says that the webgpu backend binds it.
+static int check_place(const char *label, const char *code, int group, int slot,
+                       const char *name, const char *part) {
+  char declared[128], want[64];
+  snprintf(declared, sizeof(declared), " %s%s_0 : ", name, part);
+  const char *line = strstr(code, declared);
+  if (!line)
+    return 0;
+  while (line > code && line[-1] != '\n')
+    line--;
+  snprintf(want, sizeof(want), "@binding(%d) @group(%d) var", slot, group);
+  CHECK(strncmp(line, want, strlen(want)) == 0, "%s: %.*s is not at %s", label,
+        (int)strcspn(line, "\n"), line, want);
+  return 1;
+}
+
+// Every resource that the WGSL declares is where the reflection says: uniform
+// blocks in group 0, everything else in group 1. Storage textures are
+// write-only, the only access WebGPU core allows.
+static void check_wgsl(const char *label, const ShaderBlob *b,
+                       const ShaderReflection *r, SglShaderStage stage) {
   const char *s = (const char *)b->spirv;
   CHECK(s && strstr(s, "fn ") != NULL, "%s: blob is not WGSL", label);
   if (!s)
     return;
   CHECK(strstr(s, "read_write>") == NULL, "%s: read_write storage texture",
         label);
-  for (const char *line = s; line && *line;) {
-    const char *end = strchr(line, '\n');
-    size_t n = end ? (size_t)(end - line) : strlen(line);
-    char buf[512];
-    snprintf(buf, sizeof(buf), "%.*s", (int)n, line);
-    if (strstr(buf, "@binding(")) {
-      const char *want =
-          strstr(buf, "var<uniform>") ? "@group(0)" : "@group(1)";
-      CHECK(strstr(buf, want) != NULL, "%s: %s not in %s", label, buf, want);
-    }
-    line = end ? end + 1 : NULL;
+  int declared = 0, placed = 0;
+  for (const char *at = s; (at = strstr(at, "@binding(")); at++)
+    declared++;
+  for (int i = 0; i < r->ub_count; i++)
+    if (r->ubs[i].stage == stage)
+      placed += check_place(label, s, 0, r->ubs[i].slot, r->ubs[i].name, "");
+  for (int i = 0; i < r->tex_count; i++) {
+    const ShaderTexture *t = &r->texs[i];
+    if (t->stage != stage)
+      continue;
+    // One without a sampler name is a Sampler2D, which WGSL has as two
+    int split = t->smp_slot >= 0 && !t->smp_name[0];
+    placed +=
+        check_place(label, s, 1, t->img_slot, t->name, split ? "_texture" : "");
+    if (t->smp_slot >= 0)
+      placed +=
+          check_place(label, s, 1, t->smp_slot, split ? t->name : t->smp_name,
+                      split ? "_sampler" : "");
   }
+  for (int i = 0; i < r->storage_buf_count; i++)
+    if (r->storage_bufs[i].stage == stage)
+      placed += check_place(label, s, 1, r->storage_bufs[i].slot,
+                            r->storage_bufs[i].name, "");
+  for (int i = 0; i < r->storage_tex_count; i++)
+    if (r->storage_texs[i].stage == stage)
+      placed += check_place(label, s, 1, r->storage_texs[i].slot,
+                            r->storage_texs[i].name, "");
+  CHECK(placed == declared, "%s: %d of %d resources are in the reflection",
+        label, placed, declared);
 }
 
-static void run_wgsl_groups(void) {
-  const char *fs =
-      "cbuffer Params { float4 tint; };\n"
-      "LUB_TEXTURE2D(albedo);\n"
-      "struct FSIn { float2 uv : TEXCOORD0; };\n"
-      "[shader(\"fragment\")] float4 fs_main(FSIn i) : SV_Target {\n"
-      "  return LUB_SAMPLE(albedo, i.uv) * tint; }\n";
-  ShaderBlob vsb = {0}, fsb = {0}, csb = {0};
+static void expect_wgsl(const char *label, const char *vs, const char *fs) {
+  ShaderBlob vsb = {0}, fsb = {0};
   ShaderReflection refl;
   char err[1024] = {0};
-  int ok = shader_compile(kQuadVs, fs, SHADER_TARGET_WGSL, &vsb, &fsb, &refl,
-                          err, sizeof(err));
+  int ok = shader_compile(vs, fs, SHADER_TARGET_WGSL, &vsb, &fsb, &refl, err,
+                          sizeof(err));
   if (ok) {
-    check_wgsl("wgsl groups vs", &vsb);
-    check_wgsl("wgsl groups fs", &fsb);
+    check_wgsl(label, &vsb, &refl, SGL_STAGE_VERTEX);
+    check_wgsl(label, &fsb, &refl, SGL_STAGE_FRAGMENT);
     shader_blob_free(&vsb);
     shader_blob_free(&fsb);
   }
-  report("wgsl groups", ok, NULL, err);
+  report(label, ok, NULL, err);
+}
 
-  ok =
+static void run_wgsl_places(void) {
+  expect_wgsl("wgsl places", kQuadVs,
+              "cbuffer Params { float4 tint; };\n"
+              "LUB_TEXTURE2D(albedo);\n"
+              "struct FSIn { float2 uv : TEXCOORD0; };\n"
+              "[shader(\"fragment\")] float4 fs_main(FSIn i) : SV_Target {\n"
+              "  return LUB_SAMPLE(albedo, i.uv) * tint; }\n");
+  // Slang numbers each stage from 0, and leaves out what the code does not use
+  expect_wgsl(
+      "wgsl places of two stages",
+      "struct VSOut { float2 uv : TEXCOORD0; float4 pos : SV_Position; };\n"
+      "cbuffer Camera { float4x4 view; };\n"
+      "StructuredBuffer<float4> verts; StructuredBuffer<float4> spare;\n"
+      "LUB_TEXTURE2D(height);\n"
+      "[shader(\"vertex\")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {\n"
+      "  float4 v = verts[vid]; VSOut o; o.uv = v.xy;\n"
+      "  v.y += height.SampleLevel(height_smp, v.xy, 0).r;\n"
+      "  o.pos = mul(view, v); return o; }\n",
+      "cbuffer Params { float4 tint; };\n"
+      "LUB_TEXTURE2D(unused); Sampler2D albedo; LUB_TEXTURE2D(detail);\n"
+      "struct FSIn { float2 uv : TEXCOORD0; };\n"
+      "[shader(\"fragment\")] float4 fs_main(FSIn i) : SV_Target {\n"
+      "  return albedo.Sample(i.uv) * LUB_SAMPLE(detail, i.uv) * tint; }\n");
+
+  ShaderBlob csb = {0};
+  ShaderReflection refl;
+  char err[1024] = {0};
+  int ok =
       shader_compile_compute("RWTexture2D<float4> dst;\n"
                              "[shader(\"compute\")][numthreads(8, 8, 1)]\n"
                              "void cs_main(uint3 tid : SV_DispatchThreadID) {\n"
                              "  dst[tid.xy] = float4(1, 0, 0, 1); }\n",
                              SHADER_TARGET_WGSL, &csb, &refl, err, sizeof(err));
   if (ok) {
-    check_wgsl("wgsl storage texture", &csb);
+    check_wgsl("wgsl storage texture", &csb, &refl, SGL_STAGE_COMPUTE);
     CHECK(refl.storage_tex_count == 1, "wgsl storage texture: count %d",
           refl.storage_tex_count);
     shader_blob_free(&csb);
@@ -464,7 +576,8 @@ static void run_wgsl_groups(void) {
       "void cs_main(uint3 tid : SV_DispatchThreadID) { put(dst, tid.xy); }\n",
       SHADER_TARGET_WGSL, &csb, &refl, err, sizeof(err));
   if (ok) {
-    check_wgsl("wgsl storage texture parameter", &csb);
+    check_wgsl("wgsl storage texture parameter", &csb, &refl,
+               SGL_STAGE_COMPUTE);
     shader_blob_free(&csb);
   }
   report("wgsl storage texture parameter", ok, NULL, err);
@@ -677,6 +790,52 @@ static void run_ub_limit_target(ShaderTargetBackend target) {
     shader_blob_free(&csb);
 }
 
+// The rows of a matrix and the elements of an array each begin at a multiple of
+// 16 bytes, whichever reflection tells of them, so there is no gap after 4
+// values. In Metal there is none after 1 and 2 values either.
+static void run_uniform_target(ShaderTargetBackend target) {
+  const char *vs =
+      "[shader(\"vertex\")] float4 vs_main(uint v : LUB_VERTEX_ID) "
+      ": SV_Position { return float4(v, 0.0, 0.0, 1.0); }\n";
+  const char *fs =
+      "struct U { float a[4]; float2 b[3]; float3 c[2]; float4 d[2];\n"
+      "  float e[2][3]; float2x2 f; float3x3 g; float4x3 h; float3x4 i;\n"
+      "  column_major float4x3 j; column_major float3x4 k; float4x4 l;\n"
+      "  float2x2 m[3]; float3x3 n[2]; float3 o; float p; };\n"
+      "ConstantBuffer<U> u;\n"
+      "[shader(\"fragment\")] float4 fs_main() : SV_Target {\n"
+      "  return float4(u.o, u.p); }\n";
+  static const struct {
+    int count, run; // The values of all, and of one row or element
+  } want[] = {{4, 1},  {6, 2},  {6, 3},  {8, 4},  {6, 1},  {4, 2},
+              {9, 3},  {12, 3}, {12, 4}, {12, 4}, {12, 3}, {16, 4},
+              {12, 2}, {18, 3}, {3, 3},  {1, 1}};
+  enum { COUNT = sizeof(want) / sizeof(want[0]) };
+  ShaderBlob vsb = {0}, fsb = {0};
+  ShaderReflection refl;
+  char err[1024] = {0};
+  bool ok = shader_compile(vs, fs, target, &vsb, &fsb, &refl, err, sizeof(err));
+  CHECK(ok, "uniforms: compile failed: %s", err);
+  if (!ok)
+    return;
+  const ShaderUniformBlock *u = &refl.ubs[0];
+  CHECK(refl.ub_count == 1 && u->member_count == COUNT, "uniforms: %d of %d",
+        u->member_count, COUNT);
+  for (int i = 0; i < COUNT && i < u->member_count; ++i) {
+    const ShaderUniformMember *m = &u->members[i];
+    bool has_gaps = want[i].count > want[i].run && want[i].run < 4 &&
+                    (target != SHADER_TARGET_METAL || want[i].run == 3);
+    CHECK(m->comp_count == want[i].count &&
+              m->run_floats == (has_gaps ? want[i].run : want[i].count),
+          "uniform %s: %d values in runs of %d", m->name, m->comp_count,
+          m->run_floats);
+    CHECK(!has_gaps || m->stride_floats == 4,
+          "uniform %s: a run every %d floats", m->name, m->stride_floats);
+  }
+  shader_blob_free(&vsb);
+  shader_blob_free(&fsb);
+}
+
 static bool same_shader(const ShaderBlob *a, const ShaderBlob *b,
                         const ShaderReflection *ra,
                         const ShaderReflection *rb) {
@@ -736,12 +895,15 @@ static void run_shared_stage(ShaderTargetBackend target) {
 }
 
 int main(void) {
+  run_uniform_target(SHADER_TARGET_SDLGPU);
+  run_uniform_target(SHADER_TARGET_WGSL);
+  run_uniform_target(SHADER_TARGET_METAL);
   run_target(SHADER_TARGET_SDLGPU);
   run_texture_target(SHADER_TARGET_SDLGPU);
   run_spirv_version();
   run_target(SHADER_TARGET_WGSL);
   run_texture_target(SHADER_TARGET_WGSL);
-  run_wgsl_groups();
+  run_wgsl_places();
   run_storage_format_target(SHADER_TARGET_SDLGPU);
   run_storage_format_target(SHADER_TARGET_WGSL);
   run_ub_limit_target(SHADER_TARGET_SDLGPU);
@@ -753,6 +915,9 @@ int main(void) {
   run_texture_target(SHADER_TARGET_METAL);
   run_ub_limit_target(SHADER_TARGET_METAL);
   run_shared_stage(SHADER_TARGET_METAL);
+#ifdef _WIN32
+  run_uniform_target(SHADER_TARGET_D3D12);
+#endif
   if (g_failures) {
     printf("%d failure(s)\n", g_failures);
     return 1;

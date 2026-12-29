@@ -1,4 +1,5 @@
 #include "shader_cache.h"
+#include "log.h"
 #include <SDL3/SDL.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -10,7 +11,7 @@
 #ifndef LUB_SLANG_VERSION
 #define LUB_SLANG_VERSION "unknown"
 #endif
-#define SHADER_CACHE_GENERATOR "slang-" LUB_SLANG_VERSION "/3"
+#define SHADER_CACHE_GENERATOR "slang-" LUB_SLANG_VERSION "/5"
 #define SHADER_CACHE_MAGIC 0x5342554cu // "LUBS"
 #define SHADER_CACHE_DEFAULT_DIR "cache/shader"
 
@@ -109,7 +110,7 @@ bool shader_cache_load(const char *key, ShaderBlob *const *blobs, int n_sources,
   ok = true;
 done:
   if (!ok) {
-    SDL_Log("shader cache: ignoring unreadable entry %s", path);
+    log_error("shader cache: ignoring unreadable entry %s", path);
     for (int i = 0; i < n_sources; ++i)
       shader_blob_free(blobs[i]);
   }
@@ -143,6 +144,6 @@ void shader_cache_store(const char *key, ShaderBlob *const *blobs,
     pos += bytes;
   }
   if (!SDL_SaveFile(path, data, size))
-    SDL_Log("shader cache: write failed: %s: %s", path, SDL_GetError());
+    log_error("shader cache: write failed: %s: %s", path, SDL_GetError());
   free(data);
 }

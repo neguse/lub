@@ -77,7 +77,7 @@ LubStatus lub_xr_input(LubContext *ctx, LubXrHand hand, LubXrInput *out) {
   if (!app->xr_hidden && lubwebxr_input(hand, out))
     return LUB_OK;
 #elif defined(LUB_HAS_OPENXR)
-  if (enabled(app)) {
+  if (enabled(app) && lubxr_active()) {
     float values[4] = {0};
     bool buttons[4] = {0};
     out->active = lubxr_input(hand, values, buttons);

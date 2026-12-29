@@ -6,9 +6,9 @@ using Lub;
 
 class TestResourceHandles : IGame
 {
-    const int sweep = 2;
-    const int frames = 60;
-    const int perFrame = 50;
+    const int Sweep = 2;
+    const int Frames = 60;
+    const int PerFrame = 50;
 
     int frame = 0;
     BufferRef? keepRef = null;
@@ -17,7 +17,7 @@ class TestResourceHandles : IGame
 
     public void Init()
     {
-        App.Config(new ConfigOptions { ResourceSweepAfterFrames = sweep });
+        App.Config(new ConfigOptions { ResourceSweepAfterFrames = Sweep });
     }
 
     public void Frame(float dt)
@@ -31,15 +31,15 @@ class TestResourceHandles : IGame
 
         List<string> keys = [];
         history.Add(keys);
-        for (int i = 1; i <= perFrame; i++)
+        for (int i = 1; i <= PerFrame; i++)
         {
             var key = $"handles_churn_{frame}_{i}";
             _ = Gfx.UseBuffer(key, data, 1);
             keys.Add(key);
         }
 
-        // Keys declared before sweep + 2 frames have been swept
-        int old = frame - sweep - 2;
+        // Keys declared before Sweep + 2 frames have been swept
+        int old = frame - Sweep - 2;
         if (old >= 1)
         {
             foreach (var key in history[old - 1])
@@ -50,7 +50,7 @@ class TestResourceHandles : IGame
         foreach (var key in keys)
             Check.That(Gfx.KeepBuffer(key, 1) != null, $"live key {key} must resolve");
 
-        if (frame >= frames)
+        if (frame >= Frames)
             Check.Pass();
     }
 }

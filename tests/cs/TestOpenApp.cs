@@ -1,7 +1,7 @@
 // App.Use / App.Step: opens another app in the same process and receives its image as a texture.
 // TestOpenApp opens TestOpenAppChild from the same bytecode, advances it every frame, and reads back the texture it drew.
-// The opened app has its own VM, so its statics are separate from those of the opener.
-// A module that cannot be read is an error in the Status of the opened app, and the opener goes on.
+// The opened app has a heap of its own, so its statics are separate from those of the opener.
+// A module that cannot be read is an error in the Status of the opened app, and the opener goes on. So it does when the opened app stops in the middle of a frame, and when it ends: only then the Status has an exit code.
 using Lub;
 
 static class TestOpenAppShared
@@ -36,9 +36,42 @@ class TestOpenAppChild : IGame
     }
 }
 
+// Stops in the middle of its second frame
+class TestOpenAppStops : IGame
+{
+    int frame = 0;
+
+    public void Init()
+    {
+    }
+
+    public void Frame(float dt)
+    {
+        frame++;
+        List<int> one = [1];
+        if (frame == 2) frame += one[frame];
+    }
+}
+
+// Asks for its end in its second frame, so the third is its last one
+class TestOpenAppEnds : IGame
+{
+    int frame = 0;
+
+    public void Init()
+    {
+    }
+
+    public void Frame(float dt)
+    {
+        frame++;
+        if (frame == 2) App.Quit(3);
+    }
+}
+
 class TestOpenApp : IGame
 {
-    const int frames = 8;
+    const int Frames = 8;
     int frame = 0;
 
     public void Init()
@@ -81,24 +114,37 @@ class TestOpenApp : IGame
             var status = App.Status(missing);
             Check.That(!status.Running && status.BuildErrors.Any(e => e.Path == ".lub/missing.tcsb"), "a missing module must be an error of the opened app");
         }
+        if (frame >= 4 && frame < 7)
+        {
+            var stops = App.Use("stops", "all.tcsb", "TestOpenAppStops");
+            Check.That(App.Step(stops, rt, dt, new StepInput { }) == (frame != 5), $"frame {frame}: Step of an app that stops in its second frame");
+            var stopped = App.Status(stops);
+            Check.That(stopped.Running && stopped.ExitCode == null, "an app goes on after a frame that it stopped in");
+            var ends = App.Use("ends", "all.tcsb", "TestOpenAppEnds");
+            Check.That(App.Step(ends, rt, dt, new StepInput { }), $"frame {frame}: Step of an app that ends with its third frame");
+            var status = App.Status(ends);
+            var code = status.ExitCode ?? -1;
+            Check.That(frame < 6 ? status.Running && code == -1 : !status.Running && code == 3, $"frame {frame}: {status.Running} {code} of an app that ends with its third frame");
+            if (frame == 6) Check.That(!App.Step(ends, rt, dt, new StepInput { }), "an app that has ended runs no more");
+        }
         frame++;
-        if (frame == frames)
+        if (frame == Frames)
         {
             Check.Error("Step inside a pass", "outside a pass");
             Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
             _ = App.Step(child, rt, dt, new StepInput { });
         }
-        if (frame == frames + 1)
+        if (frame == Frames + 1)
         {
             Check.Error("a text for a file that is no source", "app_edit: path must be that of a .cs file");
             App.Edit(child, "notes.txt", "");
         }
-        if (frame == frames + 2)
+        if (frame == Frames + 2)
         {
             Check.Error("a text for a path of the machine", "app_edit: path must be that of a .cs file");
             App.Edit(child, "/Child.cs", "");
         }
-        if (frame == frames + 3)
+        if (frame == Frames + 3)
             Check.Pass();
     }
 }

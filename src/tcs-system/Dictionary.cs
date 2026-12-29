@@ -79,7 +79,7 @@ partial class Dictionary<K, V> : IRehash
 
     internal static V At(Dictionary<K, V> map, int entry) => map.values[entry];
 
-    // map[key], map[key] = value and map.Count. [(key, value), ...] is one Set for each pair.
+    // map[key], map[key] = value and map.Count
     V Get(K key)
     {
         var at = Find(this, key);
@@ -103,6 +103,10 @@ partial class Dictionary<K, V> : IRehash
         values.Add(value);
         heads[head] = links.Count;
     }
+
+    // [(key, value), ...] is one Put for each pair. Whoever watches a program is told of each Set that a game makes (is_store in src/tcs-vm/vm_code.c),
+    // and a listing is told of as a whole.
+    void Put(K key, V value) => Set(key, value);
 
     int Size() => links.Count - removed;
 

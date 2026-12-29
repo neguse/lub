@@ -3,9 +3,11 @@
 #include "backend.h"
 #include "enums.h"
 #include "gpu_time.h"
+#include "log.h"
 #include "pass.h"
 #include "pick.h"
 #include "pipeline.h"
+#include "pixel_format.h"
 #include "resources.h"
 #include "shader.h"
 #include <SDL3/SDL.h>
@@ -42,19 +44,9 @@ static const char *pixel_format_name(SglPixelFormat fmt) {
   }
 }
 
-// Bytes per pixel for formats that can be initialized from a byte array.
-// 0 = cannot be initialized.
-static int bytes_per_pixel(SglPixelFormat fmt) {
-  switch (fmt) {
-  case SGL_PF_RGBA8:
-    return 4;
-  case SGL_PF_R8:
-    return 1;
-  case SGL_PF_RG8:
-    return 2;
-  default:
-    return 0;
-  }
+// Whether a texture of the format gets its pixels from a byte array.
+static bool takes_bytes(SglPixelFormat fmt) {
+  return fmt == SGL_PF_RGBA8 || fmt == SGL_PF_R8 || fmt == SGL_PF_RG8;
 }
 
 static bool is_known_format(int fmt) {
@@ -239,17 +231,10 @@ static bool key_arg(App *app, LubStr key, char *buf, const char *fn) {
 }
 
 LubStatus lub_gfx_size(LubContext *ctx, int32_t *out_w, int32_t *out_h) {
-  App *app = lub_api_app(ctx);
-  int x = 0, y = 0, w = 0, h = 0;
-  if (app->opened_by) {
-    // The main of an opened app is the App.Step target
-    w = app->main_w;
-    h = app->main_h;
-  } else {
-    process_main_rect(app->proc, &x, &y, &w, &h);
-  }
-  *out_w = w > 0 ? w : 1280;
-  *out_h = h > 0 ? h : 720;
+  int w, h;
+  app_size(lub_api_app(ctx), &w, &h);
+  *out_w = w;
+  *out_h = h;
   return LUB_OK;
 }
 
@@ -595,10 +580,10 @@ static LubStatus use_texture(App *app, const char *fn, LubStr key, int32_t w,
 
   size_t bytes = 0;
   if (pixels) {
-    int bpp = bytes_per_pixel(fmt);
-    if (bpp == 0)
+    if (!takes_bytes(fmt))
       return lub_api_fail(app, "%s: %s cannot be given as bytes", fn,
                           pixel_format_name(fmt));
+    int bpp = pixel_format_bytes(fmt);
     int64_t area = (int64_t)w * h;
     if (area > INT32_MAX || pixels_len != area * bpp)
       return lub_api_fail(app,
@@ -733,8 +718,9 @@ static bool keep_text(ResEntry *e, LubStr first, LubStr fs, bool compute) {
 }
 
 // The shader of the text that the entry keeps. 0 with the reason in err.
-static BackendShader make_shader(const ResEntry *e, ShaderReflection *refl,
-                                 char *err, size_t err_size) {
+static BackendShader make_shader(const App *app, const ResEntry *e,
+                                 ShaderReflection *refl, char *err,
+                                 size_t err_size) {
   bool compute = e->u.sh.fs_len < 0;
   const char *text = e->u.sh.text;
   ShaderBlob vsb = {0}, fsb = {0}, csb = {0};
@@ -753,6 +739,7 @@ static BackendShader make_shader(const ResEntry *e, ShaderReflection *refl,
         .cs_spirv = csb.spirv,
         .cs_bytes = csb.bytes,
         .refl = refl,
+        .is_live = app->host.is_live,
     };
     made = backend_make_shader(&sd);
     if (!made)
@@ -796,11 +783,11 @@ static LubStatus use_shader(App *app, const char *fn, LubStr key, LubStr first,
   char err[1024];
   ShaderReflection refl;
   uint64_t times_from = SDL_GetTicksNS(); // throwaway
-  BackendShader made = make_shader(e, &refl, err, sizeof(err));
+  BackendShader made = make_shader(app, e, &refl, err, sizeof(err));
   SDL_Log("times: shader %.2f ms", (double)(SDL_GetTicksNS() - times_from) / 1e6);
   if (!made && e->u.sh.h) {
-    SDL_Log("%s: recompile failed for key '%s': %s (keeping old)", fn, kbuf,
-            err);
+    log_error("%s: recompile failed for key '%s': %s (keeping old)", fn, kbuf,
+              err);
     return LUB_OK;
   }
   if (!made) {
@@ -1169,12 +1156,15 @@ static void pack_uniform_block(const ShaderUniformBlock *ub,
     for (int32_t i = 0; i < n; ++i) {
       if (!lub_str_eq(uniforms[i].name, mem->name))
         continue;
-      int copy = uniforms[i].count < mem->comp_count ? uniforms[i].count
-                                                     : mem->comp_count;
-      if (mem->offset_floats + copy > UB_MAX_FLOATS)
-        copy = UB_MAX_FLOATS - mem->offset_floats;
-      for (int j = 0; j < copy; ++j)
-        dst[mem->offset_floats + j] = uniforms[i].values[j];
+      const float *values = uniforms[i].values;
+      int left = SDL_min(uniforms[i].count, mem->comp_count);
+      for (int at = mem->offset_floats; left > 0 && at < size;
+           at += mem->stride_floats) {
+        int run = SDL_min(SDL_min(mem->run_floats, left), size - at);
+        memcpy(dst + at, values, (size_t)run * sizeof(float));
+        values += run;
+        left -= run;
+      }
       break;
     }
   }

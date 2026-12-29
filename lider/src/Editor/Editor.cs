@@ -85,18 +85,23 @@ class Editor
 
     // Files --------------------------------------------------------------------
 
-    // Saves doc to its file. A doc without a name has nowhere to go
-    public void Save(Doc doc)
+    // Saves the doc of view to its file. A doc without a name has nowhere to go
+    public void Save(DocView view)
     {
-        if (doc.Path != "")
-            SaveAs(doc, doc.Path);
+        if (view.Doc.Path != "")
+            SaveAs(view, view.Doc.Path);
     }
 
-    // Saves doc to the file at path, a full path, which is its file from now on. If that fails, doc stays as it is
-    public void SaveAs(Doc doc, string path)
+    // Saves the doc of view to the file at path, a full path, which is its file from now on. C# is formatted. If it can not be written, the doc stays as it is
+    public void SaveAs(DocView view, string path)
     {
-        if (Write(path, doc.Content()))
-            doc.SavedAs(path);
+        var content = view.Doc.Content();
+        var text = path.EndsWith(".cs") ? Tcs.Format(content, path.EndsWith(".ref.cs")) : content;
+        if (!Write(path, text))
+            return;
+        if (text != content)
+            view.TakeOver(Doc.SplitFile(text).Lines);
+        view.Doc.SavedAs(path);
     }
 
     // Writes text to the file at path. false if that failed

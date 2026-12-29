@@ -114,6 +114,7 @@ class Game : IGame
 - 形は `Mesh3d` に入れる。`Shapes` の部品は `SetParts`、`Sdf` の形は `SetSdf`、glTF のファイルから読んだ mesh は `SetData` ([ファイルとアセット](09-io.md))。`SetParts` と `SetSdf` は、前と同じ形なら何もしない。だから、`App.JustLoaded()` のフレームに全部の形を入れておくと、コードを直したとき、変わった形だけが作り直される。
 - 光は `renderer.Light`、影の届く範囲は `renderer.Shadow`、霧は `renderer.Fog`、輪郭線は `renderer.Outline` で変える。
 - 透ける物には、`Tint` の透明度と一緒に `Blend = Blends.Alpha` を渡す。
+- 細い線や小さい文字が欠けるときは、`renderer.RenderScale = 2` で、縦にも横にも 2 倍の細かさで描いて縮める。GPU の仕事は、およそ 4 倍になる。画素の多い画面で GPU が間に合わないときは、1 より小さくする。`End` の後に重ねる 2D は、どちらでも画面の画素のまま描かれる。
 - `End` の後に 2D を重ねるときは、`Load = GfxLoadAction.Load` で pass を始める。
 
 ### 自分のシェーダで塗る

@@ -20,6 +20,7 @@ class Numbers<K> : IBox<int>, IBox2<K>
     public K Same(K one) => one;
 }
 interface IBox2<T> { T Same(T one); }
+class Shelf : IBox<List<string?>> { public List<string?> Open() => []; public void Fill(List<string?> one) { } }
 
 record struct Nothing();
 record struct Cell(int X, int Y = 2, string Name = "", float Size = 1);
@@ -74,6 +75,9 @@ static class More
     public static int Of(this IFirst first, int by) => first.Get() * by;
     public static bool Is(this int? number, int other) => number == other;
     public static bool IsThere(this Both? both) => both != null;
+    public static int Got(this IFirst? first) => first is { } one ? one.Get() : 0;
+    public static T Opened<T>(this IBox<T>? box, T other) => box is { } one ? one.Open() : other;
+    public static int Width(this IBox<List<string?>> box) => box.Open().Count;
     public static Cell Moved(this Cell cell, int by) => cell with { X = cell.X + by, Y = by };
 }
 
@@ -101,6 +105,8 @@ static class Use
         _ = all.Total() + all.Last() + More.Total(all) + all.Select(one => $"{one}").Last().Utf8().Count;
         Both? none = null;
         _ = both.IsThere() || none.IsThere();
+        IFirst? first = null;
+        _ = both.Got() + first.Got() + More.Got(both) + new Numbers<int> { }.Opened(4) + new Shelf { }.Width();
         _ = both.Of(3) + (all.FirstOrNull(one => one > 3).Is(4) ? 1 : 0) + new Cell(1).Moved(3).X;
         _ = ((money + money * 3 - 2 * money) / -money, money % 3);
         money += money;

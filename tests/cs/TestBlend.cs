@@ -39,6 +39,15 @@ class TestBlend : IGame
             new Blend(GfxBlendFactor.One, GfxBlendFactor.One, GfxBlendOp.ReverseSubtract,
                 GfxBlendFactor.One, GfxBlendFactor.One, GfxBlendOp.ReverseSubtract),
             [128, 64, 191, 128]);
+        // Each of the six values by itself, beside those of Blends.Additive: it changes only the color or only the alpha, and only its own share
+        var target = new Color(0.25f, 0.5f, 0.75f, 0.5f);
+        List<float> drawn = [0.5f, 0.25f, 0, 0.25f];
+        Add("only_src", target, drawn, Blends.Additive with { Src = GfxBlendFactor.SrcAlpha }, [96, 143, 191, 191]);
+        Add("only_dst", target, drawn, Blends.Additive with { Dst = GfxBlendFactor.OneMinusSrcAlpha }, [175, 159, 143, 191]);
+        Add("only_op", target, drawn, Blends.Additive with { Op = GfxBlendOp.Max }, [128, 128, 191, 191]);
+        Add("only_src_alpha", target, drawn, Blends.Additive with { SrcAlpha = GfxBlendFactor.Zero }, [191, 191, 191, 128]);
+        Add("only_dst_alpha", target, drawn, Blends.Additive with { DstAlpha = GfxBlendFactor.Zero }, [191, 191, 191, 64]);
+        Add("only_op_alpha", target, drawn, Blends.Additive with { OpAlpha = GfxBlendOp.Max }, [191, 191, 191, 128]);
     }
 
     void Draw(ShaderRef sh, TextureRef target, Color clear, List<float> color, Blend blend)

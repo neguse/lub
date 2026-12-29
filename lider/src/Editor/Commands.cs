@@ -153,7 +153,7 @@ static class Commands
                 break;
             default:
                 if (command == EditorCommand.Save && path != "")
-                    editor.Save(window.Doc);
+                    editor.Save(window);
                 else
                     editor.Ask(Prompt.Make(editor, window, PromptKind.SaveAs, "Save As", path != "" ? Paths.ToProject(editor.ProjectDir, path) : LastDir(editor)));
                 break;

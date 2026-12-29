@@ -35,7 +35,7 @@ static class TestReadbackLatency
 
 class TestReadbackFixedLatency : IGame
 {
-    const int frames = 12;
+    const int Frames = 12;
     int frame = 0;
 
     public void Init()
@@ -67,14 +67,14 @@ class TestReadbackFixedLatency : IGame
         var taken = Gfx.TakeRead("fixed");
         Check.That(taken == null, $"frame {frame}: a readback came early");
         frame++;
-        if (frame == frames)
+        if (frame == Frames)
             Check.Pass();
     }
 }
 
 class TestReadbackNoWait : IGame
 {
-    const int rounds = 5;
+    const int Rounds = 5;
     int frame = 0;
     int pending = -1;
     int done = 0;
@@ -116,7 +116,7 @@ class TestReadbackNoWait : IGame
             }
         }
         frame++;
-        if (done == rounds)
+        if (done == Rounds)
             Check.Pass();
     }
 }

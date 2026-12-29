@@ -264,6 +264,9 @@ static Program *build(Live *live) {
 
 static void update(Origin *origin, Player *player) {
   Live *live = (Live *)origin;
+  // Before the question: a change after it is seen only by the next call, and
+  // the build below can take longer than the whole wait
+  uint64_t asked = SDL_GetTicks();
   if (project_may_have_changed(live->project)) {
     uint64_t began = SDL_GetTicksNS();
     Program *program = build(live);
@@ -279,7 +282,7 @@ static void update(Origin *origin, Player *player) {
   }
   // The first time nobody is in the middle of writing
   if (live->trouble != RELOAD_NONE &&
-      (!live->has_built || SDL_GetTicks() - live->looked >= SETTLED_MS)) {
+      (!live->has_built || asked >= live->looked + SETTLED_MS)) {
     player_refuse(player, live->trouble, live->errors, live->error_count);
     live->trouble = RELOAD_NONE;
   }
@@ -298,22 +301,16 @@ static void close_live(Origin *origin) {
   free(live);
 }
 
+static void edit(Origin *origin, const char *path, const char *text) {
+  project_edit(((Live *)origin)->project, path, text);
+}
+
 Origin *live_open(const char *csproj) {
   Live *live = (Live *)calloc(1, sizeof(Live));
   if (!live)
     return NULL;
-  live->origin = (Origin){update, close_live, folders, true};
+  live->origin = (Origin){update, close_live, folders, edit, true};
   live->project = project_new(csproj);
   live->compiler = compiler_new();
   return &live->origin;
-}
-
-Project *live_project(Origin *origin) {
-  return origin->update == update ? ((Live *)origin)->project : NULL;
-}
-
-void live_edit(Origin *origin, const char *path, const char *text) {
-  Project *project = live_project(origin);
-  if (project)
-    project_edit(project, path, text);
 }

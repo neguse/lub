@@ -20,7 +20,7 @@ take() { # <tree with the sources>
   files=()
   for file in "$work"/src/tcs-system/*.cs "$work"/src/tcs-system/tcs/*.cs; do files+=(--lib "$file"); done
   while IFS= read -r file; do files+=("$file"); done \
-    < <(find "$work/src/tcs" -name '*.cs' -not -path '*/dotnet/*' -not -path '*/obj/*' -not -path '*/bin/*' | LC_ALL=C sort)
+    < <(find "$work/src/tcs" -mindepth 2 -maxdepth 2 -name '*.cs' -not -path '*/dotnet/*' | LC_ALL=C sort)
 }
 ours=$(scripts/build-tcs-dotnet.sh)
 theirs=$(cd "$out/tree" && scripts/build-tcs-dotnet.sh)

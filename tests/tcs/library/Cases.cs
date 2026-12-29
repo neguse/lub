@@ -30,7 +30,7 @@ static class Cases
 
     public static void Write(CaseWriter to, Inputs inputs)
     {
-        const int many = 300000;
+        const int Many = 300000;
         OfOneFloat(to, inputs.Floats);
 
         // ---- Two numbers
@@ -41,36 +41,36 @@ static class Cases
         to.Each("TinySystem_Math_Pow", Floats(), Math.Pow);
         // Where a power is neither 0 nor Infinity.
         var chance = new System.Random(1);
-        to.Each("TinySystem_Math_Pow", Enumerable.Range(0, many * 4).Select(_ => (chance.NextSingle() * 20, (chance.NextSingle() - 0.5f) * 40)), Math.Pow);
-        to.Each("TinySystem_Math_Pow", Enumerable.Range(0, many).Select(_ => (1 + (chance.NextSingle() - 0.5f) / 100, (chance.NextSingle() - 0.5f) * 10000)), Math.Pow);
-        to.Each("TinySystem_Math_Pow", Enumerable.Range(0, many).Select(_ => ((float)chance.Next(-300, 300), (float)chance.Next(-12, 12))), Math.Pow);
-        to.Each("TinySystem_Math_Atan2", Enumerable.Range(0, many * 4).Select(_ => ((chance.NextSingle() - 0.5f) * 20, (chance.NextSingle() - 0.5f) * 20)), Math.Atan2);
-        System.Collections.Generic.IEnumerable<(double, double)> Doubles() => inputs.Pairs(inputs.FewDoubles(), inputs.Doubles(many));
+        to.Each("TinySystem_Math_Pow", Enumerable.Range(0, Many * 4).Select(_ => (chance.NextSingle() * 20, (chance.NextSingle() - 0.5f) * 40)), Math.Pow);
+        to.Each("TinySystem_Math_Pow", Enumerable.Range(0, Many).Select(_ => (1 + (chance.NextSingle() - 0.5f) / 100, (chance.NextSingle() - 0.5f) * 10000)), Math.Pow);
+        to.Each("TinySystem_Math_Pow", Enumerable.Range(0, Many).Select(_ => ((float)chance.Next(-300, 300), (float)chance.Next(-12, 12))), Math.Pow);
+        to.Each("TinySystem_Math_Atan2", Enumerable.Range(0, Many * 4).Select(_ => ((chance.NextSingle() - 0.5f) * 20, (chance.NextSingle() - 0.5f) * 20)), Math.Atan2);
+        System.Collections.Generic.IEnumerable<(double, double)> Doubles() => inputs.Pairs(inputs.FewDoubles(), inputs.Doubles(Many));
         to.Each("TinySystem_Math_Min_double", Doubles(), (a, b) => Math.Min(a, b));
         to.Each("TinySystem_Math_Max_double", Doubles(), (a, b) => Math.Max(a, b));
-        to.Each("TinySystem_Math_Min_int", inputs.Pairs(inputs.OddInts(), inputs.Ints(many)), (a, b) => Math.Min(a, b));
-        to.Each("TinySystem_Math_Max_int", inputs.Pairs(inputs.OddInts(), inputs.Ints(many)), (a, b) => Math.Max(a, b));
-        to.Each("TinySystem_Math_Min_long", inputs.Pairs(inputs.OddLongs(), inputs.Longs(many)), (a, b) => Math.Min(a, b));
-        to.Each("TinySystem_Math_Max_long", inputs.Pairs(inputs.OddLongs(), inputs.Longs(many)), (a, b) => Math.Max(a, b));
+        to.Each("TinySystem_Math_Min_int", inputs.Pairs(inputs.OddInts(), inputs.Ints(Many)), (a, b) => Math.Min(a, b));
+        to.Each("TinySystem_Math_Max_int", inputs.Pairs(inputs.OddInts(), inputs.Ints(Many)), (a, b) => Math.Max(a, b));
+        to.Each("TinySystem_Math_Min_long", inputs.Pairs(inputs.OddLongs(), inputs.Longs(Many)), (a, b) => Math.Min(a, b));
+        to.Each("TinySystem_Math_Max_long", inputs.Pairs(inputs.OddLongs(), inputs.Longs(Many)), (a, b) => Math.Max(a, b));
 
         // ---- One number
-        to.Each("TinySystem_Math_Abs_double", inputs.Doubles(many), x => Math.Abs(x));
-        to.Each("TinySystem_Math_Sqrt_double", inputs.Doubles(many), x => Math.Sqrt(x));
-        to.Each("TinySystem_Math_Floor_double", inputs.Doubles(many), x => Math.Floor(x));
-        to.Each("TinySystem_Math_Ceiling_double", inputs.Doubles(many), x => Math.Ceiling(x));
-        to.Each("TinySystem_Math_Round_double", inputs.Doubles(many), x => Math.Round(x));
-        to.Each("TinySystem_Bits_OfDouble", inputs.Doubles(many), Bits.OfDouble);
-        to.Each("TinySystem_Bits_ToFloat", inputs.Ints(many), Bits.ToFloat);
-        to.Each("TinySystem_Bits_ToDouble", inputs.Longs(many), Bits.ToDouble);
+        to.Each("TinySystem_Math_Abs_double", inputs.Doubles(Many), x => Math.Abs(x));
+        to.Each("TinySystem_Math_Sqrt_double", inputs.Doubles(Many), x => Math.Sqrt(x));
+        to.Each("TinySystem_Math_Floor_double", inputs.Doubles(Many), x => Math.Floor(x));
+        to.Each("TinySystem_Math_Ceiling_double", inputs.Doubles(Many), x => Math.Ceiling(x));
+        to.Each("TinySystem_Math_Round_double", inputs.Doubles(Many), x => Math.Round(x));
+        to.Each("TinySystem_Bits_OfDouble", inputs.Doubles(Many), Bits.OfDouble);
+        to.Each("TinySystem_Bits_ToFloat", inputs.Ints(Many), Bits.ToFloat);
+        to.Each("TinySystem_Bits_ToDouble", inputs.Longs(Many), Bits.ToDouble);
 
         // ---- Numbers to text
-        to.Each("TinyInside_Show_Double", inputs.Doubles(many * 5), x => $"{x}");
-        to.Each("TinyInside_Show_Int", inputs.Ints(many), x => $"{x}");
-        to.Each("TinyInside_Show_Long", inputs.Longs(many), x => $"{x}");
+        to.Each("TinyInside_Show_Double", inputs.Doubles(Many * 5), x => $"{x}");
+        to.Each("TinyInside_Show_Int", inputs.Ints(Many), x => $"{x}");
+        to.Each("TinyInside_Show_Long", inputs.Longs(Many), x => $"{x}");
         int[] digits = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 17, 20, 60, 400, 1100];
         foreach (var n in digits)
         {
-            var share = n < 10 ? many / 2 : many / 50;
+            var share = n < 10 ? Many / 2 : Many / 50;
             to.Each("TinyInside_Show_DoubleFixed", inputs.Doubles(share).Select(x => (x, n)), (x, n) => x.ToString($"F{n}"));
             to.Each("TinyInside_Show_FloatFixed", new Inputs(share).Floats().Select(x => (x, n)), (x, n) => x.ToString($"F{n}"));
             to.Each("TinyInside_Show_LongDecimal", inputs.Longs(share / 10).Select(x => (x, n)), (x, n) => x.ToString($"D{n}"));
@@ -79,10 +79,10 @@ static class Cases
         }
 
         // ---- Text to numbers
-        to.Each("TinySystem_Texts_ToIntOrNull", inputs.Wholes(many), text => text.ToIntOrNull());
-        to.Each("TinySystem_Texts_ToLongOrNull", inputs.Wholes(many), text => text.ToLongOrNull());
-        to.Each("TinySystem_Texts_ToFloatOrNull", inputs.Reals(many), text => text.ToFloatOrNull());
-        to.Each("TinySystem_Texts_ToDoubleOrNull", inputs.Reals(many), text => text.ToDoubleOrNull());
+        to.Each("TinySystem_Texts_ToIntOrNull", inputs.Wholes(Many), text => text.ToIntOrNull());
+        to.Each("TinySystem_Texts_ToLongOrNull", inputs.Wholes(Many), text => text.ToLongOrNull());
+        to.Each("TinySystem_Texts_ToFloatOrNull", inputs.Reals(Many), text => text.ToFloatOrNull());
+        to.Each("TinySystem_Texts_ToDoubleOrNull", inputs.Reals(Many), text => text.ToDoubleOrNull());
 
         // ---- Texts
         var texts = inputs.Texts(20000);
@@ -94,8 +94,8 @@ static class Cases
         to.Each("TinySystem_Texts_ToLowerAscii", AllTexts(), text => text.ToLowerAscii());
         to.Each("TinySystem_Texts_ToUpperAscii", AllTexts(), text => text.ToUpperAscii());
         to.Each("TinySystem_Texts_OfCode", Enumerable.Range(0, 0x110000).Where(Rune.IsValid), Texts.OfCode);
-        to.Each("TinySystem_Texts_ToTextOrNull", inputs.Bytes(many).Select(List<byte>.Of), bytes => new MaybeText(bytes.ToTextOrNull()));
-        to.Each("TinySystem_Outside_Scrub", inputs.Bytes(many).Select(List<byte>.Of), bytes => Encoding.UTF8.GetString(List<byte>.Storage(bytes)));
+        to.Each("TinySystem_Texts_ToTextOrNull", inputs.Bytes(Many).Select(List<byte>.Of), bytes => new MaybeText(bytes.ToTextOrNull()));
+        to.Each("TinySystem_Outside_Scrub", inputs.Bytes(Many).Select(List<byte>.Of), bytes => Encoding.UTF8.GetString(List<byte>.Storage(bytes)));
         to.Each("TinyInside_Primitives_HashString", texts, Hash);
 
         // The two long ones make a list of every answer, so they take their turn with few others.
@@ -138,16 +138,16 @@ static class Cases
     // The hash that tcs_library.c describes, so that it stays the same number on every machine.
     static int Hash(string text)
     {
-        const ulong odd = 0x9E3779B97F4A7C15;
+        const ulong Odd = 0x9E3779B97F4A7C15;
         var bytes = Encoding.UTF8.GetBytes(text);
-        var hash = (ulong)bytes.Length * odd;
+        var hash = (ulong)bytes.Length * Odd;
         for (var from = 0; from < bytes.Length; from += 8)
         {
             var part = 0ul;
             for (var i = 0; i < 8 && from + i < bytes.Length; i++) part |= (ulong)bytes[from + i] << i * 8;
-            hash = (hash ^ part) * odd;
+            hash = (hash ^ part) * Odd;
             hash ^= hash >> 32;
         }
-        return (int)(hash * odd >> 32);
+        return (int)(hash * Odd >> 32);
     }
 }

@@ -33,10 +33,18 @@ class ConfigOptions
     /// 起動に `--backend` が付いていればそちらで描き、この値は使わない (違う組なら、そのことをログに 1 行出す)。
     /// web は webgpu だけで、この値は使わない。
     public string Backend = "default";
-    /// ウィンドウの幅 (px)。
+    /// PC のウィンドウの幅 (px)。
+    /// iPhone と web のウィンドウは画面いっぱいで、`--capture`、`--control`、`--headless` で描く絵の幅にだけ使う。
     public int Width = 1280;
-    /// ウィンドウの高さ (px)。
+    /// PC のウィンドウの高さ (px)。
+    /// iPhone と web のウィンドウは画面いっぱいで、`--capture`、`--control`、`--headless` で描く絵の高さにだけ使う。
     public int Height = 720;
+    /// 画素の密度の上限 (1 以上)。
+    /// null なら、画面にある画素を全部描く。
+    /// iPhone、Mac の Retina、スマホの web では、PC の 1 px にあたる所に、縦にも横にも 2 から 3 px ある。
+    /// 2 にすると、3 px ある画面でも 2 px ずつ描き、絵を画面の大きさに引き伸ばす。
+    /// `Gfx.Size` とマウスの位置は、描いた絵の px になる。
+    public float? MaxPixelDensity = null;
     /// key で宣言する資源の宣言が途切れてから、破棄するまでの frame 数。
     /// 0 なら破棄しない。
     /// `Frame` が途中で止まった frame は数えない。
@@ -70,13 +78,14 @@ record struct ReloadNote(string Path, int More, string Declared, string Text);
 
 /// 開いた app の今の様子。
 /// Running は、プログラムがあって動いているか。
-/// 最初の build が通らない間と、.tcsb を読めなかったときは false。
+/// 最初の build が通らない間と、.tcsb を読めなかったときと、`App.Quit` で終わった後は false。
 /// Reloads と Restarts は増えていく数で、前に見た値と比べて、その間に起きたことを知る。
 /// Reloads は hot reload を当てた回数、Restarts は `Init` からやり直した回数 (状態を引き継げない変更と `App.Restart`)。
 /// BuildErrors は最後の build の error で、build が通ると空に戻る。
 /// ReloadNotes は、最後の hot reload かやり直しで値を引き継げなかったこと。
 /// 状態を引き継げない変更でやり直したときは、その理由だけが 1 つ入る (Path と Declared は "")。`App.Restart` でやり直したときは空になる。
-record struct AppStatus(bool Running, int Reloads, int Restarts, List<BuildError> BuildErrors, List<ReloadNote> ReloadNotes);
+/// ExitCode は、終わった app が `App.Quit` に渡した code。終わっていなければ null で、`Frame` が途中で止まっても null のまま。
+record struct AppStatus(bool Running, int Reloads, int Restarts, List<BuildError> BuildErrors, List<ReloadNote> ReloadNotes, int? ExitCode);
 
 /// 開いた app に見せる XR の片眼。
 /// Target は描き先で、`Target = true` で宣言した color の texture。
@@ -99,6 +108,7 @@ class StepInput
     public Vec2? MouseAt = null;
     /// 開いた app の `Input.Events` が返す event。
     /// この app の `Input.Events` をそのまま渡すか、位置を target に合わせて書き換えてから渡す。
+    /// `WindowResizeEvent` は渡しても届かない。開いた app には、`Step` の target の大きさを lub が伝える。
     public List<InputEvent> Events = [];
     /// true なら、XR の間、開いた app は `Xr.View` の眼に直に描ける (この app が眼に描く前に Step すれば、この app は `GfxLoadAction.Load` で描き足せる)。
     /// false なら、開いた app からは XR が動いていないように見える。
@@ -130,13 +140,14 @@ static partial class App
     public static partial void Config(ConfigOptions options);
 
     /// 終わるよう求める。
-    /// code は process の終了コード (0 が成功)。
-    /// 環境変数 LUB_EXIT_FILE があれば、終わるときにその file へ終了コードを書く (終了コードを受け取れない iOS simulator と web 用)。
+    /// code は process の終了コード (0 が成功)。`App.Use` で開いた app なら、`AppStatus` の ExitCode として開いた側に届く。
+    /// `--exit-file` を付けて動かすと、終わるときにその file へ終了コードを書く (終了コードを受け取れない iOS simulator と web 用)。
     public static partial void Quit(int code = 0);
 
     /// この frame が、終わる前の最後の frame か。
-    /// window を閉じたとき、`Quit` を呼んだ次、`Restart` で作り直す前に、true の frame が 1 回来る。
-    /// まだ 1 frame も動いていないとき (`Init` の中で `Quit` を呼んだときなど) と、OS が先に描けなくしたとき (XR のセッションの終わり、スマホの app の終了) は、来ないで終わる。
+    /// window を閉じたとき、ヘッドセットのメニューから終えたとき、`Quit` を呼んだ次、`Restart` で作り直す前に、true の frame が 1 回来る。
+    /// XR のゲームでセッションがもう動いていなければ、その frame で描いたものはどこにも出ない (`Xr.Active` が false)。
+    /// まだ 1 frame も動いていないとき (`Init` の中で `Quit` を呼んだときなど) と、OS が先に描けなくしたとき (スマホの app の終了) は、来ないで終わる。
     public static partial bool Quitting();
 
     /// `lub export` が書き出している frame か。
@@ -167,7 +178,9 @@ static partial class App
     /// ゲームが動きながら作ったものは始めに戻る。変数は初期値に、物理の world と `App.Use` で開いた app は無くなり、`App.Config` の設定と `Audio.MasterVolume` も既定に戻る。
     /// 残るのは、shader と、`Io` か `Png` の Version で宣言した GPU の資源と音だけ。ほかの資源と音は、次に宣言したときに中身を渡し直す。
     /// .NET で動かしているときは何もしない。
-    /// `App.Use` で開いた app なら、次の `Step` が `Quitting` の frame になり、その後に作り直す。閉じた app では何もしない。
+    /// `App.Use` で開いた app なら、次の `Step` が `Quitting` の frame になり、その後に作り直す。
+    /// 開いた app が `App.Quit` で終わっていれば、最後の frame はもう済んでいるので、次の `Step` が `Init` と最初の frame を動かす。
+    /// 閉じた app では何もしない。
     public static partial void Restart(AppRef app);
 
     /// 別の app を key で宣言する。
@@ -183,7 +196,9 @@ static partial class App
     /// 宣言が途切れると、資源と同じ規則で閉じる。閉じる前に、`Quitting` が true の frame を 1 回動かす。
     /// 同じ key で module か entry を変えると、閉じて開き直す。
     /// 最初の build と `Init` は、最初の `Step` で行う。
-    /// `tcs c` で作ったゲームと .NET では error になる。
+    /// `tcs c` で作ったゲームは、いっしょにビルドした app だけを開ける。
+    /// そのときの module は app を選ぶ名前で、.csproj も .tcsb も読まない (開かれた app の file の path は、同じく module の directory から)。
+    /// .NET では error になる。
     public static partial AppRef Use(string key, string module, string entry);
 
     /// 開いた app の .csproj のソース 1 つを、disk の file の代わりに text にする (エディタの、まだ保存していない文字)。
@@ -192,14 +207,17 @@ static partial class App
     /// null を渡すと、disk の file に戻る。
     /// 次の `Step` の始めに、file を保存したときと同じに build して当てる。
     /// 保存しても app に入らない file (どの project の directory にも無い file や、bin と obj の中の file) と、cs-lib のソースと、.tcsb で開いた app では何もしない。
+    /// `tcs c` で作ったゲームでも何もしない。
     public static partial void Edit(AppRef app, string path, string? text);
 
     /// 開いた app を 1 frame 進める。
     /// app の `Gfx.MainTex` への描画は target に入り、`Gfx.Size` は target の大きさを返す。
+    /// それが app の知っている大きさと違えば、この frame に `WindowResizeEvent` が届く。別の大きさのときに書いた控えを `Load` した後も届く。
     /// target は `Target = true` で宣言した color の texture。
     /// `Frame` の中で、pass の外から呼ぶ。
     /// 進めた frame が最後まで動いたら true。
-    /// 動くプログラムが無いか、`Frame` が途中で止まったか、app が `App.Quit` を呼んだ後なら false。
+    /// 動くプログラムが無いか、`Frame` が途中で止まったか、app が `App.Quit` で終わっていれば false。
+    /// 終わった app は、`Restart` で作り直すまで動かない。
     /// 開いた app の中では、`Ui` は何もせず、`App.Use` は error になる。
     public static partial bool Step(AppRef app, TextureRef target, float dt, StepInput input);
 
@@ -219,6 +237,7 @@ static partial class App
     /// app の変数は控えの値に置き換わり、次の `Step` はそこから続く。
     /// 控えを書いた後にコードを変えた app にも、同じゲームを開いた別の app にも読み込める。
     /// 型や変数が変わっていれば、hot reload と同じ決まりで値を引き継ぐ。
+    /// `tcs c` で作ったゲームでは、型か変数が違えば読み込めない。
     /// 物理の world、音、file は読み込む前のまま。
     /// ゲームが数える version は、控えを書いたときの中身をまた指す。その中身がもう残っていない資源と音と、列で渡す物理の形は、次に宣言したときに中身を渡し直す。
     /// 控えを書いたときに無かった空の資源 (`UseTextureEmpty` など) は、次に宣言したときに中身 0 で作り直す。
@@ -633,7 +652,7 @@ record struct MouseMoveEvent(Vec2 Position, Vec2 Delta);
 /// wheel を回した。
 record struct MouseWheelEvent(Vec2 Delta);
 
-/// window の大きさが変わった。
+/// `Gfx.Size` が、この大きさに変わった。
 record struct WindowResizeEvent(int Width, int Height);
 
 /// 入力の event。
@@ -980,10 +999,16 @@ static partial class Font
 // ---------------------------------------------------------------- ui
 
 /// 開発用の UI (Dear ImGui)。
+/// 位置と大きさは `Gfx.Size` の px ではなく、PC の 1 px にあたる長さを 1 として数える。画素の細かい画面でも、文字と部品は PC と同じ大きさに見える。
 /// 毎 frame、`Render` を pass の中で 1 回呼ぶ。
 /// 値を変える部品は、いまの値を受けて新しい値を返す。
 static partial class Ui
 {
+    /// 画面の大きさ。`SetNextWindow` に渡す値と同じ単位で数える。
+    /// window を画面の右端や下端に合わせて置くのに使う。
+    /// `Gfx.Size` の幅をこの幅で割ると、1 が何 px かがわかる。
+    public static partial (float Width, float Height) Size();
+
     /// その frame に置いた部品を描く。
     /// `Gfx.BeginPass` と `Gfx.EndPass` の間で呼ぶ。
     public static partial void Render();
@@ -1006,7 +1031,7 @@ static partial class Ui
     public static partial int SliderInt(string label, int value, int min, int max);
 
     /// mouse で引いて変える数。
-    /// speed は 1 px で変わる量。
+    /// speed は、mouse が 1 動くと変わる量。
     /// min と max が同じなら、範囲を決めない。
     public static partial float DragFloat(string label, float value, float speed = 1, float min = 0, float max = 0);
 
@@ -1063,8 +1088,10 @@ record struct SoundRef(int Id);
 record struct DecodedAudio(Bytes Samples, int Channels, int Rate);
 
 /// 音の様子。
-/// Device は音を出す device があるか、Rate は混ぜる sample rate、Voices は鳴っている数、Sounds は宣言した音の数。
-/// headless で動くか、device を開けなければ、Device は false。
+/// Device は音を出す device が開いているか、Rate は混ぜる sample rate、Voices は鳴っている数、Sounds は宣言した音の数。
+/// device は最初の音を宣言したときに開き始め、ゲームはそれを待たない。
+/// 開くまでは Device が false で、音は聞こえないまま進む。
+/// headless か `--fixed-dt` で動くか、device を開けなければ、Device は false のまま。
 record struct AudioInfo(bool Device, int Rate, int Voices, int Sounds);
 
 /// 音の sample を受ける引数。
@@ -1116,7 +1143,7 @@ static partial class Audio
 // ---------------------------------------------------------------- sys
 
 /// `Sys.TakeValues` の 1 件。
-/// Site は "file:line:col:代入先"。col は文の始まり、代入先は変数か field の名前。
+/// Site は "file:line:col:代入先"。col は文の始まり、代入先は変数か field の名前で、`xs[i]`、`map[key]`、`grid[x, y]` への代入なら `[]`。
 /// Text は値を短い文字にしたもので、`InspectNode` と同じ。
 record struct TraceValue(string Site, string Text);
 
@@ -1150,7 +1177,7 @@ record struct KeptObject(string Site, string Holder, int Count, int Bytes);
 
 /// `Sys.TakeGpuPasses` の 1 件 (1 frame の 1 つの pass)。
 /// Site は pass を始めた行 ("file:line"。負荷を数えていない間は空)、Target は描き先 (texture の key、MainTex は "main"、XR の眼は "xr0" と "xr1"、depth だけの pass は depth の key)。
-/// Seconds は pass の GPU の秒で、測れない backend (metal、webgpu、sdlgpu) と測れなかった pass では null。Draws はその pass の draw の数。
+/// Seconds は pass の GPU の秒で、測れない backend (metal、sdlgpu、`timestamp-query` の無いブラウザの webgpu) と測れなかった pass では null。Draws はその pass の draw の数。
 record struct GpuPass(string Site, string Target, float? Seconds, int Draws);
 
 /// 時計と、動いている app の観察。
@@ -1235,8 +1262,8 @@ static partial class Sys
     public static partial List<GpuPass> TakeGpuPasses(AppRef app);
 }
 
-/// CPU の時間を区切りごとに測る (環境変数 LUB_PROFILE=1 で動く)。
-/// 結果はログに出る。
+/// CPU の時間を区切りごとに測る (`--profile N` を付けたときに動く)。
+/// 結果は N frame ごとと、終わるときにログに出る。
 static partial class Profiler
 {
     /// 区切りを始める。
@@ -1700,6 +1727,7 @@ static partial class Phys2d
     /// filter は、当たりそうな 2 つの shape を当てるか。
     /// preSolve は、PreSolve を付けた shape の接触を、この刻みで効かせるか。
     /// friction と restitution は、2 つの材質の値を混ぜる。渡さなければ、摩擦は積の平方根、反発は大きいほう。
+    /// どちらかを渡すと、動いていない物の接触も刻みごとに求め直すので、遅くなる。
     /// どの関数も `Step` の間だけ呼ばれ、中で `Phys2d` は呼べない。
     public static partial void Step(WorldRef2d world, float dt,
         Func<ShapeView2d, ShapeView2d, bool>? filter = null,
@@ -2318,6 +2346,7 @@ static partial class Phys3d
     /// preSolve は、PreSolve を付けた shape の接触を、この刻みで効かせるか。
     /// 片方が三角形の mesh、地形、複合の shape なら聞かれず、いつも効く。
     /// friction と restitution は、2 つの材質の値を混ぜる。渡さなければ、摩擦は積の平方根、反発は大きいほう。
+    /// preSolve、friction、restitution のどれかを渡すと、動いていない物の接触も刻みごとに求め直すので、遅くなる。
     /// どの関数も `Step` の間だけ呼ばれ、中で `Phys3d` は呼べない。
     public static partial void Step(WorldRef3d world, float dt,
         Func<ShapeView3d, ShapeView3d, bool>? filter = null,

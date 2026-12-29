@@ -3,6 +3,7 @@
 #include "backend.h"
 #include "gpu_stats.h"
 #include "gpu_time.h"
+#include "log.h"
 #include "physics_box2d.h"
 #include "physics_box3d.h"
 #include "pick.h"
@@ -57,7 +58,6 @@ static SDL_WindowFlags window_flags_for_backend(BackendKind kind) {
 
 bool process_init(Process *proc, LubStr backend, bool headless) {
   memset(proc, 0, sizeof(*proc));
-  gpu_stats_init_from_env();
   // The host's choice is read here so that the window fits it. Without one,
   // App.Config may still choose (after the window is created).
   proc->backend.kind = LUB_DEFAULT_BACKEND;
@@ -66,7 +66,7 @@ bool process_init(Process *proc, LubStr backend, bool headless) {
   if (!export_active() && backend.len > 0) {
     char error[1024];
     if (!backend_choice_parse(backend, &proc->backend, error, sizeof(error))) {
-      SDL_Log("--backend: %s", error);
+      log_error("--backend: %s", error);
       return false;
     }
     proc->backend_from_host = true;
@@ -80,17 +80,21 @@ bool process_init(Process *proc, LubStr backend, bool headless) {
   capture_state_init(&proc->capture);
   if (headless)
     return true;
-  // wasm has only the canvas-backed default.
+  const char *title =
+      SDL_GetAppMetadataProperty(SDL_PROP_APP_METADATA_NAME_STRING);
 #ifdef __EMSCRIPTEN__
-  proc->window = SDL_CreateWindow("lub", LUB_DEFAULT_WINDOW_W,
-                                  LUB_DEFAULT_WINDOW_H, SDL_WINDOW_RESIZABLE);
+  // The window is the box that the CSS of the page gives the canvas, and has
+  // this size only on a page that gives it none.
+  proc->window =
+      SDL_CreateWindow(title, LUB_DEFAULT_WINDOW_W, LUB_DEFAULT_WINDOW_H,
+                       SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
 #else
   proc->window =
-      SDL_CreateWindow("lub", LUB_DEFAULT_WINDOW_W, LUB_DEFAULT_WINDOW_H,
+      SDL_CreateWindow(title, LUB_DEFAULT_WINDOW_W, LUB_DEFAULT_WINDOW_H,
                        window_flags_for_backend(proc->backend.kind));
 #endif
   if (!proc->window) {
-    SDL_Log("SDL_CreateWindow failed: %s", SDL_GetError());
+    log_error("SDL_CreateWindow failed: %s", SDL_GetError());
     return false;
   }
   return true;
@@ -119,7 +123,7 @@ static void process_ensure_main(Process *proc, int w, int h) {
   proc->main_color = g_backend->make_image(&color);
   proc->main_depth = g_backend->make_image(&depth);
   if (!proc->main_color || !proc->main_depth) {
-    SDL_Log("main image %dx%d could not be made", w, h);
+    log_error("main image %dx%d could not be made", w, h);
     process_release_main(proc);
     return;
   }
@@ -133,18 +137,20 @@ void process_shutdown(Process *proc) {
     process_release_main(proc);
     g_backend->shutdown(proc);
   }
-  gpu_stats_shutdown(g_backend ? g_backend->name : NULL);
+  gpu_stats_shutdown(proc->frame_index, g_backend ? g_backend->name : NULL);
   if (proc->window)
     SDL_DestroyWindow(proc->window);
   proc->window = NULL;
+  audio_device_destroy(proc->audio_device);
+  proc->audio_device = NULL;
 }
 
-bool app_init(App *app, Process *proc) {
+bool app_init(App *app, Process *proc, App *opened_by) {
   memset(app, 0, sizeof(*app));
   app->proc = proc;
+  app->opened_by = opened_by;
   pass_state_init(&app->pass);
   pass_state_set_app(&app->pass, app);
-  profile_state_init(&app->profile);
   res_table_init(&app->res, &proc->res_next_handle, &app->versions);
   pipeline_cache_init(&app->pip_cache);
   app->declare_epoch = 1;
@@ -159,6 +165,9 @@ void app_begin(App *app) {
   app->readback_depth = 8;
   app->resource_sweep_after_frames = 120;
   app->readback_fixed_latency = app->proc->readback_fixed_latency;
+  if (!app->opened_by)
+    app->proc->max_density = 0.0f;
+  app_size(app, &app->told_w, &app->told_h);
   phys2d_state_shutdown(&app->phys);
   phys2d_state_init(&app->phys, &app->versions);
   phys3d_state_shutdown(&app->phys3);
@@ -175,16 +184,72 @@ void app_begin(App *app) {
   versions_set_back(&app->versions, &(Versions){0});
 }
 
+void app_size(App *app, int *w, int *h) {
+  int x, y;
+  *w = app->main_w;
+  *h = app->main_h;
+  if (!app->opened_by)
+    process_main_rect(app->proc, &x, &y, w, h);
+  if (*w <= 0)
+    *w = 1280;
+  if (*h <= 0)
+    *h = 720;
+}
+
+void app_add_event(App *app, const LubInputEvent *e) {
+  if (app->nevents == app->capevents) {
+    int32_t cap = app->capevents ? app->capevents * 2 : 32;
+    LubInputEvent *events =
+        (LubInputEvent *)realloc(app->events, (size_t)cap * sizeof(*events));
+    if (!events)
+      return;
+    app->events = events;
+    app->capevents = cap;
+  }
+  app->events[app->nevents++] = *e;
+}
+
+// Many things change the size: the window, its safe area, the density cap and
+// the fixed size of App.Config, the target of App.Step, and a state that knows
+// another one. So it is compared here instead of taken from where it changes.
+void app_tell_size(App *app) {
+  int w, h;
+  app_size(app, &w, &h);
+  if (w == app->told_w && h == app->told_h)
+    return;
+  app->told_w = w;
+  app->told_h = h;
+  LubInputEvent event = {.which = LUB_INPUT_EVENT_WINDOW_RESIZE_EVENT};
+  event.of.window_resize_event = (LubWindowResizeEvent){w, h};
+  app_add_event(app, &event);
+}
+
 bool app_backend_init(App *app) {
   const BackendChoice *choice = &app->proc->backend;
+  const char *name = backend_kind_name(choice->kind);
+  bool is_vulkan =
+      choice->kind == BACKEND_VULKAN || choice->kind == BACKEND_OPENXR;
+  if (app->proc->gpu_validation && !is_vulkan &&
+      choice->kind != BACKEND_D3D12 && choice->kind != BACKEND_SDLGPU) {
+    log_error("lub: --gpu-validation needs the backend vulkan, openxr, d3d12 "
+              "or sdlgpu, not %s",
+              name);
+    return false;
+  }
+  if (app->proc->vulkan_render_pass && !is_vulkan) {
+    log_error("lub: --vulkan-render-pass needs the backend vulkan or openxr, "
+              "not %s",
+              name);
+    return false;
+  }
 #ifndef __EMSCRIPTEN__
   // App.Config may have replaced the choice process_init made
   backend_choice_set_vk_drivers(choice);
   // An XR headset or a browser page is where these draw
   if (!app->proc->window && !export_active() &&
       (choice->kind == BACKEND_OPENXR || choice->kind == BACKEND_WEBGPU)) {
-    SDL_Log("backend '%s' cannot draw without a window (--headless)",
-            backend_kind_name(choice->kind));
+    log_error("backend '%s' cannot draw without a window (--headless)",
+              backend_kind_name(choice->kind));
     return false;
   }
   // If App.Config overrides the backend after the window is created, the window
@@ -196,9 +261,11 @@ bool app_backend_init(App *app) {
     int w = 0, h = 0;
     SDL_GetWindowSize(app->proc->window, &w, &h);
     SDL_DestroyWindow(app->proc->window);
-    app->proc->window = SDL_CreateWindow("lub", w, h, want);
+    app->proc->window = SDL_CreateWindow(
+        SDL_GetAppMetadataProperty(SDL_PROP_APP_METADATA_NAME_STRING), w, h,
+        want);
     if (!app->proc->window) {
-      SDL_Log("SDL_CreateWindow (vulkan-capable) failed: %s", SDL_GetError());
+      log_error("SDL_CreateWindow (vulkan-capable) failed: %s", SDL_GetError());
       return false;
     }
   }
@@ -216,7 +283,7 @@ bool app_backend_init(App *app) {
       g_backend = &g_backend_d3d12;
       break;
 #else
-      SDL_Log("backend 'd3d12' is Windows-only");
+      log_error("backend 'd3d12' is Windows-only");
       return false;
 #endif
     case BACKEND_VULKAN:
@@ -225,8 +292,8 @@ bool app_backend_init(App *app) {
       g_backend = &g_backend_vulkan;
       break;
 #else
-      SDL_Log("backend '%s' is not available in this build",
-              backend_kind_name(choice->kind));
+      log_error("backend '%s' is not available in this build",
+                backend_kind_name(choice->kind));
       return false;
 #endif
     case BACKEND_METAL:
@@ -234,11 +301,11 @@ bool app_backend_init(App *app) {
       g_backend = &g_backend_metal;
       break;
 #else
-      SDL_Log("backend 'metal' is Apple-only");
+      log_error("backend 'metal' is Apple-only");
       return false;
 #endif
     case BACKEND_WEBGPU:
-      SDL_Log("backend 'webgpu' is web-only");
+      log_error("backend 'webgpu' is web-only");
       return false;
     }
   }
@@ -254,7 +321,7 @@ bool app_backend_init(App *app) {
           choice->device == BACKEND_DEVICE_VK_ICD ? choice->vk_driver_files
                                                   : "");
   if (!g_backend->init(app->proc)) {
-    SDL_Log("backend init failed");
+    log_error("backend init failed");
     return false;
   }
   app->proc->phase = APP_PHASE_POST_BACKEND;

@@ -8,7 +8,7 @@ class Game : IGame
     int frame = 0;
     bool failed = false;
     string text = "";
-    const string second = "class Child : IGame { int frames = 0; public void Init() { } public void Frame(float dt) { frames += 1; } }\n";
+    const string Second = "class Child : IGame { int frames = 0; public void Init() { } public void Frame(float dt) { frames += 1; } }\n";
 
     public void Init()
     {
@@ -33,12 +33,12 @@ class Game : IGame
             // It is one again
             case 12: App.Edit(child, File, text.Replace("class Child", "class Kid")); break;
             // There is another one too, which has the name of the project
-            case 16: App.Edit(child, File, $"{text.Replace("class Child", "class Kid")}{second}"); break;
+            case 16: App.Edit(child, File, $"{text.Replace("class Child", "class Kid")}{Second}"); break;
             case 20: App.Restart(child); break;
             // The only game, in a namespace
             case 24: App.Edit(child, File, text.Replace("class Child", "namespace Cave;\nclass Child")); break;
             // Another one is called so too, and the name of the project does not say which of them is meant
-            case 28: App.Edit(child, "Forest.cs", $"using Lub;\nnamespace Forest;\n{second}"); break;
+            case 28: App.Edit(child, "Forest.cs", $"using Lub;\nnamespace Forest;\n{Second}"); break;
             case 32: App.Restart(child); break;
             default: break;
         }

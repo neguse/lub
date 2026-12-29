@@ -13,21 +13,21 @@ using Lub;
 
 class TestManyDraws : IGame
 {
-    const int w = 200;
-    const int h = 100;
-    const int n = w * h;
-    const int ntex = 256;
-    const int ntint = 251;
-    const int ndispatch = 2500;
-    const int nlight = 16;
-    const int lightFrames = 4;
-    const int heavyFrames = 2;
+    const int W = 200;
+    const int H = 100;
+    const int N = W * H;
+    const int Ntex = 256;
+    const int Ntint = 251;
+    const int Ndispatch = 2500;
+    const int Nlight = 16;
+    const int LightFrames = 4;
+    const int HeavyFrames = 2;
 
     int frames = 0;
     List<List<float>> cells = [];
     List<List<float>> tints = [];
     List<float> codes = [];
-    List<float> counterCell = [0, h, w, h + 1];
+    List<float> counterCell = [0, H, W, H + 1];
 
     int heavyDone = 0;
     int pending = 0;
@@ -55,12 +55,12 @@ class TestManyDraws : IGame
 
     public void Init()
     {
-        for (var k = 0; k < n; k++)
+        for (var k = 0; k < N; k++)
         {
-            cells.Add([k % w, k / w, w, h + 1]);
-            tints.Add([(k % ntint) / 255.0f, 0, 0, 0]);
+            cells.Add([k % W, k / W, W, H + 1]);
+            tints.Add([(k % Ntint) / 255.0f, 0, 0, 0]);
         }
-        for (var t = 0; t < ntex; t++)
+        for (var t = 0; t < Ntex; t++)
             codes.Add(Probe(t));
     }
 
@@ -71,28 +71,28 @@ class TestManyDraws : IGame
 
     void Verify(Bytes bytes, int stride, bool dispatched)
     {
-        for (var k = 0; k < n; k++)
+        for (var k = 0; k < N; k++)
         {
-            var off = (k / w) * stride + (k % w) * 4;
-            var t = k % ntex;
-            var t2 = (k + 2) % ntex;
+            var off = (k / W) * stride + (k % W) * 4;
+            var t = k % Ntex;
+            var t2 = (k + 2) % Ntex;
             var r = bytes.At(off);
             var g = bytes.At(off + 1);
             var b = bytes.At(off + 2);
             var a = bytes.At(off + 3);
-            if (!Near(r, codes[t]) || !Near(g, codes[t2]) || b != k % ntint || a != t)
+            if (!Near(r, codes[t]) || !Near(g, codes[t2]) || b != k % Ntint || a != t)
             {
-                Check.Fail($"test_many_draws: draw {k} of {n} wrote ({r}, {g}, {b}, {a}), want ({codes[t]:F0}, {codes[t2]:F0}, {k % ntint}, {t})");
+                Check.Fail($"test_many_draws: draw {k} of {N} wrote ({r}, {g}, {b}, {a}), want ({codes[t]:F0}, {codes[t2]:F0}, {k % Ntint}, {t})");
                 return;
             }
         }
         if (!dispatched)
             return;
-        var o = h * stride;
+        var o = H * stride;
         var count = bytes.At(o) + bytes.At(o + 1) * 256;
         var last = bytes.At(o + 2) + bytes.At(o + 3) * 256;
-        Check.That(count == ndispatch && last == ndispatch - 1,
-            $"test_many_draws: {ndispatch} dispatches counted {count} (last step {last}), want {ndispatch} (last step {ndispatch - 1})");
+        Check.That(count == Ndispatch && last == Ndispatch - 1,
+            $"test_many_draws: {Ndispatch} dispatches counted {count} (last step {last}), want {Ndispatch} (last step {Ndispatch - 1})");
     }
 
     public void Frame(float dt)
@@ -111,7 +111,7 @@ class TestManyDraws : IGame
         var shCounter = Gfx.UseShader("counter", vs, counterFs);
         var shCs = Gfx.UseComputeShader("cs", cs);
         List<TextureRef> texs = [];
-        for (var t = 0; t < ntex; t++)
+        for (var t = 0; t < Ntex; t++)
         {
             List<byte> pixels = [0, (byte)t, 0, 255, 255, (byte)t, 0, 255];
             texs.Add(Gfx.UseTexture($"tex{t}", 2, 1, GfxPixelFormat.Rgba8, pixels, 1, new TextureOptions
@@ -123,20 +123,20 @@ class TestManyDraws : IGame
         List<BufferRef> counts = [];
         counts.Add(Gfx.UseBuffer("count0", [0f, 0, 0, 0], 1));
         counts.Add(Gfx.UseBuffer("count1", [0f, 0, 0, 0], 1));
-        var rt = Gfx.UseTextureEmpty("rt", w, h + 1, GfxPixelFormat.Rgba8,
+        var rt = Gfx.UseTextureEmpty("rt", W, H + 1, GfxPixelFormat.Rgba8,
             new TextureOptions { Target = true, Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp });
         var opts = new DrawOptions { Depth = false, Cull = GfxCull.None };
 
         var heavy = pending == 0 && lightLeft == 0;
         var dispatching = heavy && heavyDone == 0;
         Gfx.BeginPass(new PassOptions { Target = rt, ClearColor = new Color(0, 0, 0, 0) });
-        var draws = heavy ? n : nlight;
+        var draws = heavy ? N : Nlight;
         for (var k = 0; k < draws; k++)
         {
             if (dispatching && k == draws / 2)
             {
                 Gfx.EndPass();
-                for (var i = 0; i < ndispatch; i++)
+                for (var i = 0; i < Ndispatch; i++)
                 {
                     Gfx.Dispatch(shCs, 1, 1, 1,
                         [
@@ -149,8 +149,8 @@ class TestManyDraws : IGame
             }
             Gfx.Draw(sh, 6,
                 [
-                    new Binding("tex", texs[k % ntex]),
-                    new Binding("tex2", texs[(k + 2) % ntex]),
+                    new Binding("tex", texs[k % Ntex]),
+                    new Binding("tex2", texs[(k + 2) % Ntex]),
                     new Binding("cell", cells[k]),
                     new Binding("tint", tints[k]),
                 ],
@@ -160,7 +160,7 @@ class TestManyDraws : IGame
         {
             Gfx.Draw(shCounter, 6,
                 [
-                    new Binding("counter", counts[ndispatch % 2]),
+                    new Binding("counter", counts[Ndispatch % 2]),
                     new Binding("cell", counterCell),
                 ],
                 new DrawOptions { Depth = false, Cull = GfxCull.None });
@@ -182,15 +182,15 @@ class TestManyDraws : IGame
         }
         if (readOrNull is not { } read)
             return;
-        Check.That(read.Id == pending && read.Width == w && read.Height == h + 1, "unexpected readback result");
+        Check.That(read.Id == pending && read.Width == W && read.Height == H + 1, "unexpected readback result");
         Verify(read.Pixels, read.Stride, pending == 1);
         heavyDone = pending;
         pending = 0;
-        if (heavyDone == heavyFrames)
+        if (heavyDone == HeavyFrames)
         {
             Check.Pass();
             return;
         }
-        lightLeft = lightFrames;
+        lightLeft = LightFrames;
     }
 }

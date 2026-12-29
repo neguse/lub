@@ -5,14 +5,15 @@ using Syntax;
 
 namespace Bind;
 
-// What several declarations say only together: whether a class does what its interfaces ask, whether a value would hold itself, and where the
-// program begins.
+// What several declarations say only together: whether a class does what its interfaces ask, whether a value would hold itself, whether two methods
+// have one name in C, and where the program begins.
 class DeclarationChecks
 {
     public required DeclarationReader Declared;
     // Those that would hold themselves, and those that come back to themselves in a way that .NET does not load.
     List<DeclaredType> endless = [];
     List<DeclaredType> unloadable = [];
+    List<SameInC> doubled = [];
     List<DeclaredType> games = [];
 
     // `touched`: what stands in a file that was read again. The errors are at names that may have moved.
@@ -24,6 +25,7 @@ class DeclarationChecks
         Declared.Backlog.Interfaces = [];
         foreach (var type in stale)
             if (type.Checked is { } reading && reading.IsStale) AskInterfaces(type);
+        if (Declared.Names.HasOtherTypes || touched.Any(type => type.Head is { } head && head.IsLibrary)) doubled = FindDoubled();
         if (!Declared.HasOtherSizes) return;
         endless = new Sizes { Declared = Declared, LooksIntoArguments = false }.Endless();
         unloadable = new Sizes { Declared = Declared, LooksIntoArguments = true }.Endless();
@@ -39,6 +41,8 @@ class DeclarationChecks
         }
         foreach (var type in unloadable)
             if (type.Head != null && !endless.Contains(type)) errors.Add(new Error(NameOf(type).At, $"the < > of a value in {Words.Name(type.Number)} names a type that has {Words.A(Words.Name(type.Number))} in it, and .NET does not load that; put a class between"));
+        foreach (var one in doubled)
+            errors.Add(new Error(one.Second.Syntax.Signature.Name.At, $"in C, {Listed(one.Second)} and {Listed(one.First)} are both {one.Name}; give one of them another name"));
     }
 
     Name NameOf(DeclaredType type) => Names.HeadingOf(Declared.Names.DeclarationOf(type.Sources[0])).Name;
@@ -93,6 +97,31 @@ class DeclarationChecks
         return $"{table.Show(table.Fill(method.Result, arguments))} {method.Name}({parameters.Join(", ")})";
     }
 
+    // ---- What is written in C
+
+    // A `_` in a name looks like the one that Bind puts between the names. Only one of the two could be written, and whoever calls the other would
+    // get that one.
+    List<SameInC> FindDoubled()
+    {
+        List<SameInC> found = [];
+        Dictionary<string, DeclaredMethod> names = [];
+        foreach (var type in Declared.Names.InOrder)
+            foreach (var declared in type.Methods)
+            {
+                if (declared.Method is not { } method || method.HasBody || method.Asked != null) continue;
+                var name = Declared.NameInC(method, method.Variables);
+                if (names.GetOrNull(name) is { } first) found.Add(new SameInC(name, first, declared));
+                else names[name] = declared;
+            }
+        return found;
+    }
+
+    string Listed(DeclaredMethod declared)
+    {
+        var types = declared.Method is { } method ? method.Parameters.Select(parameter => Declared.Table.Show(parameter.Type)) : [];
+        return $"{Words.Name(declared.In)}.{declared.Syntax.Signature.Name.Text}({types.Join(", ")})";
+    }
+
     // ---- Where a program begins
 
     // `static void Main()`; an error when there are two, when one looks like it and is not, and in a game, which begins otherwise.
@@ -136,6 +165,8 @@ class DeclarationChecks
         return Declared.Names.InOrder.Where(type => type.Interfaces.Any(one => Declared.Table.Of(one) is Declared x && x.Type == game));
     }
 }
+
+record struct SameInC(string Name, DeclaredMethod First, DeclaredMethod Second);
 
 // A record struct has its parts in it, so none of them can have the record struct in it again. A union keeps such a case elsewhere.
 class Sizes

@@ -51,7 +51,8 @@ typedef struct LubDebugHooks {
 // The player's side of App.Use and App.Step. child is the app it opens, with
 // resources, physics, sound and input of its own; player is what open gave.
 typedef struct LubAppHooks {
-  // The game `entry` of the module (.csproj or .tcsb), "" for the one that the
+  // The game `entry` of the module (.csproj or .tcsb, and in a game made with
+  // `tcs c` the name of a program that is linked in), "" for the one that the
   // module is about. path is where the module is on this machine. NULL only
   // without memory: what is wrong with the module is told by status.
   void *(*open)(struct App *owner, struct App *child, const char *path,
@@ -92,6 +93,9 @@ typedef struct GameHost {
   // The player can make the game anew (LUB_HOST_RESTART). Without it
   // App.Restart does nothing
   bool restarts;
+  // The program changes while it runs (Origin.is_live), and with it the texts
+  // of its shaders (ShaderDesc.is_live)
+  bool is_live;
 } GameHost;
 
 // For the started app after lub_host_create, and for each app the player opens

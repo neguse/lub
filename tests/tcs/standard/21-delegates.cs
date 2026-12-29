@@ -30,8 +30,8 @@ static class Tools
 {
     static int Two() => 2;
     static int Call(Func<int> get) => get();
-    static int Four() => Call(Two); //! x => Two(x)
-    static int Six() => Call(new Func<int>(Two)); //! a Func stands only as the type of a parameter //! x => Two(x)
+    static int Four() => Call(Two); //! () => Two()
+    static int Six() => Call(new Func<int>(Two)); //! a Func stands only as the type of a parameter //! () => Two()
 }
 //---- 21.5: a lambda as an argument
 static class Tools

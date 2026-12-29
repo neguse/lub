@@ -58,7 +58,7 @@ static class Words
         ("goto", "there is no goto; give the loop a name and write break or continue with it"),
         ("do", "there is no do; write while"),
         ("checked", "there is no checked; whole numbers wrap"),
-        ("unchecked", "there is no unchecked; whole numbers wrap everywhere"),
+        ("unchecked", "there is no unchecked; whole numbers wrap without it, but among constants alone what does not fit is an error: put one into a local first"),
         ("unsafe", "there is no unsafe; there are no pointers"),
         ("fixed", "there is no fixed; there are no pointers"),
         ("stackalloc", "there is no stackalloc; write a List"),

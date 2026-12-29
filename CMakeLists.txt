@@ -297,9 +297,11 @@ set(LUB_SOURCES
   src/pick.c
   src/profile.c
   src/gpu_stats.c
+  src/pixel_format.c
   src/gpu_time.c
   src/resources.c
   src/versions.c
+  src/content_hash.c
   src/physics_box2d.c
   src/physics_box3d.c
   src/shader.cpp
@@ -324,33 +326,42 @@ set(LUB_SOURCES
 list(APPEND LUB_SOURCES src/backend_webgpu.c)
 # Generated shader cache (required data for players without slang)
 list(APPEND LUB_SOURCES src/shader_cache.c)
-list(APPEND LUB_SOURCES src/path_util.c src/csproj.c)
-# Every path a game gives goes through the file layer (src/files.h). It serves cs-lib/ from a pack embedded in lub (cmake/Pack.cmake)
-file(GLOB_RECURSE CS_LIB_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cs-lib/*.cs")
+list(APPEND LUB_SOURCES src/log.c src/path_util.c src/csproj.c)
+# Every path a game gives goes through the file layer (src/files.h). Its cs-lib/ is a pack of the sources (cmake/Pack.cmake), and only what
+# needs them has it: lub_compiler, and the shared library, which .NET plays with. The other players have src/no_cs_lib.c in its place
+file(GLOB_RECURSE CS_LIB_SOURCES CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "cs-lib/*.cs")
 set(CS_LIB_PACK_C "${CMAKE_CURRENT_BINARY_DIR}/cs_lib_pack.c")
 add_custom_command(OUTPUT "${CS_LIB_PACK_C}"
-  COMMAND "${CMAKE_COMMAND}" -DGLOB=*.cs -DNAME=lub_cs_lib_pack -DWORK=${CMAKE_CURRENT_BINARY_DIR}/cs-lib-pack -DOUT=${CS_LIB_PACK_C}
-    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
-  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/cs-lib"
+  COMMAND "${CMAKE_COMMAND}" "-DFILES=${CS_LIB_SOURCES}" -DFROM=cs-lib -DNAME=lub_cs_lib_pack -DWORK=${CMAKE_CURRENT_BINARY_DIR}/cs-lib-pack
+    -DOUT=${CS_LIB_PACK_C} -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
   DEPENDS ${CS_LIB_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
   COMMENT "Packing cs-lib"
   VERBATIM)
-list(APPEND LUB_SOURCES src/files.c "${CS_LIB_PACK_C}")
+list(APPEND LUB_SOURCES src/files.c)
 # --control (src/controller.h): every player that takes it runs the commands with the same code
 list(APPEND LUB_SOURCES src/control.c src/controller.c)
 # The command line of the players, the place a run writes (--state-dir), and the watchdog of the calls into the game
 list(APPEND LUB_SOURCES src/player_args.c src/state_dir.c src/watchdog.c)
 if(NOT LUB_WASM)
   list(APPEND LUB_SOURCES src/backend_sdlgpu.c)
-  # Export backend (`lub export`, does not use the GPU)
-  list(APPEND LUB_SOURCES src/backend_export.c src/export_web.c)
+  # Export backend (`lub export`, does not use the GPU). The page of `lub export web` makes the WebGPU device with the module that the pages of the site use
+  set(WEB_DEVICE_PACK_C "${CMAKE_CURRENT_BINARY_DIR}/web_device_pack.c")
+  add_custom_command(OUTPUT "${WEB_DEVICE_PACK_C}"
+    COMMAND "${CMAKE_COMMAND}" -DFILES=web/lib/device.mjs -DFROM=web/lib -DNAME=lub_web_device_pack -DWORK=${CMAKE_CURRENT_BINARY_DIR}/web-device-pack
+      -DOUT=${WEB_DEVICE_PACK_C} -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/web/lib/device.mjs" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
+    COMMENT "Packing the module that makes the WebGPU device"
+    VERBATIM)
+  list(APPEND LUB_SOURCES src/backend_export.c src/export_web.c "${WEB_DEVICE_PACK_C}")
   if(WIN32)
     # D3D12 backend ("d3d12", Windows default).
     list(APPEND LUB_SOURCES src/backend_d3d12.cpp)
   endif()
   if(LUB_HAS_VULKAN)
     # Vulkan backend ("vulkan", Linux default; on Windows only when the SDK is detected).
-    list(APPEND LUB_SOURCES src/backend_vulkan.c)
+    list(APPEND LUB_SOURCES src/backend_vulkan.c src/memory_blocks.c)
   endif()
   if(APPLE)
     # Metal backend ("metal", macOS / iOS default).
@@ -377,12 +388,41 @@ if(LUB_HAS_OPENXR)
   target_compile_definitions(lub_objs PUBLIC LUB_HAS_OPENXR=1)
   target_link_libraries(lub_objs PUBLIC OpenXR::openxr_loader)
 endif()
-# A program that runs (src/player.h), the loop that runs it (src/run.h), and the functions of the engine that it calls
-set(LUB_PLAYER_SOURCES src/player.c src/run.c src/gen/lub_glue.c)
+# A program that runs (src/player.h), those that it opens, the loop that runs it (src/run.h), and the functions of the engine that it calls
+set(LUB_PLAYER_SOURCES src/player.c src/opened.c src/run.c src/gen/lub_glue.c)
 # lub is a game made with `tcs c` when it gets the C of one, and else the player of lub, with the VM
 set(LUB_GAME_C "" CACHE FILEPATH "The C file that `tcs c` made of a game: lub is this game")
+set(LUB_GAME_APPS "" CACHE STRING "The games that this one opens, a list of <module>=<absolute path of a C file>: the module as the game calls it in App.Use, and what `tcs c` made of it")
 if(LUB_GAME_C)
-  set(LUB_MAIN_SOURCES src/game_main.c ${LUB_PLAYER_SOURCES} "${LUB_GAME_C}")
+  # Every C file of tcs calls its program tcs_program, so those of the games that this one opens get a name of their own
+  set(programs "${LUB_GAME_C}")
+  set(modules "")
+  set(names "")
+  set(rows "")
+  foreach(app IN LISTS LUB_GAME_APPS)
+    string(REGEX MATCH "^([^=\"\\]+)=(.+)$" app_parts "${app}")
+    set(module "${CMAKE_MATCH_1}")
+    set(program "${CMAKE_MATCH_2}")
+    if(NOT IS_ABSOLUTE "${program}")
+      message(FATAL_ERROR "LUB_GAME_APPS: ${app} is not <module>=<absolute path of a C file>")
+    elseif(module IN_LIST modules)
+      message(FATAL_ERROR "LUB_GAME_APPS: ${module} is there twice")
+    endif()
+    list(APPEND modules "${module}")
+    set(name tcs_program)
+    if(NOT program STREQUAL LUB_GAME_C)
+      list(APPEND programs "${program}")
+      list(REMOVE_DUPLICATES programs)
+      list(FIND programs "${program}" number)
+      set(name tcs_program_${number})
+      set_source_files_properties("${program}" PROPERTIES COMPILE_DEFINITIONS tcs_program=${name})
+    endif()
+    string(APPEND names "extern const TcsProgram ${name};\n")
+    string(APPEND rows "    {\"${module}\", &${name}},\n")
+  endforeach()
+  set(linked_apps "// LUB_GAME_APPS of CMakeLists.txt\n#include \"linked.h\"\n${names}const LinkedApp linked_apps[] = {\n${rows}    {NULL, NULL}};\n")
+  file(CONFIGURE OUTPUT linked_apps.c CONTENT "@linked_apps@" @ONLY)
+  set(LUB_MAIN_SOURCES src/game_main.c src/linked.c src/no_cs_lib.c ${LUB_PLAYER_SOURCES} "${CMAKE_CURRENT_BINARY_DIR}/linked_apps.c" ${programs})
   if(ANDROID)
     # libmain.so loaded by SDLActivity (scripts/build-android.sh)
     add_library(lub SHARED ${LUB_MAIN_SOURCES})
@@ -430,13 +470,13 @@ if(LUB_HAS_COMPILER)
   # The sources that tcs compiles with every game (src/project.c)
   set(TCS_SYSTEM_PACK_C "${CMAKE_CURRENT_BINARY_DIR}/tcs_system_pack.c")
   add_custom_command(OUTPUT "${TCS_SYSTEM_PACK_C}"
-    COMMAND "${CMAKE_COMMAND}" -DGLOB=*.cs -DEXCLUDE=^dotnet/ -DNAME=lub_tcs_system_pack -DWORK=${CMAKE_CURRENT_BINARY_DIR}/tcs-system-pack
-      -DOUT=${TCS_SYSTEM_PACK_C} -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
-    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/src/tcs-system"
+    COMMAND "${CMAKE_COMMAND}" "-DFILES=${TCS_SYSTEM_SOURCES}" -DFROM=src/tcs-system -DNAME=lub_tcs_system_pack
+      -DWORK=${CMAKE_CURRENT_BINARY_DIR}/tcs-system-pack -DOUT=${TCS_SYSTEM_PACK_C} -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     DEPENDS ${TCS_SYSTEM_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
     COMMENT "Packing the standard library of TinyC#"
     VERBATIM)
-  add_library(lub_compiler STATIC EXCLUDE_FROM_ALL src/compiler.c "${TCS_C}" src/project.c src/watch.c "${TCS_SYSTEM_PACK_C}")
+  add_library(lub_compiler STATIC EXCLUDE_FROM_ALL src/compiler.c "${TCS_C}" src/project.c src/watch.c "${TCS_SYSTEM_PACK_C}" "${CS_LIB_PACK_C}")
   target_include_directories(lub_compiler PRIVATE src)
   target_link_libraries(lub_compiler PUBLIC tcs-runtime SDL3::SDL3)
   if(NOT MSVC)
@@ -448,7 +488,7 @@ endif()
 # The player (include/lub/lub_player.h): runs a .tcsb, and with the compiler a .csproj. A player with C of its own links the same library.
 add_subdirectory(src/tcs-vm)
 include(cmake/LubVmPlayer.cmake)
-set(LUB_VM_PLAYER_SOURCES ${LUB_PLAYER_SOURCES} src/launch.c src/launch_edit.c src/module.c src/extension.c src/opened.c src/debug.c)
+set(LUB_VM_PLAYER_SOURCES ${LUB_PLAYER_SOURCES} src/launch.c src/launch_edit.c src/module.c src/extension.c src/debug.c)
 add_library(lub_vm_player STATIC ${LUB_VM_PLAYER_SOURCES})
 target_link_libraries(lub_vm_player PUBLIC lub_objs tcs-vm)
 set(LUB_LIVE_PLAYER lub_vm_player)
@@ -466,10 +506,13 @@ if(LUB_HAS_COMPILER)
   target_link_libraries(${LUB_LIVE_PLAYER} PUBLIC lub_compiler)
   target_compile_definitions(${LUB_LIVE_PLAYER} PUBLIC LUB_HAS_COMPILER=1)
 endif()
+if(LUB_WASM OR NOT LUB_HAS_COMPILER)
+  target_sources(lub_vm_player PRIVATE src/no_cs_lib.c)
+endif()
 
 # lider (lider/), the editor that `lub edit` runs (src/launch_edit.c), is part of the players that compile: the native lub, and on the web lub_edit.
 # lub_editor carries it: a pack (cmake/Pack.cmake) of its module, which tcs on .NET makes as it makes the C of tcs above, its project (the mounts it declares)
-# and its font; and jamo, the kana-kanji conversion it calls (Rust, built with cargo; src/jamo_extension.c).
+# and its font; what it asks of tcs (src/tcs_extension.c); and jamo, the kana-kanji conversion it calls (Rust, built with cargo; src/jamo_extension.c).
 # Its dictionary is not in the pack: jamo maps it from a file, and it is made from mozc, outside this build (lider/scripts/build-dict.sh).
 if(LUB_HAS_COMPILER AND NOT LUB_GAME_C)
   set(JAMO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/jamo")
@@ -507,8 +550,7 @@ if(LUB_HAS_COMPILER AND NOT LUB_GAME_C)
   # The paths are those of the repository, so that the command line stays short
   file(GLOB_RECURSE LIDER_SOURCES CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "lider/src/*.cs")
   list(FILTER LIDER_SOURCES EXCLUDE REGEX "/(bin|obj)/")
-  file(GLOB_RECURSE LIDER_LIBRARY CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "cs-lib/*.cs")
-  list(TRANSFORM LIDER_LIBRARY PREPEND "--lib;")
+  list(TRANSFORM CS_LIB_SOURCES PREPEND "--lib;" OUTPUT_VARIABLE LIDER_LIBRARY)
   set(LIDER_PACK_DIR "${CMAKE_CURRENT_BINARY_DIR}/lider-pack")
   set(LIDER_PACKED "${LIDER_PACK_DIR}/Lider.tcsb" "${LIDER_PACK_DIR}/Lider.csproj" "${LIDER_PACK_DIR}/data/UDEVGothic-Regular.ttf")
   add_custom_command(OUTPUT "${LIDER_PACK_DIR}/Lider.tcsb"
@@ -526,21 +568,20 @@ if(LUB_HAS_COMPILER AND NOT LUB_GAME_C)
     VERBATIM)
   set(LIDER_PACK_C "${CMAKE_CURRENT_BINARY_DIR}/lider_pack.c")
   add_custom_command(OUTPUT "${LIDER_PACK_C}"
-    COMMAND "${CMAKE_COMMAND}" -DGLOB=* -DNAME=lub_lider_pack -DWORK=${CMAKE_CURRENT_BINARY_DIR}/lider-pack-gz -DOUT=${LIDER_PACK_C}
-      -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
-    WORKING_DIRECTORY "${LIDER_PACK_DIR}"
+    COMMAND "${CMAKE_COMMAND}" "-DFILES=${LIDER_PACKED}" -DFROM=${LIDER_PACK_DIR} -DNAME=lub_lider_pack
+      -DWORK=${CMAKE_CURRENT_BINARY_DIR}/lider-pack-gz -DOUT=${LIDER_PACK_C} -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
     DEPENDS ${LIDER_PACKED} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
     COMMENT "Packing lider"
     VERBATIM)
 
   # On the web, only the editor builds it (rustup's wasm32-unknown-emscripten and the tcs compiler), so a plain web build needs neither
   if(LUB_WASM)
-    add_library(lub_editor STATIC EXCLUDE_FROM_ALL src/jamo_extension.c "${LIDER_PACK_C}")
+    add_library(lub_editor STATIC EXCLUDE_FROM_ALL src/jamo_extension.c src/tcs_extension.c "${LIDER_PACK_C}")
   else()
-    add_library(lub_editor STATIC src/jamo_extension.c "${LIDER_PACK_C}")
+    add_library(lub_editor STATIC src/jamo_extension.c src/tcs_extension.c "${LIDER_PACK_C}")
   endif()
   add_dependencies(lub_editor lub_jamo)
-  set_source_files_properties(src/jamo_extension.c PROPERTIES COMPILE_DEFINITIONS LUB_EXTENSION_LINKED)
+  set_source_files_properties(src/jamo_extension.c src/tcs_extension.c PROPERTIES COMPILE_DEFINITIONS LUB_EXTENSION_LINKED)
   target_include_directories(lub_editor PRIVATE "${JAMO_ROOT}/jamo-core/include")
   target_link_libraries(lub_editor PUBLIC ${LUB_LIVE_PLAYER} "${JAMO_LIB}")
   target_compile_definitions(lub_editor INTERFACE LUB_EDITOR=1)
@@ -586,7 +627,7 @@ if(LUB_HAS_VULKAN)
   target_compile_definitions(lub_objs PUBLIC LUB_HAS_VULKAN=1)
 endif()
 if(NOT LUB_WASM AND NOT ANDROID)
-  add_library(lub_shared SHARED)
+  add_library(lub_shared SHARED "${CS_LIB_PACK_C}")
   target_link_libraries(lub_shared PRIVATE lub_objs)
   set_target_properties(lub_shared PROPERTIES OUTPUT_NAME lub)
   if(WIN32)
@@ -755,14 +796,25 @@ endif()
 if(LUB_HAS_COMPILER AND NOT LUB_WASM)
   add_executable(lub_compiler_smoke tests/c/compiler_smoke.c)
   target_link_libraries(lub_compiler_smoke PRIVATE lub_compiler)
-  add_executable(lub_project_smoke tests/c/project_smoke.c src/files.c src/csproj.c src/path_util.c "${CS_LIB_PACK_C}")
+  add_executable(lub_project_smoke tests/c/project_smoke.c src/files.c src/csproj.c src/path_util.c)
   target_link_libraries(lub_project_smoke PRIVATE lub_compiler)
 endif()
 # C-side smoke tests (native only).
 if(LUB_HAS_OPENXR)
-  add_executable(lub_xr_math_smoke tests/c/xr_math_smoke.c)
+  add_executable(lub_xr_math_smoke tests/c/xr_math_smoke.c src/no_cs_lib.c)
   target_link_libraries(lub_xr_math_smoke PRIVATE lub_objs)
   target_include_directories(lub_xr_math_smoke PRIVATE third_party/openxr/src/common)
+  if(NOT ANDROID)
+    # What the OpenXR loader opens instead of the runtime of a headset (tests/lub-test/Tests/Xr.cs)
+    add_library(lub_openxr_runtime MODULE tests/c/openxr_runtime.c)
+    target_link_libraries(lub_openxr_runtime PRIVATE OpenXR::headers Vulkan::Headers)
+  endif()
+endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  # What miniaudio opens instead of the sound libraries of the machine (tests/lub-test/Tests/Sound.cs)
+  add_library(lub_sound_service MODULE tests/c/sound_service.c)
+  add_executable(lub_audio_device_smoke tests/c/audio_device_smoke.c src/no_cs_lib.c)
+  target_link_libraries(lub_audio_device_smoke PRIVATE lub_objs)
 endif()
 if(NOT LUB_WASM)
   # The file layer (src/files.h)
@@ -773,6 +825,12 @@ if(NOT LUB_WASM)
     "${CS_LIB_PACK_C}"
   )
   target_link_libraries(lub_files_smoke PRIVATE SDL3::SDL3)
+
+  add_executable(lub_pixel_format_smoke
+    tests/c/pixel_format_smoke.c
+    src/pixel_format.c
+  )
+  target_include_directories(lub_pixel_format_smoke PRIVATE src include)
 
   add_executable(lub_physics_box2d_smoke
     tests/c/physics_box2d_smoke.c
@@ -832,14 +890,32 @@ if(NOT LUB_WASM)
   )
   target_include_directories(lub_resources_smoke PRIVATE src include)
 
-  add_executable(lub_use_buffer_smoke tests/c/use_buffer_smoke.c)
+  add_executable(lub_memory_blocks_smoke
+    tests/c/memory_blocks_smoke.c
+    src/memory_blocks.c
+  )
+  target_include_directories(lub_memory_blocks_smoke PRIVATE src)
+
+  add_executable(lub_content_hash_smoke
+    tests/c/content_hash_smoke.c
+    src/content_hash.c
+  )
+  target_include_directories(lub_content_hash_smoke PRIVATE src)
+
+  add_executable(lub_use_buffer_smoke tests/c/use_buffer_smoke.c src/no_cs_lib.c)
   target_link_libraries(lub_use_buffer_smoke PRIVATE lub_objs)
 
-  add_executable(lub_gamepad_smoke tests/c/gamepad_smoke.c)
+  add_executable(lub_audio_smoke tests/c/audio_smoke.c src/no_cs_lib.c)
+  target_link_libraries(lub_audio_smoke PRIVATE lub_objs)
+
+  add_executable(lub_gamepad_smoke tests/c/gamepad_smoke.c src/no_cs_lib.c)
   target_link_libraries(lub_gamepad_smoke PRIVATE lub_objs)
 
-  add_executable(lub_window_input_smoke tests/c/window_input_smoke.c)
+  add_executable(lub_window_input_smoke tests/c/window_input_smoke.c src/no_cs_lib.c)
   target_link_libraries(lub_window_input_smoke PRIVATE lub_objs)
+
+  add_executable(lub_app_name_smoke tests/c/app_name_smoke.c src/no_cs_lib.c)
+  target_link_libraries(lub_app_name_smoke PRIVATE lub_objs)
 
 endif()
 

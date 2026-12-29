@@ -7,9 +7,9 @@ using Lub;
 
 class TestUnboundAfterBound : IGame
 {
-    const int a = 200;
-    const int b = 100;
-    const int itemValue = 153;
+    const int A = 200;
+    const int B = 100;
+    const int ItemValue = 153;
 
     int frames = 0;
     bool requested = false;
@@ -34,11 +34,11 @@ class TestUnboundAfterBound : IGame
         Check.That(vs != null && fs != null, "shader source missing");
         var sh = Gfx.UseShader("sh", vs ?? throw new Exception("no vs"), fs ?? throw new Exception("no fs"));
         var texOpts = new TextureOptions { Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp };
-        List<byte> pixels = [a, 0, 0, 255];
+        List<byte> pixels = [A, 0, 0, 255];
         var texA = Gfx.UseTexture("tex_a", 1, 1, GfxPixelFormat.Rgba8, pixels, 1, texOpts);
-        List<byte> pixels2 = [0, b, 0, 255];
+        List<byte> pixels2 = [0, B, 0, 255];
         var texB = Gfx.UseTexture("tex_b", 1, 1, GfxPixelFormat.Rgba8, pixels2, 1, texOpts);
-        var item = Gfx.UseBuffer("item", [0, 0, itemValue / 255.0f, 0], 1);
+        var item = Gfx.UseBuffer("item", [0, 0, ItemValue / 255.0f, 0], 1);
         var rt = Gfx.UseTextureEmpty("rt", 1, 1, GfxPixelFormat.Rgba8, new TextureOptions
         {
             Target = true,
@@ -67,9 +67,9 @@ class TestUnboundAfterBound : IGame
             return;
         Check.That(read.Id == 1 && read.Width == 1 && read.Height == 1, "unexpected readback result");
         Check.That(read.Pixels.At(3) == 255, $"the draw without bindings did not draw (A is {read.Pixels.At(3)})");
-        CheckNotPrevious(1, read.Pixels.At(0), a);
-        CheckNotPrevious(2, read.Pixels.At(1), b);
-        CheckNotPrevious(3, read.Pixels.At(2), itemValue);
+        CheckNotPrevious(1, read.Pixels.At(0), A);
+        CheckNotPrevious(2, read.Pixels.At(1), B);
+        CheckNotPrevious(3, read.Pixels.At(2), ItemValue);
         Check.Pass();
     }
 }

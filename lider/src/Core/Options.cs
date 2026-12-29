@@ -13,7 +13,6 @@
 //   --diff inline      show the difference between the text and the running version inside the panel from the start
 //   --drafts DIR       keep unsaved text in DIR and put it back on the next start (Drafts)
 //   --follow-disk      copy files changed outside into windows that are not being edited
-//   --pixel-ratio R    MainTex pixels per unit of screen coordinates (CSS px on the web)
 //   --no-hints         do not show the hints of the operations (the load tag stays)
 //   --no-profile       do not count the load of each line (LoadProfile)
 //   --ime-log          write the steps of the kana-kanji conversion to standard output (Ime)
@@ -36,7 +35,6 @@ static class Options
     public static bool InlineDiff = false;
     public static string Drafts = "";
     public static bool FollowDisk = false;
-    public static float PixelRatio = 1;
     public static bool Hints = true;
     public static bool Profile = true;
     public static bool ImeLog = false;
@@ -59,7 +57,7 @@ static class Options
                 continue;
             else if (i + 1 >= args.Count)
                 return arg == "--entry" || arg == "--root" || arg == "--open" || arg == "--drafts" || arg == "--test-file" || arg == "--size"
-                    || arg == "--rewind" || arg == "--area" || arg == "--diff" || arg == "--pixel-ratio"
+                    || arg == "--rewind" || arg == "--area" || arg == "--diff"
                     ? $"{arg} needs a value" : $"unknown argument {arg}";
             else
             {
@@ -143,11 +141,6 @@ static class Options
                 if (value != "inline")
                     return $"--diff {value}: lider knows inline";
                 InlineDiff = true;
-                break;
-            case "--pixel-ratio":
-                if (value.ToFloatOrNull() is not { } ratio || ratio <= 0)
-                    return $"--pixel-ratio {value}: give a number";
-                PixelRatio = ratio;
                 break;
             default:
                 return $"unknown argument {option}";

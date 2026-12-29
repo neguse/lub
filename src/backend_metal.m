@@ -28,8 +28,9 @@
 //     already-recorded draws still read the previous contents until commit.
 //     Scissor rects are clamped to the pass viewport; an empty clamp drops
 //     draws until the next set_scissor.
-//   * High pixel density & safe area: rendering uses physical pixels and mouse
-//     coordinates are scaled via process_pixel_density. On notched devices,
+//   * High pixel density & safe area: rendering uses the pixels of the
+//     display, or fewer with MaxPixelDensity, and mouse coordinates are scaled
+//     to them (window_to_main). On notched devices,
 //     the main image has the size of the safe area (process_main_rect);
 //     end_frame clears the drawable to black and copies the main image to
 //     the safe area.
@@ -40,6 +41,8 @@
 #include "backend.h"
 #include "gpu_stats.h"
 #include "gpu_time.h"
+#include "log.h"
+#include "pixel_format.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_metal.h>
 #include <stdint.h>
@@ -232,23 +235,6 @@ static MTLPixelFormat mt_pixel_format(SglPixelFormat fmt) {
   }
 }
 
-static int mt_bytes_per_pixel(SglPixelFormat fmt) {
-  switch (fmt) {
-  case SGL_PF_R8:
-    return 1;
-  case SGL_PF_RG8:
-  case SGL_PF_R16F:
-  case SGL_PF_DEPTH16:
-    return 2;
-  case SGL_PF_RGBA16F:
-    return 8;
-  case SGL_PF_RGBA32F:
-    return 16;
-  default:
-    return 4;
-  }
-}
-
 static bool mt_is_depth_format(SglPixelFormat fmt) {
   return fmt == SGL_PF_DEPTH16 || fmt == SGL_PF_DEPTH24_STENCIL8 ||
          fmt == SGL_PF_DEPTH32F;
@@ -323,7 +309,8 @@ static void mt_ts_init(void) {
     NSError *err = nil;
     g_ts_buf = [g_device newCounterSampleBufferWithDescriptor:sd error:&err];
     if (!g_ts_buf) {
-      SDL_Log("metal: counter sample buffer create failed; no GPU pass times");
+      log_error(
+          "metal: counter sample buffer create failed; no GPU pass times");
       return;
     }
     [g_device sampleTimestamps:&g_ts_cpu0 gpuTimestamp:&g_ts_gpu0];
@@ -448,14 +435,14 @@ static bool mt_init(Process *proc) {
   @autoreleasepool {
     g_device = MTLCreateSystemDefaultDevice();
     if (!g_device) {
-      SDL_Log("metal: no Metal device");
+      log_error("metal: no Metal device");
       return false;
     }
     g_queue = [g_device newCommandQueue];
     if (proc->window) {
       g_view = SDL_Metal_CreateView(proc->window);
       if (!g_view) {
-        SDL_Log("metal: SDL_Metal_CreateView failed: %s", SDL_GetError());
+        log_error("metal: SDL_Metal_CreateView failed: %s", SDL_GetError());
         g_queue = nil;
         g_device = nil;
         return false;
@@ -481,7 +468,7 @@ static bool mt_init(Process *proc) {
     });
     g_dummy_sbuf = mt_make_buffer(SGL_BUFFER_STORAGE, zeros, sizeof(zeros));
     if (!g_dummy_tex || !g_dummy_sbuf) {
-      SDL_Log("metal: dummy resource creation failed");
+      log_error("metal: dummy resource creation failed");
       mt_destroy_image(g_dummy_tex);
       mt_destroy_buffer(g_dummy_sbuf);
       g_dummy_tex = 0;
@@ -534,9 +521,8 @@ static void mt_shutdown(Process *proc) {
   }
 }
 
-// The drawable is ours to size, and the layer scales it to the window: the
-// window's pixels, or the fixed size (Process.fixed_w). The main image is its
-// safe area.
+// The drawable is ours to size (process_picture_size), and the layer scales it
+// to the window. The main image is its safe area.
 static void mt_begin_frame(Process *proc, int *out_w, int *out_h) {
   @autoreleasepool {
     [g_frame_cmds[g_frame_slot] waitUntilCompleted];
@@ -547,29 +533,13 @@ static void mt_begin_frame(Process *proc, int *out_w, int *out_h) {
     if (!g_layer)
       return;
     int w = 0, h = 0;
-    SDL_GetWindowSizeInPixels(proc->window, &w, &h);
-    if (proc->fixed_w > 0 && proc->fixed_h > 0) {
-      w = proc->fixed_w;
-      h = proc->fixed_h;
-    }
+    process_picture_size(proc, &w, &h);
     if (w <= 0 || h <= 0)
       return;
     CGSize size = g_layer.drawableSize;
     if ((int)size.width != w || (int)size.height != h)
       g_layer.drawableSize = CGSizeMake(w, h);
-    g_main_x = g_main_y = 0;
-    int mx = 0, my = 0, mw = 0, mh = 0;
-    process_main_rect(proc, &mx, &my, &mw, &mh);
-    if (mw > 0 && mh > 0 && mx + mw <= w && my + mh <= h) {
-      g_main_x = mx;
-      g_main_y = my;
-      w = mw;
-      h = mh;
-    }
-    if (out_w)
-      *out_w = w;
-    if (out_h)
-      *out_h = h;
+    process_main_rect(proc, &g_main_x, &g_main_y, out_w, out_h);
   }
 }
 
@@ -720,11 +690,11 @@ static id<MTLBuffer> mt_new_buffer(const void *data, size_t bytes,
 static BackendBuffer mt_make_buffer(SglBufferType type, const void *data,
                                     size_t bytes) {
   if (!g_device) {
-    SDL_Log("mt_make_buffer: no Metal device");
+    log_error("mt_make_buffer: no Metal device");
     return 0;
   }
   if (type != SGL_BUFFER_INDEX && type != SGL_BUFFER_STORAGE) {
-    SDL_Log("mt_make_buffer: unsupported buffer type %d", (int)type);
+    log_error("mt_make_buffer: unsupported buffer type %d", (int)type);
     return 0;
   }
   @autoreleasepool {
@@ -733,7 +703,8 @@ static BackendBuffer mt_make_buffer(SglBufferType type, const void *data,
     b->gpu = mt_new_buffer(data, bytes, bytes);
     b->gen = ++g_last_gen;
     if (!b->gpu) {
-      SDL_Log("mt_make_buffer: newBufferWithLength failed (%zu bytes)", bytes);
+      log_error("mt_make_buffer: newBufferWithLength failed (%zu bytes)",
+                bytes);
       return 0;
     }
     gpu_stats_create(GPU_STAT_BUFFER, b->bytes);
@@ -770,8 +741,8 @@ static MtChunk *mt_chunk_for(size_t bytes) {
     found->whole->gpu = mt_new_buffer(NULL, 0, found->whole->bytes);
     found->whole->gen = ++g_last_gen;
     if (!found->whole->gpu) {
-      SDL_Log("mt_frame_buffer: newBufferWithLength failed (%zu bytes)",
-              found->whole->bytes);
+      log_error("mt_frame_buffer: newBufferWithLength failed (%zu bytes)",
+                found->whole->bytes);
       return nil;
     }
   }
@@ -815,8 +786,8 @@ static void mt_update_buffer(BackendBuffer h, const void *data, size_t bytes) {
     MtBuffer *b = MT_OBJ(MtBuffer, h);
     id<MTLBuffer> fresh = mt_new_buffer(data, bytes, b->bytes);
     if (!fresh) {
-      SDL_Log("mt_update_buffer: newBufferWithLength failed (%zu bytes)",
-              b->bytes);
+      log_error("mt_update_buffer: newBufferWithLength failed (%zu bytes)",
+                b->bytes);
       return;
     }
     b->gpu = fresh;
@@ -845,10 +816,10 @@ static id<MTLTexture> mt_new_texture(MtImage *im, const void *data,
   if (!tex)
     return nil;
   if (upload) {
-    size_t row = (size_t)im->w * (size_t)mt_bytes_per_pixel(im->fmt);
+    size_t row = (size_t)im->w * (size_t)pixel_format_bytes(im->fmt);
     if (bytes < row * (size_t)im->h) {
-      SDL_Log("metal: texture data too small (%zu < %zu bytes)", bytes,
-              row * (size_t)im->h);
+      log_error("metal: texture data too small (%zu < %zu bytes)", bytes,
+                row * (size_t)im->h);
       return nil;
     }
     [tex replaceRegion:MTLRegionMake2D(0, 0, (NSUInteger)im->w,
@@ -879,7 +850,7 @@ static id<MTLSamplerState> mt_sampler(SglFilter filter, SglWrap wrap) {
 // before the open frame, whose command buffer is committed later.
 static bool mt_clear_image(MtImage *im) {
   if (!im->render_target) {
-    size_t row = (size_t)im->w * (size_t)mt_bytes_per_pixel(im->fmt);
+    size_t row = (size_t)im->w * (size_t)pixel_format_bytes(im->fmt);
     void *zeros = calloc((size_t)im->h, row);
     if (!zeros)
       return false;
@@ -911,7 +882,7 @@ static bool mt_clear_image(MtImage *im) {
 
 static BackendImage mt_make_image(const ImageDesc *d) {
   if (!g_device) {
-    SDL_Log("mt_make_image: no Metal device");
+    log_error("mt_make_image: no Metal device");
     return 0;
   }
   @autoreleasepool {
@@ -927,8 +898,8 @@ static BackendImage mt_make_image(const ImageDesc *d) {
     im->gen = ++g_last_gen;
     im->smp = mt_sampler(d->filter, d->wrap);
     if (!im->tex || !im->smp) {
-      SDL_Log("mt_make_image: texture create failed (%dx%d fmt %d)", d->w, d->h,
-              (int)d->fmt);
+      log_error("mt_make_image: texture create failed (%dx%d fmt %d)", d->w,
+                d->h, (int)d->fmt);
       return 0;
     }
     gpu_stats_create(GPU_STAT_TEXTURE,
@@ -954,7 +925,7 @@ static void mt_update_image(BackendImage h, const void *data, size_t bytes) {
     MtImage *im = MT_OBJ(MtImage, h);
     id<MTLTexture> fresh = mt_new_texture(im, data, bytes);
     if (!fresh) {
-      SDL_Log("mt_update_image: texture create failed");
+      log_error("mt_update_image: texture create failed");
       return;
     }
     im->tex = fresh;
@@ -972,19 +943,19 @@ static id<MTLFunction> mt_function(const uint32_t *source, size_t bytes,
                                               options:nil
                                                 error:&error];
   if (!lib) {
-    SDL_Log("mt_make_shader: %s: %s", entry.UTF8String,
-            error.localizedDescription.UTF8String);
+    log_error("mt_make_shader: %s: %s", entry.UTF8String,
+              error.localizedDescription.UTF8String);
     return nil;
   }
   id<MTLFunction> fn = [lib newFunctionWithName:entry];
   if (!fn)
-    SDL_Log("mt_make_shader: entry point %s not found", entry.UTF8String);
+    log_error("mt_make_shader: entry point %s not found", entry.UTF8String);
   return fn;
 }
 
 static BackendShader mt_make_shader(const ShaderDesc *d) {
   if (!g_device) {
-    SDL_Log("mt_make_shader: no Metal device");
+    log_error("mt_make_shader: no Metal device");
     return 0;
   }
   @autoreleasepool {
@@ -999,8 +970,8 @@ static BackendShader mt_make_shader(const ShaderDesc *d) {
       s->compute = [g_device newComputePipelineStateWithFunction:cs
                                                            error:&error];
       if (!s->compute) {
-        SDL_Log("mt_make_shader: compute pipeline: %s",
-                error.localizedDescription.UTF8String);
+        log_error("mt_make_shader: compute pipeline: %s",
+                  error.localizedDescription.UTF8String);
         return 0;
       }
       gpu_stats_create(GPU_STAT_PIPELINE, 0);
@@ -1064,12 +1035,12 @@ static void mt_apply_blend(MTLRenderPipelineColorAttachmentDescriptor *ca,
 
 static BackendPipeline mt_make_pipeline(const PipelineDesc *d) {
   if (!g_device) {
-    SDL_Log("mt_make_pipeline: no Metal device");
+    log_error("mt_make_pipeline: no Metal device");
     return 0;
   }
   MtShader *sh = MT_OBJ(MtShader, d->shader);
   if (!sh) {
-    SDL_Log("mt_make_pipeline: null shader");
+    log_error("mt_make_pipeline: null shader");
     return 0;
   }
   @autoreleasepool {
@@ -1078,14 +1049,14 @@ static BackendPipeline mt_make_pipeline(const PipelineDesc *d) {
       p->refl = *d->refl;
     if (d->is_compute) {
       if (!sh->compute) {
-        SDL_Log("mt_make_pipeline: shader is not compute");
+        log_error("mt_make_pipeline: shader is not compute");
         return 0;
       }
       p->compute = sh->compute;
       return MT_HANDLE(p);
     }
     if (!sh->vs || !sh->fs) {
-      SDL_Log("mt_make_pipeline: invalid shader");
+      log_error("mt_make_pipeline: invalid shader");
       return 0;
     }
 
@@ -1105,7 +1076,7 @@ static BackendPipeline mt_make_pipeline(const PipelineDesc *d) {
     p->gpu = [g_device newRenderPipelineStateWithDescriptor:pd error:&error];
     p->gen = ++g_last_gen;
     if (!p->gpu) {
-      SDL_Log("mt_make_pipeline: %s", error.localizedDescription.UTF8String);
+      log_error("mt_make_pipeline: %s", error.localizedDescription.UTF8String);
       return 0;
     }
 
@@ -1308,7 +1279,7 @@ static void mt_apply_uniforms(SglShaderStage stage, int slot, const void *data,
   // When a chunk cannot be allocated, copy only small uniforms into the encoder
   // and draw.
   if (bytes + 16 > MT_INLINE_UNIFORM_MAX) {
-    SDL_Log("mt_apply_uniforms: no frame chunk for %zu bytes", bytes);
+    log_error("mt_apply_uniforms: no frame chunk for %zu bytes", bytes);
     return;
   }
   uint8_t inline_bytes[MT_INLINE_UNIFORM_MAX];
@@ -1365,7 +1336,7 @@ static void mt_dispatch(Process *proc, const ComputeDispatchDesc *d) {
     return;
   MtPipeline *p = MT_OBJ(MtPipeline, d->pipeline);
   if (!p->compute) {
-    SDL_Log("mt_dispatch: not a compute pipeline");
+    log_error("mt_dispatch: not a compute pipeline");
     return;
   }
   @autoreleasepool {
@@ -1440,25 +1411,13 @@ static void mt_dispatch(Process *proc, const ComputeDispatchDesc *d) {
 
 // --- readback / capture ---------------------------------------------------
 
-static int mt_readback_src_bpp(SglPixelFormat fmt) {
-  switch (fmt) {
-  case SGL_PF_RGBA8:
-  case SGL_PF_BGRA8:
-    return 4;
-  case SGL_PF_R8:
-    return 1;
-  default:
-    return 0;
-  }
-}
-
 // Records a blit of the texture into a new shared buffer on the current
 // command buffer.
 static id<MTLBuffer> mt_encode_read(id<MTLTexture> tex, int w, int h,
                                     SglPixelFormat src_fmt) {
-  int bpp = mt_readback_src_bpp(src_fmt);
+  int bpp = pixel_format_readback_bytes(src_fmt);
   if (bpp == 0) {
-    SDL_Log("metal: unsupported readback format %d", (int)src_fmt);
+    log_error("metal: unsupported readback format %d", (int)src_fmt);
     return nil;
   }
   if (!tex || w <= 0 || h <= 0 || w > (int)tex.width || h > (int)tex.height)
@@ -1492,8 +1451,8 @@ static bool mt_flush_and_wait(void) {
   [g_cmd waitUntilCompleted];
   bool ok = g_cmd.status == MTLCommandBufferStatusCompleted;
   if (!ok)
-    SDL_Log("metal: readback command buffer failed: %s",
-            g_cmd.error.localizedDescription.UTF8String);
+    log_error("metal: readback command buffer failed: %s",
+              g_cmd.error.localizedDescription.UTF8String);
   g_cmd = [g_queue commandBuffer];
   return ok;
 }
@@ -1504,22 +1463,9 @@ static bool mt_convert(id<MTLBuffer> buf, int w, int h, SglPixelFormat src_fmt,
   uint8_t *rgba = (uint8_t *)malloc(pixels * 4);
   if (!rgba)
     return false;
-  const uint8_t *src = (const uint8_t *)buf.contents;
-  if (src_fmt == SGL_PF_RGBA8) {
-    memcpy(rgba, src, pixels * 4);
-  } else if (src_fmt == SGL_PF_BGRA8) {
-    for (size_t i = 0; i < pixels; ++i) {
-      rgba[i * 4 + 0] = src[i * 4 + 2];
-      rgba[i * 4 + 1] = src[i * 4 + 1];
-      rgba[i * 4 + 2] = src[i * 4 + 0];
-      rgba[i * 4 + 3] = src[i * 4 + 3];
-    }
-  } else {
-    for (size_t i = 0; i < pixels; ++i) {
-      rgba[i * 4 + 0] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = src[i];
-      rgba[i * 4 + 3] = 255;
-    }
-  }
+  pixel_format_to_rgba8(src_fmt, (const uint8_t *)buf.contents,
+                        (size_t)w * pixel_format_readback_bytes(src_fmt), w, h,
+                        rgba);
   out->w = w;
   out->h = h;
   out->stride = w * 4;
@@ -1573,8 +1519,8 @@ static ReadbackPollStatus mt_poll_readback(BackendReadback h, bool wait,
   bool ok = st == MTLCommandBufferStatusCompleted &&
             mt_convert(req->buf, req->w, req->h, req->src_fmt, out);
   if (st == MTLCommandBufferStatusError)
-    SDL_Log("metal: readback command buffer failed: %s",
-            req->cmd.error.localizedDescription.UTF8String);
+    log_error("metal: readback command buffer failed: %s",
+              req->cmd.error.localizedDescription.UTF8String);
   req->buf = nil;
   req->cmd = nil;
   return ok ? READBACK_POLL_READY : READBACK_POLL_ERROR;

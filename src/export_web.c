@@ -8,6 +8,8 @@
 // writes the snapshot to MEMFS, and starts the player with the argument passed
 // to it (<Entry>.tcsb).
 #include "backend.h"
+#include "files.h"
+#include "log.h"
 #include <SDL3/SDL.h>
 #include <stdlib.h>
 #include <string.h>
@@ -75,13 +77,14 @@ static int compare_paths(const void *a, const void *b) {
 static bool add_file(Buf *data, Buf *index, const char *name,
                      const char *path) {
   if (strpbrk(name, "\"\\<")) {
-    SDL_Log("export: %s: the page cannot carry a path with \", \\ or <", name);
+    log_error("export: %s: the page cannot carry a path with \", \\ or <",
+              name);
     return false;
   }
   size_t len = 0;
   void *bytes = SDL_LoadFile(path, &len);
   if (!bytes) {
-    SDL_Log("export: read failed: %s: %s", path, SDL_GetError());
+    log_error("export: read failed: %s: %s", path, SDL_GetError());
     return false;
   }
   char entry[1400];
@@ -112,9 +115,11 @@ static bool base64(Buf *out, const unsigned char *in, size_t n) {
   return true;
 }
 
-// The page's loader.
-// Create the WebGPU device the player needs up front and pass it in (same as
-// web/player/main.ts).
+// web/lib/device.mjs in a pack (cmake/Pack.cmake)
+extern const unsigned char lub_web_device_pack[];
+extern const size_t lub_web_device_pack_size;
+
+// The page's loader, behind device.mjs in the same script.
 static const char k_loader_head[] =
     "(async () => {\n"
     "  const status = document.getElementById(\"status\");\n"
@@ -131,14 +136,7 @@ static const char k_loader_head[] =
     "      files[name] = all.subarray(off, off + len);\n"
     "    const url = (name, type) => URL.createObjectURL(new Blob([files[name]]"
     ", { type }));\n"
-    "    if (!navigator.gpu) throw new Error(\"this browser has no WebGPU\");\n"
-    "    const adapter = await navigator.gpu.requestAdapter();\n"
-    "    if (!adapter) throw new Error(\"no WebGPU adapter\");\n"
-    "    const features = [\"depth32float-stencil8\", \"float32-filterable\", "
-    "\"timestamp-query\"]"
-    ".filter((f) => adapter.features.has(f));\n"
-    "    const device = await adapter.requestDevice({ requiredFeatures: "
-    "features });\n"
+    "    const device = await makeDevice();\n"
     "    const M = (window.Module = {\n"
     "      canvas: document.getElementById(\"canvas\"),\n"
     "      preinitializedWebGPUDevice: device,\n"
@@ -169,16 +167,46 @@ static const char k_loader_tail[] =
     "  }\n"
     "})();\n";
 
+static bool add_device_module(Buf *page) {
+  FileSource pack;
+  FileError err;
+  size_t len = 0;
+  char *text =
+      files_pack(&pack, lub_web_device_pack, lub_web_device_pack_size, &err)
+          ? pack.ops->read(&pack, "device.mjs", &len, &err)
+          : NULL;
+  if (!text)
+    log_error("export: the module that makes the WebGPU device: %s", err.text);
+  bool ok = text && buf_add(page, text, len);
+  files_free(text);
+  return ok;
+}
+
+// The canvas takes all of the display that a notch or a home bar leaves free,
+// and its box is the window of the game (process_init in src/app.c). 100dvh is
+// the height that the bars of a phone's browser leave at the moment. What the
+// page says stands over the canvas, so that it moves nothing.
+static const char k_page_style[] =
+    "  body { height: 100dvh; margin: 0; box-sizing: border-box; background: "
+    "#000; padding: env(safe-area-inset-top) env(safe-area-inset-right) "
+    "env(safe-area-inset-bottom) env(safe-area-inset-left); }\n"
+    "  canvas { display: block; width: 100%; height: 100%; outline: none; }\n"
+    "  #status { position: fixed; inset: 0; display: grid; place-content: "
+    "center; padding: 16px; color: #b9c2cc; font: 13px system-ui, sans-serif; "
+    "white-space: pre-wrap; pointer-events: none; }\n";
+
 bool export_write_web_page(const char *out_dir, const char *title,
                            const char *start) {
   char player[1100];
   if (!find_player(player, sizeof(player))) {
-    SDL_Log("export: the web player (lub.js, lub.wasm) is neither in wasm/vm/ "
-            "next to lub nor in build/wasm/vm/ of the lub checkout");
+    log_error(
+        "export: the web player (lub.js, lub.wasm) is neither in wasm/vm/ "
+        "next to lub nor in build/wasm/vm/ of the lub checkout");
     return false;
   }
   if (strpbrk(start, "\"\\<")) {
-    SDL_Log("export: %s: the page cannot start a path with \", \\ or <", start);
+    log_error("export: %s: the page cannot start a path with \", \\ or <",
+              start);
     return false;
   }
   Buf data = {0}, index = {0}, page = {0};
@@ -192,7 +220,7 @@ bool export_write_web_page(const char *out_dir, const char *title,
   int count = 0;
   char **paths = ok ? SDL_GlobDirectory(out_dir, NULL, 0, &count) : NULL;
   if (ok && !paths) {
-    SDL_Log("export: %s: %s", out_dir, SDL_GetError());
+    log_error("export: %s: %s", out_dir, SDL_GetError());
     ok = false;
   }
 #ifdef _WIN32
@@ -224,34 +252,25 @@ bool export_write_web_page(const char *out_dir, const char *title,
   ok = z != NULL;
   ok = ok && buf_str(&page, "<!doctype html>\n<html>\n<head>\n<meta "
                             "charset=\"utf-8\">\n<meta name=\"viewport\" "
-                            "content=\"width=device-width,initial-scale=1\">\n"
-                            "<title>");
+                            "content=\"width=device-width,initial-scale=1,"
+                            "viewport-fit=cover\">\n<title>");
   for (const char *c = title; ok && *c; ++c) {
     if (!strchr("<>&\"", *c))
       ok = buf_add(&page, c, 1);
   }
-  ok =
-      ok &&
-      buf_str(&page,
-              "</title>\n<style>\n"
-              "  html, body { height: 100%; margin: 0; }\n"
-              "  body { background: #07090c; color: #b9c2cc; font: 13px "
-              "system-ui, sans-serif; display: flex; flex-direction: column; "
-              "align-items: center; justify-content: center; padding: 0 16px; "
-              "box-sizing: border-box; }\n"
-              "  canvas { display: block; max-width: 100%; max-height: 90%; }\n"
-              "  #status { white-space: pre-wrap; margin: 8px 0; }\n"
-              "</style>\n</head>\n<body>\n"
-              "<canvas id=\"canvas\" width=\"480\" height=\"360\" "
-              "tabindex=\"0\"></canvas>\n<div id=\"status\">loading</div>\n"
-              "<script type=\"application/json\" id=\"lub-index\">");
+  ok = ok && buf_str(&page, "</title>\n<style>\n") &&
+       buf_str(&page, k_page_style) &&
+       buf_str(&page, "</style>\n</head>\n<body>\n"
+                      "<canvas id=\"canvas\" tabindex=\"0\"></canvas>\n"
+                      "<div id=\"status\">loading</div>\n"
+                      "<script type=\"application/json\" id=\"lub-index\">");
   ok = ok && buf_add(&page, index.p, index.len);
   ok = ok && buf_str(&page, "</script>\n<script type=\"text/plain\" "
                             "id=\"lub-data\">");
   ok = ok && base64(&page, z, (size_t)zlen);
-  ok = ok && buf_str(&page, "</script>\n<script>\n");
-  ok = ok && buf_str(&page, k_loader_head) && buf_str(&page, start) &&
-       buf_str(&page, k_loader_tail);
+  ok = ok && buf_str(&page, "</script>\n<script type=\"module\">\n");
+  ok = ok && add_device_module(&page) && buf_str(&page, k_loader_head) &&
+       buf_str(&page, start) && buf_str(&page, k_loader_tail);
   ok = ok && buf_str(&page, "</script>\n</body>\n</html>\n");
   free(z);
   if (ok) {
@@ -259,9 +278,9 @@ bool export_write_web_page(const char *out_dir, const char *title,
     SDL_snprintf(path, sizeof(path), "%s/index.html", out_dir);
     ok = SDL_SaveFile(path, page.p, page.len);
     if (!ok)
-      SDL_Log("export: write failed: %s: %s", path, SDL_GetError());
+      log_error("export: write failed: %s: %s", path, SDL_GetError());
   } else {
-    SDL_Log("export: could not build the web page");
+    log_error("export: could not build the web page");
   }
   SDL_free(data.p);
   SDL_free(index.p);

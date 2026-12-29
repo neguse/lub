@@ -170,7 +170,7 @@ static class Program
     {
         var library = Library(root);
         var self = Path.Combine(root, "src", "tcs");
-        string[] own = [.. Directory.GetFiles(self, "*.cs", SearchOption.AllDirectories).Where(path => !IsIn(path, "dotnet") && !IsIn(path, "bin") && !IsIn(path, "obj")).Order(StringComparer.Ordinal)];
+        string[] own = [.. Directory.GetDirectories(self).Where(folder => Path.GetFileName(folder) != "dotnet").Order(StringComparer.Ordinal).SelectMany(Files)];
         yield return ("tcs", () => Docs(library, own));
         var run = Path.Combine(root, "tests", "tcs", "run");
         string[] beside = [.. library, .. Files(run).Where(IsLibrary)];
@@ -185,7 +185,6 @@ static class Program
     }
 
     static string[] Files(string folder) => [.. Directory.GetFiles(folder, "*.cs").Order(StringComparer.Ordinal)];
-    static bool IsIn(string path, string folder) => path.Replace('\\', '/').Contains($"/{folder}/");
     static bool IsLibrary(string path) => path.EndsWith(".ref.cs");
 
     static Doc[] Docs(string[] library, string[] own) => [.. library.Concat(own).Select((path, number) => new Doc(number, path, number < library.Length || IsLibrary(path), File.ReadAllText(path)))];

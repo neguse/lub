@@ -305,6 +305,20 @@ class DocView
         seen = Doc.Selected();
     }
 
+    // Puts other lines in the place of the text, as Doc.TakeOver does. The line with the cursor stays where it is seen, or the first one that is seen
+    public void TakeOver(List<string> lines)
+    {
+        var ink = Ink.Make(Doc.Lines, lines);
+        var first = FirstVisibleLine();
+        var line = Doc.Selected().Line1;
+        if (line < first || line > LastVisibleLine())
+            line = first;
+        var (to, _) = ink.Moved(line, Str.IndentLength(Doc.Lines[line - 1]) + 1);
+        _ = Doc.TakeOver(ink);
+        seen = Doc.Selected();
+        ScrollY += (to - line) * LineHeight();
+    }
+
     // Puts the composing text at the cursors in place of the one that stood there (null takes that away)
     public void Compose(Preedit? now)
     {

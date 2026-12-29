@@ -6,7 +6,7 @@ using Lub;
 
 class TestDispatchAfterReadback : IGame
 {
-    const int frames = 8;
+    const int Frames = 8;
     static readonly List<float> src = [0.05f, 0.1f, 0.15f, 0.2f];
     int frame = 0;
     int verified = 0;
@@ -32,13 +32,13 @@ class TestDispatchAfterReadback : IGame
     public void Frame(float dt)
     {
         if (Check.Over()) return;
-        if (verified >= frames)
+        if (verified >= Frames)
         {
             Check.Pass();
             return;
         }
         frame++;
-        Check.That(frame < 300, $"verified {verified} of {frames} frames");
+        Check.That(frame < 300, $"verified {verified} of {Frames} frames");
 
         var csOrNull = Io.LoadText("data/test_dispatch_after_readback.cs.slang").Text;
         var vsOrNull = Io.LoadText("data/test_dispatch_after_readback.vs.slang").Text;
