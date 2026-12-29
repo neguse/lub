@@ -197,7 +197,7 @@ class Renderer3d
         var solid = Gpu.DepthOnly<float>(passed => true);
         foreach (var d in draws)
         {
-            if (d.Blend == null) Gpu.DrawWith(d.Count, ShadowCorners(d, toLight), solid, options);
+            if (d.Blend == null) Gpu.DrawWith(d.Count, ShadowCorners(d, toLight), solid, options, order: Order(d));
         }
         Gfx.EndPass();
     }
@@ -206,46 +206,37 @@ class Renderer3d
     static GpuCorners<float> ShadowCorners(Renderer3dDraw d, Mat4 toLight)
     {
         var model = d.Model;
-        if (d.Ib is not { } indices)
-        {
-            var listed = new GpuList<MeshCorner>(d.Vb, d.Vertices, false, []);
-            return Gpu.Corners(i => Renderer3dPasses.ShadowCorner(listed.At(i).At, model, toLight));
-        }
-        var which = new GpuList<int>(indices, d.Count, false, []);
         if (d.Skinned)
         {
             var skinned = new GpuList<SkinnedCorner>(d.Vb, d.Vertices, false, []);
             var bones = MatricesOf(d.Bones);
-            return Gpu.Corners(i => Renderer3dPasses.ShadowCorner(Renderer3dPasses.SkinnedAt(skinned.At(which.At(i)), bones), model, toLight));
+            return Gpu.Corners(i => Renderer3dPasses.ShadowCorner(Renderer3dPasses.SkinnedAt(skinned.At(i), bones), model, toLight));
         }
         var corners = new GpuList<MeshCorner>(d.Vb, d.Vertices, false, []);
-        return Gpu.Corners(i => Renderer3dPasses.ShadowCorner(corners.At(which.At(i)).At, model, toLight));
+        return Gpu.Corners(i => Renderer3dPasses.ShadowCorner(corners.At(i).At, model, toLight));
     }
+
+    // Which vertex every corner of the triangles of a mesh is. null when the vertices stand in the order of the corners.
+    static GpuList<int>? Order(Renderer3dDraw d) => d.Ib is { } indices ? new GpuList<int>(indices, d.Count, false, []) : null;
 
     void DrawLit(Renderer3dDraw d, Renderer3dView v, Mat4 toLight, GpuPixels<Renderer3dLit> lit)
     {
         var options = new DrawOptions { Cull = GfxCull.None, Blend = d.Blend, DepthWrite = d.Blend == null };
-        Gpu.DrawWith(d.Count, LitCorners(d, v.ViewProj * d.Model, toLight), d.Pixels ?? lit, options);
+        Gpu.DrawWith(d.Count, LitCorners(d, v.ViewProj * d.Model, toLight), d.Pixels ?? lit, options, order: Order(d));
     }
 
     // Where the corners of a mesh are on the screen, and what they pass on to their pixels.
     static GpuCorners<Renderer3dLit> LitCorners(Renderer3dDraw d, Mat4 toScreen, Mat4 toLight)
     {
         var (model, tint) = (d.Model, d.Tint);
-        if (d.Ib is not { } indices)
-        {
-            var listed = new GpuList<MeshCorner>(d.Vb, d.Vertices, false, []);
-            return Gpu.Corners(i => StaticLit(listed.At(i), toScreen, model, toLight, tint));
-        }
-        var which = new GpuList<int>(indices, d.Count, false, []);
         if (d.Skinned)
         {
             var skinned = new GpuList<SkinnedCorner>(d.Vb, d.Vertices, false, []);
             var bones = MatricesOf(d.Bones);
-            return Gpu.Corners(i => SkinnedLit(skinned.At(which.At(i)), bones, toScreen, model, toLight, tint));
+            return Gpu.Corners(i => SkinnedLit(skinned.At(i), bones, toScreen, model, toLight, tint));
         }
         var corners = new GpuList<MeshCorner>(d.Vb, d.Vertices, false, []);
-        return Gpu.Corners(i => StaticLit(corners.At(which.At(i)), toScreen, model, toLight, tint));
+        return Gpu.Corners(i => StaticLit(corners.At(i), toScreen, model, toLight, tint));
     }
 
     static Corner<Renderer3dLit> StaticLit(MeshCorner corner, Mat4 toScreen, Mat4 model, Mat4 toLight, Color tint) =>

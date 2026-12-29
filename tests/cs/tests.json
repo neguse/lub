@@ -63,6 +63,7 @@
     "TestGfxInInitTexture",
     "TestInstanceCountZero",
     "TestDrawCounts",
+    "TestGpuOrder",
     "TestCosts",
     "TestClock",
     "TestSweptRefError",
@@ -157,6 +158,7 @@
     "TestWindowSize": "Width and Height are not the size of the window on the web, where the page lays out the canvas (web-export.window)"
   },
   "dotnetSkip": {
+    "TestGpuOrder": "on .NET a function for the GPU draws into the picture of the CPU, not into the target of the pass",
     "TestOpenApp": "App.Use is not available on .NET",
     "TestAppState": "App.Use is not available on .NET",
     "TestAppVersions": "App.Use is not available on .NET",

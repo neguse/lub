@@ -485,7 +485,7 @@
               "path": "Mat4",
               "name": "Mat4",
               "module": "Lub",
-              "file": "cs-lib/lub/Math.cs#L308",
+              "file": "cs-lib/lub/Math.cs#L309",
               "doc": "4 行 4 列の行列。`M12` は 1 行目 2 列目 (0 から数える) で、行ごとに並ぶ。\n`a * b` は行列の積、`m * v` は Vec4 に掛けたもの。\n頂点に掛ける行列は `projection * view * model` の順に作る。",
               "members": [
                 {
@@ -705,7 +705,7 @@
               "path": "Ray",
               "name": "Ray",
               "module": "Lub",
-              "file": "cs-lib/lub/Math.cs#L472",
+              "file": "cs-lib/lub/Math.cs#L473",
               "doc": "Origin から Dir へ伸びる半直線。Dir は長さ 1 で、`Ray.Toward` が長さをそろえる。",
               "members": [
                 {
@@ -10660,14 +10660,14 @@
           "module": "Lub.MathUtil",
           "package": "lub",
           "name": "MathUtil",
-          "file": "cs-lib/lub/Math.cs#L492",
+          "file": "cs-lib/lub/Math.cs#L493",
           "types": [
             {
               "kind": "class",
               "path": "Lub.MathUtil",
               "name": "MathUtil",
               "module": "Lub.MathUtil",
-              "file": "cs-lib/lub/Math.cs#L492",
+              "file": "cs-lib/lub/Math.cs#L493",
               "doc": "float の計算。",
               "members": [
                 {

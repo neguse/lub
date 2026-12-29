@@ -214,14 +214,14 @@ class DrawWriter
         }
     }
 
-    // A draw with the two functions as values: how many corners, how many of them, the values, the options.
+    // A draw with the two functions as values: how many corners, how many of them, the values, the options, the order.
     Expression Draw(Call call, bool isMany, Span at)
     {
         var first = isMany ? 2 : 1;
         var corners = Stage(call.Arguments[first], isMany ? Taking.ManyCorners : Taking.Corners, at);
         var pixels = Stage(call.Arguments[first + 1], Taking.Pixels, at);
         if (corners is not { } corner || pixels is not { } pixel) return call;
-        return new Call(Found.Draw, [call.Arguments[0], isMany ? call.Arguments[1] : new IntLiteral(1), corner, pixel, call.Arguments[first + 2]], Types.None);
+        return new Call(Found.Draw, [call.Arguments[0], isMany ? call.Arguments[1] : new IntLiteral(1), corner, pixel, call.Arguments[first + 2], call.Arguments[first + 3]], Types.None);
     }
 
     // The call of the host function that gives the code of a stage. It gets what the function keeps. null when something is wrong.
