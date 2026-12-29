@@ -21,6 +21,7 @@ public static class Lider
         }
         foreach (var dir in Directory.GetDirectories(Path.Combine(lider, "tests", "editor")).Order(StringComparer.Ordinal))
             yield return new Test("lider.editor." + Path.GetFileName(dir), ["lider"], run => Editor(run, dir));
+        yield return new Test("lider.rewind-memory", ["lider"], RewindMemory);
         // The C# compiler takes lider too, which is what an IDE goes by
         yield return new Test("lider.dotnet", ["lider"], run => Prepare.GameOnDotnet(run, "lider", Path.Combine(lider, "src", "Lider.csproj")));
     }
@@ -73,6 +74,18 @@ public static class Lider
         var output = await run.Headless(run.Site.Lub, [.. Edit(run, dir), .. game, "--entry", Entry(dir), "--", "--root", "work", "--active", "--test-file", target],
             run.DirBackend(dir), cwd: dir, timeout: TimeSpan.FromMinutes(3));
         run.Check(output.Ok, "lub edit exited with " + output.ExitCode);
+    }
+
+    /// <summary>lider says why and ends for a --rewind that is not a number of MB which it can keep to.</summary>
+    private static async Task RewindMemory(Run run)
+    {
+        await Prepare.Lub(run);
+        foreach (var bad in (string[])["-1", "2048", "256MB"])
+        {
+            var output = await run.Headless(run.Site.Lub, ["edit", "--", "--rewind", bad], cwd: run.Temp);
+            run.Check(output.ExitCode == 1, $"--rewind {bad}: exited with {output.ExitCode}, not 1");
+            run.Check(output.Text.Contains($"--rewind {bad}: give a number of MB, up to 2047"), $"--rewind {bad}: the reason is missing");
+        }
     }
 
     private static async Task Editor(Run run, string source)

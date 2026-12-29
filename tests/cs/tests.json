@@ -121,6 +121,7 @@
     "TestAppObserve",
     "TestInspectSet",
     "TestAppTimeline",
+    "TestAppTimelineBytes",
     "TestClearDepth",
     "TestAppPick"
   ],
@@ -170,6 +171,7 @@
     "TestAssetsUnread": "App.Use is not available on .NET",
     "TestInspectSet": "App.Use is not available on .NET",
     "TestAppTimeline": "App.Use is not available on .NET",
+    "TestAppTimelineBytes": "App.Use is not available on .NET",
     "TestRenderer3dRenderScale": "App.Use is not available on .NET",
     "TestAppPick": "App.Use is not available on .NET",
     "TestClearDepth": "App.Use is not available on .NET",
