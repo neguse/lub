@@ -49,8 +49,11 @@ class Doc
     public int RemovedCol = 1;
     // Not counted as a removal while the composing text is being replaced
     public bool Quiet = false;
-    // Modification time and size of the file when FollowDisk read it
-    string diskStamp = "";
+    // What the file at Path had in it when it was read or written last (null if it was not yet)
+    public string? OnDisk = null;
+    // The file when FollowDisk looked at it last, and when it read it
+    FileStat seen = new FileStat(IoKind.Missing, 0, 0);
+    FileStat followed = new FileStat(IoKind.Missing, 0, 0);
     // The text of a prompt (no newlines)
     public bool SingleLine = false;
 
@@ -61,8 +64,9 @@ class Doc
         doc.SetPath(path);
         if (doc.NewFile)
             return doc;
+        doc.OnDisk = Io.LoadText(path).Text;
         // The lines come without the CR of a CRLF file, and saving puts it back
-        var (lines, crlf) = SplitFile(Io.LoadText(path).Text ?? "");
+        var (lines, crlf) = SplitFile(doc.OnDisk ?? "");
         doc.Lines = lines;
         doc.Crlf = crlf;
         return doc;
@@ -101,30 +105,47 @@ class Doc
         return $"{Lines.Join(nl)}{nl}";
     }
 
-    // The content is in the file at path now, a full path, which is the file of the doc from now on
-    public void SavedAs(string path)
+    // Whether writing text to the file at path, a full path, takes away something that was not read into this doc
+    public bool Overwrites(string path, string text)
+    {
+        if (Io.Stat(path).Kind != IoKind.File)
+            return false;
+        var file = Io.LoadText(path);
+        return file.Status != IoStatus.Ready || (file.Text != text && (path != Path || file.Text != OnDisk));
+    }
+
+    // The content was written as text to the file at path, a full path, which is the file of the doc from now on
+    public void SavedAs(string path, string text)
     {
         SetPath(path);
+        OnDisk = text;
         NewFile = false;
         Clean();
         Saves++;
     }
 
-    // If the file of an unedited doc changed on disk, takes its text over. Treated the same as a save
+    // Keeps a doc without edits the same as its file: takes the text over when another program wrote it. Treated the same as a save. Called every frame
     public void FollowDisk()
     {
-        if (Path == "" || IsDirty())
+        if (Path == "" || HasEdits())
             return;
-        var info = Io.Stat(Path);
-        if (info.Kind == IoKind.Missing)
+        var now = Io.Stat(Path);
+        // Who writes a file mostly empties it first. Half a text would throw the cursor out of its place, so a file is read when it stands still
+        var isStill = now == seen;
+        seen = now;
+        if (!isStill || now == followed || now.Kind != IoKind.File)
             return;
-        var stamp = $"{info.Version}:{info.Size}";
-        if (stamp == diskStamp)
+        var file = Io.LoadText(Path);
+        if (file.Status != IoStatus.Ready || file.Text is not { } text)
             return;
-        diskStamp = stamp;
-        if (Io.LoadText(Path).Text is not { } text)
+        followed = now;
+        if (text == OnDisk)
             return;
-        if (!TakeOver(Ink.Make(Lines, SplitFile(text).Lines)))
+        OnDisk = text;
+        NewFile = false;
+        var (lines, crlf) = SplitFile(text);
+        Crlf = crlf;
+        if (!TakeOver(Ink.Make(Lines, lines)))
             return;
         Clean();
         Saves++;
@@ -163,7 +184,7 @@ class Doc
     // back with it
     void Replace(int line1, int col1, int line2, int col2, string text)
     {
-        RedoStack = [];
+        BeginEdit();
         var time = -Sys.Seconds();
         if (line1 != line2 || col1 != col2)
             RawRemove(line1, col1, line2, col2, UndoStack, time);
@@ -189,8 +210,11 @@ class Doc
                 return true;
             return Lines.Count > 1 || Lines[0] != "";
         }
-        return CleanChangeId != ChangeId();
+        return HasEdits();
     }
+
+    // Whether the text is another one than that of the last Clean
+    bool HasEdits() => CleanChangeId != ChangeId();
 
     public void Clean()
     {
@@ -601,20 +625,26 @@ class Doc
         RemovedCol = c1;
     }
 
+    // What was undone can not be redone any more. If the clean text is among that, no number of changes leads back to it
+    void BeginEdit()
+    {
+        RedoStack = [];
+        if (ChangeId() < CleanChangeId)
+            CleanChangeId = -1;
+    }
+
     public void Insert(int line, int col, string text)
     {
         if (SingleLine)
             text = text.Replace("\n", "");
-        RedoStack = [];
-        if (ChangeId() < CleanChangeId)
-            CleanChangeId = -1;
+        BeginEdit();
         var (l, c) = SanitizePosition(line, col);
         RawInsert(l, c, text, UndoStack, Sys.Seconds());
     }
 
     public void Remove(int line1, int col1, int line2, int col2)
     {
-        RedoStack = [];
+        BeginEdit();
         var (a1, b1) = SanitizePosition(line1, col1);
         var (a2, b2) = SanitizePosition(line2, col2);
         var (l1, c1, l2, c2) = SortPositions(a1, b1, a2, b2);

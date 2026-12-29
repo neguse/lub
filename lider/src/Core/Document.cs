@@ -1,4 +1,4 @@
-// One open file: its text in the editor (View), beside the version the game is running (LiveLines) and the version that has been saved but not yet applied by a reload chunk.
+// One open file: its text in the editor (View), beside the version the game is running (LiveLines).
 using Lub;
 using LiderEditor;
 
@@ -8,10 +8,10 @@ class Document
 {
     // The view that edits it
     public required DocView View;
-    // The version the game is running: the last loaded content, or the content applied by a reload chunk after a save (shown in the back layer as the old version of changed lines)
+    // The version the game is running: the file as it was opened, or as it was at the last reload (shown in the back layer as the old version of changed lines)
     public List<string> LiveLines = [];
-    // Content that has been saved but not yet applied by a reload chunk
-    List<string>? saved = null;
+    // The content of the file with these lines (null if there was no file)
+    string? liveContent = null;
     int changeId = 0;
     // Incremented whenever the text or LiveLines changes (the window boards and search reload on it)
     public int Revision = 0;
@@ -23,6 +23,7 @@ class Document
     {
         var document = new Document { View = view };
         document.LiveLines = document.Lines();
+        document.liveContent = view.Doc.OnDisk;
         document.Saved = view.Doc.Saves;
         document.changeId = view.Doc.ChangeId();
         return document;
@@ -56,23 +57,22 @@ class Document
         if (Saved != View.Doc.Saves)
         {
             Saved = View.Doc.Saves;
-            saved = Lines();
             Revision++;
             return true;
         }
         return false;
     }
 
-    // The game took in saved source: what was saved before that is what it runs now.
+    // The game took in saved source: it runs what is on the disk now. Another program may have written that, and the text here can be another one.
     // Returns the fields whose initial value changed with it and is not taken over by running objects ("Type.Field")
     public List<string> Reloaded(DeclarationReader reader)
     {
-        _ = Sync();
-        if (saved is not { } lines)
+        if (Io.LoadText(Path()).Text is not { } text || text == liveContent)
             return [];
+        liveContent = text;
+        var lines = Doc.SplitFile(text).Lines;
         var changed = reader.ChangedValues(LiveLines, lines);
         LiveLines = lines;
-        saved = null;
         Landed++;
         Revision++;
         return changed;
@@ -87,16 +87,17 @@ class Document
     List<int> inlineAt = [];
     List<int> gaps = [];
     int liveChange = -1;
-    int liveLanded = -1;
+    int liveRevision = -1;
 
     void MatchLive()
     {
         var change = View.Doc.ChangeId();
-        if (change == liveChange && Landed == liveLanded)
+        // Undoing an edit and taking over the file can come back to the number of the change
+        if (change == liveChange && Revision == liveRevision)
             return;
         live = LineDiff.Match(LiveLines, Lines());
         liveChange = change;
-        liveLanded = Landed;
+        liveRevision = Revision;
         // The mapping is increasing, so if the line counts are equal and every line matches, the content is the same
         differs = live.Count != LiveLines.Count;
         foreach (var l in live)

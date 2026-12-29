@@ -54,7 +54,7 @@ class Editor
             Confirmation = null;
     }
 
-    // The keys go to view from now on. A prompt that was opened from another view closes
+    // The keys go to view from now on. A prompt or a question that was opened from another view closes
     public void Focus(DocView view)
     {
         if (Window == view)
@@ -65,13 +65,16 @@ class Editor
         Recent.Insert(0, view);
         if (Prompt is { } prompt && prompt.From != view)
             Prompt = null;
+        if (Confirmation is { } question && question.From != view)
+            Confirmation = null;
     }
 
-    // The focus is on a window that shows no code
+    // The focus is on a window that shows no code. A question closes: its view may be gone from the display, and a key would still answer it
     public void Blur()
     {
         Commit();
         Window = null;
+        Confirmation = null;
     }
 
     // The view that takes the keys (null if there is none, or a question takes them)
@@ -92,16 +95,30 @@ class Editor
             SaveAs(view, view.Doc.Path);
     }
 
-    // Saves the doc of view to the file at path, a full path, which is its file from now on. C# is formatted. If it can not be written, the doc stays as it is
+    // Saves the doc of view to the file at path, a full path, which is its file from now on. C# is formatted. If it can not be written, the doc stays as it is.
+    // Asks first if the file has something in it that was not read into the doc
     public void SaveAs(DocView view, string path)
     {
-        var content = view.Doc.Content();
-        var text = path.EndsWith(".cs") ? Tcs.Format(content, path.EndsWith(".ref.cs")) : content;
+        var text = TextFor(path, view.Doc);
+        if (view.Doc.Overwrites(path, text))
+            AskFirst(ConfirmationKind.Overwrite, path, view);
+        else
+            SaveText(view, path, text);
+    }
+
+    // Saves the doc of view as SaveAs does, whatever the file has in it
+    public void Overwrite(DocView view, string path) => SaveText(view, path, TextFor(path, view.Doc));
+
+    // The content of doc as the file at path gets it
+    static string TextFor(string path, Doc doc) => path.EndsWith(".cs") ? Tcs.Format(doc.Content(), path.EndsWith(".ref.cs")) : doc.Content();
+
+    void SaveText(DocView view, string path, string text)
+    {
         if (!Write(path, text))
             return;
-        if (text != content)
+        if (text != view.Doc.Content())
             view.TakeOver(Doc.SplitFile(text).Lines);
-        view.Doc.SavedAs(path);
+        view.Doc.SavedAs(path, text);
     }
 
     // Writes text to the file at path. false if that failed
@@ -226,11 +243,14 @@ class Editor
     }
 
     // Asks whether to delete the file at path, a full path, in the bar at the top of from
-    public void AskDelete(string path, DocView from)
+    public void AskDelete(string path, DocView from) => AskFirst(ConfirmationKind.Delete, path, from);
+
+    void AskFirst(ConfirmationKind kind, string path, DocView from)
     {
         Commit();
         Prompt = null;
-        Confirmation = new Confirmation { Editor = this, Path = path, From = from };
+        // Who saves and types on may press Return without having seen the question
+        Confirmation = new Confirmation { Editor = this, Kind = kind, Path = path, From = from, IsYes = kind == ConfirmationKind.Delete };
     }
 
     // Drawing ------------------------------------------------------------------

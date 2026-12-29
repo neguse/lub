@@ -40,6 +40,8 @@ static class Ed
     }
 
     public static void Focus(DocView view) => editor.Focus(view);
+    // No view has the keys
+    public static void Blur() => editor.Blur();
     public static void Step() => editor.Step();
     // The number of draw commands
     public static int Draw(DocView view, float w = ViewW, float h = ViewH)
@@ -78,7 +80,14 @@ static class Ed
     // Why the last file could not be written or deleted ("" if it could)
     public static string Notice() => editor.Notice;
     public static int DeletedCount() => editor.Deleted.Count;
-    public static void FollowDisk(DocView view) => view.Doc.FollowDisk();
+    // One look at the file, as in every frame of lider
+    public static void LookAtDisk(DocView view) => view.Doc.FollowDisk();
+    // As many looks as it takes to take the file over
+    public static void FollowDisk(DocView view)
+    {
+        LookAtDisk(view);
+        LookAtDisk(view);
+    }
     // Takes the text of the file draft as unsaved edits
     public static bool Restore(DocView view, string draft) => view.Doc.Restore(Read(draft));
 
