@@ -30,7 +30,7 @@ class TestAppTimeline : IGame
 {
     const int Frames = 16;
     int frame = 0;
-    AppTimeline timeline = new AppTimeline { Capacity = 8, FirstSlot = 100 };
+    AppTimeline timeline = new AppTimeline { MaxBytes = 1000000, FirstSlot = 100 };
     List<int> red = Lists.Repeat(0, Frames);
     List<int> green = Lists.Repeat(0, Frames);
 
@@ -68,7 +68,7 @@ class TestAppTimeline : IGame
         {
             timeline.Resume();
             Check.That(timeline.Position == -1, "Resume must leave the pause");
-            Check.That(timeline.Count == 6, $"Count after Resume is {timeline.Count}, want 6");
+            Check.That(timeline.Count == 7, $"Count after Resume is {timeline.Count}, want frames 0..6");
         }
         // Input passed while paused is not used (frames are recreated from the recorded input)
         Check.That(timeline.Step(child, rt, dt, new StepInput { MouseAt = new Vec2(frame % 5, 0) }), $"frame {frame}: Step failed");

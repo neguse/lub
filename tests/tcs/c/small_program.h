@@ -41,6 +41,7 @@ struct Node {
   TcsList *cells;   // List<Cell>
   TcsList *nodes;   // List<Node>
   TcsList *numbers; // List<int>
+  TcsList *flags;   // List<bool>
 };
 typedef struct Statics {
   Node *first;
@@ -61,6 +62,7 @@ enum {
   CELLS,
   NODES,
   NUMBERS,
+  FLAGS,
   TYPES
 };
 extern const TcsType types[TYPES];
@@ -100,7 +102,8 @@ static const TcsMember node_fields[] = {
     {"Cell", &types[CELL], offsetof(Node, cell), 0, false},
     {"Cells", &types[CELLS], offsetof(Node, cells), 0, false},
     {"Nodes", &types[NODES], offsetof(Node, nodes), 0, false},
-    {"Numbers", &types[NUMBERS], offsetof(Node, numbers), 0, false}};
+    {"Numbers", &types[NUMBERS], offsetof(Node, numbers), 0, false},
+    {"Flags", &types[FLAGS], offsetof(Node, flags), 0, false}};
 
 const TcsType types[TYPES] = {
     PLAIN("none", TCS_NONE, char, false),
@@ -134,6 +137,8 @@ const TcsType types[TYPES] = {
                _Alignof(void *), 0, true, &types[NODE], NULL, 0},
     [NUMBERS] = {"TinySystem.List<int>", TCS_LIST, sizeof(void *),
                  _Alignof(void *), 0, true, &types[TCS_INT], NULL, 0},
+    [FLAGS] = {"TinySystem.List<bool>", TCS_LIST, sizeof(void *),
+               _Alignof(void *), 0, true, &types[TCS_BOOL], NULL, 0},
 };
 
 static const TcsStatic statics[] = {
@@ -208,6 +213,7 @@ static Node *some_node(TcsHeap *heap) {
   node->cells = tcs_list_space(heap, &types[CELLS], 0);
   node->nodes = tcs_list(heap, &types[NODES], 0);
   node->numbers = tcs_list(heap, &types[NUMBERS], (int32_t)by_chance(3));
+  node->flags = tcs_list(heap, &types[FLAGS], (int32_t)by_chance(3));
   return node;
 }
 
@@ -279,6 +285,9 @@ static void step(TcsHeap *heap) {
       if (node->numbers->count == node->numbers->space)
         tcs_list_grow(heap, node->numbers, 1);
       ((int32_t *)node->numbers->items)[node->numbers->count++] = (int32_t)i;
+      if (node->flags->count == node->flags->space)
+        tcs_list_grow(heap, node->flags, 1);
+      ((bool *)node->flags->items)[node->flags->count++] = i % 3 == 0;
     }
     break;
   case 10:
@@ -289,6 +298,7 @@ static void step(TcsHeap *heap) {
     break;
   case 11:
     node->numbers->count = 0;
+    node->flags->count /= 2;
     node->actor = pick(heap);
     s->first = pick(heap);
     tcs_stored(heap, node);
@@ -426,6 +436,8 @@ static uint64_t of_node(TcsHeap *heap, uint64_t sum, Node *node, int depth) {
     sum = of_node(heap, sum, ((Node **)node->nodes->items)[i], 0);
   for (int32_t i = 0; i < node->numbers->count; i++)
     sum = mixed(sum, (uint64_t)((int32_t *)node->numbers->items)[i]);
+  for (int32_t i = 0; i < node->flags->count; i++)
+    sum = mixed(sum, ((bool *)node->flags->items)[i]);
   return sum;
 }
 

@@ -300,7 +300,7 @@ class LiderTest
     // How far the paused game is behind its newest frame, -1 while it runs
     public int FramesBack() => lider.Game.Position();
     public int KeptFrames() => lider.Game.Kept();
-    public void KeepFrames(int frames) => lider.Game.Keep(frames);
+    public void KeepFramesIn(int megabytes) => lider.Game.Keep(megabytes);
     public void TogglePause() => lider.Game.TogglePause();
     // How far the cool look of a paused game has come (0 to 1)
     public float Cold() => lider.Effects.Cold;
