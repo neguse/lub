@@ -16,15 +16,17 @@ class Tokens
     public required int File;
     public required bool IsLibrary;
     public required Lexed Source;
+    public required List<int> Pairs; // what Pair says about these tokens
     List<Error> errors = [];
     int at = 0; // how many tokens have been read
     bool failed = false;
+    int turned = -1; // where reading stopped the last time that it turned back (TurnBack)
     TokenKind kind = TokenKind.End; // always KindAt(at), which is asked many times for each token
     int depth = 0;
 
     public static Tokens Begin(int file, bool isLibrary, Lexed source)
     {
-        var tokens = new Tokens { File = file, IsLibrary = isLibrary, Source = source };
+        var tokens = new Tokens { File = file, IsLibrary = isLibrary, Source = source, Pairs = Pair(source.Tokens) };
         tokens.GoTo(0);
         return tokens;
     }
@@ -106,18 +108,82 @@ class Tokens
         else Lack(";");
     }
 
-    // The bracket that closes the one at token number `open`. After a mistake between the two reading goes on behind the second.
-    // Where the first is missing, that is the mistake.
+    // The bracket that closes the one at token number `open`. After a mistake between the two reading goes on behind the second, and where that is missing with
+    // the block or the line that comes next. Where the first is missing, that is the mistake.
     public void Close(int open)
     {
         if (Source.Tokens[open].Kind != TokenKind.OpenParen) return;
         var closing = Closing(Source.Tokens[open].Kind);
         if (Take(closing)) return;
         Lack(Spelling(closing));
-        if (Match(open) is not { } end || end < at) return;
-        at = end + 1;
+        if (Match(open) is { } end && end >= at) at = end + 1;
+        else if (!Now().StartsLine && Now().Kind != TokenKind.OpenBrace) return;
         Resume();
     }
+
+    // ---- Several with a , between them, in brackets
+
+    // The bracket in front of them, by its number. null when there is none, and where it has been left alone.
+    public int? Open(TokenKind bracket)
+    {
+        var number = at;
+        Expect(bracket);
+        if (Now().StartsLine && IsBelow(number)) Lack(Spelling(Closing(bracket)));
+        return failed ? null : number;
+    }
+
+    // Whether another one follows the one that began at token number `start`, behind the bracket at token number `open`. A mistake stays in the one that has it.
+    // Where nothing but the , is missing, at the end of a line, reading goes on.
+    public bool Another(int open, int start)
+    {
+        var closing = Closing(Source.Tokens[open].Kind);
+        if (!failed)
+        {
+            if (Take(TokenKind.Comma) && !(Now().StartsLine && IsBelow(open))) return true;
+            if (Is(closing)) return false;
+            if (BeginsOne(open, int.MaxValue) || closing == TokenKind.CloseBrace && Is(TokenKind.Name) && Ahead(1) == TokenKind.Equal)
+            {
+                Refuse(Here(), "expected ,");
+                return true;
+            }
+            Lack(Spelling(closing));
+        }
+        var stopped = at;
+        var column = Source.ColumnAt(Source.Tokens[start].Start);
+        var isBelow = IsBelow(open);
+        Resume();
+        if (OpenParen(start) is { } paren && Match(paren) is { } end && end >= at) GoTo(end + 1);
+        else if (TurnBack(start, Least(open), column)) return true;
+        while (Match(open) != at)
+        {
+            if (!isBelow && (Take(TokenKind.Comma) && !(Now().StartsLine && IsBelow(open)) || at > start && BeginsOne(open, column))) return true;
+            // The closing bracket is missing as well.
+            var isBehind = Is(TokenKind.End) || Is(TokenKind.Semicolon) && closing != TokenKind.CloseBrace || Match(at) is { } other && other < open;
+            if (isBelow || isBehind || Now().StartsLine && IsBelow(open))
+            {
+                GoTo(stopped);
+                GiveUp();
+                return false;
+            }
+            GoTo((IsOpening(kind) ? Match(at) ?? at : at) + 1);
+        }
+        return false;
+    }
+
+    // Whether the next token stands on a line that is no part of what the bracket at token number `open` holds: nothing closes that, and the line is indented no
+    // further than its own.
+    bool IsBelow(int open) => Match(open) == null && Column(at) <= Column(open) && Source.FirstOfLine(at) > open;
+
+    int LineOf(int place) => Lines.At(Source.LineStarts, place);
+
+    // Whether one of several stands here, on a line of its own that begins no further to the right than `column`.
+    bool BeginsOne(int open, int column) => BeginsLine(at, Least(open), column) && CanBeOne(kind);
+
+    // Those in brackets stand on lines that are indented further than this. Where nothing closes the bracket the next line can be the next statement.
+    int Least(int open) => Match(open) != null ? -1 : Column(open);
+
+    // Whether it can be the first token of an argument, of what stands in a List, of an arm or of a `Name = value`.
+    static bool CanBeOne(TokenKind kind) => ExpressionParser.BeginsValue(kind) || kind == TokenKind.Underscore || kind == TokenKind.DotDot || kind == TokenKind.Var;
 
     // ---- Places
 
@@ -147,10 +213,11 @@ class Tokens
 
     // ---- Mistakes
 
-    // Says what is wrong with something that has been understood. Reading goes on.
+    // Says what is wrong with something that has been understood. Reading goes on. When a mistake in it has been told, that is the one to begin with.
     public void Refuse(Place place, string text)
     {
-        if (!failed) errors.Add(new Error(place, text));
+        var isWrongInside = errors.Count > 0 && errors[errors.Count - 1].At.Start >= place.Start;
+        if (!failed && !isWrongInside) errors.Add(new Error(place, text));
     }
 
     // Says what is wrong with the token that stands here. Nobody knows how to go on.
@@ -201,15 +268,29 @@ class Tokens
         _ => null,
     };
 
-    // All mistakes of the file in the order of their places. One that begins in another one, or directly behind it, comes from it.
+    // All mistakes of the file in the order of their places. One that begins in another one, or directly behind it, comes from it. On a line where a bracket
+    // stands alone nobody knows what belongs to what, so that only the first one there is told.
     public List<Error> Errors()
     {
         var all = Source.Mistakes.Select(mistake => new Error(Between(mistake.Start, mistake.End), mistake.Text));
         foreach (var error in errors) all.Add(error);
+        if (all.Count == 0) return all;
+        var torn = TornLines();
         List<Error> once = [];
         foreach (var error in all.OrderBy(error => error.At.Start))
-            if (once.Count == 0 || once[once.Count - 1].At.End < error.At.Start) once.Add(error);
+            if (once.Count == 0 || !ComesFrom(error.At.Start, once[once.Count - 1].At, torn)) once.Add(error);
         return once;
+    }
+
+    bool ComesFrom(int start, Place before, HashSet<int> torn) => before.End >= start || LineOf(before.Start) == LineOf(start) && torn.Contains(LineOf(start));
+
+    // The lines with a bracket that stands alone.
+    HashSet<int> TornLines()
+    {
+        HashSet<int> lines = [];
+        for (var i = 0; i < Source.Tokens.Count; i++)
+            if (IsBracket(Source.Tokens[i].Kind) && Match(i) == null) lines.Add(LineOf(Source.Tokens[i].Start));
+        return lines;
     }
 
     // Goes on behind a mistake in the statement, the member or the type that began at token number `start`: at the next one, or at the } that
@@ -228,6 +309,7 @@ class Tokens
     {
         var column = Column(start);
         if (OpenParen(start) is { } paren && Match(paren) is { } end && end >= at) GoTo(end + 1);
+        else if (TurnBack(start, -1, column)) return;
         var open = 0; // braces that opened since `start`
         for (var i = start; i < at; i++)
         {
@@ -242,6 +324,26 @@ class Tokens
             var isEnd = last == TokenKind.Semicolon || last == TokenKind.CloseBrace && Now().StartsLine && CanBegin(kind);
             if (open == 0 && isEnd) return;
         }
+    }
+
+    // What began at token number `start` can have been left alone, like a `hp =`, and then it has taken the next line for a part of itself. Where a line on the way
+    // is indented no further than `column`, but further than `least`, reading goes back to it. It does so once for each place where it stops, so that no text is
+    // read again and again. When only the end is missing, all that is there made sense, and a list often stands in [ ] that are not indented.
+    bool TurnBack(int start, int least, int column)
+    {
+        if (at <= turned || Now().End == Now().Start) return false;
+        var number = start;
+        while (number < at)
+        {
+            if (number > start && !IsOpening(Source.Tokens[number].Kind) && BeginsLine(number, least, column))
+            {
+                turned = at;
+                GoTo(number);
+                return true;
+            }
+            number = (IsOpening(Source.Tokens[number].Kind) && Match(number) is { } end && end < at ? end : number) + 1;
+        }
+        return false;
     }
 
     // The number of the first ( or [ since token number `start` that is still open.
@@ -267,25 +369,28 @@ class Tokens
     }
 
     // Whether the next token begins something new: it is the first of its line, and stands no further to the right than the last beginning.
-    bool BeginsAnew(int start, int column) => at > start && Now().StartsLine && CanBegin(kind) && Column(at) <= column;
+    bool BeginsAnew(int start, int column) => at > start && BeginsLine(at, -1, column);
+
+    // Whether a line begins with token number `number` that does not go on with the one before, and that is indented further than `least` and no further than `most`.
+    bool BeginsLine(int number, int least, int most) =>
+        Source.Tokens[number].StartsLine && CanBegin(Source.Tokens[number].Kind) && Column(number) > least && Column(number) <= most;
 
     // Whether a statement or a member can begin with it. The others go on with what stands before them.
     static bool CanBegin(TokenKind kind) => kind switch
     {
         TokenKind.OpenBrace or TokenKind.Else or TokenKind.CloseParen or TokenKind.CloseBracket or TokenKind.Semicolon => false,
-        TokenKind.Dot or TokenKind.Comma or TokenKind.Colon or TokenKind.Question or TokenKind.QuestionQuestion or TokenKind.Arrow => false,
-        _ => true,
+        TokenKind.Dot or TokenKind.Comma or TokenKind.Colon or TokenKind.Question or TokenKind.QuestionQuestion or TokenKind.Arrow or TokenKind.Is or TokenKind.With => false,
+        TokenKind.Exclamation or TokenKind.Tilde => true,
+        _ => !Operators.CanBeInfix(kind) && kind < TokenKind.Equal,
     };
 
     // How far the line of a token is indented, in bytes.
-    int Column(int number)
-    {
-        var first = number;
-        while (first > 0 && !Source.Tokens[first].StartsLine) first--;
-        return Source.ColumnAt(Source.Tokens[first].Start);
-    }
+    int Column(int number) => Source.ColumnAt(Source.Tokens[Source.FirstOfLine(number)].Start);
 
     // ---- Brackets
+
+    static bool IsOpening(TokenKind kind) => kind == TokenKind.OpenParen || kind == TokenKind.OpenBracket || kind == TokenKind.OpenBrace;
+    static bool IsBracket(TokenKind kind) => kind >= TokenKind.OpenBrace && kind <= TokenKind.CloseParen;
 
     static TokenKind Closing(TokenKind open) => open switch
     {
@@ -294,23 +399,33 @@ class Tokens
         _ => TokenKind.CloseBrace,
     };
 
-    // The number of the token that closes the bracket at token number `open`, looked up also behind a mistake. null when nothing closes it.
-    public int? Match(int open)
+    // For each bracket the number of the one that belongs to it, -1 for one that stands alone and for all other tokens. What closes belongs to the last of its
+    // kind that is open in the same { }, and those that have been opened behind that one stand alone.
+    static List<int> Pair(List<Token> tokens)
     {
-        var parens = 0; // ( and [
-        var braces = 0;
-        for (var i = open; i < Source.Tokens.Count; i++)
+        var pairs = Lists.Repeat(-1, tokens.Count);
+        List<int> open = [];
+        for (var i = 0; i < tokens.Count; i++)
         {
-            var other = Source.Tokens[i].Kind;
-            if (other == TokenKind.OpenBrace) braces++;
-            if (other == TokenKind.CloseBrace) braces--;
-            if (braces == 0 && (other == TokenKind.OpenParen || other == TokenKind.OpenBracket)) parens++;
-            if (braces == 0 && (other == TokenKind.CloseParen || other == TokenKind.CloseBracket)) parens--;
-            if (braces == 0 && parens == 0) return i;
-            if (braces < 0) return null;
+            var kind = tokens[i].Kind;
+            if (!IsBracket(kind)) continue;
+            if (IsOpening(kind))
+            {
+                open.Add(i);
+                continue;
+            }
+            var last = open.Count - 1;
+            while (last >= 0 && Closing(tokens[open[last]].Kind) != kind && tokens[open[last]].Kind != TokenKind.OpenBrace) last--;
+            if (last < 0 || Closing(tokens[open[last]].Kind) != kind) continue;
+            pairs[open[last]] = i;
+            pairs[i] = open[last];
+            while (open.Count > last) open.RemoveAt(open.Count - 1);
         }
-        return null;
+        return pairs;
     }
+
+    // The number of the bracket that belongs to the one at token number `bracket`, also behind a mistake. null when that stands alone.
+    public int? Match(int bracket) => Pairs[bracket] < 0 ? null : Pairs[bracket];
 
     // Steps over the bracket that stands here and all up to the one that closes it.
     public void SkipBrackets()

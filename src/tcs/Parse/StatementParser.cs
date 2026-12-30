@@ -8,22 +8,15 @@ static class StatementParser
     // '{' statement* '}'
     public static BlockSyntax ReadBlock(Tokens tokens)
     {
+        List<StatementSyntax> statements = [];
         tokens.Expect(TokenKind.OpenBrace);
-        var statements = ReadStatements(tokens);
+        while (!EndsBlock(tokens)) statements.Add(ReadOne(tokens));
         tokens.Expect(TokenKind.CloseBrace);
         return new BlockSyntax(statements);
     }
 
-    // Up to the end of the block or of the section of a switch.
-    static List<StatementSyntax> ReadStatements(Tokens tokens)
-    {
-        List<StatementSyntax> statements = [];
-        while (!EndsStatements(tokens)) statements.Add(ReadOne(tokens));
-        return statements;
-    }
-
-    static bool EndsStatements(Tokens tokens) =>
-        tokens.Is(TokenKind.CloseBrace) || tokens.Is(TokenKind.Case) || tokens.Is(TokenKind.Default) || tokens.Is(TokenKind.End);
+    static bool EndsBlock(Tokens tokens) => tokens.Is(TokenKind.CloseBrace) || tokens.Is(TokenKind.End);
+    static bool EndsSection(Tokens tokens) => EndsBlock(tokens) || tokens.Is(TokenKind.Case) || tokens.Is(TokenKind.Default);
 
     // A statement whose mistakes stay in it.
     static StatementSyntax ReadOne(Tokens tokens)
@@ -37,7 +30,7 @@ static class StatementParser
     // The statement of an if or a loop.
     static StatementSyntax ReadEmbedded(Tokens tokens)
     {
-        if (EndsStatements(tokens))
+        if (EndsSection(tokens))
         {
             var at = tokens.Here();
             tokens.Refuse(at, "expected a statement");
@@ -90,6 +83,9 @@ static class StatementParser
                 return new BlockSyntax([]);
             case TokenKind.Else:
                 tokens.Fail("this else has no if in front");
+                return new BlockSyntax([]);
+            case TokenKind.Case or TokenKind.Default:
+                tokens.Fail("case and default stand directly in the { } of a switch");
                 return new BlockSyntax([]);
             default:
                 if (IsLabel(tokens)) return ReadLabeled(tokens);
@@ -257,7 +253,8 @@ static class StatementParser
         tokens.Expect(TokenKind.Colon);
         var isWhole = !tokens.Failed();
         tokens.GoOn(start);
-        var statements = ReadStatements(tokens);
+        List<StatementSyntax> statements = [];
+        while (!EndsSection(tokens)) statements.Add(ReadOne(tokens));
         if (isWhole && statements.Count == 0) tokens.Refuse(tokens.Since(start), "a section of a switch has statements; one case can ask for several values: case 1 or 2:");
         return new SectionSyntax(pattern, statements);
     }

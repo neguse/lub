@@ -335,14 +335,15 @@ static class DeclarationParser
             tokens.Refuse(type.At, "an enum has no type behind its name");
         }
         List<EnumMember> members = [];
-        tokens.Expect(TokenKind.OpenBrace);
+        if (tokens.Open(TokenKind.OpenBrace) is not { } open) return new EnumDeclaration(Head(front, name, []), members);
         while (!tokens.Is(TokenKind.CloseBrace) || members.Count == 0)
         {
+            var start = tokens.Position();
             var doc = tokens.Doc();
             RefuseAttributes(tokens);
             var member = tokens.NewName("a name");
             members.Add(new EnumMember(member, ReadNumber(tokens), doc));
-            if (!tokens.Take(TokenKind.Comma)) break;
+            if (!tokens.Another(open, start)) break;
         }
         tokens.Expect(TokenKind.CloseBrace);
         return new EnumDeclaration(Head(front, name, []), members);
