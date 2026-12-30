@@ -54,9 +54,11 @@ static class Measurement
     static void Start()
     {
         var arguments = Host.Arguments();
+        var most = arguments[0].ToIntOrNull() ?? throw new Exception($"{arguments[0]} is not a number of edits");
         files = Sources.ReadOrNull(arguments.Skip(2)) ?? throw new Exception("the files can not be read");
         samples.Add(Measured("the first time", files, []));
-        edits = new Maker { Files = files, Most = arguments[0].ToIntOrNull() ?? 10 }.All().Where(edit => edit.Kind.Contains(arguments[1]));
+        edits = new Maker { Files = files, Most = most }.All().Where(edit => edit.Kind.Contains(arguments[1]));
+        if (edits.Count == 0) throw new Exception($"there is no kind of edit with {arguments[1]} in its name");
     }
 
     static void Save(int number, bool isBack)
