@@ -231,6 +231,9 @@ class Editor
     {
         Focus(view);
         Commit();
+        // What is told below the text is none of it
+        if (y >= view.SizeY)
+            return;
         var now = Sys.Seconds();
         var clicks = Pressed is { } last && last.View == view && now - last.At < ClickSeconds && Math.Abs(x - last.X) < ClickPx && Math.Abs(y - last.Y) < ClickPx
             ? last.Clicks % 3 + 1 : 1;
@@ -269,8 +272,7 @@ class Editor
     {
         var list = DrawList.Of(Metrics, w, h);
         view.Drawn = list;
-        view.SizeX = w;
-        view.SizeY = h;
+        view.Resize(w, h);
         view.Draw(list, Typed() == view);
         list.Line = DrawList.InFront;
         if (PromptIn(view) is { } prompt)

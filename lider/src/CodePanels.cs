@@ -56,13 +56,16 @@ class CodePanels
 
     // ---- The pointer
 
+    // The panel at whose text hit points (null below the text, where errors and notices are told)
+    PanelView? SeenAt(WindowHit hit) => hit.Px().Y >= hit.Window.Code().View().SizeY ? null : Of(hit.Window);
+
     // The mark of an instance, and the value after the text, at which hit points (null if there is none)
-    public FieldMark? MarkAt(WindowHit hit) => Of(hit.Window).MarkAt(hit.Px().X, hit.Px().Y);
-    public FieldValue? ValueAt(WindowHit hit) => Of(hit.Window).ValueAt(hit.Px().X, hit.Px().Y);
+    public FieldMark? MarkAt(WindowHit hit) => SeenAt(hit) is { } panel ? panel.MarkAt(hit.Px().X, hit.Px().Y) : null;
+    public FieldValue? ValueAt(WindowHit hit) => SeenAt(hit) is { } panel ? panel.ValueAt(hit.Px().X, hit.Px().Y) : null;
 
     // The number of the text or the square of a color at which hit points (null if there is none, or a question is in front of the text)
     public ValuePlace? PlaceAt(Workspace w, WindowHit hit) =>
-        w.Editor.Asks() && w.Editor.Window == hit.Window.Code().View() ? null : Of(hit.Window).PlaceAt(hit.Px().X, hit.Px().Y);
+        w.Editor.Asks() && w.Editor.Window == hit.Window.Code().View() ? null : SeenAt(hit) is { } panel ? panel.PlaceAt(hit.Px().X, hit.Px().Y) : null;
 
     // Tells the hints what can be done at hit
     public void Hint(HintContext c, Workspace w, OpenGame game, WindowHit hit)
@@ -85,7 +88,7 @@ class CodePanels
     public List<string> LoadAt(Workspace w, LoadProfile costs, Search search, WindowHit hit)
     {
         var doc = hit.Window.Code().Doc();
-        var line = Of(hit.Window).CostLineAt(hit.Px().X, hit.Px().Y);
+        var line = SeenAt(hit) is { } panel ? panel.CostLineAt(hit.Px().X, hit.Px().Y) : -1;
         var live = line < 0 ? -1 : doc.LiveLine(line - 1);
         if (live < 0 || costs.At(doc.Path(), live + 1) is not { } cost)
             return [];
@@ -209,6 +212,10 @@ class CodePanels
         panel.FrameY = shake.Y;
         panel.Draw(m.Angle.Value, m.Y.Value, m.Scale.Value, stage.Eye.CanvasOf(stage.ScreenFor(window), world), m.Z.Value, m.Glow.Value, alarm);
     }
+
+    // Draws what is in front of the text of window, and what is told below it
+    public void DrawCover(Stage stage, Window window, WindowMotion m, Canvas world) =>
+        Of(window).DrawCover(m.Angle.Value, m.Y.Value, m.Scale.Value, stage.Eye.CanvasOf(stage.ScreenFor(window), world), m.Z.Value);
 
     // Draws the board with the running version, which moves with its window
     public void DrawOld(Stage stage, Window window, WindowMotion m, Canvas world)

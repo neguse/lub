@@ -21,6 +21,7 @@ class DocView
 
     // Where the prompt is within the view that it was opened from
     public float PosY = 0;
+    // The size at which it was drawn last. lider tells errors and notices below that
     public float SizeX = 800;
     public float SizeY = 600;
     public float ScrollX = 0;
@@ -250,6 +251,24 @@ class DocView
         return (xoLine, xoCol);
     }
 
+    // Takes the size at which the text is drawn. The cursor stays in sight if it was
+    public void Resize(float w, float h)
+    {
+        var wasSeen = IsCursorSeen();
+        SizeX = w;
+        SizeY = h;
+        if (wasSeen && !IsCursorSeen())
+            ScrollToMakeVisible(Doc.Selected().Line1, Doc.Selected().Col1);
+    }
+
+    bool IsCursorSeen()
+    {
+        var cursor = Doc.Selected();
+        var x = ColX(cursor.Line1, cursor.Col1);
+        var y = LineY(cursor.Line1);
+        return x >= GutterWidth() && x < SizeX && y >= 0 && y + LineHeight() <= SizeY;
+    }
+
     // Scrolls so that the line is in the middle, unless it can be seen already
     public void ScrollToLine(int line)
     {
@@ -458,7 +477,7 @@ class DocView
     // active tells whether it has the keys
     public void Draw(DrawList list, bool active)
     {
-        list.Rect(0, PosY, SizeX, SizeY, Style.Background);
+        list.Rect(0, PosY, SizeX, SizeY, Bar ? Style.Bar : Style.Background);
         var minline = FirstVisibleLine();
         var maxline = LastVisibleLine();
         var gw = GutterWidth();

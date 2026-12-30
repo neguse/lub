@@ -279,6 +279,7 @@ class Lider : IGame
                 var on = Stage.Eye.CanvasOf(Stage.ScreenFor(window), world);
                 Log.TakeCaret(Stage.Eye.PxOf(on.Vp, caret.Top), Stage.Eye.PxOf(on.Vp, caret.Bottom));
             }
+            Panels.DrawCover(Stage, window, m, world);
         }
         // Pictures of the game on screens around the viewer
         foreach (var screen in w.Screens)
