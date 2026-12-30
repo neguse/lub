@@ -1,4 +1,5 @@
-// Throwaway. Counts the calls of memcmp that compare 1024 bytes or more, and their bytes. LD_PRELOAD=bigcmp.so; the totals go to stderr at the end.
+// Throwaway. Counts the calls of memcmp that compare 1024 bytes or more, and
+// their bytes. LD_PRELOAD=bigcmp.so; the totals go to stderr at the end.
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <stdio.h>
@@ -14,4 +15,6 @@ int memcmp(const void *a, const void *b, size_t n) {
   }
   return real(a, b, n);
 }
-__attribute__((destructor)) static void report(void) { fprintf(stderr, "bigcmp: %llu calls, %llu bytes\n", calls, bytes); }
+__attribute__((destructor)) static void report(void) {
+  fprintf(stderr, "bigcmp: %llu calls, %llu bytes\n", calls, bytes);
+}
