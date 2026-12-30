@@ -1,7 +1,8 @@
 namespace Common;
 
+// Text: null for bytes that are not UTF-8.
 // IsLibrary: a file of the standard library, of the engine or of an extension. Some forms can be written only there.
-record struct SourceFile(string Path, string Text, bool IsLibrary);
+record struct SourceFile(string Path, string? Text, bool IsLibrary);
 
 // A stretch of a source file: the number of the file, its first byte and the byte behind it (UTF-8).
 record struct Place(int File, int Start, int End);
