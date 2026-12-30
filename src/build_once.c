@@ -5,11 +5,6 @@
 #include <SDL3/SDL.h>
 #include <string.h>
 
-static bool is_carried(const char *path) {
-  return strncmp(path, "cs-lib/", 7) == 0 ||
-         strncmp(path, "tcs-system/", 11) == 0;
-}
-
 static void print_errors(const char *csproj, const BuildError *errors,
                          int32_t count) {
   const char *slash = strrchr(csproj, '/');
@@ -19,7 +14,7 @@ static void print_errors(const char *csproj, const BuildError *errors,
     char place[FILES_PATH_MAX + 32] = "";
     if (e->path[0])
       SDL_snprintf(place, sizeof place, "%.*s%s",
-                   is_carried(e->path) ? 0 : front, csproj, e->path);
+                   files_is_library(e->path) ? 0 : front, csproj, e->path);
     size_t used = strlen(place);
     if (e->line > 0)
       SDL_snprintf(place + used, sizeof place - used, "(%d,%d)", (int)e->line,

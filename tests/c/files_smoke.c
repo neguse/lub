@@ -123,12 +123,12 @@ static void temporary(char *out, size_t cap) {
   files_normalize(raw, out, cap);
 }
 
-// The process's mounts: cs-lib is the pack until --mount gives it a directory;
-// a declared mount goes to the directory lub chooses for its kind, unless
-// --mount gives its prefix one; --mount can give any prefix. The app lub
-// starts sees them all, an app another app opens sees cs-lib only, except the
-// game lub edit opens, which sees cs-lib, what it declares, and the --mount of
-// those prefixes
+// The process's mounts: tcs-system is a pack, and so is cs-lib until --mount
+// gives it a directory; a declared mount goes to the directory lub chooses for
+// its kind, unless --mount gives its prefix one; --mount can give any other
+// prefix. The app lub starts sees them all, an app another app opens sees the
+// libraries only, except the game lub edit opens, which sees the libraries,
+// what it declares, and the --mount of those prefixes
 static void test_mount(void) {
   FileError err;
   char state[512], cwd[512], want[1024], real[1024], tests[512];
@@ -149,7 +149,8 @@ static void test_mount(void) {
   files_from_cwd("tests/vm", game_dir, sizeof(game_dir));
   FileMounting m = {&project,
                     "work=src\nlub=src\n",
-                    "cs-lib=tests/c\ngiven=tests/c\nmore=src\nwork=.\n",
+                    "cs-lib=tests/c\ngiven=tests/c\nmore=src\nwork=.\n"
+                    "one=src\ntwo=src\nthree=src\nfour=src\n",
                     state,
                     game_dir,
                     &game};
@@ -183,6 +184,8 @@ static void test_mount(void) {
   files_real_path(&started, "more/files.h", real, sizeof(real));
   files_from_cwd("src/files.h", want, sizeof(want));
   expect_str("--mount gives a prefix nothing declares", real, want);
+  expect("there is room for many of them",
+         files_real_path(&started, "four/files.h", real, sizeof(real)));
   files_from_cwd("tests/c/files_smoke.c", want, sizeof(want));
 
   // <prefix>/.. folds first: it is the root, and a path that folds above the
@@ -214,7 +217,18 @@ static void test_mount(void) {
              files_real_path(&opened, "data/x.txt", real, sizeof(real)));
   SDL_snprintf(want, sizeof(want), "%s/data/x.txt", tests);
   expect_str("data/x.txt of an opened app", real, want);
-  expect("an opened app has cs-lib", files_mounted(&opened, "cs-lib/x"));
+  expect("an opened app has the libraries",
+         files_mounted(&opened, "cs-lib/x") &&
+             files_mounted(&opened, "tcs-system/x"));
+  size_t size = 0;
+  char *list = files_read(&started, "tcs-system/List.ref.cs", &size, &err);
+  expect("the standard library can be read", list && size > 0);
+  files_free(list);
+  expect("the libraries are known by their paths",
+         files_is_library("cs-lib/Lub.ref.cs") &&
+             files_is_library("tcs-system/Math.cs") &&
+             !files_is_library("cs-library/x.cs") &&
+             !files_is_library("src/tcs-system/Math.cs"));
 
   // The game lub edit opens: what it declares, and the --mount of those
   // prefixes and of cs-lib, not what the started app has
@@ -237,7 +251,7 @@ static void test_mount(void) {
              !files_mounted(&edited, "data/x"));
   expect("the started app has no mount of the game's",
          !files_mounted(&started, "userdata/x"));
-  expect("an app opened elsewhere has cs-lib only",
+  expect("an app opened elsewhere has the libraries only",
          !files_mounted(&opened, "userdata/x") &&
              !files_mounted(&opened, "given/x"));
 
