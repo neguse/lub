@@ -20,9 +20,16 @@ static void check(bool ok, const char *what) {
 static SourceText files[MOST_FILES];
 static int32_t file_count;
 
+static int compare_names(const void *a, const void *b) {
+  return strcmp(*(char *const *)a, *(char *const *)b);
+}
+
+// In the order of the names, as lub gives them: the first file of a type says
+// where it is declared.
 static void add_library(const char *dir) {
   int count = 0;
   char **names = SDL_GlobDirectory(dir, "*.cs", 0, &count);
+  SDL_qsort(names, (size_t)count, sizeof(names[0]), compare_names);
   for (int i = 0; i < count && file_count < MOST_FILES; i++) {
     if (strchr(names[i], '/') || strchr(names[i], '\\'))
       continue;
@@ -140,8 +147,7 @@ static void check_names(int32_t library_count) {
   found = compiler_names(asked, "Game.cs", 5, 9, &edit, 1);
   check(is_name(&found, "bat", "local", "", "Game.cs", 3, 19),
         "a parameter of a type that is gone");
-  check(is_name(&found, "Math", "static class", "",
-                "src/tcs-system/Math.ref.cs",
+  check(is_name(&found, "Math", "static class", "", "src/tcs-system/Math.cs",
                 name_of(&found, "Math") ? name_of(&found, "Math")->line : 0,
                 name_of(&found, "Math") ? name_of(&found, "Math")->column : 0),
         "a type of the library");
