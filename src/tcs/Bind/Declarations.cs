@@ -18,7 +18,7 @@ class DeclaredType
     public Place? At = null; // see Names.PlaceOf; null when it stands at several
     public bool IsTouched = false;
     public bool IsLoose = false; // its members have to be put together again
-    public bool IsUsed = false; // whether a type of the program has ever been made of it
+    public bool IsUsed = false; // whether it has ever stood in the program, be it only as a type argument
     // What is there, in the order of the text.
     public List<DeclaredField> Fields = [];
     public List<DeclaredMethod> Methods = [];

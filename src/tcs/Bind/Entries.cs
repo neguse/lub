@@ -61,6 +61,7 @@ class Entries
             return known;
         }
         var entry = new Entry { Source = new MethodSource(declared), Arguments = arguments };
+        foreach (var argument in arguments) Use(argument);
         if (row == 0) declared.Entry = entry;
         else
         {
