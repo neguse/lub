@@ -23,7 +23,7 @@
 | フレームの時間、船 10,000 隻 | `hot/frame.sh 3 10000` (CPU の行を見る) |
 | 同じ描く呼び出しを CPU と GPU で動かした絵 | `before/measure.sh picture` |
 | GPU の `normalize` に替えたときの GPU の時間 | `before/measure.sh gpu` |
-| 1 回の保存の中で、tcs のどの段に時間がかかるか | `hot/steps.sh build` の後、`hot/steps.sh run 20 '* 0.6f;' '* 0.#f;' prototype/hot/melted/Harbor.cs` |
+| 1 回の保存の中で、tcs のどの段に時間がかかるか | `hot/steps.sh build` の後、`hot/steps.sh run 20 '* 0.6f;' '* 0.#f;' prototype/hot/melted/Harbor.cs`。`FORMS="spirv wgsl"` を付けると、stage をその形で書く |
 
 `before/` は、切り分ける層を tcs の外に置いた最初の版である。
 この 2 つの数は、tcs に入れた版では測れない。

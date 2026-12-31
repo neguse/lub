@@ -5,10 +5,12 @@ using Layers;
 using Live;
 using Machine;
 using Pack;
+using Split;
 
 namespace Measure;
 
-// Throwaway. `steps <saves> <old> <new, with # for the number of the save> <file>...`: how long each step of a save takes.
+// Throwaway. `steps [--gpu <form>]... <saves> <old> <new, with # for the number of the save> <file>...`: how long each step of a save takes.
+// The forms are those that a stage is written in.
 static class Measurement
 {
     static Session session = new Session { };
@@ -20,6 +22,13 @@ static class Measurement
     static void Main()
     {
         var arguments = Host.Arguments();
+        List<Form> forms = [];
+        while (arguments.Count > 1 && arguments[0] == "--gpu")
+        {
+            forms.Add(StageText.FormOrNull(arguments[1]) ?? throw new Exception($"there is no form {arguments[1]}"));
+            arguments = arguments.Skip(2);
+        }
+        if (step == 0 && forms.Count > 0) session.Splitter.Forms = forms;
         var count = arguments[0].ToIntOrNull() ?? 10;
         if (step == 0)
         {
@@ -29,7 +38,7 @@ static class Measurement
         else if (step <= count)
         {
             var game = files[files.Count - 1];
-            Save([game with { Text = game.Text.Replace(arguments[1], arguments[2].Replace("#", $"{1000 + step}")) }]);
+            Save([game with { Text = (game.Text ?? "").Replace(arguments[1], arguments[2].Replace("#", $"{1000 + step}")) }]);
         }
         else
         {

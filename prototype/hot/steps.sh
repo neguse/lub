@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Throwaway. steps.sh build | steps.sh run <saves> <old> <new> <game file>
+# Throwaway. steps.sh build | [FORMS="spirv wgsl"] steps.sh run <saves> <old> <new> <game file>
 cd "$(dirname "$0")/../.."; out=prototype/hot/run/steps; mkdir -p $out; runtime=src/tcs-runtime
 if [ "$1" = build ]; then
   args=(); for f in src/tcs-system/*.cs src/tcs-system/tcs/*.cs; do args+=(--lib "$f"); done
@@ -8,4 +8,5 @@ if [ "$1" = build ]; then
   gcc -std=gnu17 -O2 -g -ffp-contract=off -I $runtime -o $out/steps $out/steps.c tests/tcs/live/measure/host.c $runtime/*.c $runtime/{fmt,math,utf8}/*.c -lm; exit
 fi
 shift; libs=(); for f in src/tcs-system/*.cs src/tcs-system/tcs/*.cs cs-lib/*.cs cs-lib/lub/*.cs cs-lib/lubx/*.cs; do libs+=(--lib "$f"); done
-exec ${UNDER:-} $out/steps "$1" "$2" "$3" "${libs[@]}" "$4"
+gpu=(); for f in ${FORMS:-}; do gpu+=(--gpu "$f"); done
+exec ${UNDER:-} $out/steps "${gpu[@]}" "$1" "$2" "$3" "${libs[@]}" "$4"
