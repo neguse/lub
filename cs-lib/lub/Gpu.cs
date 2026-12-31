@@ -9,7 +9,7 @@ using TinySystem;
 /// 角が画面のどこにあるかと、pixel へ渡すもの。
 record struct Corner<V>(Vec4 At, V Passed);
 
-/// 三角形の面の上に無い pixel。Depth は 0 (手前) から 1 (奥) で、画面の上の位置の Z / W。
+/// 三角形の面の上に無い pixel。Depth は 0 (手前) から 1 (奥) で、画面の上の位置の Z / W。`Gpu.Pixels` に渡す関数が答える。
 record struct Pixel(Color Color, float Depth);
 
 /// compiler が GPU の関数から作ったもの。shader の text と、shader が読む値。Version は text から決まる負の番号で、text が違えば違う。
@@ -68,29 +68,17 @@ static class Gpu
         throw new Exception("only the compiler of tcs makes a function for the GPU");
     }
 
-    /// `pixel` を値にする。`pixel` は、3 つの角が渡したものを混ぜた値から、pixel の色を答える。null を答えた pixel は、前のまま残る。
-    public static GpuPixels<V> Pixels<V>(Func<V, Color?> pixel)
-    {
-        Split.Keep();
-        throw new Exception("only the compiler of tcs makes a function for the GPU");
-    }
-
-    /// 同じだが、`pixel` は pixel の depth も答える。
-    public static GpuPixels<V> DeepPixels<V>(Func<V, Pixel?> pixel)
-    {
-        Split.Keep();
-        throw new Exception("only the compiler of tcs makes a function for the GPU");
-    }
-
-    /// target がいくつもある pass のための `pixel` を値にする。`pixel` は、target ごとの色を部品に持つ record を答える。部品は `Color` か `Vec4` で、target の順に並べる。
-    public static GpuPixels<V> TargetPixels<V, P>(Func<V, P?> pixel) where P : struct
-    {
-        Split.Keep();
-        throw new Exception("only the compiler of tcs makes a function for the GPU");
-    }
-
-    /// 色を前のまま残して、depth だけを書く draw のための値。shadow map に使う。`isThere` は、その pixel を描くかを答える。
-    public static GpuPixels<V> DepthOnly<V>(Func<V, bool> isThere)
+    /// `pixel` を値にする。`pixel` は、3 つの角が渡したものを混ぜた値から、pixel に書くものを答える。null を答えた pixel は、前のまま残る。
+    /// 答えの型 `P` が、何を書くかを決める。
+    ///
+    /// - `Color`: pass の target の色。
+    /// - 部品を並べた record: `Color` か `Vec4` の部品は、pass の target の色で、target の順に 4 つまで並べる。`float` の部品は、三角形の面の代わりに使う depth で、1 つまで。
+    /// - 色の部品の無い record: 色を書かない。`DepthTarget` だけの pass (shadow map) に使う。
+    ///
+    /// ```
+    /// record struct Surface(Color Color, Vec4 Normal);
+    /// ```
+    public static GpuPixels<V> Pixels<V, P>(Func<V, P?> pixel) where P : struct
     {
         Split.Keep();
         throw new Exception("only the compiler of tcs makes a function for the GPU");

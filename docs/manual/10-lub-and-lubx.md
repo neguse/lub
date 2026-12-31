@@ -137,7 +137,7 @@ void DrawStriped(Renderer3d renderer, Mesh3d mesh)
     renderer.Draw(mesh, Mat4.Identity, new Draw3dOptions
     {
         Tint = new Color(0.2f, 0.5f, 0.9f),
-        Pixels = Gpu.Pixels<Renderer3dLit>(lit => Stripes(lit, light)),
+        Pixels = Gpu.Pixels<Renderer3dLit, Color>(lit => Stripes(lit, light)),
     });
 }
 ```

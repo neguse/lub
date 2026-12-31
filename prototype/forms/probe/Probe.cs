@@ -5,6 +5,7 @@ using Lub;
 record struct Passed(float X, float Y, int Which, bool IsOdd);
 record struct Item(float Size, int Which);
 record struct Both(Color Light, Vec4 Place);
+record struct Unseen();
 
 class Probe : IGame
 {
@@ -75,10 +76,10 @@ class Probe : IGame
         Gpu.DrawDeep(3, i => new Corner<float>(new Vec4(i, 0, 0, 1), i), x => new Pixel(new Color(x, x, x), Math.Clamp(x, 0, 1)), options);
 
         // Only the depth, and nothing where there is no pixel
-        Gpu.DrawWith(3, Gpu.Corners(i => new Corner<float>(new Vec4(i, 0, 0, 1), i)), Gpu.DepthOnly<float>(x => x > 0.5f), options);
-        Gpu.DrawWith(3, Gpu.Corners(i => new Corner<float>(new Vec4(i, 0, 0, 1), i)), Gpu.DepthOnly<float>(x => true), options);
+        Gpu.DrawWith(3, Gpu.Corners(i => new Corner<float>(new Vec4(i, 0, 0, 1), i)), Gpu.Pixels<float, Unseen>(x => x > 0.5f ? new Unseen() : null), options);
+        Gpu.DrawWith(3, Gpu.Corners(i => new Corner<float>(new Vec4(i, 0, 0, 1), i)), Gpu.Pixels<float, Unseen>(x => new Unseen()), options);
 
         // Two targets
-        Gpu.DrawWith(3, Gpu.Corners(i => new Corner<float>(new Vec4(i, 0, 0, 1), i)), Gpu.TargetPixels<float, Both>(x => new Both(new Color(x, 0, 0), new Vec4(x, x, shift, 1))), options);
+        Gpu.DrawWith(3, Gpu.Corners(i => new Corner<float>(new Vec4(i, 0, 0, 1), i)), Gpu.Pixels<float, Both>(x => new Both(new Color(x, 0, 0), new Vec4(x, x, shift, 1))), options);
     }
 }

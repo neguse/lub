@@ -157,6 +157,39 @@ static partial class Stages
         """,
     ];
 
+    // What a pixel answers, what the program declares for it, and what its stage gives the pass, in WGSL. The answer says all of it: a Color or a Vec4 is
+    // the colour of the next target, a float is the depth.
+    static readonly (string Type, string Declared, string Answer, string[] Given)[] answers =
+    [
+        ("Color", "", "new Color(x, 0, 0)", ["@location(0) color0 : vec4<f32>"]),
+        ("Pixel", "", "new Pixel(new Color(x, 0, 0), x)", ["@location(0) color0 : vec4<f32>", "@builtin(frag_depth) depth : f32"]),
+        ("One", "record struct One(Vec4 Place);", "new One(new Vec4(x, 0, 0, 1))", ["@location(0) color0 : vec4<f32>"]),
+        ("Four", "record struct Four(Color A, Vec4 B, Vec4 C, Color D);", "new Four(new Color(x, 0, 0), new Vec4(x, 0, 0, 1), new Vec4(0, x, 0, 1), new Color(0, x, 0))",
+            ["@location(0) color0 : vec4<f32>", "@location(1) color1 : vec4<f32>", "@location(2) color2 : vec4<f32>", "@location(3) color3 : vec4<f32>"]),
+        ("Deep", "record struct Deep(Color A, float Far, Vec4 B);", "new Deep(new Color(x, 0, 0), x, new Vec4(x, 0, 0, 1))",
+            ["@location(0) color0 : vec4<f32>", "@location(1) color1 : vec4<f32>", "@builtin(frag_depth) depth : f32"]),
+        ("Far", "record struct Far(float Depth);", "new Far(x)", ["@builtin(frag_depth) depth : f32"]),
+        ("Nothing", "record struct Nothing();", "new Nothing()", []),
+    ];
+
+    // What a pixel can not answer, and what the error says of it.
+    static readonly (string Type, string Declared, string Answer, string Error)[] refused =
+    [
+        ("Mixed", "record struct Mixed(Color Light, Vec3 Normal);", "new Mixed(new Color(x, 0, 0), new Vec3(x, 0, 0))",
+            "Normal of Mixed has the type Lub.Vec3, which is neither a color (Color or Vec4) nor a depth (float)"),
+        ("Counted", "record struct Counted(Color Light, int Count);", "new Counted(new Color(x, 0, 0), 1)",
+            "Count of Counted has the type int, which is neither a color (Color or Vec4) nor a depth (float)"),
+        ("Inner", "record struct Inner(Pixel First, Color Second);", "new Inner(new Pixel(new Color(x, 0, 0), x), new Color(x, 0, 0))",
+            "First of Inner has the type Lub.Pixel, which is neither a color (Color or Vec4) nor a depth (float)"),
+        ("Listed", "record struct Listed(Color Light, List<int> Places);", "new Listed(new Color(x, 0, 0), [])",
+            "Places of Listed has the type TinySystem.List<int>, which is neither a color (Color or Vec4) nor a depth (float)"),
+        ("Twice", "record struct Twice(float Near, Color Light, float Far);", "new Twice(x, new Color(x, 0, 0), x)", "Far of Twice is a second depth, and a pixel has one"),
+        ("Vec4", "", "new Vec4(x, 0, 0, 1)", "Y of Lub.Vec4 is a second depth, and a pixel has one"),
+        ("Five", "record struct Five(Color A, Color B, Color C, Color D, Vec4 E);", "new Five(new Color(x, 0, 0), new Color(x, 0, 0), new Color(x, 0, 0), new Color(x, 0, 0), new Vec4(x, 0, 0, 1))",
+            "E of Five is a color for a fifth target, and a pass has at most 4"),
+        ("float", "", "x", "a pixel answers a Color or a record of what it writes, and float is neither"),
+    ];
+
     // What a function of C# is in each form. It is the item of a list: `a` is its number, and `b` and `x` are an int and a float that the CPU sends.
     static readonly (string Code, string Wgsl, string Msl, string Hlsl)[] spelled =
     [
@@ -358,15 +391,23 @@ static partial class Stages
     static (string Text, int Version)[] Versions(Tcs tcs, Form[] forms, string game) =>
         [.. Lines(tcs, forms, game).SelectMany(line => TextAndVersion().Matches(line)).Select(match => (match.Groups[1].Value, int.Parse(match.Groups[2].Value)))];
 
-    // What the program became.
-    static IEnumerable<string> Lines(Tcs tcs, Form[] forms, string game) => Lines(tcs, new Bind.Binder { }, new Splitter { Forms = [.. forms] }, game);
+    // What tcs makes of the game: a program, or what it refuses.
+    static Bound Split(Tcs tcs, Form[] forms, string game) => Split(tcs, new Bind.Binder { }, new Splitter { Forms = [.. forms] }, game);
 
     // With the ones that have seen the program as it was before an edit.
-    static IEnumerable<string> Lines(Tcs tcs, Bind.Binder binder, Splitter splitter, string game)
+    static Bound Split(Tcs tcs, Bind.Binder binder, Splitter splitter, string game)
     {
         var files = tcs.With(new SourceText("Game.cs", game, false));
         var bound = binder.Bind(files);
-        if (bound is Il.Program whole) bound = splitter.Split(whole, files);
+        return bound is Il.Program whole ? splitter.Split(whole, files) : bound;
+    }
+
+    // What the program became.
+    static IEnumerable<string> Lines(Tcs tcs, Form[] forms, string game) => Lines(tcs, new Bind.Binder { }, new Splitter { Forms = [.. forms] }, game);
+
+    static IEnumerable<string> Lines(Tcs tcs, Bind.Binder binder, Splitter splitter, string game)
+    {
+        var bound = Split(tcs, binder, splitter, game);
         if (bound is Refused refused) throw new Exception($"tcs refuses the game: {refused.Errors[0].Text}");
         if (bound is not Il.Program program) throw new Exception("neither a program nor refused");
         return program.Functions.Select(function => string.Join("\n", IlText.Lines(program, function)));
@@ -383,6 +424,34 @@ static partial class Stages
         if (all.Select(one => one.Text).Distinct().Count() != 13) return "one stage is another one in the second program, and all are in other forms";
         if (all.Distinct().Count() != 13 || all.Select(one => one.Version).Distinct().Count() != 13) return $"the versions {string.Join(", ", all.Select(one => one.Version))}";
         return all.All(one => one.Version < 0) ? null : "a version that is not below 0";
+    }
+
+    // A game whose pixels answer a value of the type. The left ones are not there.
+    static string Pixels(string type, string declared, string answer) => $$"""
+        using Lub;
+        {{declared}}
+        class Game : IGame
+        {
+            public void Init() { }
+            public void Frame(float dt)
+            {
+                _ = Gpu.Pixels<float, {{type}}>(x => x > 0.5f ? {{answer}} : null);
+            }
+        }
+        """;
+
+    static string? Written(Tcs tcs, (string Type, string Declared, string Answer, string[] Given) one)
+    {
+        var text = Of(tcs, [Form.Wgsl], Pixels(one.Type, one.Declared, one.Answer))[0];
+        var given = Regex.Match(text, @"^struct Given \{\n(.*?)^\}", RegexOptions.Multiline | RegexOptions.Singleline).Groups[1].Value;
+        if (Differs(given.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.Trim(' ', ',')), one.Given) is { } wrong) return $"{one.Type}: {wrong}";
+        return text.Contains(" -> Given") == one.Given.Length > 0 && text.Contains("discard;") ? null : $"{one.Type}: {text}";
+    }
+
+    static string? NotRefused(Tcs tcs, (string Type, string Declared, string Answer, string Error) one)
+    {
+        if (Split(tcs, [Form.Wgsl], Pixels(one.Type, one.Declared, one.Answer)) is not Refused refused) return $"{one.Type} is taken";
+        return Differs(refused.Errors.Select(error => error.Text), [$"this runs on the GPU, but {one.Error}"]);
     }
 
     // An item of a list, with the names of `spelled`.
@@ -516,6 +585,8 @@ static partial class Stages
         ("WGSL declares what the stage reads", tcs => First(Of(tcs, [Form.Wgsl], Game).Select(Undeclared))),
         ("what a stage gets and gives in MSL", tcs => Differs(Of(tcs, [Form.Msl], Draw).Select(Front), drawInMsl)),
         ("what a stage gets and gives in HLSL", tcs => Differs(Of(tcs, [Form.Hlsl], Draw).Select(Front), drawInHlsl)),
+        ("what a pixel writes is what it answers", tcs => First(answers.Select(one => Written(tcs, one)))),
+        ("what a pixel can not answer", tcs => First(refused.Select(one => NotRefused(tcs, one)))),
         ("C# in WGSL", tcs => First(spelled.Select(one => Not(tcs, Form.Wgsl, one.Code, one.Wgsl)))),
         ("C# in MSL", tcs => First(spelled.Select(one => Not(tcs, Form.Msl, one.Code, one.Msl)))),
         ("C# in HLSL", tcs => First(spelled.Select(one => Not(tcs, Form.Hlsl, one.Code, one.Hlsl)))),

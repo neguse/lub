@@ -38,7 +38,7 @@ class TestGpuOrder : IGame
         Gpu.Draw(6, i => new Corner<float>(places[i], i), number => new Color(number / 3, 0, 1), flat, order);
         Gfx.EndPass();
         Gfx.BeginPass(new PassOptions { Target = targets[1], ClearColor = new Color(0, 0, 0) });
-        Gpu.DrawWith(6, Gpu.Corners(i => new Corner<float>(places[i], i)), Gpu.Pixels<float>(number => new Color(number / 3, 0, 1)), flat, order: order);
+        Gpu.DrawWith(6, Gpu.Corners(i => new Corner<float>(places[i], i)), Gpu.Pixels<float, Color>(number => new Color(number / 3, 0, 1)), flat, order: order);
         Gfx.EndPass();
         // The second of the two lies over the first, and it is the one with green
         Gfx.BeginPass(new PassOptions { Target = targets[2], ClearColor = new Color(0, 0, 0) });

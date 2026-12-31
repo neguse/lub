@@ -46,10 +46,9 @@ class Stage
     public List<Statement> Body = [];
     public List<Expression> Mixed = []; // of a corner, for the pixels
     public List<Expression> Whole = [];
-    public List<Expression> Result = []; // where the corner is, the color for each target of the pass, or the numbers of an item
+    public List<Expression> Result = []; // where the corner is, the color for each target that the pixel writes, or the numbers of an item
     public Expression? IsDrawn = null; // of a pixel, or whether an item is there; null: always
     public Expression? Depth = null; // of a pixel that does not lie on its triangle
-    public bool HasColor = true; // of a pixel; without one only its depth is drawn
     public Expression? Count = null; // of items: how many there are to calculate
     public Expression? Most = null; // of items that are not all there: how many have room
 

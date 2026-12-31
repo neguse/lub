@@ -17,11 +17,11 @@ rep('''        Gpu.Draw(thingOrder.Count, i => Effects.Cast(Vec4.FromVec3(thingP
 ''')
 rep('''            thingOrder.Count,
             Gpu.Corners(i => Effects.ThingCorner(thingPlaces[thingOrder[i]], thingNormals[thingOrder[i]], thingColors[thingOrder[i]], toView, proj, toSun)),
-            Gpu.TargetPixels<SeenThing, Surface>(seen => Effects.ThingSurface(seen, sun, shadow, texel)),
+            Gpu.Pixels<SeenThing, Surface>(seen => Effects.ThingSurface(seen, sun, shadow, texel)),
             Solid);
 ''','''            thingOrder.Most,
             Gpu.Corners(i => Effects.ThingCorner(thingCorners.At(i).Position, thingCorners.At(i).Normal, thingCorners.At(i).Color, toView, proj, toSun)),
-            Gpu.TargetPixels<SeenThing, Surface>(seen => Effects.ThingSurface(seen, sun, shadow, texel)),
+            Gpu.Pixels<SeenThing, Surface>(seen => Effects.ThingSurface(seen, sun, shadow, texel)),
             Solid,
             order: thingOrder);
 ''')

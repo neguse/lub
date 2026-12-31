@@ -16,7 +16,7 @@ class Found
     public required TypeId Four; // Lub.Vec4
     public required TypeId Floats; // the words that a stage reads
     public required TypeId Textures;
-    public required TypeId? Deep; // Lub.Pixel, only in a program that uses it
+    public required TypeId? Color; // Lub.Color, only in a program that uses it
     public required int Draw; // what a draw calls in the end
     public required TypeId? Code; // Lub.GpuCode: what a stage is for the CPU, only in a program that draws
     public required TypeId Buffers;
@@ -62,7 +62,7 @@ class Found
             Four = TypeOf(program, "Lub.Vec4"),
             Floats = TypeOf(program, "TinySystem.List<float>"),
             Textures = TypeOf(program, "TinySystem.List<Lub.TextureRef>"),
-            Deep = TypeOrNull(program, "Lub.Pixel"),
+            Color = TypeOrNull(program, "Lub.Color"),
             Draw = draw,
             Code = TypeOrNull(program, "Lub.GpuCode"),
             Buffers = TypeOf(program, "TinySystem.List<Lub.BufferRef>"),

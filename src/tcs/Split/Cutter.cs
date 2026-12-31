@@ -1339,52 +1339,55 @@ class Cutter
         EndStage(Corners);
     }
 
-    // What runs for each pixel. It gives a color or none, a color with a depth or none, a color for each target of the pass or none, or without a
-    // color only whether the pixel is there.
-    public void CutPixels(int drawing, Span at, Fun pixel, Taking taking)
+    bool IsColor(TypeId type) => type == Found.Color || type == Found.Four;
+
+    // Whether a pixel can write a value of the type: a Color, or a record in which each part is a color or the depth.
+    bool IsWritable(TypeId type)
     {
-        var hasColor = taking != Taking.DepthOnly;
+        if (type == Found.Color) return true;
+        var name = NameOf(type);
+        if (ShapeOf(type) is not ValueShape shape)
+        {
+            _ = Refuse($"a pixel answers a Color or a record of what it writes, and {name} is neither");
+            return false;
+        }
+        var (colors, depths) = (0, 0);
+        foreach (var part in shape.Parts)
+        {
+            if (IsColor(part.Type)) colors++;
+            else if (part.Type == Types.Float) depths++;
+            else _ = Refuse($"{part.Name} of {name} has the type {NameOf(part.Type)}, which is neither a color (Color or Vec4) nor a depth (float)");
+            if (colors > 4) _ = Refuse($"{part.Name} of {name} is a color for a fifth target, and a pass has at most 4");
+            if (depths > 1) _ = Refuse($"{part.Name} of {name} is a second depth, and a pixel has one");
+        }
+        return Wrong == null;
+    }
+
+    // What runs for each pixel. The type of its answer says what it writes: a Color or a Vec4 is the color for the next target, and a float is the
+    // depth. null is a pixel that is not there.
+    public void CutPixels(int drawing, Span at, Fun pixel)
+    {
         BeginStage(Pixels);
+        var function = Program.Functions[pixel.Function];
         frames.Add(new Frame { Number = drawing, Function = Program.Functions[drawing], Facts = FactsOf(pixel.Function), Values = [], Exit = -1, At = at });
-        Pixels.HasColor = hasColor;
-        var passed = Arriving(Program.Functions[pixel.Function].Locals[pixel.Keeps.Count].Type);
+        if (ShapeOf(function.Result) is not MaybeShape answer || !IsWritable(answer.Of)) return;
+        var passed = Arriving(function.Locals[pixel.Keeps.Count].Type);
         if (Wrong != null) return;
         foreach (var each in Pixels.Mixed) _ = NewLocal(Types.Float, true);
         foreach (var each in Pixels.Whole) _ = NewLocal(Types.Int, true);
         var made = Opened(Inlined(pixel.Function, [.. pixel.Keeps, Numbered(passed, Pixels.Mixed.Count)]));
         if (Wrong != null) return;
-        if (!hasColor)
-        {
-            if (KnownBool(made) != true) Pixels.IsDrawn = KeptNumber(Number(made));
-            EndStage(Pixels);
-            return;
-        }
         if (made is not OneOf either || either.Of[1] is not { } drawn) return;
         if (KnownBool(IsCaseOf(made, 1)) != true) Pixels.IsDrawn = KeptNumber(Number(IsCaseOf(made, 1)));
-        if (taking == Taking.TargetPixels)
+        if (IsColor(TypeOf(drawn))) Pixels.Result = Numbers(drawn);
+        else if (drawn is Parts parts)
         {
-            if (drawn is not Parts targets || targets.Of.Count == 0 || targets.Of.Count > 4)
+            foreach (var part in parts.Of)
             {
-                _ = Refuse("a pixel has a color for each target of the pass, at most 4");
-                return;
-            }
-            foreach (var target in targets.Of)
-            {
-                var color = Numbers(target);
-                if (color.Count != 4 || color.Any(number => Types.Of(number) != Types.Float))
-                {
-                    _ = Refuse($"what a pixel gives to a target is a Color or a Vec4, not a {NameOf(TypeOf(target))}");
-                    return;
-                }
-                foreach (var number in color) Pixels.Result.Add(number);
+                if (IsColor(TypeOf(part))) Pixels.Result = [.. Pixels.Result, .. Numbers(part)];
+                else Pixels.Depth = KeptNumber(Number(part));
             }
         }
-        else if (drawn is Parts deep && deep.Type == Found.Deep)
-        {
-            Pixels.Result = Numbers(deep.Of[0]);
-            Pixels.Depth = KeptNumber(Number(deep.Of[1]));
-        }
-        else Pixels.Result = Numbers(drawn);
         EndStage(Pixels);
     }
 }
