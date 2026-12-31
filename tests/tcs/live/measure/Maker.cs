@@ -11,9 +11,8 @@ record struct Written(int File, MethodDeclaration Method, List<StatementSyntax> 
 // Finds places all over a program where an edit of each kind can be made. All of these leave it a program, except where the kind says otherwise.
 class Maker
 {
-    public required List<SourceFile> Files;
+    public required List<Parsed> Files;
     public required int Most; // of each kind
-    List<FileSyntax> trees = [];
     List<List<Token>> tokens = [];
     List<Written> methods = [];
     List<Edit> edits = [];
@@ -22,7 +21,6 @@ class Maker
     {
         for (var i = 0; i < Files.Count; i++)
         {
-            trees.Add(Parser.Parse(i, Files[i]).Syntax);
             tokens.Add(Lexer.Read(Files[i].Text).Tokens);
             if (!Files[i].IsLibrary) ReadTypes(i);
         }
@@ -57,7 +55,7 @@ class Maker
 
     void ReadTypes(int file)
     {
-        foreach (var type in trees[file].Types)
+        foreach (var type in Files[file].Syntax.Types)
             switch (type)
             {
                 case ClassDeclaration own: ReadMethods(file, own.Methods); break;
@@ -99,10 +97,10 @@ class Maker
     {
         for (var i = 0; i < Files.Count; i++)
         {
-            if (Files[i].IsLibrary || trees[i].Types.Count == 0) continue;
+            if (Files[i].IsLibrary || Files[i].Syntax.Types.Count == 0) continue;
             var end = Files[i].Text.ByteCount();
             if (edits.Count(edit => edit.Kind == "a new type") < Most) Take("a new type", [new Change(i, end, end, "\nrecord struct Zz(int A, int B);\n")]);
-            foreach (var type in trees[i].Types)
+            foreach (var type in Files[i].Syntax.Types)
                 if (type is ClassDeclaration own && !own.IsStatic && own.Fields.Count > 0 && edits.Count(edit => edit.Kind == "a new field") < Most)
                 {
                     var at = own.Fields[own.Fields.Count - 1].At.End;
@@ -126,7 +124,7 @@ class Maker
     void Consts()
     {
         for (var i = 0; i < Files.Count; i++)
-            foreach (var type in trees[i].Types)
+            foreach (var type in Files[i].Syntax.Types)
                 if (type is ClassDeclaration own)
                     foreach (var field in own.Fields)
                         if (field.Kind == FieldKind.Const && field.Initial is { } value && Number(value) is { } old)
@@ -143,7 +141,7 @@ class Maker
     void Parts()
     {
         for (var i = 0; i < Files.Count; i++)
-            foreach (var type in trees[i].Types)
+            foreach (var type in Files[i].Syntax.Types)
                 if (type is ValueDeclaration own && !Files[i].IsLibrary && own.Parts.Count > 0 && edits.Count(edit => edit.Kind == "a part of a record struct") < Most)
                 {
                     var last = own.Parts[own.Parts.Count - 1];

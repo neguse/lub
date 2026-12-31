@@ -56,7 +56,7 @@ static class Measurement
         var arguments = Host.Arguments();
         files = Sources.ReadOrNull(arguments.Skip(2)) ?? throw new Exception("the files can not be read");
         samples.Add(Measured("the first time", files, []));
-        edits = new Maker { Files = files, Most = arguments[0].ToIntOrNull() ?? 10 }.All().Where(edit => edit.Kind.Contains(arguments[1]));
+        edits = new Maker { Files = session.Files, Most = arguments[0].ToIntOrNull() ?? 10 }.All().Where(edit => edit.Kind.Contains(arguments[1]));
     }
 
     static void Save(int number, bool isBack)
@@ -66,7 +66,7 @@ static class Measurement
         for (var i = 0; i < files.Count; i++)
         {
             var own = edit.Changes.Where(change => change.File == i);
-            if (own.Count > 0) changed.Add(isBack ? files[i] : files[i] with { Text = Changed(files[i].Text.Utf8(), own) });
+            if (own.Count > 0) changed.Add(isBack ? files[i] : files[i] with { Text = Changed((files[i].Text ?? "").Utf8(), own) });
         }
         List<string> gone = [];
         foreach (var change in edit.Changes)

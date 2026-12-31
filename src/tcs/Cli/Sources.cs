@@ -17,24 +17,15 @@ static class Sources
             if (argument == "--lib") isLibrary = true;
             else
             {
-                if (TextOrNull(argument) is { } text) files.Add(new SourceFile(argument, text, isLibrary || argument.EndsWith(".ref.cs")));
-                else isWhole = false;
+                if (Host.ReadOrNull(argument) is { } bytes) files.Add(new SourceFile(argument, bytes.ToTextOrNull(), isLibrary || argument.EndsWith(".ref.cs")));
+                else
+                {
+                    Host.Error($"{argument}: error: this file can not be read");
+                    isWhole = false;
+                }
                 isLibrary = false;
             }
         }
         return isWhole ? files : null;
-    }
-
-    static string? TextOrNull(string path)
-    {
-        var bytes = Host.ReadOrNull(path);
-        if (bytes is not { } read)
-        {
-            Host.Error($"{path}: error: this file can not be read");
-            return null;
-        }
-        var text = read.ToTextOrNull();
-        if (text == null) Host.Error($"{path}: error: this file is not UTF-8");
-        return text;
     }
 }

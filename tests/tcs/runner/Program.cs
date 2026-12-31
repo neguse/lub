@@ -142,6 +142,8 @@ static class Program
                 }
                 ));
         }
+        // No file of these folders can be one.
+        all.Add(("a file that is not UTF-8", name => Judge(name, Tcs.Misread(Parse.Parser.Parse(0, new Common.SourceFile("", null, false))), [new Mistake(1, "this file is not UTF-8")])));
         // A part of the edits of one file is one test, so that a long file does not hold up the others.
         foreach (var file in accept.Where(file => file.NameIn(tests).StartsWith("accept/parse-")))
             foreach (var edits in Edits.Of(file).Concat(Some(Edits.Wrapped(file), every)).Chunk(100)) all.Add(($"edits of {file.NameIn(tests)}", name => Array.ForEach(edits, edit => Edited(name, file, edit))));

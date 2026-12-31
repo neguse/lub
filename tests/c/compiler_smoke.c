@@ -143,10 +143,22 @@ int main(void) {
   build = compiler_build(compiler, two, 2);
   check(build.bytes && build.error_count == 0, "the repair is not built");
 
-  // What is no text
-  SourceText damaged = {"New.cs", "\xff\xfe", 2, false};
-  build = compiler_build(compiler, &damaged, 1);
-  check(!build.bytes && build.error_count == 1, "bytes that are not UTF-8");
+  // What is no text is a mistake of its file only: the rest that comes with it
+  // is taken
+  SourceText damaged[] = {
+      {"New.cs", "\xff\xfe", 2, false},
+      source("Game.cs",
+             "static class Game\n{\n    static void Main()\n    {\n"
+             "        Console.WriteLine($\"{New.Three()}\");\n    }\n}\n")};
+  build = compiler_build(compiler, damaged, 2);
+  check(!build.bytes && build.error_count == 1 &&
+            is_error(&build, "New.cs", 1, 1, "UTF-8"),
+        "bytes that are not UTF-8");
+  edit = source("New.cs", "static class New\n{\n"
+                          "    public static int Three() => 3;\n}\n");
+  build = compiler_build(compiler, &edit, 1);
+  check(build.bytes && build.error_count == 0,
+        "what came beside bytes that are not UTF-8 is lost");
   compiler_free(compiler);
 
   check_format();
