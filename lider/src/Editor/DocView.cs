@@ -269,10 +269,13 @@ class DocView
         return x >= GutterWidth() && x < SizeX && y >= 0 && y + LineHeight() <= SizeY;
     }
 
+    // Whether the line can be seen, with one above it and one below it
+    public bool IsSeen(int line) => line > FirstVisibleLine() && line < LastVisibleLine();
+
     // Scrolls so that the line is in the middle, unless it can be seen already
     public void ScrollToLine(int line)
     {
-        if (Bar || (line > FirstVisibleLine() && line < LastVisibleLine()))
+        if (Bar || IsSeen(line))
             return;
         ScrollY = Math.Max(0, LineY(line) - ContentOffsetY() - SizeY / 2);
     }
