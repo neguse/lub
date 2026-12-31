@@ -14,6 +14,7 @@ class Taken
     public required List<int> Signature; // what the call says about it
     public required Cutter Cut;
     public required string Text; // the shader
+    public required int Version; // of the text
     public Span At = new Span(-1, -1);
     public List<float> Values = []; // the numbers that Host has
     public Function? Host = null;
@@ -259,7 +260,7 @@ class DrawWriter
         if (taken.Host is not { } host || taken.At != at || !IsSame(taken.Values, values))
         {
             var stage = (taking == Taking.Corners || taking == Taking.ManyCorners) ? taken.Cut.Corners : taken.Cut.Pixels;
-            host = new HostWriter { Program = Program, Found = Found, Cut = taken.Cut, Values = values, At = at }.WriteStage(Program.Functions[made.Function].Name, $"{Program.Functions[Number].Name}#{key.Number}", given.Count, stage, taken.Text, code);
+            host = new HostWriter { Program = Program, Found = Found, Cut = taken.Cut, Values = values, At = at }.WriteStage(Program.Functions[made.Function].Name, $"{Program.Functions[Number].Name}#{key.Number}", given.Count, stage, taken.Text, taken.Version, code);
             taken.At = at;
             taken.Values = values;
             taken.Host = host;
@@ -277,7 +278,8 @@ class DrawWriter
         var isCorners = (taking == Taking.Corners || taking == Taking.ManyCorners);
         if (isCorners) cut.CutCorners(Number, at, new Fun(function.Function, keeps), taking == Taking.ManyCorners);
         else cut.CutPixels(Number, at, new Fun(function.Function, keeps), taking);
-        var made = new Taken { Signature = signature, Cut = cut, Text = cut.Wrong == null ? StageText.Write(isCorners ? cut.Corners : cut.Pixels, Found, Forms) : "" };
+        var text = cut.Wrong == null ? StageText.Write(isCorners ? cut.Corners : cut.Pixels, Found, Forms) : "";
+        var made = new Taken { Signature = signature, Cut = cut, Text = text, Version = StageText.VersionOf(text) };
         Taken[key] = made;
         return made;
     }
@@ -312,7 +314,7 @@ class DrawWriter
         var values = ValuesOf(made.Cut);
         if (made.Host is not { } host || made.At != at || !IsSame(made.Values, values))
         {
-            host = new HostWriter { Program = Program, Found = Found, Cut = made.Cut, Values = values, At = at }.WriteItems(Program.Functions[item.Function].Name, $"{Program.Functions[Number].Name}#{key.Number}", given.Count, made.Text, call.Type, isSome);
+            host = new HostWriter { Program = Program, Found = Found, Cut = made.Cut, Values = values, At = at }.WriteItems(Program.Functions[item.Function].Name, $"{Program.Functions[Number].Name}#{key.Number}", given.Count, made.Text, made.Version, call.Type, isSome);
             made.At = at;
             made.Values = values;
             made.Host = host;
@@ -328,7 +330,8 @@ class DrawWriter
         List<Held> keeps = [];
         for (var i = 0; i < item.Keeps.Count; i++) keeps.Add(Given(cut, signature[2 + i], item.Keeps[i]));
         cut.CutItems(Number, at, new Fun(item.Function, keeps), 1, isSome ? 2 : null);
-        var made = new Taken { Signature = signature, Cut = cut, Text = cut.Wrong == null ? StageText.Write(cut.Items, Found, Forms) : "" };
+        var text = cut.Wrong == null ? StageText.Write(cut.Items, Found, Forms) : "";
+        var made = new Taken { Signature = signature, Cut = cut, Text = text, Version = StageText.VersionOf(text) };
         Taken[key] = made;
         return made;
     }
@@ -375,32 +378,24 @@ class HostWriter
     List<Statement> body = [];
 
     // Gives the code of the stage: its key, the shader, and what the shader reads.
-    public Function WriteStage(string name, string key, int given, Stage stage, string text, TypeId code)
+    public Function WriteStage(string name, string key, int given, Stage stage, string text, int version, TypeId code)
     {
         locals = [.. Cut.Locals];
         Begin();
         var words = Words(stage);
-        Do(new Return(new NewValue([new StringLiteral(key), new StringLiteral(text), Get(words), Textures(stage), Buffers(stage)], code)));
+        Do(new Return(new NewValue([new StringLiteral(key), new StringLiteral(text), new IntLiteral(version), Get(words), Textures(stage), Buffers(stage)], code)));
         return new Function { Name = name, Locals = locals, ParameterCount = given, Result = code, Body = body };
     }
 
     // Gives the list: its buffer, how many items have room, and none for the CPU.
-    public Function WriteItems(string name, string key, int given, string text, TypeId list, bool isSome)
+    public Function WriteItems(string name, string key, int given, string text, int version, TypeId list, bool isSome)
     {
         locals = [.. Cut.Locals];
         Begin();
         var words = Words(Cut.Items);
-        List<Expression> arguments = [Get(0), new StringLiteral(key), new StringLiteral(text), Get(1), Get(2), new IntLiteral(Cut.Items.Result.Count), new BoolLiteral(isSome), new IntLiteral(NumberOf(text)), Get(words), Textures(Cut.Items), Buffers(Cut.Items)];
+        List<Expression> arguments = [Get(0), new StringLiteral(key), new StringLiteral(text), Get(1), Get(2), new IntLiteral(Cut.Items.Result.Count), new BoolLiteral(isSome), new IntLiteral(version), Get(words), Textures(Cut.Items), Buffers(Cut.Items)];
         if (Program.Types[list.Number].Shape is ValueShape shape) Do(new Return(new NewValue([new Call(Found.Fill, arguments, shape.Parts[0].Type), Get(2), new BoolLiteral(isSome), new NewList([], shape.Parts[3].Type)], list)));
         return new Function { Name = name, Locals = locals, ParameterCount = given, Result = list, Body = body };
-    }
-
-    // One for each text, so that nobody has to go through it while the game runs.
-    static int NumberOf(string text)
-    {
-        var number = -2128831035;
-        foreach (var one in text.Utf8()) number = (number ^ one) * 16777619;
-        return number;
     }
 
     // What is calculated before anything is sent. The locals are a copy, because what the cutter found is used again when the draw only moves.

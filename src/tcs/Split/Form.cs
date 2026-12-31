@@ -31,6 +31,17 @@ static class StageText
         return pieces.Join("");
     }
 
+    // A number that stands for the text, so that lub knows a stage without going through it. It is a hash of 31 bits, so there is one chance in 2^31 that an
+    // edit gives the number of the text before it. It is below 0, as the number of a file is: then it stands for the same text also when the game begins
+    // anew (src/versions.h).
+    public static int VersionOf(string text)
+    {
+        // FNV-1a
+        var number = -2128831035;
+        foreach (var one in text.Utf8()) number = (number ^ one) * 16777619;
+        return number | int.MinValue;
+    }
+
     static string Written(Stage stage, Found found, Form form) => form switch
     {
         Form.Spirv => new SpirvWriter { Stage = stage, Found = found }.Write(),

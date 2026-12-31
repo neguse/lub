@@ -276,15 +276,39 @@ static partial class Stages
     [GeneratedRegex("\"(//tcs [^\"]*)\"")]
     private static partial Regex Text();
 
+    // The version stands behind the text of a stage that draws. A list gets it behind how many items it has, how many have room, how large one is, and
+    // whether it leaves some out.
+    [GeneratedRegex("\"(//tcs [^\"]*)\"(?:, [^,]*, [^,]*, [^,]*, (?:true|false))?, (-?[0-9]+)")]
+    private static partial Regex TextAndVersion();
+
     // The texts of the stages of the program, in their order.
-    static string[] Of(Tcs tcs, Form[] forms, string game)
+    static string[] Of(Tcs tcs, Form[] forms, string game) => [.. Lines(tcs, forms, game).SelectMany(line => Text().Matches(line)).Select(match => match.Groups[1].Value)];
+
+    static (string Text, int Version)[] Versions(Tcs tcs, Form[] forms, string game) =>
+        [.. Lines(tcs, forms, game).SelectMany(line => TextAndVersion().Matches(line)).Select(match => (match.Groups[1].Value, int.Parse(match.Groups[2].Value)))];
+
+    // What the program became.
+    static IEnumerable<string> Lines(Tcs tcs, Form[] forms, string game)
     {
         var files = tcs.With(new SourceText("Game.cs", game, false));
         var bound = new Bind.Binder { }.Bind(files);
         if (bound is Il.Program whole) bound = new Splitter { Forms = [.. forms] }.Split(whole, files);
         if (bound is Refused refused) throw new Exception($"tcs refuses the game: {refused.Errors[0].Text}");
         if (bound is not Il.Program program) throw new Exception("neither a program nor refused");
-        return [.. program.Functions.SelectMany(function => Text().Matches(string.Join("\n", IlText.Lines(program, function))).Select(match => match.Groups[1].Value))];
+        return program.Functions.Select(function => string.Join("\n", IlText.Lines(program, function)));
+    }
+
+    // Two programs, of which the second has the stages of the first and others: as many versions as texts, none of them the same for two, all below 0.
+    static string? Misnumbered(Tcs tcs)
+    {
+        var first = Versions(tcs, [Form.Spirv], Game);
+        var second = Versions(tcs, [Form.Spirv], "\n" + Game.Replace("frame, 1)", "x, 1)"));
+        var other = Versions(tcs, [Form.Spirv, Form.Wgsl], Game);
+        var all = first.Concat(second).Concat(other).ToList();
+        if (first.Length != 6 || second.Length != 6 || other.Length != 6) return $"{first.Length}, {second.Length} and {other.Length} stages with a version, and not 6 each";
+        if (all.Select(one => one.Text).Distinct().Count() != 13) return "one stage is another one in the second program, and all are in other forms";
+        if (all.Distinct().Count() != 13 || all.Select(one => one.Version).Distinct().Count() != 13) return $"the versions {string.Join(", ", all.Select(one => one.Version))}";
+        return all.All(one => one.Version < 0) ? null : "a version that is not below 0";
     }
 
     // An item of a list, with the names of `spelled`.
@@ -349,6 +373,7 @@ static partial class Stages
         ("the first line says what a stage reads", tcs => Differs(
             Of(tcs, [Form.Spirv], Game).Select(text => text.Split('\n')[0]).Order(),
             ["//tcs 0 0 0", "//tcs 0 1 0", "//tcs 1 0 0", "//tcs 1 0 0", "//tcs 1 0 1", "//tcs 1 0 1"])),
+        ("the version of a stage is that of its text", Misnumbered),
         ("a section for each form, in their order", tcs => First(
         [
             .. Of(tcs, [Form.Spirv], Game).Select(text => Unlike(text, Form.Spirv)),

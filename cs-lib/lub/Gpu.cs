@@ -12,8 +12,8 @@ record struct Corner<V>(Vec4 At, V Passed);
 /// 三角形の面の上に無い pixel。Depth は 0 (手前) から 1 (奥) で、画面の上の位置の Z / W。
 record struct Pixel(Color Color, float Depth);
 
-/// compiler が GPU の関数から作ったもの。shader の text と、shader が読む値。
-record struct GpuCode(string Key, string Text, List<Vec4> Words, List<TextureRef> Textures, List<BufferRef> Lists);
+/// compiler が GPU の関数から作ったもの。shader の text と、shader が読む値。Version は text から決まる負の番号で、text が違えば違う。
+record struct GpuCode(string Key, string Text, int Version, List<Vec4> Words, List<TextureRef> Textures, List<BufferRef> Lists);
 
 /// 角の関数を値にしたもの。関数そのものと違って、変数や field に入れて渡せる。`Gpu.Corners` が作る。
 /// 関数が周りから読む値は、この値を作ったときのものが GPU に渡る。
@@ -267,8 +267,9 @@ static class Split
         for (var i = 0; i < pixel.Textures.Count; i++) bindings.Add(new Binding($"pixel_texture_{i}", There(pixel.Textures[i])));
         for (var i = 0; i < corner.Lists.Count; i++) bindings.Add(new Binding($"corner_list_{i}", corner.Lists[i]));
         for (var i = 0; i < pixel.Lists.Count; i++) bindings.Add(new Binding($"pixel_list_{i}", pixel.Lists[i]));
-        // Any corners go with any pixels, so the two together name the shader
-        Gfx.Draw(Gfx.UseShader($"{corner.Key} + {pixel.Key}", corner.Text, pixel.Text), corners, bindings, options, many);
+        // Any corners go with any pixels, so the two together name the shader, and its version comes from both
+        var version = With(corner.Version, pixel.Version) | int.MinValue;
+        Gfx.Draw(Gfx.UseShaderMade($"{corner.Key} + {pixel.Key}", corner.Text, pixel.Text, version), corners, bindings, options, many);
     }
 
     // A texture that the game does not have (a `TextureRef?` that is null) is not read, but the shader names it, so something has to stand there.
@@ -276,7 +277,7 @@ static class Split
         texture.Id != 0 ? texture : Gfx.UseTextureEmpty("lub/no texture", 1, 1, GfxPixelFormat.Rgba8, new TextureOptions { Target = true });
 
     // So that the compiler finds what it calls in every program that has a function for the GPU.
-    public static void Keep() => Draw(0, 0, new GpuCode("", "", Words(), [], []), new GpuCode("", "", [], [], []), new DrawOptions { }, null);
+    public static void Keep() => Draw(0, 0, new GpuCode("", "", 0, Words(), [], []), new GpuCode("", "", 0, [], [], []), new DrawOptions { }, null);
 
     // With what the compiler calls to bring a number into the words and to stay inside of a list.
     static List<Vec4> Words() => [new Vec4(Bits.ToFloat(Math.Max(Math.Min(Bits.OfFloat(0), 1), 0)), 0, 0, 0)];
@@ -289,7 +290,7 @@ static class Split
         [shader("compute")][numthreads(1, 1, 1)] void cs_main() { items[u.at] = 0; }
         """;
 
-    // What the compiler calls in the place of Gpu.Fill and Gpu.Collect. An item has `size` numbers.
+    // What the compiler calls in the place of Gpu.Fill and Gpu.Collect. An item has `size` numbers, and `number` is the version of the text.
     public static BufferRef Fill(string key, string shader, string text, int count, int most, int size, bool isSome, int number, List<Vec4> words, List<TextureRef> textures, List<BufferRef> lists)
     {
         var end = Math.Max(most, 1) * size;
@@ -302,7 +303,7 @@ static class Split
         for (var i = 0; i < lists.Count; i++) bindings.Add(new Binding($"item_list_{i}", lists[i]));
         if (isSome) Gfx.Dispatch(Gfx.UseComputeShader("lub zero", Zero), 1, 1, 1, [new Binding("items", buffer), new Binding("at", Bits.ToFloat(end))]);
         var groups = (Math.Max(count, 0) + 63) / 64;
-        Gfx.Dispatch(Gfx.UseComputeShader(shader, text), Math.Min(groups, 65535), (groups + 65534) / 65535, 1, bindings);
+        Gfx.Dispatch(Gfx.UseComputeShaderMade(shader, text, number), Math.Min(groups, 65535), (groups + 65534) / 65535, 1, bindings);
         return buffer;
     }
 
