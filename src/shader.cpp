@@ -502,15 +502,22 @@ static bool is_tcs_stage(const char *src) {
 }
 
 // What the shader binds for a stage of tcs. The names are those that Gpu.cs
-// binds by, and join_stages gives the slots of the target.
-static bool reflect_tcs_stage(SglShaderStage stage, bool words, int textures,
-                              int lists, ShaderReflection *refl, char *err_buf,
+// binds by. The slots are those of the text (TextureAt and BufferAt in
+// src/tcs/Split/TextWriter.cs). For SPIR-V and WGSL, join_stages gives others,
+// and what comes in must only differ.
+static bool reflect_tcs_stage(ShaderTargetBackend target, SglShaderStage stage,
+                              bool words, int textures, int lists,
+                              ShaderReflection *refl, char *err_buf,
                               size_t err_buf_size) {
   const char *whose = stage == SGL_STAGE_VERTEX     ? "corner"
                       : stage == SGL_STAGE_FRAGMENT ? "pixel"
                                                     : "item";
   char name[32];
-  int next = 0;
+  // Metal counts textures, samplers and buffers apart
+  bool is_metal = target == SHADER_TARGET_METAL;
+  int next[3] = {0, 0, 0};
+  int &next_image = next[0], &next_sampler = next[is_metal ? 1 : 0],
+      &next_buffer = next[is_metal ? 2 : 0];
   for (int i = 0; i < textures; ++i) {
     snprintf(name, sizeof(name), "%s_texture_%d", whose, i);
     if (refl->tex_count == SGL_MAX_TEXTURES)
@@ -518,8 +525,8 @@ static bool reflect_tcs_stage(SglShaderStage stage, bool words, int textures,
                                   err_buf, err_buf_size);
     ShaderTexture *t = &refl->texs[refl->tex_count++];
     memcpy(t->name, name, sizeof(name));
-    t->img_slot = next++;
-    t->smp_slot = next++;
+    t->img_slot = next_image++;
+    t->smp_slot = next_sampler++;
     t->stage = stage;
   }
   auto add = [&](int elem_stride, bool readonly) {
@@ -528,7 +535,7 @@ static bool reflect_tcs_stage(SglShaderStage stage, bool words, int textures,
                                   stage, name, err_buf, err_buf_size);
     ShaderStorageBuf *b = &refl->storage_bufs[refl->storage_buf_count++];
     memcpy(b->name, name, sizeof(name));
-    b->slot = next++;
+    b->slot = next_buffer++;
     b->stage = stage;
     b->readonly = readonly;
     b->elem_stride = elem_stride;
@@ -549,6 +556,87 @@ static bool reflect_tcs_stage(SglShaderStage stage, bool words, int textures,
   refl->workgroup[0] = 64;
   refl->workgroup[1] = refl->workgroup[2] = 1;
   return add(4, false);
+}
+
+static bool refl_ub_exists(const ShaderReflection *refl, SglShaderStage stage,
+                           int slot, const char *name) {
+  for (int i = 0; i < refl->ub_count; ++i) {
+    const ShaderUniformBlock *u = &refl->ubs[i];
+    if (u->stage == stage && u->slot == slot &&
+        (!name || strcmp(u->name, name) == 0))
+      return true;
+  }
+  return false;
+}
+
+static bool refl_tex_exists(const ShaderReflection *refl, SglShaderStage stage,
+                            int slot, const char *name) {
+  for (int i = 0; i < refl->tex_count; ++i) {
+    const ShaderTexture *t = &refl->texs[i];
+    if (t->stage == stage && t->img_slot == slot &&
+        (!name || strcmp(t->name, name) == 0))
+      return true;
+  }
+  return false;
+}
+
+static bool refl_sbuf_exists(const ShaderReflection *refl, SglShaderStage stage,
+                             int slot, const char *name) {
+  for (int i = 0; i < refl->storage_buf_count; ++i) {
+    const ShaderStorageBuf *b = &refl->storage_bufs[i];
+    if (b->stage == stage && b->slot == slot &&
+        (!name || strcmp(b->name, name) == 0))
+      return true;
+  }
+  return false;
+}
+
+static bool refl_stex_exists(const ShaderReflection *refl, SglShaderStage stage,
+                             int slot, const char *name) {
+  for (int i = 0; i < refl->storage_tex_count; ++i) {
+    const ShaderStorageTexture *t = &refl->storage_texs[i];
+    if (t->stage == stage && t->slot == slot &&
+        (!name || strcmp(t->name, name) == 0))
+      return true;
+  }
+  return false;
+}
+
+// Whether the metal backend binds something at an index of a stage. `space` is
+// what the attribute of the MSL calls it.
+static bool metal_binds(const ShaderReflection *refl, SglShaderStage stage,
+                        const std::string &space, int index) {
+  if (space == "buffer")
+    return refl_ub_exists(refl, stage, index, nullptr) ||
+           refl_sbuf_exists(refl, stage, index, nullptr);
+  if (space == "texture")
+    return refl_tex_exists(refl, stage, index, nullptr) ||
+           refl_stex_exists(refl, stage, index, nullptr);
+  for (int i = 0; i < refl->tex_count; ++i)
+    if (refl->texs[i].stage == stage && refl->texs[i].smp_slot == index)
+      return true;
+  return false;
+}
+
+// Every buffer, texture and sampler that the MSL of a stage takes must be where
+// the metal backend binds one. Metal reads the rest from nothing, and says so
+// only with its validation layer.
+static bool check_msl_layout(const std::string &msl, SglShaderStage stage,
+                             const ShaderReflection *refl, char *err,
+                             size_t errsz) {
+  for (const char *space : {"buffer", "texture", "sampler"}) {
+    std::string attribute = std::string(" [[") + space + "(";
+    for (size_t at = msl.find(attribute); at != std::string::npos;
+         at = msl.find(attribute, at + 1)) {
+      int index = atoi(msl.c_str() + at + attribute.size());
+      if (metal_binds(refl, stage, space, index))
+        continue;
+      size_t name = msl.find_last_of(" *&", at - 1) + 1;
+      return nothing_to_bind(msl.substr(name, at - name).c_str(), stage, err,
+                             errsz);
+    }
+  }
+  return true;
 }
 
 // The words of a SPIR-V module from their hexadecimal digits.
@@ -594,8 +682,11 @@ static bool take_tcs_stage(ShaderTargetBackend target, SglShaderStage stage,
   }
   if (target == SHADER_TARGET_SDLGPU)
     out->code = spirv_of_digits(out->code);
-  return reflect_tcs_stage(stage, words != 0, textures, lists, &out->refl,
-                           err_buf, err_buf_size);
+  return reflect_tcs_stage(target, stage, words != 0, textures, lists,
+                           &out->refl, err_buf, err_buf_size) &&
+         (target != SHADER_TARGET_METAL ||
+          check_msl_layout(out->code, stage, &out->refl, err_buf,
+                           err_buf_size));
 }
 
 // The stages that were compiled, by target, stage and source.
@@ -920,50 +1011,6 @@ bool fill_uniform_block(VariableLayoutReflection *p, SglShaderStage stage,
   return true;
 }
 
-static bool refl_ub_exists(const ShaderReflection *refl, SglShaderStage stage,
-                           int slot, const char *name) {
-  for (int i = 0; i < refl->ub_count; ++i) {
-    const ShaderUniformBlock *u = &refl->ubs[i];
-    if (u->stage == stage && u->slot == slot &&
-        (!name || strcmp(u->name, name) == 0))
-      return true;
-  }
-  return false;
-}
-
-static bool refl_tex_exists(const ShaderReflection *refl, SglShaderStage stage,
-                            int slot, const char *name) {
-  for (int i = 0; i < refl->tex_count; ++i) {
-    const ShaderTexture *t = &refl->texs[i];
-    if (t->stage == stage && t->img_slot == slot &&
-        (!name || strcmp(t->name, name) == 0))
-      return true;
-  }
-  return false;
-}
-
-static bool refl_sbuf_exists(const ShaderReflection *refl, SglShaderStage stage,
-                             int slot, const char *name) {
-  for (int i = 0; i < refl->storage_buf_count; ++i) {
-    const ShaderStorageBuf *b = &refl->storage_bufs[i];
-    if (b->stage == stage && b->slot == slot &&
-        (!name || strcmp(b->name, name) == 0))
-      return true;
-  }
-  return false;
-}
-
-static bool refl_stex_exists(const ShaderReflection *refl, SglShaderStage stage,
-                             int slot, const char *name) {
-  for (int i = 0; i < refl->storage_tex_count; ++i) {
-    const ShaderStorageTexture *t = &refl->storage_texs[i];
-    if (t->stage == stage && t->slot == slot &&
-        (!name || strcmp(t->name, name) == 0))
-      return true;
-  }
-  return false;
-}
-
 static bool is_32_bits(TypeReflection *t) {
   if (!t || t->getKind() != TypeReflection::Kind::Scalar)
     return false;
@@ -1218,43 +1265,6 @@ bool fill_global_reflection(ProgramLayout *layout, ShaderReflection *out,
       return false;
   }
   return pair_samplers(out, stage, ss, err, errsz);
-}
-
-// Whether the metal backend binds something at an index of a stage. `space` is
-// what the attribute of the MSL calls it.
-static bool metal_binds(const ShaderReflection *refl, SglShaderStage stage,
-                        const std::string &space, int index) {
-  if (space == "buffer")
-    return refl_ub_exists(refl, stage, index, nullptr) ||
-           refl_sbuf_exists(refl, stage, index, nullptr);
-  if (space == "texture")
-    return refl_tex_exists(refl, stage, index, nullptr) ||
-           refl_stex_exists(refl, stage, index, nullptr);
-  for (int i = 0; i < refl->tex_count; ++i)
-    if (refl->texs[i].stage == stage && refl->texs[i].smp_slot == index)
-      return true;
-  return false;
-}
-
-// Every buffer, texture and sampler that the MSL of a stage takes must be where
-// the metal backend binds one. Metal reads the rest from nothing, and says so
-// only with its validation layer.
-static bool check_msl_layout(const std::string &msl, SglShaderStage stage,
-                             const ShaderReflection *refl, char *err,
-                             size_t errsz) {
-  for (const char *space : {"buffer", "texture", "sampler"}) {
-    std::string attribute = std::string(" [[") + space + "(";
-    for (size_t at = msl.find(attribute); at != std::string::npos;
-         at = msl.find(attribute, at + 1)) {
-      int index = atoi(msl.c_str() + at + attribute.size());
-      if (metal_binds(refl, stage, space, index))
-        continue;
-      size_t name = msl.find_last_of(" *&", at - 1) + 1;
-      return nothing_to_bind(msl.substr(name, at - name).c_str(), stage, err,
-                             errsz);
-    }
-  }
-  return true;
 }
 
 // A texture and its paired sampler share one combined image-sampler binding:
@@ -3061,9 +3071,10 @@ static bool compile_stages(ShaderTargetBackend target, const char *const *srcs,
 #endif
 
 extern "C" const char *shader_form(ShaderTargetBackend target) {
-  return target == SHADER_TARGET_SDLGPU ? "spirv"
-         : target == SHADER_TARGET_WGSL ? "wgsl"
-                                        : nullptr;
+  return target == SHADER_TARGET_SDLGPU  ? "spirv"
+         : target == SHADER_TARGET_WGSL  ? "wgsl"
+         : target == SHADER_TARGET_METAL ? "msl"
+                                         : nullptr;
 }
 
 // Entry points: shader cache first, then the compiler this player has. A

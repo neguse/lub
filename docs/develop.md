@@ -223,7 +223,13 @@ cmake --build build-game --target lub
 cd templates/game && ../../build-game/lub
 ```
 
-ゲームが GPU で動かす関数は、`tcs c` が shader にして C に入れる。何も言わなければ SPIR-V で、Web のゲームは、ソースの前に `--gpu wgsl` と書いて WGSL にする (`scripts/web-tcs-host-build.sh`)。
+ゲームが GPU で動かす関数は、`tcs c` が shader にして C に入れる。形は、ソースの前に `--gpu <形>` と書いて選ぶ。backend を選べるゲームには、使う backend の形を全部書く。何も書かなければ `spirv` になる。
+
+| 形 | backend |
+| --- | --- |
+| `spirv` | `vulkan`、`sdlgpu`、`openxr` |
+| `msl` | `metal` |
+| `wgsl` | Web (`scripts/web-tcs-host-build.sh`) |
 
 `App.Use` で別のゲームを開くゲームには、開かれるゲームの C も `LUB_GAME_APPS` で渡す。`<module>=<C のファイル>` を `;` でつなぐ。module は、ゲームが `App.Use` に渡す文字列と同じに書く。C のファイルは絶対パスで書く。
 

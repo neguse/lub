@@ -913,6 +913,87 @@ static void expect_tcs(const char *label, const char *vs, const char *fs,
   shader_blob_free(&fsb);
 }
 
+// The places of all that a shader of tcs binds: "<name> <slot>" for a buffer,
+// "<name> <image>/<sampler>" for a texture.
+static void expect_places(const char *label, const ShaderReflection *refl,
+                          const char *want) {
+  char places[512] = {0};
+  size_t at = 0;
+  for (int i = 0; i < refl->tex_count; i++)
+    at += (size_t)snprintf(places + at, sizeof places - at, "%s %d/%d, ",
+                           refl->texs[i].name, refl->texs[i].img_slot,
+                           refl->texs[i].smp_slot);
+  for (int i = 0; i < refl->storage_buf_count; i++)
+    at += (size_t)snprintf(places + at, sizeof places - at, "%s %d, ",
+                           refl->storage_bufs[i].name,
+                           refl->storage_bufs[i].slot);
+  CHECK(!strcmp(places, want), "%s: the places are %s", label, places);
+}
+
+// The front of what tcs writes for Metal: textures, samplers and buffers are
+// counted apart, and by each stage for itself.
+static void run_tcs_stages_metal(void) {
+  static const char kVs[] = "//tcs 1 0 1\n" TCS_SPIRV "//msl\n"
+                            "[[vertex]] Given vs_main(\n"
+                            "  const device int4* corner_words [[buffer(0)]],\n"
+                            "  const device int* corner_list_0 [[buffer(1)]],\n"
+                            "  uint corner [[vertex_id]]) {\n";
+  static const char kPixels[] =
+      "//tcs 1 2 0\n//msl\n"
+      "[[fragment]] Given fs_main(\n"
+      "  texture2d<float> pixel_texture_0_texture [[texture(0)]],\n"
+      "  sampler pixel_texture_0_sampler [[sampler(0)]],\n"
+      "  texture2d<float> pixel_texture_1_texture [[texture(1)]],\n"
+      "  sampler pixel_texture_1_sampler [[sampler(1)]],\n"
+      "  const device int4* pixel_words [[buffer(0)]]) {\n" TCS_SPIRV;
+  static const char kItems[] =
+      "//tcs 1 0 1\n//msl\n"
+      "[[kernel]] void cs_main(\n"
+      "  const device int4* item_words [[buffer(0)]],\n"
+      "  const device int* item_list_0 [[buffer(1)]],\n"
+      "  device int* items [[buffer(2)]]) {\n";
+  ShaderBlob vsb = {0}, fsb = {0};
+  ShaderReflection refl;
+  char err[1024] = {0};
+  bool ok = shader_compile(kVs, kPixels, SHADER_TARGET_METAL, &vsb, &fsb, &refl,
+                           err, sizeof err);
+  CHECK(ok, "tcs stages in MSL: %s", err);
+  if (ok) {
+    expect_places("tcs stages in MSL", &refl,
+                  "pixel_texture_0 0/0, pixel_texture_1 1/1, corner_words 0, "
+                  "corner_list_0 1, pixel_words 0, ");
+    CHECK(!strcmp((const char *)vsb.spirv,
+                  "[[vertex]] Given vs_main(\n"
+                  "  const device int4* corner_words [[buffer(0)]],\n"
+                  "  const device int* corner_list_0 [[buffer(1)]],\n"
+                  "  uint corner [[vertex_id]]) {\n"),
+          "tcs stages in MSL: the corners are\n%s", (const char *)vsb.spirv);
+  }
+  shader_blob_free(&vsb);
+  shader_blob_free(&fsb);
+  ok = shader_compile_compute(kItems, SHADER_TARGET_METAL, &vsb, &refl, err,
+                              sizeof err);
+  CHECK(ok, "tcs compute stage in MSL: %s", err);
+  if (ok)
+    expect_places("tcs compute stage in MSL", &refl,
+                  "item_words 0, item_list_0 1, items 2, ");
+  shader_blob_free(&vsb);
+
+  expect_tcs("a tcs stage in MSL with a stage of Slang", kVs, kFs,
+             SHADER_TARGET_METAL, NULL);
+  expect_tcs("a tcs stage in MSL that takes what its first line does not say",
+             kVs,
+             "//tcs 0 1 0\n//msl\n[[fragment]] void fs_main(\n"
+             "  const device int4* pixel_words [[buffer(0)]]) {\n",
+             SHADER_TARGET_METAL, "pixel_words");
+  expect_tcs("too many lists in MSL", "//tcs 1 0 4\n//msl\nx\n", kPixels,
+             SHADER_TARGET_METAL, "corner_list_3");
+  expect_tcs("too many buffers in MSL in two stages", "//tcs 1 0 2\n//msl\nx\n",
+             "//tcs 1 0 1\n//msl\nx\n", SHADER_TARGET_METAL, "pixel_list_0");
+  expect_tcs("too many textures in MSL", kVs, "//tcs 0 9 0\n//msl\nx\n",
+             SHADER_TARGET_METAL, "pixel_texture_8");
+}
+
 static void run_tcs_stages(void) {
   ShaderBlob vsb = {0}, fsb = {0};
   ShaderReflection refl;
@@ -1021,8 +1102,8 @@ static void run_tcs_stages(void) {
              "//tcs 0 1 0\n//wgsl\n@binding(0) @group(0) "
              "var<storage, read> pixel_words : array<vec4<i32>>;\n",
              SHADER_TARGET_WGSL, "pixel_words");
-  expect_tcs("a tcs stage for a target without a form", kThis, kThis,
-             SHADER_TARGET_METAL, "as other and spirv, and this backend needs");
+  expect_tcs("a tcs stage without MSL", kThis, kThis, SHADER_TARGET_METAL,
+             "as other and spirv, and this backend needs msl");
   expect_tcs("a tcs stage for DXIL", kThis, kFs, SHADER_TARGET_D3D12,
              "as other and spirv, and this backend needs");
   expect_tcs("a tcs stage with a stage of Slang", kThis, kFs,
@@ -1055,6 +1136,7 @@ int main(void) {
   run_ub_limit_target(SHADER_TARGET_METAL);
   run_shared_stage(SHADER_TARGET_METAL);
   run_tcs_stages();
+  run_tcs_stages_metal();
 #ifdef _WIN32
   run_uniform_target(SHADER_TARGET_D3D12);
 #endif

@@ -58,14 +58,17 @@ public static class Prepare
 
     /// <summary>All of tests/cs as one tcs VM module: what the tests of App.Use open, and what runs where no compiler is.
     /// It stands where the tests do, because a path of a game is from the directory of its module. A test is selected with --entry.
-    /// The page runs it too, so what it does on the GPU is in it as SPIR-V and as WGSL.</summary>
+    /// It is the same module on every machine and in the page, so what it does on the GPU is in it in every form.</summary>
     public static string AllTcsb(Site site) => site.Path_("tests", "cs", "all.tcsb");
 
     public static Task CsTests(Run run) => run.Site.Need("all.tcsb", async () =>
     {
         var site = run.Site;
-        await run.MustTcs(["vm", "tests/cs/all.tcsb", "--gpu", "spirv", "--gpu", "wgsl", .. Sources(site, site.Path_("tests", "cs"))]);
+        await run.MustTcs(["vm", "tests/cs/all.tcsb", "--gpu", "spirv", "--gpu", "wgsl", "--gpu", "msl", .. Sources(site, site.Path_("tests", "cs"))]);
     });
+
+    /// <summary>The forms in which the lub of this machine takes what a game does on the GPU, as the options of tcs: one for each kind of backend that it has (shader_targets in src/api_gfx.c).</summary>
+    private static string[] GpuForms(Site site) => site.Mac ? ["--gpu", "msl", "--gpu", "spirv"] : ["--gpu", "spirv"];
 
     /// <summary>The program in a directory as the C of `tcs c`: an executable of its own, build-tcs-c/&lt;name&gt;, which starts the game.
     /// All of them come out of one build directory, one after the other, so the engine is compiled once.
@@ -80,13 +83,13 @@ public static class Prepare
             // Until its turn to become game.c, the C of a game stands apart: the template is named game itself.
             var written = Path.Combine(build, "written", name + ".c");
             Directory.CreateDirectory(Path.GetDirectoryName(written)!);
-            await run.MustTcs(["c", written, .. Sources(site, directory)]);
+            await run.MustTcs(["c", written, .. GpuForms(site), .. Sources(site, directory)]);
             var game = Path.Combine(build, "game.c");
             var linked = new List<string>();
             foreach (var (module, program) in apps)
             {
                 var c = program == directory ? game : Path.Combine(build, "written", $"{name}-{linked.Count}.c");
-                if (c != game) await run.MustTcs(["c", c, .. Sources(site, program)]);
+                if (c != game) await run.MustTcs(["c", c, .. GpuForms(site), .. Sources(site, program)]);
                 linked.Add(module + "=" + c);
             }
             await site.WithCmake(async () =>
