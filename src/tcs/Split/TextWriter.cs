@@ -11,7 +11,7 @@ class TextLoop
     public List<Onward> Further = [];
 }
 
-// Writes one stage as WGSL or as MSL, straight from its statements. Everything means what it means in SpirvWriter.
+// Writes one stage as WGSL, MSL or HLSL, straight from its statements. Everything means what it means in SpirvWriter.
 //
 // The first part goes through the stage and writes what looks the same in every form that is a language like C. What does not is in the second part,
 // one function for each such thing.
@@ -366,7 +366,7 @@ class TextWriter
         if (Stage.Most is { } most)
         {
             Line(Declared("room", TypeOf(Types.Int), Spell(most)));
-            Line(Counted("place", $"items[room * {size}]"));
+            foreach (var line in Counted("place", $"items[room * {size}]")) Line(line);
             Open("if (place < room)");
             Line(Declared("start", TypeOf(Types.Int), $"place * {size}"));
         }
@@ -376,7 +376,7 @@ class TextWriter
         Close();
     }
 
-    // ---- From here on the forms differ. MSL is a language like C, and what it has in common with others of that kind stands beside WGSL.
+    // ---- From here on the forms differ. MSL and HLSL are languages like C, and what they have in common stands beside WGSL.
 
     bool IsWgsl() => Form == Form.Wgsl;
 
@@ -432,10 +432,10 @@ class TextWriter
     }
 
     string FloatOf(string number) => $"{TypeOf(Types.Float)}({number})";
-    string Unsigned(string number) => IsWgsl() ? $"u32({number})" : $"as_type<uint>({number})";
-    string Signed(string number) => IsWgsl() ? $"i32({number})" : $"as_type<int>({number})";
-    string BitsOf(string number) => IsWgsl() ? $"bitcast<i32>({number})" : $"as_type<int>({number})";
-    string FloatOfBits(string bits) => IsWgsl() ? $"bitcast<f32>({bits})" : $"as_type<float>({bits})";
+    string Unsigned(string number) => Form switch { Form.Msl => $"as_type<uint>({number})", Form.Hlsl => $"asuint({number})", _ => $"u32({number})" };
+    string Signed(string number) => IsWgsl() ? $"i32({number})" : BitsOf(number);
+    string BitsOf(string number) => Form switch { Form.Msl => $"as_type<int>({number})", Form.Hlsl => $"asint({number})", _ => $"bitcast<i32>({number})" };
+    string FloatOfBits(string bits) => Form switch { Form.Msl => $"as_type<float>({bits})", Form.Hlsl => $"asfloat({bits})", _ => $"bitcast<f32>({bits})" };
 
     // An int of C# that gets too large goes on from the lowest one. That of WGSL does too. In a language like C only a uint does.
     string Around(Expression left, string sign, Expression right)
@@ -462,18 +462,18 @@ class TextWriter
 
     // Both sides are calculated, also when the left one decides, and so are both numbers of a choice: one of them may read how much something grows,
     // which all pixels have to do together.
-    string Both(string left, string right) => IsWgsl() ? $"{left} & {right}" : $"bool({left} & {right})";
-    string Either(string left, string right) => IsWgsl() ? $"{left} | {right}" : $"bool({left} | {right})";
-    static string Choice(string condition, string then, string otherwise) => $"select({otherwise}, {then}, {condition})";
+    string Both(string left, string right) => Form switch { Form.Msl => $"bool({left} & {right})", Form.Hlsl => $"and({left}, {right})", _ => $"{left} & {right}" };
+    string Either(string left, string right) => Form switch { Form.Msl => $"bool({left} | {right})", Form.Hlsl => $"or({left}, {right})", _ => $"{left} | {right}" };
+    string Choice(string condition, string then, string otherwise) => Form == Form.Hlsl ? $"select({condition}, {then}, {otherwise})" : $"select({otherwise}, {then}, {condition})";
 
     string Endless() => IsWgsl() ? "loop" : "while (true)";
-    string Drop() => IsWgsl() ? "discard;" : "discard_fragment();";
-    string Growth(bool isToTheRight, string number) => $"{(IsWgsl() ? "dpd" : "dfd")}{(isToTheRight ? "x" : "y")}({number})";
+    string Drop() => Form == Form.Msl ? "discard_fragment();" : "discard;";
+    string Growth(bool isToTheRight, string number) => $"{Form switch { Form.Msl => "dfd", Form.Hlsl => "dd", _ => "dpd" }}{(isToTheRight ? "x" : "y")}({number})";
 
     // By the number of the instruction in GLSL.std.450.
     string NameOfOperation(int number) => number switch
     {
-        2 => IsWgsl() ? "round" : "rint", // to the even one of two that are equally near
+        2 => Form == Form.Msl ? "rint" : "round", // to the even one of two that are equally near
         4 => "abs",
         8 => "floor",
         9 => "ceil",
@@ -494,14 +494,20 @@ class TextWriter
     };
 
     // The textures of lub have one level, so the level is always the first.
-    string Sampled(string texture, string u, string v) => IsWgsl()
-        ? $"textureSampleLevel({texture}_texture, {texture}_sampler, vec2<f32>({u}, {v}), 0.0f)"
-        : $"{texture}_texture.sample({texture}_sampler, float2({u}, {v}), level(0.0f))";
+    string Sampled(string texture, string u, string v) => Form switch
+    {
+        Form.Msl => $"{texture}_texture.sample({texture}_sampler, float2({u}, {v}), level(0.0f))",
+        Form.Hlsl => $"{texture}_texture.SampleLevel({texture}_sampler, float2({u}, {v}), 0.0f)",
+        _ => $"textureSampleLevel({texture}_texture, {texture}_sampler, vec2<f32>({u}, {v}), 0.0f)",
+    };
 
     // Declares a number with what is at the place, and adds 1 there. In WGSL a list whose items are counted holds nothing but atomic numbers.
-    string Counted(string name, string place) => Declared(name, TypeOf(Types.Int), IsWgsl()
-        ? $"atomicAdd(&{place}, 1i)"
-        : $"atomic_fetch_add_explicit((device atomic_int*)&{place}, 1, memory_order_relaxed)");
+    List<string> Counted(string name, string place) => Form switch
+    {
+        Form.Msl => [Declared(name, TypeOf(Types.Int), $"atomic_fetch_add_explicit((device atomic_int*)&{place}, 1, memory_order_relaxed)")],
+        Form.Hlsl => [Declared(name, TypeOf(Types.Int), null), $"InterlockedAdd({place}, 1, {name});"],
+        _ => [Declared(name, TypeOf(Types.Int), $"atomicAdd(&{place}, 1i)")],
+    };
 
     string Stored(string place, string value) => IsWgsl() && Stage.Most != null ? $"atomicStore(&{place}, {value});" : $"{place} = {value};";
 
@@ -514,9 +520,9 @@ class TextWriter
     // as the other forms do.
     List<string> Start()
     {
-        if (!IsWgsl()) return ["#include <metal_stdlib>\nusing namespace metal;\n"];
+        if (Form == Form.Msl) return ["#include <metal_stdlib>\nusing namespace metal;\n"];
         var resources = Resources().Select(one => $"{one};\n");
-        return grows ? ["diagnostic(off, derivative_uniformity);\n", .. resources] : resources;
+        return IsWgsl() && grows ? ["diagnostic(off, derivative_uniformity);\n", .. resources] : resources;
     }
 
     // What the stage reads and writes: textures with their samplers, then the words, the lists, and the items.
@@ -532,19 +538,30 @@ class TextWriter
     }
 
     // lub gives each of WGSL its place by its name (wgsl_place_resources in src/shader.cpp), so there the numbers only have to differ. In MSL each is an
-    // argument of the function, and textures, samplers and buffers are counted apart. reflect_tcs_stage in src/shader.cpp has the same numbers.
+    // argument of the function, and textures, samplers and buffers are counted apart. In HLSL t counts the textures and the buffers that are read, s the
+    // samplers and u what is written. reflect_tcs_stage in src/shader.cpp has the same numbers for MSL.
     List<string> TextureAt(int number)
     {
         var name = TextureOf(number);
-        if (!IsWgsl()) return [$"texture2d<float> {name}_texture [[texture({number})]]", $"sampler {name}_sampler [[sampler({number})]]"];
-        return [$"@binding({number * 2}) @group(0) var {name}_texture : texture_2d<f32>", $"@binding({number * 2 + 1}) @group(0) var {name}_sampler : sampler"];
+        return Form switch
+        {
+            Form.Msl => [$"texture2d<float> {name}_texture [[texture({number})]]", $"sampler {name}_sampler [[sampler({number})]]"],
+            Form.Hlsl => [$"Texture2D<float4> {name}_texture : register(t{FirstT() + number})", $"SamplerState {name}_sampler : register(s{FirstS() + number})"],
+            _ => [$"@binding({number * 2}) @group(0) var {name}_texture : texture_2d<f32>", $"@binding({number * 2 + 1}) @group(0) var {name}_sampler : sampler"],
+        };
     }
 
-    string BufferAt(int number, string name, string type, bool isWritten)
+    string BufferAt(int number, string name, string type, bool isWritten) => Form switch
     {
-        if (!IsWgsl()) return $"{(isWritten ? "" : "const ")}device {type}* {name} [[buffer({number})]]";
-        return $"@binding({Stage.Textures.Count * 2 + number}) @group(0) var<storage, {(isWritten ? "read_write" : "read")}> {name} : array<{type}>";
-    }
+        Form.Msl => $"{(isWritten ? "" : "const ")}device {type}* {name} [[buffer({number})]]",
+        Form.Hlsl => isWritten ? $"RWStructuredBuffer<{type}> {name} : register(u0)" : $"StructuredBuffer<{type}> {name} : register(t{FirstT() + Stage.Textures.Count + number})",
+        _ => $"@binding({Stage.Textures.Count * 2 + number}) @group(0) var<storage, {(isWritten ? "read_write" : "read")}> {name} : array<{type}>",
+    };
+
+    // The corners and the pixels of a draw see the same registers of D3D12, and each is written without knowing the other one. So the pixels count from
+    // behind all that corners may have: SGL_MAX_TEXTURES and SGL_MAX_STORAGE_BUFS of src/shader.h for t, and SGL_MAX_TEXTURES for s.
+    int FirstT() => Stage.Kind == StageKind.Pixels ? 12 : 0;
+    int FirstS() => Stage.Kind == StageKind.Pixels ? 8 : 0;
 
     // What comes from the corners, and what the stage gives.
     List<string> Structs()
@@ -554,23 +571,38 @@ class TextWriter
         var floats = (Stage.Mixed.Count + 3) / 4;
         for (var i = 0; i < floats; i++) passed.Add(Passed($"mixed{i}", i, Types.Float));
         for (var i = 0; i * 4 < Stage.Whole.Count; i++) passed.Add(Passed($"whole{i}", floats + i, Types.Int));
-        if (Stage.IsForCorners()) return Struct("Given", [Field("at", FourOf(Types.Float), "builtin(position)", "position"), .. passed]);
+        if (Stage.IsForCorners())
+        {
+            var at = Field("at", FourOf(Types.Float), "builtin(position)", "position", "SV_Position");
+            // D3D12 finds what belongs together by its register. The pixels do not have the place of the corner, so it takes one behind all others
+            return Struct("Given", Form == Form.Hlsl ? [.. passed, at] : [at, .. passed]);
+        }
         List<string> given = [];
-        for (var i = 0; Stage.HasColor && i * 4 < Stage.Result.Count; i++) given.Add(Field($"color{i}", FourOf(Types.Float), $"location({i})", $"color({i})"));
-        if (Stage.Depth != null) given.Add(Field("depth", TypeOf(Types.Float), "builtin(frag_depth)", "depth(any)"));
+        for (var i = 0; Stage.HasColor && i * 4 < Stage.Result.Count; i++) given.Add(Field($"color{i}", FourOf(Types.Float), $"location({i})", $"color({i})", $"SV_Target{i}"));
+        if (Stage.Depth != null) given.Add(Field("depth", TypeOf(Types.Float), "builtin(frag_depth)", "depth(any)", "SV_Depth"));
         return [.. Struct("Passed", passed), .. Struct("Given", given)];
     }
 
     List<string> Struct(string name, List<string> fields) => fields.Count == 0 ? [] : [$"struct {name} {{\n", .. fields, IsWgsl() ? "}\n" : "};\n"];
 
-    string Field(string name, string type, string wgsl, string msl) => IsWgsl() ? $"  @{wgsl} {name} : {type},\n" : $"  {type} {name} [[{msl}]];\n";
+    string Field(string name, string type, string wgsl, string msl, string hlsl) => Form switch
+    {
+        Form.Msl => $"  {type} {name} [[{msl}]];\n",
+        Form.Hlsl => $"  {type} {name} : {hlsl};\n",
+        _ => $"  @{wgsl} {name} : {type},\n",
+    };
 
-    // WGSL finds what belongs together by its number, and MSL by its name. An int comes as the first corner of the triangle has it, which in MSL only the
-    // pixels say.
+    // WGSL finds what belongs together by its number, and MSL by its name. D3D12 finds it by its name and its register, which follows from the fields in
+    // front of it. An int comes as the first corner of the triangle has it, which in MSL only the pixels say.
     string Passed(string name, int number, TypeId type)
     {
         var isFlat = type == Types.Int;
-        return Field(name, FourOf(type), $"location({number}){(isFlat ? " @interpolate(flat)" : "")}", $"user({name}){(isFlat && !Stage.IsForCorners() ? ", flat" : "")}");
+        return Form switch
+        {
+            Form.Msl => $"  {FourOf(type)} {name} [[user({name}){(isFlat && !Stage.IsForCorners() ? ", flat" : "")}]];\n",
+            Form.Hlsl => $"  {(isFlat ? "nointerpolation " : "")}{FourOf(type)} {name} : {name};\n",
+            _ => $"  @location({number}){(isFlat ? " @interpolate(flat)" : "")} {name} : {FourOf(type)},\n",
+        };
     }
 
     // C# stops where an int has no quotient, and gives the nearest int for a float outside of them. Here the first is 0, as is the rest, and so is the
@@ -597,7 +629,6 @@ class TextWriter
 
     string Head()
     {
-        var gives = HasOutput() ? "Given" : "void";
         var passes = Stage.Mixed.Count + Stage.Whole.Count > 0;
         if (IsWgsl())
         {
@@ -608,15 +639,21 @@ class TextWriter
                 StageKind.Items => $"@compute @workgroup_size({Stage.Group}, 1, 1)\nfn cs_main(@builtin(global_invocation_id) item : vec3<u32>) {{\n",
             };
         }
+        var isMsl = Form == Form.Msl;
         List<string> inputs = Stage.Kind switch
         {
-            StageKind.Corners => ["uint corner [[vertex_id]]", "uint which [[instance_id]]"],
-            StageKind.Pixels => passes ? ["Passed passed [[stage_in]]"] : [],
-            StageKind.Items => ["uint3 item [[thread_position_in_grid]]"],
+            StageKind.Corners => isMsl ? ["uint corner [[vertex_id]]", "uint which [[instance_id]]"] : ["uint corner : SV_VertexID", "uint which : SV_InstanceID"],
+            StageKind.Pixels => !passes ? [] : isMsl ? ["Passed passed [[stage_in]]"] : ["Passed passed"],
+            StageKind.Items => isMsl ? ["uint3 item [[thread_position_in_grid]]"] : ["uint3 item : SV_DispatchThreadID"],
         };
-        List<string> arguments = [.. Resources(), .. inputs];
-        var name = Stage.Kind switch { StageKind.Corners => $"[[vertex]] {gives} vs_main", StageKind.Pixels => $"[[fragment]] {gives} fs_main", StageKind.Items => "[[kernel]] void cs_main" };
-        return $"{name}(\n{arguments.Select(one => $"  {one}").Join(",\n")}) {{\n";
+        List<string> arguments = isMsl ? [.. Resources(), .. inputs] : inputs;
+        var name = Stage.Kind switch
+        {
+            StageKind.Corners => $"{(isMsl ? "[[vertex]] " : "")}Given vs_main",
+            StageKind.Pixels => $"{(isMsl ? "[[fragment]] " : "")}{(HasOutput() ? "Given" : "void")} fs_main",
+            StageKind.Items => $"{(isMsl ? "[[kernel]]" : $"[numthreads({Stage.Group}, 1, 1)]")} void cs_main",
+        };
+        return $"{name}({arguments.Select(one => $"\n  {one}").Join(",")}) {{\n";
     }
 
     // What the local begins with, when it is one that the stage gets.

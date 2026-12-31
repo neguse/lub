@@ -44,7 +44,7 @@ static partial class Stages
                 var all = Gpu.Fill("all", 8, i => i + frame);
                 var some = Gpu.Collect<int>("some", 8, 8, i => all.At(i) > 2 ? i : null);
                 Gpu.DrawDeep(3, i => new Corner<Passed>(new Vec4(i, some.At(i), 0, 1), new Passed(i, i)),
-                    passed => new Pixel(Gpu.Sample(texture, new Vec2(passed.X, all.At(passed.Which))), passed.X), new DrawOptions { });
+                    passed => new Pixel(Gpu.Sample(texture, new Vec2(passed.X, all.At(passed.Which))), Gpu.Ddx(passed.X)), new DrawOptions { });
             }
         }
         """;
@@ -107,38 +107,88 @@ static partial class Stages
         """,
     ];
 
-    // What a function of C# is in each form. It is the item of a list: `a` is its number, and `b` and `x` are an int and a float that the CPU sends.
-    static readonly (string Code, string Wgsl, string Msl)[] spelled =
+    // Corners and pixels see the same registers, so the pixels count from behind all that corners may have.
+    static readonly string[] drawInHlsl =
     [
-        // Where C# stops, the function gives 0. MSL has no rest of an int below 0
-        ("a / b", "quotient(a, b)", "quotient(a, b)"),
-        ("a % b", "rest(a, b)", "rest(a, b)"),
-        ("a / -1", "quotient(a, (-1i))", "quotient(a, (-1))"),
-        ("a / 0", "quotient(a, 0i)", "quotient(a, 0)"),
-        ("a / 7 % 5", "((a / 7i) % 5i)", "rest((a / 7), 5)"),
-        // An int that gets too large goes on from the lowest one, which in MSL only a uint does
-        ("a + b", "(a + b)", "as_type<int>(as_type<uint>(a) + as_type<uint>(b))"),
-        ("a - b", "(a - b)", "as_type<int>(as_type<uint>(a) - as_type<uint>(b))"),
-        ("a * b", "(a * b)", "as_type<int>(as_type<uint>(a) * as_type<uint>(b))"),
-        ("-a", "(-a)", "as_type<int>(as_type<uint>(0) - as_type<uint>(a))"),
-        ("a & b ^ 3", "((a & b) ^ 3i)", "((a & b) ^ 3)"),
+        """
+        StructuredBuffer<int4> item_words : register(t0);
+        RWStructuredBuffer<int> items : register(u0);
+        [numthreads(64, 1, 1)] void cs_main(
+          uint3 item : SV_DispatchThreadID) {
+
+        """,
+        """
+        StructuredBuffer<int4> item_words : register(t0);
+        StructuredBuffer<int> item_list_0 : register(t1);
+        RWStructuredBuffer<int> items : register(u0);
+        [numthreads(64, 1, 1)] void cs_main(
+          uint3 item : SV_DispatchThreadID) {
+
+        """,
+        """
+        StructuredBuffer<int4> corner_words : register(t0);
+        StructuredBuffer<int> corner_list_0 : register(t1);
+        struct Given {
+          float4 mixed0 : mixed0;
+          nointerpolation int4 whole0 : whole0;
+          float4 at : SV_Position;
+        };
+        Given vs_main(
+          uint corner : SV_VertexID,
+          uint which : SV_InstanceID) {
+
+        """,
+        """
+        Texture2D<float4> pixel_texture_0_texture : register(t12);
+        SamplerState pixel_texture_0_sampler : register(s8);
+        StructuredBuffer<int4> pixel_words : register(t13);
+        StructuredBuffer<int> pixel_list_0 : register(t14);
+        struct Passed {
+          float4 mixed0 : mixed0;
+          nointerpolation int4 whole0 : whole0;
+        };
+        struct Given {
+          float4 color0 : SV_Target0;
+          float depth : SV_Depth;
+        };
+        Given fs_main(
+          Passed passed) {
+
+        """,
+    ];
+
+    // What a function of C# is in each form. It is the item of a list: `a` is its number, and `b` and `x` are an int and a float that the CPU sends.
+    static readonly (string Code, string Wgsl, string Msl, string Hlsl)[] spelled =
+    [
+        // Where C# stops, the function gives 0. Only WGSL has a rest of an int below 0
+        ("a / b", "quotient(a, b)", "quotient(a, b)", "quotient(a, b)"),
+        ("a % b", "rest(a, b)", "rest(a, b)", "rest(a, b)"),
+        ("a / -1", "quotient(a, (-1i))", "quotient(a, (-1))", "quotient(a, (-1))"),
+        ("a / 0", "quotient(a, 0i)", "quotient(a, 0)", "quotient(a, 0)"),
+        ("a / 7 % 5", "((a / 7i) % 5i)", "rest((a / 7), 5)", "rest((a / 7), 5)"),
+        // An int that gets too large goes on from the lowest one, which only a uint does in MSL and HLSL
+        ("a + b", "(a + b)", "as_type<int>(as_type<uint>(a) + as_type<uint>(b))", "asint(asuint(a) + asuint(b))"),
+        ("a - b", "(a - b)", "as_type<int>(as_type<uint>(a) - as_type<uint>(b))", "asint(asuint(a) - asuint(b))"),
+        ("a * b", "(a * b)", "as_type<int>(as_type<uint>(a) * as_type<uint>(b))", "asint(asuint(a) * asuint(b))"),
+        ("-a", "(-a)", "as_type<int>(as_type<uint>(0) - as_type<uint>(a))", "asint(asuint(0) - asuint(a))"),
+        ("a & b ^ 3", "((a & b) ^ 3i)", "((a & b) ^ 3)", "((a & b) ^ 3)"),
         // The last five bits of the places
-        ("a << b", "(a << u32(b & 31i))", "as_type<int>(as_type<uint>(a) << as_type<uint>(b & 31))"),
-        ("a >> 35", "(a >> 3u)", "(a >> 3u)"),
-        ("a >>> b", "i32(u32(a) >> u32(b & 31i))", "as_type<int>(as_type<uint>(a) >> as_type<uint>(b & 31))"),
+        ("a << b", "(a << u32(b & 31i))", "as_type<int>(as_type<uint>(a) << as_type<uint>(b & 31))", "asint(asuint(a) << asuint(b & 31))"),
+        ("a >> 35", "(a >> 3u)", "(a >> 3u)", "(a >> 3u)"),
+        ("a >>> b", "i32(u32(a) >> u32(b & 31i))", "as_type<int>(as_type<uint>(a) >> as_type<uint>(b & 31))", "asint(asuint(a) >> asuint(b & 31))"),
         // An int that the CPU sends never is a float, and a float comes from its bits
-        ("a + x", "(f32(a) + bitcast<f32>(b))", "(float(a) + as_type<float>(b))"),
-        ("(int)(a + x)", "whole((f32(a) + bitcast<f32>(b)))", "whole((float(a) + as_type<float>(b)))"),
-        ("a % x", "(f32(a) % bitcast<f32>(b))", "fmod(float(a), as_type<float>(b))"),
+        ("a + x", "(f32(a) + bitcast<f32>(b))", "(float(a) + as_type<float>(b))", "(float(a) + asfloat(b))"),
+        ("(int)(a + x)", "whole((f32(a) + bitcast<f32>(b)))", "whole((float(a) + as_type<float>(b)))", "whole((float(a) + asfloat(b)))"),
+        ("a % x", "(f32(a) % bitcast<f32>(b))", "fmod(float(a), as_type<float>(b))", "fmod(float(a), asfloat(b))"),
         // Both numbers are calculated, and so are both sides
-        ("a == 3 ? b : int.MinValue", "select(i32(-2147483648), b, ", "select((-2147483647 - 1), b, "),
-        ("a > 3 && a != b ? 1 : 0", "((a > 3i) & (a != b))", "(bool((a > 3) & (a != b)))"),
-        ("Math.Atan2(a, x)", "atan2(f32(a), bitcast<f32>(b))", "atan2(float(a), as_type<float>(b))"),
-        ("(float)Math.Min(a, -b)", "f32(min(a, b))", "float(min(a, b))"),
+        ("a == 3 ? b : int.MinValue", "select(i32(-2147483648), b, ", "select((-2147483647 - 1), b, ", ", b, (-2147483647 - 1))"),
+        ("a > 3 && a != b ? 1 : 0", "((a > 3i) & (a != b))", "(bool((a > 3) & (a != b)))", "(and((a > 3), (a != b)))"),
+        ("Math.Atan2(a, x)", "atan2(f32(a), bitcast<f32>(b))", "atan2(float(a), as_type<float>(b))", "atan2(float(a), asfloat(b))"),
+        ("(float)Math.Min(a, -b)", "f32(min(a, b))", "float(min(a, b))", "float(min(a, b))"),
         // To the even one of two that are equally near
-        ("Math.Round(a + x)", "round((f32(a) + bitcast<f32>(b)))", "rint((float(a) + as_type<float>(b)))"),
+        ("Math.Round(a + x)", "round((f32(a) + bitcast<f32>(b)))", "rint((float(a) + as_type<float>(b)))", "round((float(a) + asfloat(b)))"),
         // The floats of the library are not sent. One that is no small whole number has all its bits
-        ("MathUtil.Radians(a)", " * 0x1.1df46ap-6f)", " * as_type<float>(0x3c8efa35u))"),
+        ("MathUtil.Radians(a)", " * 0x1.1df46ap-6f)", " * as_type<float>(0x3c8efa35u))", " * asfloat(0x3c8efa35u))"),
     ];
 
     const string Loops = """
@@ -198,22 +248,22 @@ static partial class Stages
           }
         """;
 
-    // The same in MSL.
-    static string LoopsInMsl() =>
-        Regex.Replace(Regex.Replace(LoopsInWgsl.Replace("loop {", "while (true) {"), @"(\d)i\b", "$1"), @"\((v\d) ([+*]) (\w+)\)", "as_type<int>(as_type<uint>($1) $2 as_type<uint>($3))");
+    // The same in MSL and HLSL, which differ in how they take the bits of an int as those of a uint and back.
+    static string LoopsLikeC(string toInt, string toUint) =>
+        Regex.Replace(Regex.Replace(LoopsInWgsl.Replace("loop {", "while (true) {"), @"(\d)i\b", "$1"), @"\((v\d) ([+*]) (\w+)\)", $"{toInt}({toUint}($1) $2 {toUint}($3))");
 
     // What WGSL refuses as a constant, each with what stands for it: an operation on literals alone, and what is no number. No other form needs to
     // know what a constant is.
-    static readonly (Expression Of, string Wgsl, string Msl)[] literals =
+    static readonly (Expression Of, string Wgsl, string Msl, string Hlsl)[] literals =
     [
-        (new Arithmetic(ArithmeticOperator.Divide, NumberKind.Float, new FloatLiteral(1), new FloatLiteral(0)), "(k0 / 0.0f)", "(k0 / 0.0f)"),
-        (new Il.Convert(NumberKind.Int, NumberKind.Float, new Arithmetic(ArithmeticOperator.Add, NumberKind.Int, new IntLiteral(int.MaxValue), new IntLiteral(1))), "f32((k1 + 1i))", "float(as_type<int>(as_type<uint>(k1) + as_type<uint>(1)))"),
-        (new FloatLiteral(float.NegativeInfinity), "bitcast<f32>(k2)", "as_type<float>(0xff800000u)"),
-        (new FloatLiteral(-0.1f), "(-0x1.99999ap-4f)", "as_type<float>(0xbdcccccdu)"),
-        (new FloatLiteral(-3), "(-3.0f)", "(-3.0f)"),
-        (new FloatLiteral(-0f), "(-0.0f)", "as_type<float>(0x80000000u)"),
-        (new FloatLiteral(1e-40f), "0x0.022d84p-126f", "as_type<float>(0x000116c2u)"),
-        (new FloatLiteral(float.NaN), "bitcast<f32>(k3)", "as_type<float>(0x7fc00000u)"),
+        (new Arithmetic(ArithmeticOperator.Divide, NumberKind.Float, new FloatLiteral(1), new FloatLiteral(0)), "(k0 / 0.0f)", "(k0 / 0.0f)", "(k0 / 0.0f)"),
+        (new Il.Convert(NumberKind.Int, NumberKind.Float, new Arithmetic(ArithmeticOperator.Add, NumberKind.Int, new IntLiteral(int.MaxValue), new IntLiteral(1))), "f32((k1 + 1i))", "float(as_type<int>(as_type<uint>(k1) + as_type<uint>(1)))", "float(asint(asuint(k1) + asuint(1)))"),
+        (new FloatLiteral(float.NegativeInfinity), "bitcast<f32>(k2)", "as_type<float>(0xff800000u)", "asfloat(0xff800000u)"),
+        (new FloatLiteral(-0.1f), "(-0x1.99999ap-4f)", "as_type<float>(0xbdcccccdu)", "asfloat(0xbdcccccdu)"),
+        (new FloatLiteral(-3), "(-3.0f)", "(-3.0f)", "(-3.0f)"),
+        (new FloatLiteral(-0f), "(-0.0f)", "as_type<float>(0x80000000u)", "asfloat(0x80000000u)"),
+        (new FloatLiteral(1e-40f), "0x0.022d84p-126f", "as_type<float>(0x000116c2u)", "asfloat(0x000116c2u)"),
+        (new FloatLiteral(float.NaN), "bitcast<f32>(k3)", "as_type<float>(0x7fc00000u)", "asfloat(0x7fc00000u)"),
     ];
 
     const string Kept = """
@@ -261,7 +311,7 @@ static partial class Stages
     // The first line, and a section for each of the forms in this order.
     static string? Unlike(string text, params Form[] forms)
     {
-        var sections = forms.Select(form => form == Form.Spirv ? @"//spirv\n07230203([0-9a-f]{8})+\n" : $@"//{StageText.NameOf(form)}\n(?!//)([^\n]+\n(?!//(?!wgsl|spirv|msl)))+");
+        var sections = forms.Select(form => form == Form.Spirv ? @"//spirv\n07230203([0-9a-f]{8})+\n" : $@"//{StageText.NameOf(form)}\n(?!//)([^\n]+\n(?!//(?!wgsl|spirv|msl|hlsl)))+");
         return Regex.IsMatch(text, $@"\A//tcs [01] \d \d\n{string.Join("", sections)}\z") ? null : text;
     }
 
@@ -284,7 +334,7 @@ static partial class Stages
     static string? Not(Tcs tcs, Form form, string code, string wanted) => Item(tcs, form, code) is var text && text.Contains(wanted) ? null : $"{code} is not {wanted} in\n{text}";
 
     // What is wrong when corners give the literals to the pixels, four of them together.
-    static string? Literals(Form form, string four, Func<(Expression Of, string Wgsl, string Msl), string> literal, string kept = "")
+    static string? Literals(Form form, string four, Func<(Expression Of, string Wgsl, string Msl, string Hlsl), string> literal, string kept = "")
     {
         var text = StageText.Write(new Stage { Kind = StageKind.Corners, Locals = [new(Types.None, true)], Mixed = [.. literals.Select(one => one.Of)] }, null!, [form]);
         var wanted = literals.Select(literal).Chunk(4).Select((numbers, i) => $"  given.mixed{i} = {four}({string.Join(", ", numbers)});\n");
@@ -304,16 +354,21 @@ static partial class Stages
             .. Of(tcs, [Form.Spirv], Game).Select(text => Unlike(text, Form.Spirv)),
             .. Of(tcs, [Form.Wgsl], Game).Select(text => Unlike(text, Form.Wgsl)),
             .. Of(tcs, [Form.Msl], Game).Select(text => Unlike(text, Form.Msl)),
-            .. Of(tcs, [Form.Msl, Form.Wgsl, Form.Spirv], Game).Select(text => Unlike(text, Form.Msl, Form.Wgsl, Form.Spirv)),
+            .. Of(tcs, [Form.Hlsl], Game).Select(text => Unlike(text, Form.Hlsl)),
+            .. Of(tcs, [Form.Msl, Form.Wgsl, Form.Spirv, Form.Hlsl], Game).Select(text => Unlike(text, Form.Msl, Form.Wgsl, Form.Spirv, Form.Hlsl)),
         ])),
         ("WGSL declares what the stage reads", tcs => First(Of(tcs, [Form.Wgsl], Game).Select(Undeclared))),
         ("what a stage gets and gives in MSL", tcs => Differs(Of(tcs, [Form.Msl], Draw).Select(Front), drawInMsl)),
+        ("what a stage gets and gives in HLSL", tcs => Differs(Of(tcs, [Form.Hlsl], Draw).Select(Front), drawInHlsl)),
         ("C# in WGSL", tcs => First(spelled.Select(one => Not(tcs, Form.Wgsl, one.Code, one.Wgsl)))),
         ("C# in MSL", tcs => First(spelled.Select(one => Not(tcs, Form.Msl, one.Code, one.Msl)))),
+        ("C# in HLSL", tcs => First(spelled.Select(one => Not(tcs, Form.Hlsl, one.Code, one.Hlsl)))),
         ("a loop in WGSL", tcs => Item(tcs, Form.Wgsl, "Search(a)", Loops) is var text && text.Contains(LoopsInWgsl) ? null : text),
-        ("a loop in MSL", tcs => Item(tcs, Form.Msl, "Search(a)", Loops) is var text && text.Contains(LoopsInMsl()) ? null : text),
+        ("a loop in MSL", tcs => Item(tcs, Form.Msl, "Search(a)", Loops) is var text && text.Contains(LoopsLikeC("as_type<int>", "as_type<uint>")) ? null : text),
+        ("a loop in HLSL", tcs => Item(tcs, Form.Hlsl, "Search(a)", Loops) is var text && text.Contains(LoopsLikeC("asint", "asuint")) ? null : text),
         ("no constant operation in WGSL", _ => Literals(Form.Wgsl, "vec4<f32>", one => one.Wgsl, Kept)),
         ("the bits of a literal in MSL", _ => Literals(Form.Msl, "float4", one => one.Msl)),
+        ("the bits of a literal in HLSL", _ => Literals(Form.Hlsl, "float4", one => one.Hlsl)),
         ("the forms of the command line", _ => Asked([], ["a.cs"], [Form.Spirv]) ?? Asked(["--gpu", "wgsl", "--gpu", "spirv", "--gpu", "wgsl"], ["--lib", "a.cs"], [Form.Wgsl, Form.Spirv])),
         ("a form that there is none of", _ => Cli.Gpu.ReadOrNull(["--gpu", "glsl", "a.cs"]) == null && Cli.Gpu.ReadOrNull(["--gpu"]) == null ? null : "it is taken"),
     ];
