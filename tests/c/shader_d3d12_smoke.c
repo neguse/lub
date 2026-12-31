@@ -300,7 +300,7 @@ static void test_buffer_layout(void) {
 static void test_tcs_stages(void) {
   static const char kVs[] =
       "//tcs 1 0 0\n//hlsl\n"
-      "StructuredBuffer<int4> corner_words : register(t0);\n"
+      "StructuredBuffer<int> corner_words : register(t0);\n"
       "struct Given {\n"
       "  float4 mixed0 : mixed0;\n"
       "  nointerpolation int4 whole0 : whole0;\n"
@@ -308,14 +308,15 @@ static void test_tcs_stages(void) {
       "};\n"
       "Given vs_main(uint corner : SV_VertexID) {\n"
       "  Given given;\n"
-      "  given.mixed0 = asfloat(corner_words[0]);\n"
-      "  given.whole0 = corner_words[1];\n"
-      "  given.at = asfloat(corner_words[2 + corner]);\n"
+      "  given.mixed0 = float4(asfloat(corner_words[0]), 0.0f, 0.0f, 0.0f);\n"
+      "  given.whole0 = int4(corner_words[1], 0, 0, 0);\n"
+      "  given.at = float4(asfloat(corner_words[2 + corner]), 0.0f, 0.0f, "
+      "1.0f);\n"
       "  return given;\n"
       "}\n";
   static const char kPixels[] =
       "//tcs 1 0 0\n//hlsl\n"
-      "StructuredBuffer<int4> pixel_words : register(t12);\n"
+      "StructuredBuffer<int> pixel_words : register(t12);\n"
       "struct Passed {\n"
       "  float4 mixed0 : mixed0;\n"
       "  nointerpolation int4 whole0 : whole0;\n"

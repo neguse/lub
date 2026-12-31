@@ -14,7 +14,7 @@ class Found
     public const int ReadNumber = -2;
 
     public required TypeId Four; // Lub.Vec4
-    public required TypeId Fours;
+    public required TypeId Floats; // the words that a stage reads
     public required TypeId Textures;
     public required TypeId? Deep; // Lub.Pixel, only in a program that uses it
     public required int Draw; // what a draw calls in the end
@@ -60,7 +60,7 @@ class Found
         return new Found
         {
             Four = TypeOf(program, "Lub.Vec4"),
-            Fours = TypeOf(program, "TinySystem.List<Lub.Vec4>"),
+            Floats = TypeOf(program, "TinySystem.List<float>"),
             Textures = TypeOf(program, "TinySystem.List<Lub.TextureRef>"),
             Deep = TypeOrNull(program, "Lub.Pixel"),
             Draw = draw,

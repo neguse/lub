@@ -548,7 +548,7 @@ static bool reflect_tcs_stage(ShaderTargetBackend target, SglShaderStage stage,
     return true;
   };
   snprintf(name, sizeof(name), "%s_words", whose);
-  if (words && !add(16, true))
+  if (words && !add(4, true))
     return false;
   for (int i = 0; i < lists; ++i) {
     snprintf(name, sizeof(name), "%s_list_%d", whose, i);

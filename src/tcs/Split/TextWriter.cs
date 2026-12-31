@@ -27,7 +27,6 @@ class TextWriter
     List<string> code = [];
     int depth = 1;
     int flags = 0;
-    HashSet<int> rows = []; // the locals that hold a row of the words
     List<TextLoop> loops = [];
     bool isReachable = true;
     bool divides = false; // what the module needs besides the stage
@@ -41,7 +40,7 @@ class TextWriter
         Finish();
         List<string> locals = [];
         // The first one stands for the words
-        for (var i = 1; i < Stage.Locals.Count; i++) locals.Add($"  {Declared(NameOf(i), rows.Contains(i) ? FourOf(Types.Int) : TypeOf(Stage.Locals[i].Type), InputOrNull(i))}\n");
+        for (var i = 1; i < Stage.Locals.Count; i++) locals.Add($"  {Declared(NameOf(i), TypeOf(Stage.Locals[i].Type), InputOrNull(i))}\n");
         List<string> pieces = [.. Start(), .. Structs(), .. Functions(), Head(), .. locals, .. variables, .. code, "}"];
         return pieces.Join("");
     }
@@ -75,7 +74,8 @@ class TextWriter
             case FloatLiteral x: return Float(x.Value);
             case BoolLiteral x: return x.Value ? "true" : "false";
             case LoadLocal x: return NameOf(x.Local);
-            case LoadPart x: return RowOrNull(x.Value) is { } row ? FloatOfBits($"{row}{Part(x.Part)}") : $"{Spell(x.Value)}{Part(x.Part)}";
+            case LoadPart x: return $"{Spell(x.Value)}{Part(x.Part)}";
+            case LoadItem x: return FloatOfBits(WordAt(x));
             case Arithmetic x: return Calculated(x);
             case Negate x: return x.Number == NumberKind.Float ? $"(-{Operands([x.Of])[0]})" : Opposite(x.Of);
             case Convert x: return Converted(x);
@@ -150,14 +150,9 @@ class TextWriter
 
     static int WhichOf(Call form) => form.Arguments[0] is IntLiteral x ? x.Value : 0;
 
-    // Four ints, or null for four floats. The words are ints, and one becomes a float where it is read as one. The other way around an int that goes
-    // over would be a float for a moment, one that is so small that a GPU may take it for 0.
-    string? RowOrNull(Expression form) => form switch
-    {
-        LoadItem x => $"{Words()}[{Spell(x.At)}]",
-        LoadLocal x => rows.Contains(x.Local) ? NameOf(x.Local) : null,
-        _ => null,
-    };
+    // The words are ints, and one becomes a float where it is read as one. The other way around an int that goes over would be a float for a moment, one
+    // that is so small that a GPU may take it for 0.
+    string WordAt(LoadItem form) => $"{Words()}[{Spell(form.At)}]";
 
     string Calculated(Arithmetic form)
     {
@@ -210,7 +205,7 @@ class TextWriter
     string Called(CallExternal form)
     {
         var operation = Found.Operations[form.External];
-        if (operation.Native == Native.Bits && form.Arguments[0] is LoadPart x && RowOrNull(x.Value) is { } row) return $"{row}{Part(x.Part)}";
+        if (operation.Native == Native.Bits && form.Arguments[0] is LoadItem x) return WordAt(x);
         var arguments = Operands(form.Arguments);
         return operation.Native switch
         {
@@ -235,11 +230,7 @@ class TextWriter
     {
         switch (form)
         {
-            case StoreLocal x:
-                var row = RowOrNull(x.Value);
-                if (row != null) rows.Add(x.Local);
-                Line($"{NameOf(x.Local)} = {row ?? Spell(x.Value)};");
-                break;
+            case StoreLocal x: Line($"{NameOf(x.Local)} = {Spell(x.Value)};"); break;
             case If x: WriteIf(x); break;
             case Loop x: WriteLoop(x); break;
             case Break x: Leave(x.Loop, true); break;
@@ -532,7 +523,7 @@ class TextWriter
         List<string> all = [];
         for (var i = 0; i < Stage.Textures.Count; i++) all = [.. all, .. TextureAt(i)];
         var lists = Stage.HasWords() ? 1 : 0;
-        if (Stage.HasWords()) all.Add(BufferAt(0, Words(), FourOf(Types.Int), false));
+        if (Stage.HasWords()) all.Add(BufferAt(0, Words(), TypeOf(Types.Int), false));
         for (var i = 0; i < Stage.Lists.Count; i++) all.Add(BufferAt(lists + i, ListOf(i), TypeOf(Types.Int), false));
         if (Stage.IsForItems()) all.Add(BufferAt(lists + Stage.Lists.Count, "items", IsWgsl() && Stage.Most != null ? "atomic<i32>" : TypeOf(Types.Int), true));
         return all;

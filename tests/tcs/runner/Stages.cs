@@ -56,7 +56,7 @@ static partial class Stages
         #include <metal_stdlib>
         using namespace metal;
         [[kernel]] void cs_main(
-          const device int4* item_words [[buffer(0)]],
+          const device int* item_words [[buffer(0)]],
           device int* items [[buffer(1)]],
           uint3 item [[thread_position_in_grid]]) {
 
@@ -65,7 +65,7 @@ static partial class Stages
         #include <metal_stdlib>
         using namespace metal;
         [[kernel]] void cs_main(
-          const device int4* item_words [[buffer(0)]],
+          const device int* item_words [[buffer(0)]],
           const device int* item_list_0 [[buffer(1)]],
           device int* items [[buffer(2)]],
           uint3 item [[thread_position_in_grid]]) {
@@ -80,7 +80,7 @@ static partial class Stages
           int4 whole0 [[user(whole0)]];
         };
         [[vertex]] Given vs_main(
-          const device int4* corner_words [[buffer(0)]],
+          const device int* corner_words [[buffer(0)]],
           const device int* corner_list_0 [[buffer(1)]],
           uint corner [[vertex_id]],
           uint which [[instance_id]]) {
@@ -100,7 +100,7 @@ static partial class Stages
         [[fragment]] Given fs_main(
           texture2d<float> pixel_texture_0_texture [[texture(0)]],
           sampler pixel_texture_0_sampler [[sampler(0)]],
-          const device int4* pixel_words [[buffer(0)]],
+          const device int* pixel_words [[buffer(0)]],
           const device int* pixel_list_0 [[buffer(1)]],
           Passed passed [[stage_in]]) {
 
@@ -111,14 +111,14 @@ static partial class Stages
     static readonly string[] drawInHlsl =
     [
         """
-        StructuredBuffer<int4> item_words : register(t0);
+        StructuredBuffer<int> item_words : register(t0);
         RWStructuredBuffer<int> items : register(u0);
         [numthreads(64, 1, 1)] void cs_main(
           uint3 item : SV_DispatchThreadID) {
 
         """,
         """
-        StructuredBuffer<int4> item_words : register(t0);
+        StructuredBuffer<int> item_words : register(t0);
         StructuredBuffer<int> item_list_0 : register(t1);
         RWStructuredBuffer<int> items : register(u0);
         [numthreads(64, 1, 1)] void cs_main(
@@ -126,7 +126,7 @@ static partial class Stages
 
         """,
         """
-        StructuredBuffer<int4> corner_words : register(t0);
+        StructuredBuffer<int> corner_words : register(t0);
         StructuredBuffer<int> corner_list_0 : register(t1);
         struct Given {
           float4 mixed0 : mixed0;
@@ -141,7 +141,7 @@ static partial class Stages
         """
         Texture2D<float4> pixel_texture_0_texture : register(t12);
         SamplerState pixel_texture_0_sampler : register(s8);
-        StructuredBuffer<int4> pixel_words : register(t13);
+        StructuredBuffer<int> pixel_words : register(t13);
         StructuredBuffer<int> pixel_list_0 : register(t14);
         struct Passed {
           float4 mixed0 : mixed0;
@@ -176,19 +176,26 @@ static partial class Stages
         ("a << b", "(a << u32(b & 31i))", "as_type<int>(as_type<uint>(a) << as_type<uint>(b & 31))", "asint(asuint(a) << asuint(b & 31))"),
         ("a >> 35", "(a >> 3u)", "(a >> 3u)", "(a >> 3u)"),
         ("a >>> b", "i32(u32(a) >> u32(b & 31i))", "as_type<int>(as_type<uint>(a) >> as_type<uint>(b & 31))", "asint(asuint(a) >> asuint(b & 31))"),
-        // An int that the CPU sends never is a float, and a float comes from its bits
-        ("a + x", "(f32(a) + bitcast<f32>(b))", "(float(a) + as_type<float>(b))", "(float(a) + asfloat(b))"),
-        ("(int)(a + x)", "whole((f32(a) + bitcast<f32>(b)))", "whole((float(a) + as_type<float>(b)))", "whole((float(a) + asfloat(b)))"),
-        ("a % x", "(f32(a) % bitcast<f32>(b))", "fmod(float(a), as_type<float>(b))", "fmod(float(a), asfloat(b))"),
+        ("a + x", "(f32(a) + b)", "(float(a) + b)", "(float(a) + b)"),
+        ("(int)(a + x)", "whole((f32(a) + b))", "whole((float(a) + b))", "whole((float(a) + b))"),
+        ("a % x", "(f32(a) % b)", "fmod(float(a), b)", "fmod(float(a), b)"),
         // Both numbers are calculated, and so are both sides
         ("a == 3 ? b : int.MinValue", "select(i32(-2147483648), b, ", "select((-2147483647 - 1), b, ", ", b, (-2147483647 - 1))"),
         ("a > 3 && a != b ? 1 : 0", "((a > 3i) & (a != b))", "(bool((a > 3) & (a != b)))", "(and((a > 3), (a != b)))"),
-        ("Math.Atan2(a, x)", "atan2(f32(a), bitcast<f32>(b))", "atan2(float(a), as_type<float>(b))", "atan2(float(a), asfloat(b))"),
+        ("Math.Atan2(a, x)", "atan2(f32(a), b)", "atan2(float(a), b)", "atan2(float(a), b)"),
         ("(float)Math.Min(a, -b)", "f32(min(a, b))", "float(min(a, b))", "float(min(a, b))"),
         // To the even one of two that are equally near
-        ("Math.Round(a + x)", "round((f32(a) + bitcast<f32>(b)))", "rint((float(a) + as_type<float>(b)))", "round((float(a) + asfloat(b)))"),
+        ("Math.Round(a + x)", "round((f32(a) + b))", "rint((float(a) + b))", "round((float(a) + b))"),
         // The floats of the library are not sent. One that is no small whole number has all its bits
         ("MathUtil.Radians(a)", " * 0x1.1df46ap-6f)", " * as_type<float>(0x3c8efa35u))", " * asfloat(0x3c8efa35u))"),
+    ];
+
+    // The words that the CPU sends, where the function reads an int and a float of it: an int never is a float, and a float comes from its bits.
+    static readonly (Form Form, string Int, string Float)[] words =
+    [
+        (Form.Wgsl, @"  v\d+ = item_words\[\d+i\];\n", @"  v\d+ = bitcast<f32>\(item_words\[\d+i\]\);\n"),
+        (Form.Msl, @"  v\d+ = item_words\[\d+\];\n", @"  v\d+ = as_type<float>\(item_words\[\d+\]\);\n"),
+        (Form.Hlsl, @"  v\d+ = item_words\[\d+\];\n", @"  v\d+ = asfloat\(item_words\[\d+\]\);\n"),
     ];
 
     const string Loops = """
@@ -314,6 +321,13 @@ static partial class Stages
     // An item of a list, with the names of `spelled`.
     static string Item(Tcs tcs, Form form, string code, string beside = "")
     {
+        var text = Written(tcs, form, code, beside);
+        foreach (Match sent in Regex.Matches(text, @"(v\d+) = [\w<>(]*item_words\[\d+i?\]\)?;")) text = Regex.Replace(text, $@"\b{sent.Groups[1].Value}\b", "b");
+        return Regex.Replace(text, @"\bv1\b", "a");
+    }
+
+    static string Written(Tcs tcs, Form form, string code, string beside = "")
+    {
         var game = $$"""
             using Lub;
             class Game : IGame
@@ -328,8 +342,7 @@ static partial class Stages
                 }
             }
             """;
-        var text = Of(tcs, [form], game)[0];
-        return Regex.Replace(Regex.Replace(text, @"\bv1\b", "a"), @"\bv\d+\.[xyzw]", "b");
+        return Of(tcs, [form], game)[0];
     }
 
     // The first line, and a section for each of the forms in this order.
@@ -346,7 +359,7 @@ static partial class Stages
         var whose = text.Contains("@vertex") ? "corner" : text.Contains("@fragment") ? "pixel" : "item";
         List<string> wanted = [];
         for (var i = 0; i < int.Parse(said[2].Value); i++) wanted.AddRange([$"var {whose}_texture_{i}_texture : texture_2d<f32>;", $"var {whose}_texture_{i}_sampler : sampler;"]);
-        if (said[1].Value == "1") wanted.Add($"var<storage, read> {whose}_words : array<vec4<i32>>;");
+        if (said[1].Value == "1") wanted.Add($"var<storage, read> {whose}_words : array<i32>;");
         for (var i = 0; i < int.Parse(said[3].Value); i++) wanted.Add($"var<storage, read> {whose}_list_{i} : array<i32>;");
         if (whose == "item") wanted.Add($"var<storage, read_write> items : array<{(text.Contains("atomicAdd") ? "atomic<i32>" : "i32")}>;");
         return Differs(text.Split('\n').Where(line => line.Contains("@binding")), wanted.Select((line, i) => $"@binding({i}) @group(0) {line}"));
@@ -388,6 +401,8 @@ static partial class Stages
         ("C# in WGSL", tcs => First(spelled.Select(one => Not(tcs, Form.Wgsl, one.Code, one.Wgsl)))),
         ("C# in MSL", tcs => First(spelled.Select(one => Not(tcs, Form.Msl, one.Code, one.Msl)))),
         ("C# in HLSL", tcs => First(spelled.Select(one => Not(tcs, Form.Hlsl, one.Code, one.Hlsl)))),
+        // The first int is how many items there are
+        ("the words that the CPU sends", tcs => First(words.Select(one => Written(tcs, one.Form, "a * b + (int)(a * x)") is var text && Regex.Count(text, one.Int) == 2 && Regex.Count(text, one.Float) == 1 ? null : text))),
         ("a loop in WGSL", tcs => Item(tcs, Form.Wgsl, "Search(a)", Loops) is var text && text.Contains(LoopsInWgsl) ? null : text),
         ("a loop in MSL", tcs => Item(tcs, Form.Msl, "Search(a)", Loops) is var text && text.Contains(LoopsLikeC("as_type<int>", "as_type<uint>")) ? null : text),
         ("a loop in HLSL", tcs => Item(tcs, Form.Hlsl, "Search(a)", Loops) is var text && text.Contains(LoopsLikeC("asint", "asuint")) ? null : text),

@@ -66,12 +66,11 @@ class Cutter
     Dictionary<int, bool> staying = [];
 
     Stage stage = new Stage { Kind = StageKind.Corners };
-    // Of the stage: which slot, which list and which texture a node is, the local with four words, and the local with the rows of an item
+    // Of the stage: the local with the word of a node, which list and which texture a node is, and the local with how many words an item takes
     Dictionary<int, int> slots = [];
     Dictionary<int, int> lists = [];
     Dictionary<int, int> textures = [];
     Dictionary<int, int> buffers = [];
-    Dictionary<int, int> wordLocals = [];
     Dictionary<int, int> strides = [];
     List<Statement> code = [];
     List<Frame> frames = [];
@@ -295,7 +294,9 @@ class Cutter
         _ => Lost(),
     };
 
-    // What the four floats at a place in the words mean for a type.
+    Expression WordAt(Expression at) => new LoadItem(new LoadLocal(0, Found.Floats), at, Types.Float);
+
+    // What a word means for a type.
     Expression FromFloat(Expression word, TypeId type) => type == Types.Float ? word
         : type == Types.Bool ? new Compare(Relation.Unequal, NumberKind.Float, word, new FloatLiteral(0))
         : new CallExternal(Found.BitsOf, [word], Types.Int);
@@ -310,22 +311,12 @@ class Cutter
             _ = Refuse($"a {NameOf(type)} can not go there");
             return new IntLiteral(0);
         }
-        return FromFloat(Slot(SlotOf(node)), type);
-    }
-
-    int SlotOf(int node)
-    {
-        if (slots.GetOrNull(node) is { } known) return known;
+        var kind = type == Types.Float || type == Types.Bool ? type : Types.Int;
+        if (slots.GetOrNull(node) is { } known) return new LoadLocal(known, kind);
+        var local = NewLocal(kind, true);
         stage.Slots.Add(node);
-        slots[node] = stage.Slots.Count - 1;
-        return stage.Slots.Count - 1;
-    }
-
-    Expression Slot(int slot)
-    {
-        var local = wordLocals.GetOrNull(slot / 4) ?? NewLocal(Found.Four, true);
-        wordLocals[slot / 4] = local;
-        return new LoadPart(new LoadLocal(local, Found.Four), slot % 4, Types.Float);
+        slots[node] = local;
+        return new LoadLocal(local, kind);
     }
 
     Expression Column(Row row)
@@ -339,8 +330,7 @@ class Cutter
         var node = row.When == HostCode.None ? row.Path : Host.Conditional(row.When, row.Path, Zero(row.Type));
         var column = list.Columns.IndexOrNull(known => known == node) ?? list.Columns.Count;
         if (column == list.Columns.Count) list.Columns.Add(node);
-        var at = column < 4 ? row.At : new Arithmetic(ArithmeticOperator.Add, NumberKind.Int, row.At, new IntLiteral(column / 4));
-        return FromFloat(new LoadPart(new LoadItem(new LoadLocal(0, Found.Fours), at, Found.Four), column % 4, Types.Float), row.Type);
+        return FromFloat(WordAt(column == 0 ? row.At : new Arithmetic(ArithmeticOperator.Add, NumberKind.Int, row.At, new IntLiteral(column))), row.Type);
     }
 
     int NewLocal(TypeId type, bool isOnce)
@@ -1186,21 +1176,24 @@ class Cutter
         lists = [];
         textures = [];
         buffers = [];
-        wordLocals = [];
         strides = [];
         frames = [];
         isMaybe = false;
         isReachable = true;
         guard = HostCode.None;
-        _ = NewLocal(Found.Fours, true);
+        _ = NewLocal(Found.Floats, true);
     }
 
     // Everything that is read before the body runs.
     void EndStage(Stage done)
     {
         List<Statement> first = [];
-        foreach (var stride in strides.Pairs()) first.Add(new Statement(new Span(0, 0), new StoreLocal(stride.Value, new IntLiteral((done.Sent[stride.Key].Columns.Count + 3) / 4))));
-        foreach (var word in wordLocals.Pairs()) first.Add(new Statement(new Span(0, 0), new StoreLocal(word.Value, new LoadItem(new LoadLocal(0, Found.Fours), new IntLiteral(word.Key), Found.Four))));
+        foreach (var stride in strides.Pairs()) first.Add(new Statement(new Span(0, 0), new StoreLocal(stride.Value, new IntLiteral(done.Sent[stride.Key].Columns.Count))));
+        for (var i = 0; i < done.Slots.Count; i++)
+        {
+            var local = slots[done.Slots[i]];
+            first.Add(new Statement(new Span(0, 0), new StoreLocal(local, FromFloat(WordAt(new IntLiteral(i)), done.Locals[local].Type))));
+        }
         done.Body = [.. first, .. code];
         stage = done;
     }

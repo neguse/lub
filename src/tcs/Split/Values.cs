@@ -20,7 +20,8 @@ record struct Fun(int Function, List<Held> Keeps);
 
 enum StageKind { Corners, Pixels, Items }
 
-// What the GPU runs for each corner, for each pixel, or for each item of a list that it calculates. The first local is the words that the CPU sent.
+// What the GPU runs for each corner, for each pixel, or for each item of a list that it calculates. The first local is the words that the CPU sent: one
+// list of float, in which an int stands as the float of its bits. First come the slots, one word each, and behind them the lists.
 // For corners the number of the corner and the number of the one of many follow, for pixels the numbers that come mixed and those that come as they
 // are, for items the number of the item.
 // A local holds one number, or the four of a Vec4. One that IsOnce gets its value once, before all that read it.
@@ -61,6 +62,6 @@ class Listed
 {
     public required int List; // node
     public required int Item; // local of the host
-    public required int Start; // local of the host: the row in the words at which it starts
+    public required int Start; // local of the host: the word at which it starts
     public List<int> Columns = [];
 }

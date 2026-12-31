@@ -145,7 +145,7 @@ class SpirvWriter
             case Known.Image: return Keep(key, Global(25, [Of(Known.Float), 1, 0, 0, 0, 1, 0]));
             case Known.Sampled: return Keep(key, Global(27, [Of(Known.Image)]));
             case Known.Pointer: return Keep(key, Global(32, [a, b]));
-            case Known.Array: return Keep(key, Global(29, [Of(Known.Four)]));
+            case Known.Array: return Keep(key, Global(29, [Of(Known.Float)]));
             case Known.Struct: return Keep(key, Global(30, [Of(Known.Array)]));
             case Known.Function: return Keep(key, Global(33, [Of(Known.Void)]));
             case Known.IntValue: return Keep(key, Constant(Of(Known.Int), a));
@@ -154,7 +154,7 @@ class SpirvWriter
             case Known.False: return Keep(key, Literal(42));
             // The words that the CPU sent
             case Known.Word:
-                Put(decorations, 71, [Of(Known.Array), 6, 16]);
+                Put(decorations, 71, [Of(Known.Array), 6, 4]);
                 Put(decorations, 71, [Of(Known.Struct), 2]);
                 Put(decorations, 72, [Of(Known.Struct), 0, 35, 0]);
                 return Keep(key, Resource("words", Storage, Of(Known.Struct), Stage.Textures.Count));
@@ -246,8 +246,8 @@ class SpirvWriter
             case LoadLocal x:
                 var at = values[x.Local];
                 return Stage.Locals[x.Local].IsOnce ? at : Make1(TypeOf(x.Type), 61, at);
-            case LoadPart x: return Part(x);
-            case LoadItem x: return Make1(Of(Known.Four), 61, Place(Of(Known.Four), x.At, -1));
+            case LoadPart x: return Make2(Of(Known.Float), 81, Id(x.Value), x.Part);
+            case LoadItem x: return Make1(Of(Known.Float), 61, WordAt(Of(Known.Word), Id(x.At)));
             case Arithmetic x: return Calculated(x);
             case Negate x: return x.Number == NumberKind.Float ? Make1(Of(Known.Float), 127, Id(x.Of)) : Make1(Of(Known.Int), 126, Id(x.Of));
             case Convert x: return Converted(x);
@@ -278,26 +278,13 @@ class SpirvWriter
         }
     }
 
-    // The pointer to a row of the words, or to one float of it.
-    int Place(int type, Expression at, int part)
-    {
-        var words = Of(Known.Word);
-        var pointer = Of(Known.Pointer, Storage, type);
-        var row = Id(at);
-        return part < 0 ? Make(pointer, 65, [words, Int(0), row]) : Make(pointer, 65, [words, Int(0), row, Int(part)]);
-    }
+    // The pointer to one of the words.
+    int WordAt(int words, int at) => Make(Of(Known.Pointer, Storage, Of(Known.Float)), 65, [words, Int(0), at]);
 
     static int WhichOf(Call form) => form.Arguments[0] is IntLiteral x ? x.Value : 0;
 
     // The pointer into a list of the GPU.
     int NumberAt(int list, int at) => Make(Of(Known.Pointer, Storage, Of(Known.Int)), 65, [list, Int(0), at]);
-
-    int Part(LoadPart form)
-    {
-        var type = Of(Known.Float);
-        if (form.Value is LoadItem item) return Make1(type, 61, Place(type, item.At, form.Part));
-        return Make2(type, 81, Id(form.Value), form.Part);
-    }
 
     int Calculated(Arithmetic form)
     {

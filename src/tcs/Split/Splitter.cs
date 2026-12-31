@@ -416,21 +416,20 @@ class HostWriter
 
     Expression Buffers(Stage stage) => new NewList(stage.Lists.Select(node => Cut.Host.Nodes[node]), Found.Buffers);
 
-    // The local with all that the stage reads.
+    // The local with all that the stage reads: the slots, and behind them the lists.
     int Words(Stage stage)
     {
-        var words = NewLocal(Found.Fours);
-        if (stage.Sent.Count == 0)
+        var words = NewLocal(Found.Floats);
+        // Where a list starts stands in a slot
+        Expression start = new IntLiteral(stage.Slots.Count);
+        foreach (var list in stage.Sent)
         {
-            Do(new StoreLocal(words, new NewList(Rows(stage.Slots), Found.Fours)));
-            return words;
+            Do(new StoreLocal(list.Start, start));
+            var items = new CallExternal(Found.Most, [new LoadCount(Cut.Host.Nodes[list.List]), new IntLiteral(1)], Types.Int);
+            start = Sum(Get(list.Start), new Arithmetic(ArithmeticOperator.Multiply, NumberKind.Int, items, new IntLiteral(list.Columns.Count)));
         }
-        var rows = NewLocal(Found.Fours);
-        Do(new StoreLocal(rows, new NewList([], Found.Fours)));
-        foreach (var list in stage.Sent) Send(list, rows, stage.Slots.Count);
-        // Last, because the start of each list is among them
-        Do(new StoreLocal(words, new NewList(Rows(stage.Slots), Found.Fours)));
-        Do(new AddItems(Get(words), Get(rows)));
+        Do(new StoreLocal(words, new NewList(stage.Slots.Select(node => Word(Cut.Host.Nodes[node])), Found.Floats)));
+        foreach (var list in stage.Sent) Send(list, words);
         return words;
     }
 
@@ -438,35 +437,21 @@ class HostWriter
     Expression Get(int local) => new LoadLocal(local, locals[local].Type);
     static Expression Sum(Expression a, Expression b) => new Arithmetic(ArithmeticOperator.Add, NumberKind.Int, a, b);
 
-    // What the GPU reads of each item, one item behind the other. A list without items has one row of zeros, so that there is something to read.
-    void Send(Listed list, int rows, int slots)
+    // What the GPU reads of each item, one item behind the other. A list without items has one of zeros, so that there is something to read.
+    void Send(Listed list, int words)
     {
         var from = Cut.Host.Nodes[list.List];
         var at = NewLocal(Types.Int);
-        Do(new StoreLocal(list.Start, Sum(new LoadCount(Get(rows)), new IntLiteral((slots + 3) / 4))));
         Do(new StoreLocal(at, new IntLiteral(0)));
         List<Statement> each =
         [
             new Statement(At, new If(new Compare(Relation.GreaterOrEqual, NumberKind.Int, Get(at), new LoadCount(from)), [new Statement(At, new Break(0))], [])),
             new Statement(At, new StoreLocal(list.Item, new LoadItem(from, Get(at), locals[list.Item].Type))),
         ];
-        foreach (var row in Rows(list.Columns)) each.Add(new Statement(At, new AddItem(Get(rows), row)));
+        foreach (var column in list.Columns) each.Add(new Statement(At, new AddItem(Get(words), Word(Cut.Host.Nodes[column]))));
         Do(new Loop(0, each, [new Statement(At, new StoreLocal(at, Sum(Get(at), new IntLiteral(1))))]));
-        List<Statement> none = [];
-        for (var i = 0; i < list.Columns.Count; i += 4) none.Add(new Statement(At, new AddItem(Get(rows), new NewValue([new FloatLiteral(0), new FloatLiteral(0), new FloatLiteral(0), new FloatLiteral(0)], Found.Four))));
-        Do(new If(new Compare(Relation.Equal, NumberKind.Int, new LoadCount(from), new IntLiteral(0)), none, []));
-    }
-
-    List<Expression> Rows(List<int> nodes)
-    {
-        List<Expression> rows = [];
-        for (var i = 0; i < nodes.Count; i += 4)
-        {
-            List<Expression> parts = [];
-            for (var k = i; k < i + 4; k++) parts.Add(k < nodes.Count ? Word(Cut.Host.Nodes[nodes[k]]) : new FloatLiteral(0));
-            rows.Add(new NewValue(parts, Found.Four));
-        }
-        return rows;
+        var none = new AddItems(Get(words), new NewFilled(new FloatLiteral(0), new IntLiteral(list.Columns.Count), Found.Floats));
+        Do(new If(new Compare(Relation.Equal, NumberKind.Int, new LoadCount(from), new IntLiteral(0)), [new Statement(At, none)], []));
     }
 
     // Everything goes over as floats.

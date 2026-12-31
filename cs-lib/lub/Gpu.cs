@@ -13,7 +13,7 @@ record struct Corner<V>(Vec4 At, V Passed);
 record struct Pixel(Color Color, float Depth);
 
 /// compiler が GPU の関数から作ったもの。shader の text と、shader が読む値。Version は text から決まる負の番号で、text が違えば違う。
-record struct GpuCode(string Key, string Text, int Version, List<Vec4> Words, List<TextureRef> Textures, List<BufferRef> Lists);
+record struct GpuCode(string Key, string Text, int Version, List<float> Words, List<TextureRef> Textures, List<BufferRef> Lists);
 
 /// 角の関数を値にしたもの。関数そのものと違って、変数や field に入れて渡せる。`Gpu.Corners` が作る。
 /// 関数が周りから読む値は、この値を作ったときのものが GPU に渡る。
@@ -280,7 +280,7 @@ static class Split
     public static void Keep() => Draw(0, 0, new GpuCode("", "", 0, Words(), [], []), new GpuCode("", "", 0, [], [], []), new DrawOptions { }, null);
 
     // With what the compiler calls to bring a number into the words and to stay inside of a list.
-    static List<Vec4> Words() => [new Vec4(Bits.ToFloat(Math.Max(Math.Min(Bits.OfFloat(0), 1), 0)), 0, 0, 0)];
+    static List<float> Words() => [Bits.ToFloat(Math.Max(Math.Min(Bits.OfFloat(0), 1), 0))];
 
     // How many items there are stands behind the last one that has room
     const string Zero = """
@@ -291,7 +291,7 @@ static class Split
         """;
 
     // What the compiler calls in the place of Gpu.Fill and Gpu.Collect. An item has `size` numbers, and `number` is the version of the text.
-    public static BufferRef Fill(string key, string shader, string text, int count, int most, int size, bool isSome, int number, List<Vec4> words, List<TextureRef> textures, List<BufferRef> lists)
+    public static BufferRef Fill(string key, string shader, string text, int count, int most, int size, bool isSome, int number, List<float> words, List<TextureRef> textures, List<BufferRef> lists)
     {
         var end = Math.Max(most, 1) * size;
         var version = VersionOf(number, count, most, words, textures, lists);
@@ -309,10 +309,10 @@ static class Split
 
     // The function changes nothing and reads nothing else, so the same shader with the same words and lists gives the same items. Their number comes from
     // these, and is below zero as that of a file. 0 when a texture is among them that a pass draws into.
-    static int VersionOf(int number, int count, int most, List<Vec4> words, List<TextureRef> textures, List<BufferRef> lists)
+    static int VersionOf(int number, int count, int most, List<float> words, List<TextureRef> textures, List<BufferRef> lists)
     {
         number = With(With(number, count), most);
-        foreach (var four in words) number = With(With(With(With(number, Bits.OfFloat(four.X)), Bits.OfFloat(four.Y)), Bits.OfFloat(four.Z)), Bits.OfFloat(four.W));
+        foreach (var word in words) number = With(number, Bits.OfFloat(word));
         foreach (var texture in textures)
         {
             if (texture.Version == 0) return 0;
