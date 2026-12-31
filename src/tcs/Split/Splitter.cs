@@ -426,7 +426,7 @@ class HostWriter
         {
             Do(new StoreLocal(list.Start, start));
             var items = new CallExternal(Found.Most, [new LoadCount(Cut.Host.Nodes[list.List]), new IntLiteral(1)], Types.Int);
-            start = Sum(Get(list.Start), new Arithmetic(ArithmeticOperator.Multiply, NumberKind.Int, items, new IntLiteral(list.Columns.Count)));
+            start = Sum(Get(list.Start), new Arithmetic(ArithmeticOperator.Multiply, NumberKind.Int, items, new IntLiteral(list.Words())));
         }
         Do(new StoreLocal(words, new NewList(stage.Slots.Select(node => Word(Cut.Host.Nodes[node])), Found.Floats)));
         foreach (var list in stage.Sent) Send(list, words);
@@ -437,10 +437,18 @@ class HostWriter
     Expression Get(int local) => new LoadLocal(local, locals[local].Type);
     static Expression Sum(Expression a, Expression b) => new Arithmetic(ArithmeticOperator.Add, NumberKind.Int, a, b);
 
-    // What the GPU reads of each item, one item behind the other. A list without items has one of zeros, so that there is something to read.
+    // The items, one behind the other. A list without items has one of zeros, so that there is something to read.
     void Send(Listed list, int words)
     {
         var from = Cut.Host.Nodes[list.List];
+        if (list.Memory == null) SendColumns(list, from, words);
+        else Do(new AddMemory(Get(words), from));
+        var none = new AddItems(Get(words), new NewFilled(new FloatLiteral(0), new IntLiteral(list.Words()), Found.Floats));
+        Do(new If(new Compare(Relation.Equal, NumberKind.Int, new LoadCount(from), new IntLiteral(0)), [new Statement(At, none)], []));
+    }
+
+    void SendColumns(Listed list, Expression from, int words)
+    {
         var at = NewLocal(Types.Int);
         Do(new StoreLocal(at, new IntLiteral(0)));
         List<Statement> each =
@@ -450,8 +458,6 @@ class HostWriter
         ];
         foreach (var column in list.Columns) each.Add(new Statement(At, new AddItem(Get(words), Word(Cut.Host.Nodes[column]))));
         Do(new Loop(0, each, [new Statement(At, new StoreLocal(at, Sum(Get(at), new IntLiteral(1))))]));
-        var none = new AddItems(Get(words), new NewFilled(new FloatLiteral(0), new IntLiteral(list.Columns.Count), Found.Floats));
-        Do(new If(new Compare(Relation.Equal, NumberKind.Int, new LoadCount(from), new IntLiteral(0)), [new Statement(At, none)], []));
     }
 
     // Everything goes over as floats.

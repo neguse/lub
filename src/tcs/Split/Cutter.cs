@@ -145,6 +145,7 @@ class Cutter
         Parts x => x.Type,
         OneOf x => x.Type,
         Row x => x.Type,
+        Stored x => x.Type,
         Fun => Types.None,
     };
 
@@ -207,6 +208,7 @@ class Cutter
             case Once x: return new Once(Host.Part(x.Node, part, type), x.When);
             case Parts x: return x.Of[part];
             case Row x: return x with { Path = Host.Part(x.Path, part, type), Type = type };
+            case Stored x: return ShapeOf(x.Type) is ValueShape shape && Memory.PlaceOf(shape.Parts, part, of => ShapeOf(of)) is { } place ? x with { Place = x.Place + place, Type = type } : Refuse("this value has no parts");
             default: return Refuse("this value has no parts");
         }
     }
@@ -220,6 +222,7 @@ class Cutter
                 return Host.KnownBool(isThere) == false ? Plain(Zero(type)) : new Once(Host.Case(x.Node, number, type), Host.Both(x.When, isThere));
             case OneOf x: return x.Of[number] ?? Plain(Zero(type));
             case Row x: return x with { Path = Host.Case(x.Path, number, type), When = Host.Both(x.When, Host.IsCase(x.Path, number)), Type = type };
+            case Stored x: return x with { Place = x.Place + Memory.There, Type = type };
             default: return Refuse("this value has no cases");
         }
     }
@@ -231,6 +234,7 @@ class Cutter
             case Once x: return new Once(Host.IsCase(x.Node, number), x.When);
             case OneOf x: return Compared(Relation.Equal, NumberKind.Int, x.Case, Plain(Host.Int(number)));
             case Row x: return x with { Path = Host.IsCase(x.Path, number), Type = Types.Bool };
+            case Stored x: return new Later(new Compare(Relation.Equal, NumberKind.Int, WholeOf(x), new IntLiteral(number)));
             default: return Refuse("this value has no cases");
         }
     }
@@ -291,6 +295,7 @@ class Cutter
         Later x => x.Of,
         Once x => Word(x),
         Row x => Column(x),
+        Stored x => InMemory(x),
         _ => Lost(),
     };
 
@@ -321,16 +326,36 @@ class Cutter
 
     Expression Column(Row row)
     {
-        if (!IsNumber(row.Type))
-        {
-            _ = Refuse($"a {NameOf(row.Type)} in a list can not go there");
-            return new IntLiteral(0);
-        }
+        if (!IsNumber(row.Type)) return LostIn(row.Type);
         var list = stage.Sent[row.List];
         var node = row.When == HostCode.None ? row.Path : Host.Conditional(row.When, row.Path, Zero(row.Type));
         var column = list.Columns.IndexOrNull(known => known == node) ?? list.Columns.Count;
         if (column == list.Columns.Count) list.Columns.Add(node);
-        return FromFloat(WordAt(column == 0 ? row.At : new Arithmetic(ArithmeticOperator.Add, NumberKind.Int, row.At, new IntLiteral(column))), row.Type);
+        return FromFloat(WordAt(Behind(row.At, column)), row.Type);
+    }
+
+    Expression LostIn(TypeId type)
+    {
+        _ = Refuse($"a {NameOf(type)} in a list can not go there");
+        return new IntLiteral(0);
+    }
+
+    static Expression Behind(Expression at, int words) => words == 0 ? at : Calculate(ArithmeticOperator.Add, at, new IntLiteral(words));
+
+    // The word in which a part of an item lies in memory.
+    Expression WordOf(Stored value) => WordAt(Behind(value.At, value.Place / 4));
+    Expression WholeOf(Stored value) => FromFloat(WordOf(value), Types.Int);
+
+    // A number out of an item as it lies in memory. What stands beside a bool or a byte may belong to no part, and then nobody has set it. Nobody has
+    // set the T of a T? that is missing either, but a function does not use that one.
+    Expression InMemory(Stored value)
+    {
+        if (!IsNumber(value.Type)) return LostIn(value.Type);
+        if (value.Type != Types.Bool && value.Type != Types.Byte) return FromFloat(WordOf(value), value.Type);
+        var whole = WholeOf(value);
+        var bits = value.Place % 4 * 8;
+        var one = Calculate(ArithmeticOperator.And, bits == 0 ? whole : Calculate(ArithmeticOperator.ShiftRightUnsigned, whole, new IntLiteral(bits)), new IntLiteral(255));
+        return value.Type == Types.Byte ? one : new Compare(Relation.Unequal, NumberKind.Int, one, new IntLiteral(0));
     }
 
     int NewLocal(TypeId type, bool isOnce)
@@ -361,6 +386,7 @@ class Cutter
             case Parts x: return x with { Of = x.Of.Select(part => Keep(part)) };
             case OneOf x: return new OneOf(Keep(x.Case), x.Of.Select(one => KeepOrNull(one)), x.Type);
             case Row x: return IsNumber(x.Type) ? new Later(KeptNumber(Column(x))) : x with { At = KeptNumber(x.At) };
+            case Stored x: return IsNumber(x.Type) ? new Later(KeptNumber(Number(x))) : x with { At = KeptNumber(x.At) };
             case Once or Fun: return value;
         }
         return value;
@@ -602,7 +628,7 @@ class Cutter
     Held OnNumber(Held on)
     {
         if (on is Later x) return new Later(KeptNumber(x.Of));
-        return on is Row row && IsNumber(row.Type) ? Keep(on) : on;
+        return on is Row or Stored && IsNumber(TypeOf(on)) ? Keep(on) : on;
     }
 
     Held IsArm(Held on, int number)
@@ -1034,17 +1060,20 @@ class Cutter
         var known = stage.Sent[number];
         var last = new Arithmetic(ArithmeticOperator.Subtract, NumberKind.Int, Number(Plain(Host.Count(known.List))), new IntLiteral(1));
         var row = new CallExternal(Found.Most, [new CallExternal(Found.Least, [Number(at), last], Types.Int), new IntLiteral(0)], Types.Int);
+        var start = Number(Plain(Host.Local(known.Start, Types.Int)));
+        if (known.Memory is { } words) return new Stored(Calculate(ArithmeticOperator.Add, start, Calculate(ArithmeticOperator.Multiply, row, new IntLiteral(words))), 0, type);
+        // How many columns there are is known at the end
         var stride = strides.GetOrNull(number) ?? NewLocal(Types.Int, true);
         strides[number] = stride;
-        var start = Number(Plain(Host.Local(known.Start, Types.Int)));
-        return new Row(number, new Arithmetic(ArithmeticOperator.Add, NumberKind.Int, start, new Arithmetic(ArithmeticOperator.Multiply, NumberKind.Int, row, new LoadLocal(stride, Types.Int))), Host.Local(known.Item, type), HostCode.None, type);
+        return new Row(number, Calculate(ArithmeticOperator.Add, start, Calculate(ArithmeticOperator.Multiply, row, new LoadLocal(stride, Types.Int))), Host.Local(known.Item, type), HostCode.None, type);
     }
 
     int ListOf(int node, TypeId item)
     {
         if (lists.GetOrNull(node) is { } known) return known;
         var kept = Let(node, HostCode.None) is Once x ? x.Node : node;
-        stage.Sent.Add(new Listed { List = kept, Item = NewHostLocal(item), Start = NewHostLocal(Types.Int) });
+        var memory = Memory.WordsOf(item, of => ShapeOf(of));
+        stage.Sent.Add(new Listed { List = kept, Start = NewHostLocal(Types.Int), Memory = memory, Item = memory == null ? NewHostLocal(item) : -1 });
         lists[node] = stage.Sent.Count - 1;
         return stage.Sent.Count - 1;
     }

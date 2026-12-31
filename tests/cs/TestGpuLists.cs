@@ -77,7 +77,7 @@ class TestGpuLists : IGame
             12 => OfBool(flags[n]),
             13 => levels[n],
             14 => OfLook(looks[n]),
-            15 => spots[n] is { } spot ? OfPlace(spot) : Missing,
+            15 => (spots[n] is { } spot ? OfPlace(spot) : Missing) + OfBool(spots[n] == spots[(n + 3) % Items]),
             16 => bats[n].Hp + OfPlace(bats[n].At) + OfBool(bats[n].IsHurt) + OfTone(bats[n].Tone),
             17 => Bits.OfFloat(named[n].Size) + named[n].Level + OfTone(named[n].Tone),
             18 => timed[n].Count + Bits.OfFloat(timed[n].Size),

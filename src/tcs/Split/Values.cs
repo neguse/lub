@@ -8,14 +8,16 @@ namespace Split;
 //   Later   one number that differs from corner to corner or from pixel to pixel: an expression of the stage
 //   Parts   a value with parts, each of them for itself
 //   OneOf   a union or a T?: which case it is, and what each case holds (null for a case without parts, and for an object that is known not to be there)
-//   Row     something in an item of a list that the CPU has, when only the GPU knows which item
+//   Row     something in an item of a list that the CPU has, when only the GPU knows which item, and the numbers of an item go over one by one
+//   Stored  the same, when the items go over as they lie in memory
 //   Fun     a function that is handed over
-union Held(Once, Later, Parts, OneOf, Row, Fun);
+union Held(Once, Later, Parts, OneOf, Row, Stored, Fun);
 record struct Once(int Node, int When);
 record struct Later(Expression Of);
 record struct Parts(List<Held> Of, TypeId Type);
 record struct OneOf(Held Case, List<Held?> Of, TypeId Type);
 record struct Row(int List, Expression At, int Path, int When, TypeId Type);
+record struct Stored(Expression At, int Place, TypeId Type); // At is the word where the item starts, Place a byte in it
 record struct Fun(int Function, List<Held> Keeps);
 
 enum StageKind { Corners, Pixels, Items }
@@ -57,11 +59,14 @@ class Stage
 }
 record struct StageLocal(TypeId Type, bool IsOnce);
 
-// A list that the GPU reads at a place that it calculates. Only what it reads of an item goes over: the columns, as nodes over Item.
+// A list that the GPU reads at a place that it calculates. All of its memory goes over as it lies, where an item is the same whole words everywhere
+// (Memory). Of any other list only what the GPU reads of an item goes over: the columns, as nodes over Item.
 class Listed
 {
     public required int List; // node
-    public required int Item; // local of the host
     public required int Start; // local of the host: the word at which it starts
+    public required int? Memory; // how many words an item has in memory; null for a list with columns
+    public int Item = -1; // local of the host, for the columns
     public List<int> Columns = [];
+    public int Words() => Memory ?? Columns.Count;
 }

@@ -198,6 +198,42 @@ static partial class Stages
         (Form.Hlsl, @"  v\d+ = item_words\[\d+\];\n", @"  v\d+ = asfloat\(item_words\[\d+\]\);\n"),
     ];
 
+    // Lists whose items lie in memory in the same way on every machine, and lists whose items do not, or are no whole words.
+    const string Lists = """
+        List<Thing> things = [];
+        List<Mat4> turns = [];
+        List<int?> sizes = [];
+        List<Named> named = [];
+        List<Timed> timed = [];
+        List<Lamp> lamps = [];
+        List<bool> flags = [];
+        List<Look> looks = [];
+        """;
+
+    const string ListTypes = """
+        record struct Look(byte Red, bool IsLit, byte Green);
+        record struct Thing(bool IsShown, Vec3? At, Look Look, byte Level, Tone Tone, float Size);
+        record struct Named(string Name, int Size);
+        record struct Timed(int Size, long Time);
+        class Lamp { public required int Size; }
+        enum Tone { Warm, Cold }
+        """;
+
+    // Where the stage reads a part of the item of `Lists` that starts at the word `at`.
+    static readonly (string Code, string Wgsl)[] lying =
+    [
+        ("things[a].IsShown ? 1 : 0", "((item_words[at] & 255i) != 0i)"),
+        ("things[a].Look.IsLit ? 1 : 0", "((i32(u32(item_words[(at + 5i)]) >> 8u) & 255i) != 0i)"),
+        ("things[a].Look.Green", " = (i32(u32(item_words[(at + 5i)]) >> 16u) & 255i);"),
+        ("things[a].Level", " = (i32(u32(item_words[(at + 5i)]) >> 24u) & 255i);"),
+        ("things[a].Tone == Tone.Cold ? 1 : 0", "(item_words[(at + 6i)] == 1i)"),
+        ("(int)things[a].Size", " = whole(bitcast<f32>(item_words[(at + 7i)]));"),
+        ("(int)turns[a].M21", " = whole(bitcast<f32>(item_words[(at + 9i)]));"),
+        ("things[a].At == null ? 1 : 0", "(item_words[(at + 1i)] == 0i)"),
+        ("things[a].At is { } p ? (int)p.Z : 5", "select(5i, whole(bitcast<f32>(item_words[(at + 4i)])), "),
+        ("sizes[a] ?? 5", "select(5i, item_words[(at + 1i)], "),
+    ];
+
     const string Loops = """
         static int Search(int to)
         {
@@ -295,11 +331,14 @@ static partial class Stages
         [.. Lines(tcs, forms, game).SelectMany(line => TextAndVersion().Matches(line)).Select(match => (match.Groups[1].Value, int.Parse(match.Groups[2].Value)))];
 
     // What the program became.
-    static IEnumerable<string> Lines(Tcs tcs, Form[] forms, string game)
+    static IEnumerable<string> Lines(Tcs tcs, Form[] forms, string game) => Lines(tcs, new Bind.Binder { }, new Splitter { Forms = [.. forms] }, game);
+
+    // With the ones that have seen the program as it was before an edit.
+    static IEnumerable<string> Lines(Tcs tcs, Bind.Binder binder, Splitter splitter, string game)
     {
         var files = tcs.With(new SourceText("Game.cs", game, false));
-        var bound = new Bind.Binder { }.Bind(files);
-        if (bound is Il.Program whole) bound = new Splitter { Forms = [.. forms] }.Split(whole, files);
+        var bound = binder.Bind(files);
+        if (bound is Il.Program whole) bound = splitter.Split(whole, files);
         if (bound is Refused refused) throw new Exception($"tcs refuses the game: {refused.Errors[0].Text}");
         if (bound is not Il.Program program) throw new Exception("neither a program nor refused");
         return program.Functions.Select(function => string.Join("\n", IlText.Lines(program, function)));
@@ -319,30 +358,67 @@ static partial class Stages
     }
 
     // An item of a list, with the names of `spelled`.
-    static string Item(Tcs tcs, Form form, string code, string beside = "")
+    static string Item(Tcs tcs, Form form, string code, string beside = "", string types = "") => Named(Of(tcs, [form], Filling(code, beside, types))[0]);
+
+    static string Named(string text)
     {
-        var text = Written(tcs, form, code, beside);
         foreach (Match sent in Regex.Matches(text, @"(v\d+) = [\w<>(]*item_words\[\d+i?\]\)?;")) text = Regex.Replace(text, $@"\b{sent.Groups[1].Value}\b", "b");
         return Regex.Replace(text, @"\bv1\b", "a");
     }
 
-    static string Written(Tcs tcs, Form form, string code, string beside = "")
-    {
-        var game = $$"""
-            using Lub;
-            class Game : IGame
+    // A game that calculates a list, whose items the code gives.
+    static string Filling(string code, string beside = "", string types = "") => $$"""
+        using Lub;
+        class Game : IGame
+        {
+            int frame = 0;
+            {{beside}}
+            public void Init() { }
+            public void Frame(float dt)
             {
-                int frame = 0;
-                {{beside}}
-                public void Init() { }
-                public void Frame(float dt)
-                {
-                    var (b, x) = (frame, dt);
-                    _ = Gpu.Fill("items", 8, a => {{code}});
-                }
+                var (b, x) = (frame, dt);
+                _ = Gpu.Fill("items", 8, a => {{code}});
             }
-            """;
-        return Of(tcs, [form], game)[0];
+        }
+        {{types}}
+        """;
+
+    // An item that reads `Lists`, with `at` for the word where the item of the list starts.
+    static string OfLists(Tcs tcs, string code)
+    {
+        var text = Item(tcs, Form.Wgsl, code, Lists, ListTypes);
+        text = Regex.Replace(text, @"\(b \+ \(max\(min\(a, \(b - 1i\)\), 0i\) \* \d+i\)\)", "at");
+        foreach (Match kept in Regex.Matches(text, @"  (v\d+) = at;")) text = Regex.Replace(text, $@"\b{kept.Groups[1].Value}\b", "at");
+        return text;
+    }
+
+    // How the CPU sends the lists that the function reads: with one copy of the memory, or one number after the other in a loop.
+    static string? Sent(Tcs tcs, string code, int copies, int loops)
+    {
+        var host = string.Join("\n", Lines(tcs, [Form.Wgsl], Filling(code, Lists, ListTypes)).Where(function => function.Contains("//tcs")));
+        var (memory, loop) = (Regex.Count(host, "add the memory of"), Regex.Count(host, @"\bloop\b"));
+        return (memory, loop) == (copies, loops) ? null : $"{code}: {memory} copies and {loop} loops in\n{host}";
+    }
+
+    // Edits that move what the function reads, and leave the function and the type that it names as they are.
+    static string? Moved(Tcs tcs)
+    {
+        const string Code = "(int)things[a].Size";
+        string[] types =
+        [
+            "record struct Look(byte Red); record struct Thing(Look Look, float Size);",
+            "record struct Look(byte Red, float Light); record struct Thing(Look Look, float Size);",
+            "record struct Look(byte Red, string Name); record struct Thing(Look Look, float Size);",
+            "record struct Look(byte Red, Tone Tone); record struct Thing(Look Look, float Size); enum Tone { Warm }",
+        ];
+        var (binder, splitter) = (new Bind.Binder { }, new Splitter { Forms = [Form.Wgsl] });
+        foreach (var one in types)
+        {
+            var game = Filling(Code, "List<Thing> things = [];", one);
+            var (edited, fresh) = (string.Join("\n", Lines(tcs, binder, splitter, game).SelectMany(line => Text().Matches(line))), string.Join("\n", Of(tcs, [Form.Wgsl], game).Select(text => $"\"{text}\"")));
+            if (edited != fresh) return $"after the edit to {one}\n{edited}\n  and not\n{fresh}";
+        }
+        return null;
     }
 
     // The first line, and a section for each of the forms in this order.
@@ -402,11 +478,20 @@ static partial class Stages
         ("C# in MSL", tcs => First(spelled.Select(one => Not(tcs, Form.Msl, one.Code, one.Msl)))),
         ("C# in HLSL", tcs => First(spelled.Select(one => Not(tcs, Form.Hlsl, one.Code, one.Hlsl)))),
         // The first int is how many items there are
-        ("the words that the CPU sends", tcs => First(words.Select(one => Written(tcs, one.Form, "a * b + (int)(a * x)") is var text && Regex.Count(text, one.Int) == 2 && Regex.Count(text, one.Float) == 1 ? null : text))),
+        ("the words that the CPU sends", tcs => First(words.Select(one => Of(tcs, [one.Form], Filling("a * b + (int)(a * x)"))[0] is var text && Regex.Count(text, one.Int) == 2 && Regex.Count(text, one.Float) == 1 ? null : text))),
         ("a loop in WGSL", tcs => Item(tcs, Form.Wgsl, "Search(a)", Loops) is var text && text.Contains(LoopsInWgsl) ? null : text),
         ("a loop in MSL", tcs => Item(tcs, Form.Msl, "Search(a)", Loops) is var text && text.Contains(LoopsLikeC("as_type<int>", "as_type<uint>")) ? null : text),
         ("a loop in HLSL", tcs => Item(tcs, Form.Hlsl, "Search(a)", Loops) is var text && text.Contains(LoopsLikeC("asint", "asuint")) ? null : text),
-        ("a byte that may be missing", tcs => Item(tcs, Form.Wgsl, "levels[a] ?? 7", "List<byte?> levels = [];") is var text && text.Contains("select(") ? null : text),
+        ("a byte that may be missing", tcs => Item(tcs, Form.Wgsl, "lamps[a].Level ?? 7", "List<Lamp> lamps = [];", "class Lamp { public byte? Level = null; }") is var text && text.Contains("select(") ? null : text),
+        ("an item as it lies in memory", tcs => First(lying.Select(one => OfLists(tcs, one.Code) is var text && text.Contains(one.Wgsl) ? null : $"{one.Code} is not {one.Wgsl} in\n{text}"))),
+        ("the memory of a list goes over in one", tcs => First(
+        [
+            Sent(tcs, "(int)(things[a].Size + turns[a].M00)", 2, 0),
+            // One list with a copy and one with a loop, in the same words
+            Sent(tcs, "(int)things[a].Size + lamps[a].Size", 1, 1),
+            .. new[] { "named[a].Size", "timed[a].Size", "lamps[a].Size", "flags[a] ? 1 : 0", "looks[a].Red" }.Select(code => Sent(tcs, code, 0, 1)),
+        ])),
+        ("an edit moves what lies in memory", Moved),
         ("no constant operation in WGSL", _ => Literals(Form.Wgsl, "vec4<f32>", one => one.Wgsl, Kept)),
         ("the bits of a literal in MSL", _ => Literals(Form.Msl, "float4", one => one.Msl)),
         ("the bits of a literal in HLSL", _ => Literals(Form.Hlsl, "float4", one => one.Hlsl)),
