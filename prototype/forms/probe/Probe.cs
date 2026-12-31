@@ -6,6 +6,8 @@ record struct Passed(float X, float Y, int Which, bool IsOdd);
 record struct Item(float Size, int Which);
 record struct Both(Color Light, Vec4 Place);
 record struct Unseen();
+record struct Far(float Depth);
+record struct Many(Color Light, Vec4 Place, float Depth, Color Glow);
 
 class Probe : IGame
 {
@@ -81,5 +83,10 @@ class Probe : IGame
 
         // Two targets
         Gpu.DrawWith(3, Gpu.Corners((i, k) => new Corner<float>(new Vec4(i, 0, 0, 1), i)), Gpu.Pixels<float, Both>(x => new Both(new Color(x, 0, 0), new Vec4(x, x, shift, 1))), options);
+
+        // Only a depth of its own, and three targets with a depth between their colors
+        Gpu.DrawWith(3, Gpu.Corners((i, k) => new Corner<float>(new Vec4(i, 0, 0, 1), i)), Gpu.Pixels<float, Far>(x => new Far(Math.Clamp(x, 0, 1))), options);
+        Gpu.DrawWith(3, Gpu.Corners((i, k) => new Corner<float>(new Vec4(i, 0, 0, 1), i)),
+            Gpu.Pixels<float, Many>(x => x > 0.5f ? new Many(new Color(x, 0, 0), new Vec4(x, x, shift, 1), Math.Clamp(x, 0, 1), new Color(0, x, 0)) : null), options);
     }
 }
