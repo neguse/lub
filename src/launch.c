@@ -207,7 +207,7 @@ static SDL_AppResult launch_check(int argc, char **argv) {
     log_error("usage: lub check <Entry>.csproj");
     return SDL_APP_FAILURE;
   }
-  // cs-lib/ is what lub carries
+  // The libraries are what lub carries
   FileError error;
   if (!files_mount(&(FileMounting){0}, &error)) {
     log_error("lub: %s", error.text);

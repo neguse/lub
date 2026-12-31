@@ -11,6 +11,9 @@
 //                 that folds above the root names nothing
 //   absolute      nothing
 //
+// The libraries are such mounts, of the C# sources that lub carries: cs-lib/
+// and tcs-system/, the standard library. tcs names their files the same way.
+//
 // lub's own reads (the build, the saves) pass no view: a
 // relative path is under a mount, and an absolute path is the machine's.
 // A path resolves to exactly one source. Nothing is searched and nothing is
@@ -19,10 +22,11 @@
 // absolute paths against the working directory.
 //
 // The mounts are the process's and are set once at startup (files_mount):
-// cs-lib, then each mount the started project declares, at the target lub
-// chooses for its kind, then --mount, which gives any prefix a directory. They
-// never change after. The app lub starts sees all of them. An app another app
-// opens (App.Use) sees its own project and cs-lib only, so that content cannot
+// the libraries, then each mount the started project declares, at the target
+// lub chooses for its kind, then --mount, which gives any prefix a directory,
+// also cs-lib, but not tcs-system: that is a part of tcs. They never change
+// after. The app lub starts sees all of them. An app another app opens
+// (App.Use) sees its own project and the libraries only, so that content cannot
 // gain a mount by writing a .csproj and opening it; the one exception is the
 // game lub edit opens, whose .csproj lub was given on its command line: lub
 // reads its declarations at startup, as `lub Game.csproj` does, and gives them
@@ -33,7 +37,7 @@
 
 #define FILES_PATH_MAX 1024
 #define FILES_PREFIX_MAX 64
-#define FILES_MOUNTS_MAX 8
+#define FILES_MOUNTS_MAX 16
 
 typedef enum FileKind {
   FILE_MISSING,
@@ -122,8 +126,8 @@ struct FileSource {
 // A source on a prefix: the first segment of a relative path
 typedef struct FileMount {
   char prefix[FILES_PREFIX_MAX];
-  // Whether the app has the prefix wherever it runs (cs-lib, and what its
-  // project declares), and not only in a run that is given it
+  // Whether the app has the prefix wherever it runs (the libraries, and what
+  // its project declares), and not only in a run that is given it
   bool declared;
   FileSource source;
 } FileMount;
@@ -164,10 +168,13 @@ typedef struct FileProject {
   int count;
 } FileProject;
 
-// cs-lib as a zip of stored entries (cmake/Pack.cmake), or nothing in a player
-// that does not compile (src/no_cs_lib.c)
-extern const unsigned char lub_cs_lib_pack[];
-extern const size_t lub_cs_lib_pack_size;
+// The libraries, each as a zip of stored entries (cmake/Pack.cmake), or nothing
+// in a player that does not compile (src/no_libraries.c)
+extern const unsigned char lub_cs_lib_pack[], lub_tcs_system_pack[];
+extern const size_t lub_cs_lib_pack_size, lub_tcs_system_pack_size;
+
+// Whether path is under the prefix of a library
+bool files_is_library(const char *path);
 
 // What files_mount sets up
 typedef struct FileMounting {
@@ -189,10 +196,10 @@ typedef struct FileMounting {
 } FileMounting;
 
 // Sets the mounts of the process, once, before anything reads. The started
-// app gets cs-lib on the pack embedded in lub (if any), then what it declares,
-// then its defaults, then each override, which gives the prefix a host
-// directory in place of what it had, or adds it. lub edit's game gets cs-lib,
-// the mounts it declares, and the overrides of those prefixes and of cs-lib. A
+// app gets the libraries on the packs embedded in lub (if any), then what it
+// declares, then its defaults, then each override, which gives the prefix a
+// host directory in place of what it had, or adds it. lub edit's game gets the
+// libraries, the mounts it declares, and the overrides of those prefixes. A
 // declared mount an override gives is not looked up, so its default directory
 // is not made. false with err for a malformed line, a prefix given twice, a dir
 // that is not a directory, a target lub cannot find, or a second call.
@@ -200,7 +207,7 @@ bool files_mount(const FileMounting *m, FileError *err);
 
 // The view of an app whose root is dir (absolute): with every mount for the
 // app lub starts; for one another app opens, with the mounts of lub edit's
-// game when dir is that game's project directory, else with cs-lib only
+// game when dir is that game's project directory, else with the libraries only
 void files_view(FileView *out, const char *dir, bool opened);
 
 // The view of the app lub starts when its root is a pack (lub edit's lider).

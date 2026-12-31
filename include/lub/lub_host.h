@@ -88,8 +88,8 @@ typedef struct LubHostOpts {
   LubStr mounts;
   // The .csproj whose <LubMount> items declare the game's mounts, and whose
   // name is the game's (AppData goes under it, and the title of the window and
-  // the XR runtime show it). len 0 = none: the mounts are cs-lib and those of
-  // mounts, and the name is that of the executable.
+  // the XR runtime show it). len 0 = none: the mounts are the libraries and
+  // those of mounts, and the name is that of the executable.
   LubStr project;
   // The game's arguments (what follows "--" on the command line), each
   // followed by a NUL. App.Args returns them; lub reads none of them. len 0 =

@@ -240,7 +240,7 @@ LubStatus lub_app_use(LubContext *ctx, LubStr key, LubStr module, LubStr entry,
       return lub_api_fail(app, "app_use: out of memory");
     }
     // The opened app's relative paths go to its own project, and of the mounts
-    // it has cs-lib only
+    // it has the libraries only
     char root[FILES_PATH_MAX];
     files_project_dir(want.module, root, sizeof(root));
     files_view(&want.app->view, root, true);

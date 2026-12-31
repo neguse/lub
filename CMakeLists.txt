@@ -328,17 +328,21 @@ list(APPEND LUB_SOURCES src/backend_webgpu.c)
 # Generated shader cache (required data for players without slang)
 list(APPEND LUB_SOURCES src/shader_cache.c)
 list(APPEND LUB_SOURCES src/log.c src/path_util.c src/csproj.c)
-# Every path a game gives goes through the file layer (src/files.h). Its cs-lib/ is a pack of the sources (cmake/Pack.cmake), and only what
-# needs them has it: lub_compiler, and the shared library, which .NET plays with. The other players have src/no_cs_lib.c in its place
+# Every path a game gives goes through the file layer (src/files.h). Its cs-lib/ and tcs-system/ are packs of the sources (cmake/Pack.cmake), and only what
+# needs them has them: lub_compiler, and the shared library, which .NET plays with. The other players have src/no_libraries.c in their place
 file(GLOB_RECURSE CS_LIB_SOURCES CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "cs-lib/*.cs")
-set(CS_LIB_PACK_C "${CMAKE_CURRENT_BINARY_DIR}/cs_lib_pack.c")
-add_custom_command(OUTPUT "${CS_LIB_PACK_C}"
-  COMMAND "${CMAKE_COMMAND}" "-DFILES=${CS_LIB_SOURCES}" -DFROM=cs-lib -DNAME=lub_cs_lib_pack -DWORK=${CMAKE_CURRENT_BINARY_DIR}/cs-lib-pack
-    -DOUT=${CS_LIB_PACK_C} -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
-  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-  DEPENDS ${CS_LIB_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
-  COMMENT "Packing cs-lib"
-  VERBATIM)
+file(GLOB TCS_SYSTEM_SOURCES CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "src/tcs-system/*.cs" "src/tcs-system/tcs/*.cs")
+function(lub_pack_library name from out)
+  add_custom_command(OUTPUT "${out}"
+    COMMAND "${CMAKE_COMMAND}" "-DFILES=${ARGN}" -DFROM=${from} -DNAME=${name} -DWORK=${out}.d -DOUT=${out} -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    DEPENDS ${ARGN} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
+    COMMENT "Packing ${from}"
+    VERBATIM)
+endfunction()
+set(LIBRARY_PACKS_C "${CMAKE_CURRENT_BINARY_DIR}/cs_lib_pack.c" "${CMAKE_CURRENT_BINARY_DIR}/tcs_system_pack.c")
+lub_pack_library(lub_cs_lib_pack cs-lib "${CMAKE_CURRENT_BINARY_DIR}/cs_lib_pack.c" ${CS_LIB_SOURCES})
+lub_pack_library(lub_tcs_system_pack src/tcs-system "${CMAKE_CURRENT_BINARY_DIR}/tcs_system_pack.c" ${TCS_SYSTEM_SOURCES})
 list(APPEND LUB_SOURCES src/files.c)
 # --control (src/controller.h): every player that takes it runs the commands with the same code
 list(APPEND LUB_SOURCES src/control.c src/controller.c)
@@ -423,7 +427,7 @@ if(LUB_GAME_C)
   endforeach()
   set(linked_apps "// LUB_GAME_APPS of CMakeLists.txt\n#include \"linked.h\"\n${names}const LinkedApp linked_apps[] = {\n${rows}    {NULL, NULL}};\n")
   file(CONFIGURE OUTPUT linked_apps.c CONTENT "@linked_apps@" @ONLY)
-  set(LUB_MAIN_SOURCES src/game_main.c src/linked.c src/no_cs_lib.c ${LUB_PLAYER_SOURCES} "${CMAKE_CURRENT_BINARY_DIR}/linked_apps.c" ${programs})
+  set(LUB_MAIN_SOURCES src/game_main.c src/linked.c src/no_libraries.c ${LUB_PLAYER_SOURCES} "${CMAKE_CURRENT_BINARY_DIR}/linked_apps.c" ${programs})
   if(ANDROID)
     # libmain.so loaded by SDLActivity (scripts/build-android.sh)
     add_library(lub SHARED ${LUB_MAIN_SOURCES})
@@ -453,7 +457,6 @@ if(LUB_HAS_COMPILER)
     find_program(BASH bash REQUIRED)
   endif()
   # The paths are those of the repository, so that the command line stays short
-  file(GLOB TCS_SYSTEM_SOURCES CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "src/tcs-system/*.cs" "src/tcs-system/tcs/*.cs")
   list(TRANSFORM TCS_SYSTEM_SOURCES PREPEND "--lib;" OUTPUT_VARIABLE TCS_SYSTEM_LIBRARY)
   file(GLOB TCS_SOURCES CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "src/tcs/*/*.cs")
   list(FILTER TCS_SOURCES EXCLUDE REGEX "/dotnet/")
@@ -468,16 +471,7 @@ if(LUB_HAS_COMPILER)
     DEPENDS ${TCS_SYSTEM_SOURCES} ${TCS_SOURCES} ${TCS_DOTNET_SOURCES} scripts/tcs.sh scripts/build-tcs-dotnet.sh
     COMMENT "Turning tcs into C"
     VERBATIM)
-  # The sources that tcs compiles with every game (src/project.c)
-  set(TCS_SYSTEM_PACK_C "${CMAKE_CURRENT_BINARY_DIR}/tcs_system_pack.c")
-  add_custom_command(OUTPUT "${TCS_SYSTEM_PACK_C}"
-    COMMAND "${CMAKE_COMMAND}" "-DFILES=${TCS_SYSTEM_SOURCES}" -DFROM=src/tcs-system -DNAME=lub_tcs_system_pack
-      -DWORK=${CMAKE_CURRENT_BINARY_DIR}/tcs-system-pack -DOUT=${TCS_SYSTEM_PACK_C} -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
-    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-    DEPENDS ${TCS_SYSTEM_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
-    COMMENT "Packing the standard library of TinyC#"
-    VERBATIM)
-  add_library(lub_compiler STATIC EXCLUDE_FROM_ALL src/compiler.c "${TCS_C}" src/project.c src/watch.c "${TCS_SYSTEM_PACK_C}" "${CS_LIB_PACK_C}")
+  add_library(lub_compiler STATIC EXCLUDE_FROM_ALL src/compiler.c "${TCS_C}" src/project.c src/watch.c ${LIBRARY_PACKS_C})
   target_include_directories(lub_compiler PRIVATE src)
   target_link_libraries(lub_compiler PUBLIC tcs-runtime SDL3::SDL3)
   if(NOT MSVC)
@@ -508,7 +502,7 @@ if(LUB_HAS_COMPILER)
   target_compile_definitions(${LUB_LIVE_PLAYER} PUBLIC LUB_HAS_COMPILER=1)
 endif()
 if(LUB_WASM OR NOT LUB_HAS_COMPILER)
-  target_sources(lub_vm_player PRIVATE src/no_cs_lib.c)
+  target_sources(lub_vm_player PRIVATE src/no_libraries.c)
 endif()
 
 # lider (lider/), the editor that `lub edit` runs (src/launch_edit.c), is part of the players that compile: the native lub, and on the web lub_edit.
@@ -628,7 +622,7 @@ if(LUB_HAS_VULKAN)
   target_compile_definitions(lub_objs PUBLIC LUB_HAS_VULKAN=1)
 endif()
 if(NOT LUB_WASM AND NOT ANDROID)
-  add_library(lub_shared SHARED "${CS_LIB_PACK_C}")
+  add_library(lub_shared SHARED ${LIBRARY_PACKS_C})
   target_link_libraries(lub_shared PRIVATE lub_objs)
   set_target_properties(lub_shared PROPERTIES OUTPUT_NAME lub)
   if(WIN32)
@@ -802,7 +796,7 @@ if(LUB_HAS_COMPILER AND NOT LUB_WASM)
 endif()
 # C-side smoke tests (native only).
 if(LUB_HAS_OPENXR)
-  add_executable(lub_xr_math_smoke tests/c/xr_math_smoke.c src/no_cs_lib.c)
+  add_executable(lub_xr_math_smoke tests/c/xr_math_smoke.c src/no_libraries.c)
   target_link_libraries(lub_xr_math_smoke PRIVATE lub_objs)
   target_include_directories(lub_xr_math_smoke PRIVATE third_party/openxr/src/common)
   if(NOT ANDROID)
@@ -814,7 +808,7 @@ endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   # What miniaudio opens instead of the sound libraries of the machine (tests/lub-test/Tests/Sound.cs)
   add_library(lub_sound_service MODULE tests/c/sound_service.c)
-  add_executable(lub_audio_device_smoke tests/c/audio_device_smoke.c src/no_cs_lib.c)
+  add_executable(lub_audio_device_smoke tests/c/audio_device_smoke.c src/no_libraries.c)
   target_link_libraries(lub_audio_device_smoke PRIVATE lub_objs)
 endif()
 if(NOT LUB_WASM)
@@ -823,7 +817,7 @@ if(NOT LUB_WASM)
     tests/c/files_smoke.c
     src/files.c
     src/path_util.c
-    "${CS_LIB_PACK_C}"
+    ${LIBRARY_PACKS_C}
   )
   target_link_libraries(lub_files_smoke PRIVATE SDL3::SDL3)
 
@@ -906,19 +900,19 @@ if(NOT LUB_WASM)
   )
   target_include_directories(lub_content_hash_smoke PRIVATE src)
 
-  add_executable(lub_use_buffer_smoke tests/c/use_buffer_smoke.c src/no_cs_lib.c)
+  add_executable(lub_use_buffer_smoke tests/c/use_buffer_smoke.c src/no_libraries.c)
   target_link_libraries(lub_use_buffer_smoke PRIVATE lub_objs)
 
-  add_executable(lub_audio_smoke tests/c/audio_smoke.c src/no_cs_lib.c)
+  add_executable(lub_audio_smoke tests/c/audio_smoke.c src/no_libraries.c)
   target_link_libraries(lub_audio_smoke PRIVATE lub_objs)
 
-  add_executable(lub_gamepad_smoke tests/c/gamepad_smoke.c src/no_cs_lib.c)
+  add_executable(lub_gamepad_smoke tests/c/gamepad_smoke.c src/no_libraries.c)
   target_link_libraries(lub_gamepad_smoke PRIVATE lub_objs)
 
-  add_executable(lub_window_input_smoke tests/c/window_input_smoke.c src/no_cs_lib.c)
+  add_executable(lub_window_input_smoke tests/c/window_input_smoke.c src/no_libraries.c)
   target_link_libraries(lub_window_input_smoke PRIVATE lub_objs)
 
-  add_executable(lub_app_name_smoke tests/c/app_name_smoke.c src/no_cs_lib.c)
+  add_executable(lub_app_name_smoke tests/c/app_name_smoke.c src/no_libraries.c)
   target_link_libraries(lub_app_name_smoke PRIVATE lub_objs)
 
 endif()

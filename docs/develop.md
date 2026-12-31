@@ -27,7 +27,7 @@ CMake のターゲットは、下のものほど多くを含む。
 | ターゲット | 中身 |
 | --- | --- |
 | `lub_objs` | エンジン |
-| `lub_shared` | `lub_objs` を共有ライブラリにしたもの (`liblub.so`、`lub.dll`、`liblub.dylib`)。`cs-lib/` のソースも持つ |
+| `lub_shared` | `lub_objs` を共有ライブラリにしたもの (`liblub.so`、`lub.dll`、`liblub.dylib`)。`cs-lib/` と標準ライブラリのソースも持つ |
 | `lub_vm_player` | tcs VM と、ゲームを動かすループ。コンパイラの要らない所 (Web のプレイヤー、iOS) は、これで `.tcsb` を動かす |
 | `lub_compiler` | プロジェクトのファイルを見張るところと、C にした tcs と、ゲームと一緒にコンパイルする `cs-lib/` と標準ライブラリのソース (`cmake/Pack.cmake`) |
 | `lub_editor` | lider と、lider の使うかな漢字変換 (`third_party/jamo`) |

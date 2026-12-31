@@ -4,7 +4,8 @@
 #include <SDL3/SDL.h>
 #include <string.h>
 
-// The mounts of the app lub starts, and of an app another app opens (cs-lib)
+// The mounts of the app lub starts, and of an app another app opens (the
+// libraries)
 static FileMounts g_mounts, g_opened, g_game;
 // The project directory of the game lub edit opens (g_game), "" for none
 static char g_game_dir[FILES_PATH_MAX];
@@ -501,6 +502,26 @@ static bool prefix_ok(const char *prefix, size_t len) {
          !(len == 4 && SDL_strncmp(prefix, "save", 4) == 0);
 }
 
+typedef struct Library {
+  const char *prefix;
+  const unsigned char *pack;
+  const size_t *pack_size;
+} Library;
+
+static const Library libraries[] = {
+    {"cs-lib", lub_cs_lib_pack, &lub_cs_lib_pack_size},
+    {"tcs-system", lub_tcs_system_pack, &lub_tcs_system_pack_size}};
+
+bool files_is_library(const char *path) {
+  for (size_t i = 0; i < SDL_arraysize(libraries); i++) {
+    size_t len = SDL_strlen(libraries[i].prefix);
+    if (SDL_strncmp(path, libraries[i].prefix, len) == 0 &&
+        (path[len] == '/' || path[len] == '\0'))
+      return true;
+  }
+  return false;
+}
+
 // One line of --mount
 typedef struct Override {
   char prefix[FILES_PREFIX_MAX];
@@ -528,6 +549,13 @@ static bool read_overrides(const char *overrides, Override *out, int *count,
     }
     *eq = '\0';
     const char *prefix = arg, *dir = eq + 1;
+    if (SDL_strcmp(prefix, "tcs-system") == 0) {
+      SDL_strlcpy(err->text,
+                  "--mount tcs-system: the standard library is a part of tcs, "
+                  "and no directory replaces it",
+                  sizeof(err->text));
+      return false;
+    }
     for (int i = 0; i < *count; i++) {
       if (SDL_strcmp(out[i].prefix, prefix) == 0) {
         SDL_snprintf(err->text, sizeof(err->text),
@@ -624,33 +652,37 @@ static FileMount *mount_put(FileMounts *mounts, const char *prefix,
   return m;
 }
 
-// One app's mounts: cs-lib on the pack embedded in lub (if any), then the
-// mounts project declares at the targets lub chooses for their kinds, then the
-// overrides: every one when all, else those of cs-lib and of the prefixes
-// project declares. A declared mount an override gives is not looked up, so
-// its default directory is not made
+// One app's mounts: the libraries on the packs embedded in lub (if any), then
+// the mounts project declares at the targets lub chooses for their kinds, then
+// the overrides: every one when all, else those of the prefixes that are there
+// by then. A declared mount an override gives is not looked up, so its default
+// directory is not made
 static bool mount_app(FileMounts *out, const FileProject *project,
                       const Override *defaults, int ndefaults,
                       const Override *given, int ngiven, bool all,
                       const char *state, FileError *err) {
-  if (lub_cs_lib_pack_size > 0) {
-    FileMount *lib = mount_put(out, "cs-lib", err);
-    lib->declared = true;
+  for (size_t i = 0; i < SDL_arraysize(libraries); i++) {
+    const Library *library = &libraries[i];
+    if (*library->pack_size == 0)
+      continue;
+    FileMount *m = mount_put(out, library->prefix, err);
+    m->declared = true;
     FileError pack_err;
-    if (!files_pack(&lib->source, lub_cs_lib_pack, lub_cs_lib_pack_size,
+    if (!files_pack(&m->source, library->pack, *library->pack_size,
                     &pack_err)) {
-      SDL_snprintf(err->text, sizeof(err->text), "cs-lib: %s", pack_err.text);
+      SDL_snprintf(err->text, sizeof(err->text), "%s: %s", library->prefix,
+                   pack_err.text);
       return false;
     }
   }
   for (int i = 0; project && i < project->count; i++) {
     const FileMountDecl *d = &project->mounts[i];
     size_t len = SDL_strlen(d->prefix);
-    if (!prefix_ok(d->prefix, len) || SDL_strcmp(d->prefix, "cs-lib") == 0 ||
+    if (!prefix_ok(d->prefix, len) || files_is_library(d->prefix) ||
         mount_find(out, d->prefix)) {
       SDL_snprintf(err->text, sizeof(err->text),
                    "LubMount %s: the prefix is one segment of a path, given "
-                   "once, and not cs-lib, ., .. or save",
+                   "once, and not cs-lib, tcs-system, ., .. or save",
                    d->prefix);
       return false;
     }
@@ -699,9 +731,11 @@ bool files_mount(const FileMounting *m, FileError *err) {
       !mount_app(&g_mounts, m->project, defaults, ndefaults, given, ngiven,
                  true, m->state, err))
     return false;
-  const FileMount *lib = mount_find(&g_mounts, "cs-lib");
-  if (lib)
-    g_opened.items[g_opened.count++] = *lib;
+  for (size_t i = 0; i < SDL_arraysize(libraries); i++) {
+    const FileMount *library = mount_find(&g_mounts, libraries[i].prefix);
+    if (library)
+      g_opened.items[g_opened.count++] = *library;
+  }
   if (!m->game_dir)
     return true;
   files_normalize(m->game_dir, g_game_dir, sizeof(g_game_dir));
