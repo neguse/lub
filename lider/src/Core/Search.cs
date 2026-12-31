@@ -128,42 +128,16 @@ class Search
     const float QuietSeconds = 0.5f;
     // Location at the time the search was opened
     Place? from = null;
-    // Whether some files have not been read yet
-    bool pending = false;
-    // Word whose definition to jump to (once reading is done and there is exactly one declaration, jumps there directly)
-    string? jumpWord = null;
 
-    // Jumps to the declaration of the word at the cursor. If there is not exactly one, leaves the search open with that word entered
+    // Jumps to the declaration of what the name at the cursor stands for. Where none is known, or none that can be opened, opens the search with that word
     public void Jump(Workspace w)
     {
         if (w.Focus() is not { } doc)
             return;
-        var word = WordAt(doc.Text(doc.Line()), doc.Col());
-        Open(w, word);
-        if (word != "")
-            jumpWord = word;
-        Refresh(w);
-    }
-
-    // The word at col in line (or just left of it)
-    public static string WordAt(string line, int col)
-    {
-        var start = Math.Min(col, line.ByteCount());
-        if (start == line.ByteCount() || !IsWordChar(line.ByteAt(start)))
-            start--;
-        if (start < 0 || !IsWordChar(line.ByteAt(start)))
-            return "";
-        var end = start;
-        while (start > 0 && IsWordChar(line.ByteAt(start - 1)))
-            start--;
-        while (end + 1 < line.ByteCount() && IsWordChar(line.ByteAt(end + 1)))
-            end++;
-        return line.Slice(start, end - start + 1);
-    }
-
-    static bool IsWordChar(int c)
-    {
-        return Lexer.IsNameByte(c);
+        if (w.Editor.NameAt(doc.View) is { } name && name.Path != "" && w.Editor.FromProgram(name.Path) is { } path)
+            GoToPlace(w, path, name.Line - 1, name.Column - 1);
+        else
+            Open(w, Lexer.NameAround(doc.Text(doc.Line()), doc.Col()).Name);
     }
 
     // Declarations of the file at path (empty if not read)
@@ -185,12 +159,14 @@ class Search
     // The declaration of a type or of a Type.Member. Called every frame for each class in the inspector, so it neither searches nor allocates
     public SearchItem? Find(string name) => byName.GetOrNull(name);
 
-    // Jumps to line line of path (from 0; -1 just opens the file)
-    public void GoToPlace(Workspace w, string path, int line)
+    // Jumps to character `at` of line line of path (both from 0; line -1 just opens the file). The text does not move if the line is seen already
+    public void GoToPlace(Workspace w, string path, int line, int at = 0)
     {
         origin = w.Focus();
         from = w.Here();
-        Preview(w, new SearchItem { Path = path, Line = line });
+        Preview(w, new SearchItem { Path = path, Line = line }, true);
+        if (at > 0 && w.Focus() is { } doc)
+            doc.MoveTo(line, doc.Text(line).Chars().Take(at).Join("").ByteCount());
         Finish(w);
     }
 
@@ -215,7 +191,6 @@ class Search
         Prompt = "";
         question = null;
         answer = null;
-        jumpWord = null;
         from = w.Here();
         Selected = 0;
         origin = w.Focus();
@@ -244,7 +219,6 @@ class Search
     // Called every frame while shown (picks up declarations from files that finished reading and from changed files)
     public void Refresh(Workspace w)
     {
-        pending = false;
         foreach (var path in w.Files)
             dirty = Scan(w, path) || dirty;
         if (dirty)
@@ -253,8 +227,6 @@ class Search
             ListNames();
             Filter(w);
         }
-        if (jumpWord is { } jw && !pending)
-            TryJump(w, jw);
     }
 
     void ListNames()
@@ -264,26 +236,6 @@ class Search
             foreach (var item in file.Items)
                 if (!byName.ContainsKey(item.Text))
                     byName[item.Text] = item;
-    }
-
-    // If exactly one declaration has exactly the name word, jumps there. If there is none or several, leaves the search open
-    void TryJump(Workspace w, string word)
-    {
-        jumpWord = null;
-        SearchItem? only = null;
-        foreach (var path in w.Files)
-            if (scanned.GetOrNull(path) is { } file)
-                foreach (var item in file.Items)
-                    if (item.Text == word || item.Text.EndsWith($".{word}"))
-                    {
-                        if (only != null)
-                            return;
-                        only = item;
-                    }
-        if (only is not { } found)
-            return;
-        Preview(w, found);
-        Finish(w);
     }
 
     ScannedFile FileAt(string path)
@@ -330,8 +282,6 @@ class Search
         if (version != 0 && version == file.Version)
             return null;
         var loaded = Io.LoadText(path);
-        if (loaded.Status == IoStatus.Pending)
-            pending = true;
         if (loaded.Status != IoStatus.Ready || loaded.Text is not { } text)
             return null;
         file.Version = version;
@@ -516,7 +466,7 @@ class Search
             w.Show(originNow);
     }
 
-    void Preview(Workspace w, SearchItem item)
+    void Preview(Workspace w, SearchItem item, bool isStill = false)
     {
         Undo(w);
         w.ShownAsset = item.Asset ? item.Path : "";
@@ -534,7 +484,8 @@ class Search
         movedCol = doc.Col();
         movedFirst = doc.View.FirstVisibleLine();
         doc.MoveTo(item.Line, 0);
-        doc.View.ScrollToTop(Math.Max(1, item.Line + 1 - Workspace.ContextLines));
+        if (!isStill || !doc.View.IsSeen(item.Line + 1))
+            doc.View.ScrollToTop(Math.Max(1, item.Line + 1 - Workspace.ContextLines));
     }
 
     void Undo(Workspace w)

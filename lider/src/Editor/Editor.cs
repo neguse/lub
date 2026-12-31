@@ -2,6 +2,7 @@
 // They go to the question while one is open, else to the prompt, else to the view of the window that has the focus.
 // Lines count from 1, and columns count from 1 by byte position.
 using Lub;
+using LiderCore;
 
 namespace LiderEditor;
 
@@ -359,8 +360,31 @@ class Editor
     public CodeCall? CallAt(DocView view, int line, int col) =>
         Names() is { } names && names.Place == new NamePlace(view, line, col) ? names.Call : NamesAt(view, line, col).Call;
 
+    // What the name at the cursor of view stands for (null if there is none, or tcs does not know it)
+    public CodeName? NameAt(DocView view)
+    {
+        var cursor = view.Doc.Selected();
+        var line = view.Doc.Lines[cursor.Line1 - 1];
+        var (start, word) = Lexer.NameAround(line, cursor.Col1 - 1);
+        if (word == "")
+            return null;
+        var names = NamesAt(view, cursor.Line1, start + 1).Names;
+        // In front of a : it can be a parameter, called as something else is that could stand there
+        var argument = Str.At(line, start + word.ByteCount(), ":") ? names.FirstOrNull(name => name.Name == $"{word}:") : null;
+        return argument ?? names.FirstOrNull(name => name.Name == word);
+    }
+
     // What tcs calls a file: the libraries are the same to it wherever the game is
     string InProgram(string path) => IsOfLibrary(path) ? path : Paths.From(Paths.Dirname(Project) ?? ".", path);
+
+    // The full path of a file that tcs names. null for one out of the project dir, where a ProjectReference can lead: the editor does not see it
+    public string? FromProgram(string path)
+    {
+        if (IsOfLibrary(path))
+            return path;
+        var full = Paths.Absolute(Paths.Dirname(Project) ?? ".", path);
+        return Paths.IsIn(ProjectDir, full) ? full : null;
+    }
 
     static bool IsOfLibrary(string path) => path.StartsWith("cs-lib/") || path.StartsWith("tcs-system/");
 

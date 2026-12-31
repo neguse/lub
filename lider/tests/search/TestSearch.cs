@@ -6,7 +6,7 @@
 //   - Return with no candidates goes back to the state before opening, the same as Escape
 //   - Declarations are not reloaded while typing, but after typing ends
 //   - GoTo jumps to the declaration of the name, not to a member that is called the same, and Ctrl+- goes back. A missing name does not move
-//   - F12 jumps if the word at the cursor has one declaration, and if there is none, opens search with that word entered. Ctrl+- goes back to the place before the jump
+//   - F12 opens the search with the word at the cursor where no game is open that says what it stands for (TestNames has one)
 using Lub;
 using LiderCore;
 using LiderEditor;
@@ -122,18 +122,11 @@ class TestSearch : IGame
         w.Back();
         Test.Check(lider.FocusFile().Line() == line, "going back with no history moved the cursor");
 
-        Test.Check(Search.WordAt("foo.Bar(x)", 5) == "Bar" && Search.WordAt("foo.Bar(x)", 7) == "Bar" && Search.WordAt("a  b", 2) == "", "the word at the cursor");
+        Test.Check(WordAt("foo.Bar(x)", 5) == "4 Bar" && WordAt("foo.Bar(x)", 7) == "4 Bar" && WordAt("a  b", 2) == "2 ", "the word at the cursor");
         w.FocusOn(Options.TestFile);
-        lider.FocusFile().MoveTo(1, 22);
-        s.Jump(w);
-        Test.Check(!s.Shown && lider.FocusFile().Line() == 1, "F12 on a type did not jump to its one declaration");
-        lider.FocusFile().MoveTo(0, 0);
-        s.Jump(w);
-        Test.Check(s.Shown && s.Query == "", $"F12 on a comment did not open the search: {s.Query}");
-        s.Cancel(w);
         lider.FocusFile().MoveTo(7, 10);
         s.Jump(w);
-        Test.Check(s.Shown && s.Query == "return", $"F12 on a word with no declaration did not open the search: {s.Query}");
+        Test.Check(s.Shown && s.Query == "return", $"F12 did not open the search with the word: {s.Query}");
         s.Cancel(w);
 
         lider.FocusFile().MoveTo(0, 0);
@@ -162,6 +155,12 @@ class TestSearch : IGame
         Test.Check(lider.FocusFile().Line() == 2, $"the press went through the board to the window: {lider.FocusFile().Line()}");
         lider.MouseUp(sw * 0.5f, sh * 0.14f);
         Test.Pass();
+    }
+
+    static string WordAt(string line, int at)
+    {
+        var (start, name) = Lexer.NameAround(line, at);
+        return $"{start} {name}";
     }
 
     void TypeIn(Workspace w, string text)
