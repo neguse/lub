@@ -1077,8 +1077,24 @@ class Cutter
     {
         if (IsLong(number)) return Refuse("a GPU has no long and no double");
         if (left is Once a && right is Once b) return new Once(Host.Compare(relation, number, a.Node, b.Node), Host.Both(a.When, b.When));
-        return new Later(new Compare(relation, number, Number(left), Number(right)));
+        var (one, other) = (Number(left), Number(right));
+        // The two questions about a float that C# asks with the float itself (float.IsNaN, float.IsFinite): only what is no number differs from
+        // itself, and only what is a number with an end is 0 away from itself. A compiler of a GPU may take both answers for known, so the stage
+        // asks the bits of the float.
+        if (number == NumberKind.Float && relation == Relation.Unequal && one is LoadLocal x && other is LoadLocal same && x.Local == same.Local)
+            return new Later(new Compare(Relation.Greater, NumberKind.Int, Size(x), new IntLiteral(Endless)));
+        if (number == NumberKind.Float && relation == Relation.Equal && other is FloatLiteral none && none.Value == 0
+            && one is Arithmetic away && away.Operator == ArithmeticOperator.Subtract && away.Left is LoadLocal from && away.Right is LoadLocal taken && from.Local == taken.Local)
+            return new Later(new Compare(Relation.Less, NumberKind.Int, Size(from), new IntLiteral(Endless)));
+        return new Later(new Compare(relation, number, one, other));
     }
+
+    // The bits of the float without an end. Without the bit of the sign, the bits of a number with an end are below them, and those of what is
+    // no number are above them.
+    const int Endless = 0x7f800000;
+
+    Expression Size(Expression number) =>
+        new Arithmetic(ArithmeticOperator.And, NumberKind.Int, new CallExternal(Found.BitsOf, [number], Types.Int), new IntLiteral(int.MaxValue));
 
     Held Converted(Convert form, Held of)
     {

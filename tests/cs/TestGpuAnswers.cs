@@ -44,6 +44,10 @@ class TestGpuAnswers : IGame
         return sum;
     }
 
+    // Which of the floats x is: what is no number, one of the two without an end, or any other. What is no number has no one way to be written in
+    // bits, so its bits are not asked.
+    static int Sort(float x) => float.IsNaN(x) ? 1 : float.IsFinite(x) ? 0 : x > 0 ? 2 : 3;
+
     // Leaves two loops at once.
     static int Find(int wanted)
     {
@@ -77,8 +81,8 @@ class TestGpuAnswers : IGame
             10 => (a < b ? 1 : 0) + (a == b ? 2 : 0) + (a >= b ? 4 : 0) - a,
             11 => (int)f + (int)g * 3,
             12 => (int)Math.Floor(p) + (int)Math.Ceiling(q) * 3,
-            13 => (int)Math.Round(p) * 8 + (p < q ? 1 : 0) + (p == q ? 2 : 0) + (p >= q ? 4 : 0),
-            14 => Sum(a & 15) ^ Bits.OfFloat(q),
+            13 => (int)Math.Round(f) * 16 + (f < g ? 1 : 0) + (f == g ? 2 : 0) + (f >= g ? 4 : 0) + (f != g ? 8 : 0),
+            14 => Sum(a & 15) ^ Sort(f) ^ (float.IsNaN(g) ? 0 : Bits.OfFloat(g)),
             _ => Find(question % 256),
         };
     }
@@ -201,15 +205,17 @@ class TestGpuAnswers : IGame
             }
             var wrong = 0;
             var first = -1;
+            List<string> kinds = [];
             for (var i = 0; i < Questions; i++)
             {
                 if (seen == 4 ? IsNear(Bits.ToFloat(got[i]), Bits.ToFloat(want[i])) : got[i] == want[i]) continue;
                 wrong++;
                 if (first < 0) first = i;
+                if (!kinds.Contains($"{i / 256}")) kinds.Add($"{i / 256}");
             }
             var said = Math.Max(first, 0);
             var both = seen == 4 ? $"the GPU says {Bits.ToFloat(got[said])}, the CPU {Bits.ToFloat(want[said])}" : $"the GPU says {got[said]}, the CPU {want[said]}";
-            Check.That(wrong == 0, $"{names[seen]}: {wrong} of {Questions} answers differ. The first is number {first} (kind {first / 256}): {both}");
+            Check.That(wrong == 0, $"{names[seen]}: {wrong} of {Questions} answers differ, of the kinds {kinds.Join(", ")}. The first is number {first}: {both}");
             seen++;
             if (seen == names.Count)
             {

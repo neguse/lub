@@ -79,7 +79,8 @@ class TextWriter
             case Arithmetic x: return Calculated(x);
             case Negate x: return x.Number == NumberKind.Float ? $"(-{Operands([x.Of])[0]})" : Opposite(x.Of);
             case Convert x: return Converted(x);
-            case Compare x: return Between(x.Left, SignOf(x.Relation), x.Right);
+            // What is no number differs from every float. The `!=` of WGSL says of it that it does not, and its `==` says the same as that of C#
+            case Compare x: return x.Number == NumberKind.Float && x.Relation == Relation.Unequal ? $"(!{Between(x.Left, "==", x.Right)})" : Between(x.Left, SignOf(x.Relation), x.Right);
             case Equal x: return Between(x.Left, "==", x.Right);
             case Not x: return $"(!{Operands([x.Of])[0]})";
             case And x:
