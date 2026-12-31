@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# tests/tcs/speed.sh <commit>: counts the instructions that tcs in C needs for a save (live/measure.sh) and the VM for a reload (vm/measure.sh),
-# in this tree and in that of the commit. Fails when one of them has grown by more than 3 %.
+# tests/tcs/speed.sh <commit>: counts the instructions that tcs in C needs to compile a program for the first time and for the saves after that
+# (live/measure.sh), and the VM for a reload (vm/measure.sh), in this tree and in that of the commit. Fails when one of them has grown by more than 3 %.
 # valgrind counts, so what else runs on the machine makes no difference. Both work on the sources of the commit, or, where the language has changed
 # so that the tcs of this tree does not take them, on those of this tree.
 set -euo pipefail
@@ -36,7 +36,7 @@ if ! $ours check "${files[@]}" >/dev/null 2>&1; then
 fi
 
 count() { # <name> <program and its arguments>
-  valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file=/dev/null --log-file="$out/$1.log" "${@:2}" >/dev/null
+  valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file=/dev/null --log-file="$out/$1.log" "${@:2}" >/dev/null || return
   sed -n 's/^.*I *refs: *//p' "$out/$1.log" | tr -d ,
 }
 
@@ -45,12 +45,15 @@ for tree in "$out/tree" "$here"; do
   name=$([[ $tree == "$here" ]] && echo now || echo before)
   (cd "$tree" && OUT="$out/$name/save" tests/tcs/live/measure.sh 1 && OUT="$out/$name/reload" tests/tcs/vm/measure.sh 1) >"$out/$name.log"
   dotnet "$out/$name/reload/steps/tcs-vm-tests.dll" measure "$work" "$out/$name/reload/edits"
-  counts[$name-save]=$(count "$name-save" "$out/$name/save/measure" 2 "${files[@]}")
+  # With the least that can be edited, a line of comment. What it needs is no part of the saves.
+  counts[$name-first]=$(count "$name-first" "$out/$name/save/measure" 1 "a line above everything" "${files[@]}")
+  whole=$(count "$name-save" "$out/$name/save/measure" 2 "" "${files[@]}")
+  counts[$name-save]=$((whole - counts[$name-first]))
   counts[$name-reload]=$(count "$name-reload" "$out/$name/reload/measure" 5 "$out/$name"/reload/edits/{method,static,type}.steps)
 done
 
 grown=0
-for what in save reload; do
+for what in first save reload; do
   before=${counts[before-$what]} now=${counts[now-$what]}
   awk -v what="$what" -v before="$before" -v now="$now" \
     'BEGIN { by = (now / before - 1) * 100; printf "%-7s %14d -> %14d instructions, %+.2f %%\n", what, before, now, by; exit by > 3 }' || grown=1
