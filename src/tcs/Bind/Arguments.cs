@@ -60,13 +60,14 @@ static class Arguments
         }
         // What a Func takes has no names.
         var isNameless = slots.Any(slot => slot.Name == "");
-        if (arguments.Count > slots.Count || places.Any(place => place >= slots.Count) || isNameless && arguments.Count < slots.Count)
+        if (arguments.Count > slots.Count || places.Any(place => place >= slots.Count) || isNameless && arguments.Count < slots.Count && body.Contents.Caret == null)
         {
             body.Wrong(at, $"{of} takes {Words.Counted(slots.Count, what)}, not {arguments.Count}");
             return null;
         }
+        // Behind a caret more can follow.
         for (var i = 0; i < slots.Count; i++)
-            if (!places.Contains(i) && slots[i].Default == null)
+            if (!places.Contains(i) && slots[i].Default == null && body.Contents.Caret == null)
             {
                 body.Wrong(at, $"{of} needs a value for {slots[i].Name}{Habits.Instead($"{of}()")}");
                 return null;

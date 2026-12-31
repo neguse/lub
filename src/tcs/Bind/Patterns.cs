@@ -5,13 +5,16 @@ using Syntax;
 
 namespace Bind;
 
+// Directly behind `is` C# only looks for a type, unless an `or` follows. A name with a point stands only in a switch.
+enum PatternPlace { Is, IsNot, Switch }
+
 // Patterns as they are written, turned into fits.
 static class Patterns
 {
     // null when the pattern is wrong; that is said here.
     public static Fit? Read(BodyReader body, PatternSyntax pattern, TypeId on) => pattern.Form switch
     {
-        Question question => ReadQuestion(body, pattern.At, question, on, false),
+        Question question => ReadQuestion(body, pattern.At, question, on, PatternPlace.Switch),
         ConstantPattern constant => ReadConstant(body, constant.Value, on),
         OrPattern either => ReadOr(body, either, on),
         AnyPattern any => new AnyFit(any.Gets is { } name ? body.Declare(name, on, new LocalRule(HasValue.InPattern, false)) : null),
@@ -24,10 +27,9 @@ static class Patterns
         return null;
     }
 
-    // IsAlone: directly behind `is`. C# only looks for a type there, unless an `or` follows.
-    public static Fit? ReadQuestion(BodyReader body, Place at, Question question, TypeId on, bool isAlone) => question switch
+    public static Fit? ReadQuestion(BodyReader body, Place at, Question question, TypeId on, PatternPlace place) => question switch
     {
-        CasePattern cases => ReadCases(body, at, cases, on, isAlone),
+        CasePattern cases => ReadCases(body, at, cases, on, place),
         SomePattern some => ReadSome(body, some, on),
     };
 
@@ -39,16 +41,35 @@ static class Patterns
         return new OneFit(Fits.Case(1), [new AnyFit(local)]);
     }
 
-    static Fit? ReadCases(BodyReader body, Place at, CasePattern pattern, TypeId on, bool isAlone)
+    // One that stands below others in a switch, or behind them with an `or` in between.
+    public static Fit? ReadBelow(BodyReader body, List<Fit> above, PatternSyntax syntax, TypeId on)
+    {
+        if (body.Contents.Caret is not { } caret) return Read(body, syntax, on);
+        var before = caret.Above;
+        caret.Above = [.. before, .. above];
+        var fit = Read(body, syntax, on);
+        caret.Above = before;
+        return fit;
+    }
+
+    static Fit? ReadCases(BodyReader body, Place at, CasePattern pattern, TypeId on, PatternPlace place)
     {
         var inside = body.Table().InMaybe(on) ?? on;
+        var last = pattern.Cases[pattern.Cases.Count - 1];
+        if (body.Contents.Caret is { } caret && last.Form is NamedType named && caret.Reach(new Name(last.At, named.Name), last.At))
+        {
+            var others = pattern.Cases.Take(pattern.Cases.Count - 1);
+            if (others.Count > 0 && ReadCases(body, at, new CasePattern(others, null), on, place) is { } known) caret.Above = [.. caret.Above, known];
+            Offers.OfCases(body, caret, on, place);
+            return ReadLost(body, pattern);
+        }
         if (inside == TypeTable.Unknown) return ReadLost(body, pattern);
         if (body.Contents.CasesOf(inside) is not { } cases) return ReadWithoutCases(body, at, pattern, on);
         List<Fit> fits = [];
         List<TypeId> before = [];
         foreach (var syntax in pattern.Cases)
         {
-            if (pattern.Gets == null && !(isAlone && pattern.Cases.Count == 1))
+            if (pattern.Gets == null && !(place == PatternPlace.Is && pattern.Cases.Count == 1))
             {
                 if (HiddenBy(body, syntax) is { } name) return Wrong(body, syntax.At, $"{name} is a member or a local here, and C# reads that; give it another name");
                 if (WordOf(syntax) is { } word) body.UseElsewhere(word);
@@ -101,7 +122,7 @@ static class Patterns
         return Fits.Either(fits);
     }
 
-    static string WhyNoCases(BodyReader body, TypeId on) => $"{body.A(on)} does not hold one of several types; only a union does";
+    public static string WhyNoCases(BodyReader body, TypeId on) => $"{body.A(on)} does not hold one of several types; only a union does";
 
     static Fit? ReadConstant(BodyReader body, ExpressionSyntax value, TypeId on)
     {
@@ -133,14 +154,18 @@ static class Patterns
         AddWays(ways, pattern.Left);
         AddWays(ways, pattern.Right);
         List<Fit> fits = [];
-        foreach (var fit in ways.Select(way => Read(body, way, on)))
+        var isRight = true;
+        foreach (var way in ways)
         {
-            var way = ways[fits.Count];
-            if (fit is not { } known) return null;
-            if (Fits.IsEverything(known)) return Wrong(body, way.At, "this takes everything, so nothing stands beside it");
-            fits.Add(known);
+            if (ReadBelow(body, fits, way, on) is not { } fit) isRight = false;
+            else if (isRight && Fits.IsEverything(fit))
+            {
+                _ = Wrong(body, way.At, "this takes everything, so nothing stands beside it");
+                isRight = false;
+            }
+            else fits.Add(fit);
         }
-        return Fits.Either(fits);
+        return isRight ? Fits.Either(fits) : null;
     }
 
     static void AddWays(List<PatternSyntax> ways, PatternSyntax pattern)
@@ -159,8 +184,10 @@ static class Patterns
         var count = pattern.Elements.Count;
         // All are read, so that their names are there also when something is wrong.
         List<Fit> fits = [];
+        // Behind a caret more can follow.
+        var isKnown = types.Count == count || types.Count > count && body.Contents.Caret != null;
         for (var i = 0; i < count; i++)
-            if (Read(body, pattern.Elements[i], types.Count == count ? types[i] : TypeTable.Unknown) is { } fit) fits.Add(fit);
+            if (Read(body, pattern.Elements[i], isKnown ? types[i] : TypeTable.Unknown) is { } fit) fits.Add(fit);
         if (on == TypeTable.Unknown) return null;
         if (types.Count == 0) return Wrong(body, at, $"{body.A(on)} is no tuple");
         if (types.Count != count) return Wrong(body, at, $"{count} patterns for {types.Count} values");

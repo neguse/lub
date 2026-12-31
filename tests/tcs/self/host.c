@@ -62,6 +62,41 @@ NATIVE(Machine_Host_Mistake) {
           TEXT(3));
 }
 
+static void print_in_one_line(const char *text) {
+  for (; *text; text++)
+    putchar(*text == '\n' ? ' ' : *text);
+}
+
+NATIVE(Machine_Host_Place) {
+  UNUSED;
+  if (*(bool *)arguments[0])
+    printf("only a name can stand there\n");
+}
+
+NATIVE(Machine_Host_Call) {
+  UNUSED;
+  const TcsList *parameters = *(TcsList **)arguments[1];
+  int others = (int)*(int32_t *)arguments[4];
+  printf("in %s(", TEXT(0));
+  for (int32_t i = 0; i < parameters->count; i++)
+    printf("%s%s", i > 0 ? ", " : "",
+           ((TcsString **)parameters->items)[i]->bytes);
+  printf("): %d: ", (int)*(int32_t *)arguments[2] + 1);
+  print_in_one_line(TEXT(3));
+  if (others > 0)
+    printf(" +%d", others);
+  putchar('\n');
+}
+
+NATIVE(Machine_Host_Name) {
+  UNUSED;
+  printf("%s(%d,%d): %s%s%s: %s %s: ", TEXT(7), (int)*(int32_t *)arguments[8],
+         (int)*(int32_t *)arguments[9], *(bool *)arguments[6] ? "*" : "",
+         TEXT(0), TEXT(2), TEXT(1), TEXT(4));
+  print_in_one_line(TEXT(5));
+  putchar('\n');
+}
+
 NATIVE(Machine_Host_SetExitCode) {
   UNUSED;
   code = *(int32_t *)arguments[0];
@@ -77,9 +112,11 @@ static void ignore(void *context, const TcsNode *node) {
 
 #define ROW(name) {#name, name}
 static const TcsExternal externals[] = {
-    ROW(Machine_Host_Arguments), ROW(Machine_Host_ReadOrNull),
-    ROW(Machine_Host_Write),     ROW(Machine_Host_Error),
-    ROW(Machine_Host_Mistake),   ROW(Machine_Host_SetExitCode)};
+    ROW(Machine_Host_Arguments),  ROW(Machine_Host_ReadOrNull),
+    ROW(Machine_Host_Write),      ROW(Machine_Host_Error),
+    ROW(Machine_Host_Mistake),    ROW(Machine_Host_Place),
+    ROW(Machine_Host_Call),       ROW(Machine_Host_Name),
+    ROW(Machine_Host_SetExitCode)};
 
 static TcsProgram *load(const char *path) {
   static uint8_t bytes[1 << 24];

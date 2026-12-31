@@ -142,7 +142,12 @@ static class TypeParser
         if (IsBuiltIn(tokens.KindAt(from))) return from + 1;
         if (tokens.KindAt(from) != TokenKind.Name) return null;
         var end = LookOne(tokens, from, depth);
-        while (end is { } dot && tokens.KindAt(dot) == TokenKind.Dot && tokens.KindAt(dot + 1) == TokenKind.Name) end = LookOne(tokens, dot + 1, depth);
+        while (end is { } dot && tokens.KindAt(dot) == TokenKind.Dot && tokens.KindAt(dot + 1) == TokenKind.Name)
+        {
+            // It is a value that will have something behind its point.
+            if (tokens.IsCut(dot + 2)) return null;
+            end = LookOne(tokens, dot + 1, depth);
+        }
         return end;
     }
 
@@ -160,6 +165,8 @@ static class TypeParser
             if (Look(tokens, at + 1, depth + 1) is not { } end) return null;
             at = end;
         }
+        // Where the file is cut off no > can follow. A comparison has a space in front of its <.
+        if (tokens.IsCut(at)) return tokens.IsJoined(from - tokens.Position()) ? at : null;
         // C# reads a < b* c as a<b*> c whose > has been forgotten.
         return tokens.KindAt(at) == TokenKind.Greater ? at + 1 : tokens.KindAt(at) == TokenKind.Name ? at : null;
     }
@@ -177,11 +184,16 @@ static class TypeParser
     static int? LookTuple(Tokens tokens, int from, int depth)
     {
         var at = from;
+        var hasNames = false;
         while (at == from || tokens.KindAt(at) == TokenKind.Comma)
         {
             if (Look(tokens, at + 1, depth + 1) is not { } end) return null;
-            at = tokens.KindAt(end) == TokenKind.Name ? end + 1 : end;
+            var isNamed = tokens.KindAt(end) == TokenKind.Name;
+            hasNames = hasNames || isNamed;
+            at = isNamed ? end + 1 : end;
         }
+        // Without a name, and outside of < >, it can as well become a value.
+        if (tokens.IsCut(at)) return depth > 0 || hasNames ? at : null;
         return tokens.KindAt(at) == TokenKind.CloseParen ? at + 1 : null;
     }
 }

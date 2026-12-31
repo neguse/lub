@@ -56,7 +56,7 @@ static class Measurement
         var arguments = Host.Arguments();
         files = Sources.ReadOrNull(arguments.Skip(2)) ?? throw new Exception("the files can not be read");
         samples.Add(Measured("the first time", files, []));
-        edits = new Maker { Files = session.Files, Most = arguments[0].ToIntOrNull() ?? 10 }.All().Where(edit => edit.Kind.Contains(arguments[1]));
+        edits = new Maker { Files = session.Files.All, Most = arguments[0].ToIntOrNull() ?? 10 }.All().Where(edit => edit.Kind.Contains(arguments[1]));
     }
 
     static void Save(int number, bool isBack)
@@ -92,7 +92,7 @@ static class Measurement
     static Sample Measured(string kind, List<SourceFile> changed, List<string> gone)
     {
         var start = Clock.Now();
-        session.Read(changed, gone);
+        session.Files.Take(changed, gone);
         var parsed = Clock.Now();
         var before = Made();
         var bound = session.Bind();

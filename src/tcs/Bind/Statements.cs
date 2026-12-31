@@ -39,7 +39,9 @@ static class Statements
             case DeconstructSyntax x: return ReadDeconstruct(body, at, x);
             case AssignSyntax x: return Assignments.Read(body, at, x);
             case StepSyntax x: return Assignments.ReadStep(body, at, x);
-            case CallSyntax x: return ReadCall(body, at, x.Call, "write _ = in front to throw it away");
+            case CallSyntax x:
+                if (body.Contents.Caret is { } caret && caret.At == x.Call.At.Start) caret.IsStatement = true;
+                return ReadCall(body, at, x.Call, "write _ = in front to throw it away");
             case DiscardSyntax x: return Conversions.Settle(body, Expressions.Read(body, x.Value)) is { } value ? [Writer.Make(at, new Evaluate(value.Code))] : [];
             case IfSyntax x: return ReadIf(body, at, x);
             case SwitchSyntax x: return ReadSwitch(body, at, x);
@@ -156,7 +158,7 @@ static class Statements
     static Exit Begin(BodyReader body, Name? label, bool isLoop)
     {
         if (label is { } name && !body.Scopes.DeclareLabel(name.Text)) body.Wrong(name.At, $"another loop in this block is named {name.Text} already");
-        var exit = new Exit { Label = label is { } own ? own.Text : null, IsLoop = isLoop, Number = body.NextLoop, Behind = body.Here.Left(), AtStep = body.Here.Left() };
+        var exit = new Exit { Label = label, IsLoop = isLoop, Number = body.NextLoop, Behind = body.Here.Left(), AtStep = body.Here.Left() };
         body.NextLoop++;
         body.Exits.Add(exit);
         return exit;
@@ -253,7 +255,7 @@ static class Statements
 
     static List<Statement> ReadBreak(BodyReader body, Place at, Name? label)
     {
-        var exit = label is { } name ? body.Exits.FirstOrNull(one => one.Label == name.Text) : LastOf(body, false);
+        var exit = label is { } name ? Named(body, name) : LastOf(body, false);
         if (exit is not { } found) return NoExit(body, at, label, "break");
         found.Behind = found.Behind.Join(body.Here);
         found.IsLeft = true;
@@ -263,11 +265,17 @@ static class Statements
 
     static List<Statement> ReadContinue(BodyReader body, Place at, Name? label)
     {
-        var exit = label is { } name ? body.Exits.FirstOrNull(one => one.Label == name.Text) : LastOf(body, true);
+        var exit = label is { } name ? Named(body, name) : LastOf(body, true);
         if (exit is not { } found) return NoExit(body, at, label, "continue");
         found.AtStep = found.AtStep.Join(body.Here);
         body.Here = body.Here.Left();
         return [Writer.Make(at, new Continue(found.Number))];
+    }
+
+    static Exit? Named(BodyReader body, Name name)
+    {
+        if (body.Contents.Caret is { } caret && caret.Reach(name, name.At)) Offers.OfLoops(body, caret);
+        return body.Exits.FirstOrNull(one => one.Label is { } label && label.Text == name.Text);
     }
 
     static Exit? LastOf(BodyReader body, bool onlyLoops)
@@ -301,7 +309,7 @@ static class Statements
         {
             body.Here = before;
             body.Scopes.Enter();
-            if (Patterns.Read(body, section.Pattern, subject.Type) is { } fit)
+            if (Patterns.ReadBelow(body, fits, section.Pattern, subject.Type) is { } fit)
             {
                 fits.Add(fit);
                 foreach (var local in Switches.LocalsOf(fit)) body.Here = body.Here.With(local);

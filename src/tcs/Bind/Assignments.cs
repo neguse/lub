@@ -22,6 +22,7 @@ static class Assignments
             body.Wrong(syntax.Target.At, Expressions.OnlyCalled);
             return [];
         }
+        if (body.Contents.Caret is { } caret && caret.At == syntax.Value.At.Start && syntax.Operator == null && syntax.Target.Form is NameSyntax own) caret.Own = own.Name;
         // Also when nothing can be set there: the value may have something to say.
         var right = Expressions.Read(body, syntax.Value);
         if (target is not { } known) return [];
@@ -140,7 +141,8 @@ static class Assignments
             case NameSyntax x: return ReadName(body, syntax.At, x);
             case MemberSyntax x: return ReadMember(body, syntax.At, x);
             case IndexSyntax x: return Indexing.ReadItem(body, syntax.At, x) is { } item ? item : null;
-            default: throw new Exception("a place that nobody sets");
+            // Parse has said that nothing can be set there.
+            default: return null;
         }
     }
 

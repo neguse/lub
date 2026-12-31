@@ -17,6 +17,10 @@ class Tokens
     public required bool IsLibrary;
     public required Lexed Source;
     public required List<int> Pairs; // what Pair says about these tokens
+    // For a file that has been cut off (Parser.ParseUpTo): the first byte of the name behind which it ends, and those of the brackets that something closes in the
+    // text behind it. null and none for a whole file.
+    public int? Cut = null;
+    public List<int> ClosedLater = [];
     List<Error> errors = [];
     int at = 0; // how many tokens have been read
     bool failed = false;
@@ -50,6 +54,8 @@ class Tokens
     public bool Failed() => failed;
     // Whether nothing stands between the token `count` steps ahead and the one before it.
     public bool IsJoined(int count) => Source.Tokens[at + count - 1].End == Source.Tokens[at + count].Start;
+    // Whether the file has been cut off in front of token number `number`.
+    public bool IsCut(int number) => Cut is { } name && number > 0 && Source.Tokens[number - 1].Start == name;
     // The `///` lines in front of the next token.
     public string Doc() => Source.Docs.GetOrNull(at) ?? "";
 
@@ -141,7 +147,7 @@ class Tokens
         {
             if (Take(TokenKind.Comma) && !(Now().StartsLine && IsBelow(open))) return true;
             if (Is(closing)) return false;
-            if (BeginsOne(open, int.MaxValue) || closing == TokenKind.CloseBrace && Is(TokenKind.Name) && Ahead(1) == TokenKind.Equal)
+            if (TakeLine(open, int.MaxValue) || closing == TokenKind.CloseBrace && Is(TokenKind.Name) && Ahead(1) == TokenKind.Equal)
             {
                 Refuse(Here(), "expected ,");
                 return true;
@@ -156,7 +162,7 @@ class Tokens
         else if (TurnBack(start, Least(open), column)) return true;
         while (Match(open) != at)
         {
-            if (!isBelow && (Take(TokenKind.Comma) && !(Now().StartsLine && IsBelow(open)) || at > start && BeginsOne(open, column))) return true;
+            if (!isBelow && (Take(TokenKind.Comma) && !(Now().StartsLine && IsBelow(open)) || at > start && TakeLine(open, column))) return true;
             // The closing bracket is missing as well.
             var isBehind = Is(TokenKind.End) || Is(TokenKind.Semicolon) && closing != TokenKind.CloseBrace || Match(at) is { } other && other < open;
             if (isBelow || isBehind || Now().StartsLine && IsBelow(open))
@@ -171,16 +177,26 @@ class Tokens
     }
 
     // Whether the next token stands on a line that is no part of what the bracket at token number `open` holds: nothing closes that, and the line is indented no
-    // further than its own.
-    bool IsBelow(int open) => Match(open) == null && Column(at) <= Column(open) && Source.FirstOfLine(at) > open;
+    // further than its own. The line that somebody is writing can still become a part of it.
+    bool IsBelow(int open) =>
+        !IsClosed(open) && Column(at) <= Column(open) && Source.FirstOfLine(at) > open && !(Cut is { } name && LineOf(name) == LineOf(Now().Start));
+
+    bool IsClosed(int open) => Match(open) != null || ClosedLater.Contains(Source.Tokens[open].Start);
 
     int LineOf(int place) => Lines.At(Source.LineStarts, place);
 
     // Whether one of several stands here, on a line of its own that begins no further to the right than `column`.
-    bool BeginsOne(int open, int column) => BeginsLine(at, Least(open), column) && CanBeOne(kind);
+    bool TakeLine(int open, int column)
+    {
+        // Behind a line that ends where the file has no ; (Parser.EndLineBefore).
+        var line = Is(TokenKind.Semicolon) && Now().Start == Now().End ? at + 1 : at;
+        if (!BeginsLine(line, Least(open), column) || !CanBeOne(Source.Tokens[line].Kind)) return false;
+        GoTo(line);
+        return true;
+    }
 
     // Those in brackets stand on lines that are indented further than this. Where nothing closes the bracket the next line can be the next statement.
-    int Least(int open) => Match(open) != null ? -1 : Column(open);
+    int Least(int open) => IsClosed(open) ? -1 : Column(open);
 
     // Whether it can be the first token of an argument, of what stands in a List, of an arm or of a `Name = value`.
     static bool CanBeOne(TokenKind kind) => ExpressionParser.BeginsValue(kind) || kind == TokenKind.Underscore || kind == TokenKind.DotDot || kind == TokenKind.Var;
@@ -426,6 +442,15 @@ class Tokens
 
     // The number of the bracket that belongs to the one at token number `bracket`, also behind a mistake. null when that stands alone.
     public int? Match(int bracket) => Pairs[bracket] < 0 ? null : Pairs[bracket];
+
+    // The first bytes of the brackets in front of byte `at` that something closes behind it.
+    public List<int> ClosedBehind(int at)
+    {
+        List<int> starts = [];
+        for (var i = 0; i < Source.Tokens.Count; i++)
+            if (Match(i) is { } end && Source.Tokens[i].Start < at && Source.Tokens[end].Start >= at) starts.Add(Source.Tokens[i].Start);
+        return starts;
+    }
 
     // Steps over the bracket that stands here and all up to the one that closes it.
     public void SkipBrackets()

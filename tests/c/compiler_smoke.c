@@ -1,7 +1,7 @@
 // The compiler that lub holds (src/compiler.h): a program from nothing, an
-// edit, a mistake and its repair, a file that goes away, and the white space
-// of a file. It runs in the directory of the repository and takes the standard
-// library from there.
+// edit, a mistake and its repair, a file that goes away, the names that can
+// stand at a place, and the white space of a file. It runs in the directory of
+// the repository and takes the standard library from there.
 #include "../../src/compiler.h"
 #include <SDL3/SDL.h>
 #include <stdlib.h>
@@ -88,10 +88,106 @@ static void check_format(void) {
   compiler_free(formatter);
 }
 
+static const NameText *name_of(const NameTexts *all, const char *name) {
+  for (int32_t i = 0; i < all->count; i++)
+    if (!strcmp(all->names[i].name, name))
+      return &all->names[i];
+  return NULL;
+}
+
+static bool is_name(const NameTexts *all, const char *name, const char *kind,
+                    const char *type, const char *path, int32_t line,
+                    int32_t column) {
+  const NameText *it = name_of(all, name);
+  if (!it)
+    return false;
+  SDL_Log("  %s(%d,%d): %s%s: %s %s, %s", it->path, (int)it->line,
+          (int)it->column, it->name, it->parameters, it->kind, it->type,
+          it->fits ? "fits" : "");
+  return !strcmp(it->kind, kind) && !strcmp(it->type, type) &&
+         !strcmp(it->path, path) && it->line == line && it->column == column;
+}
+
+// The library is in `files`, and the program goes behind it
+static void check_names(int32_t library_count) {
+  files[library_count] =
+      source("Game.cs", "class Bat\n{\n    /// あ\n    public int Life = 3;\n"
+                        "    public bool Hits(Bat other) => true;\n}\n"
+                        "class Game\n{\n    void Step(Bat bat)\n    {\n"
+                        "        int life = bat.\n    }\n}\n");
+  Compiler *asked = compiler_new();
+  NameTexts found =
+      compiler_names(asked, "Game.cs", 11, 24, files, library_count + 1);
+  check(!compiler_is_new(asked), "the compiler has forgotten the question");
+  check(found.count > 0 && found.error_count == 0, "no names behind a point");
+  check(is_name(&found, "Life", "field", "int", "Game.cs", 4, 16), "a field");
+  check(is_name(&found, "Hits", "method", "bool", "Game.cs", 5, 17),
+        "a method");
+  const NameText *life = name_of(&found, "Life"),
+                 *hits = name_of(&found, "Hits");
+  check(life && life->fits && !strcmp(life->doc, "あ") && !*life->parameters,
+        "what is told of a field");
+  check(hits && !hits->fits && !strcmp(hits->parameters, "(Bat other)") &&
+            !strcmp(hits->then, "(") && !*life->then,
+        "what is told of a method");
+  check(!found.call && !found.only_names, "no call is open");
+  check(!name_of(&found, "bat"), "a local stands behind a point");
+
+  // Only what changed since the last question is given
+  SourceText edit =
+      source("Game.cs", "class Game\n{\n    void Step(Bat bat)\n    {\n"
+                        "        ba\n        nothing.\n    }\n}\n");
+  found = compiler_names(asked, "Game.cs", 5, 9, &edit, 1);
+  check(is_name(&found, "bat", "local", "", "Game.cs", 3, 19),
+        "a parameter of a type that is gone");
+  check(is_name(&found, "Math", "static class", "",
+                "src/tcs-system/Math.ref.cs",
+                name_of(&found, "Math") ? name_of(&found, "Math")->line : 0,
+                name_of(&found, "Math") ? name_of(&found, "Math")->column : 0),
+        "a type of the library");
+  check(!name_of(&found, "Bat"), "a type that is gone is still there");
+
+  found = compiler_names(asked, "Game.cs", 6, 17, NULL, 0);
+  check(found.count == 0 && found.error_count == 1 &&
+            strstr(found.errors[0].text, "nothing"),
+        "why there are no names");
+
+  SourceText call =
+      source("Game.cs", "class Bat { }\nclass Game\n{\n    /// あ\n"
+                        "    static int Hit(Bat bat, int power = 2) => 1;\n"
+                        "    void Step(Bat bat)\n    {\n"
+                        "        Hit(bat, \n    }\n}\n");
+  found = compiler_names(asked, "Game.cs", 8, 13, &call, 1);
+  check(found.only_names && found.call && found.call->at == 0 &&
+            !strcmp(found.call->name, "Hit") &&
+            found.call->parameter_count == 2 &&
+            !strcmp(found.call->parameters[0], "Bat bat") &&
+            !strcmp(found.call->parameters[1], "int power = 2") &&
+            !strcmp(found.call->doc, "あ") && found.call->others == 0,
+        "the call that a place is in");
+  found = compiler_names(asked, "Game.cs", 8, 18, NULL, 0);
+  check(!found.only_names && found.call && found.call->at == 1,
+        "the second argument of a call");
+
+  // One that is no text does not hide the others
+  SourceText beside[] = {{"Old.cs", "\xff\xfe", 2, false},
+                         source("Game.cs",
+                                "class Game\n{\n    void Step(int "
+                                "speed)\n    {\n        \n    }\n}\n")};
+  found = compiler_names(asked, "Game.cs", 5, 9, beside, 2);
+  check(name_of(&found, "speed") != NULL,
+        "a file that is not UTF-8 hides the names of the others");
+  found = compiler_names(asked, "Notes.cs", 1, 1, NULL, 0);
+  check(found.count == 0 && found.error_count == 0,
+        "a file that is not in the program has names");
+  compiler_free(asked);
+}
+
 int main(void) {
   add_library("src/tcs-system");
   add_library("src/tcs-system/tcs");
   check(file_count > 10, "the standard library is not there");
+  check_names(file_count);
   files[file_count++] =
       source("Game.cs", "static class Game\n{\n    static void Main()\n    {\n"
                         "        Console.WriteLine($\"{Other.Two()}\");\n"
