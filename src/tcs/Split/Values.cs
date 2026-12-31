@@ -59,8 +59,8 @@ class Stage
 }
 record struct StageLocal(TypeId Type, bool IsOnce);
 
-// A list that the GPU reads at a place that it calculates. All of its memory goes over as it lies, where an item is the same whole words everywhere
-// (Memory). Of any other list only what the GPU reads of an item goes over: the columns, as nodes over Item.
+// A list that the GPU reads at a place that it calculates. Either all of its memory goes over as it lies, or only what the GPU reads of an item: the
+// columns, as nodes over Item. ListOf in Cutter.cs says which.
 class Listed
 {
     public required int List; // node

@@ -1072,7 +1072,9 @@ class Cutter
     {
         if (lists.GetOrNull(node) is { } known) return known;
         var kept = Let(node, HostCode.None) is Once x ? x.Node : node;
-        var memory = Memory.WordsOf(item, of => ShapeOf(of));
+        // The version of a list that the GPU calculates comes from its words (VersionOf in Gpu.cs). So there the same values have to be the same words,
+        // and an item with bytes that nobody sets does not go as it lies.
+        var memory = stage.IsForItems() && !Memory.IsFull(item, of => ShapeOf(of)) ? null : Memory.WordsOf(item, of => ShapeOf(of));
         stage.Sent.Add(new Listed { List = kept, Start = NewHostLocal(Types.Int), Memory = memory, Item = memory == null ? NewHostLocal(item) : -1 });
         lists[node] = stage.Sent.Count - 1;
         return stage.Sent.Count - 1;

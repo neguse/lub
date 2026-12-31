@@ -3,6 +3,7 @@
 // value, a value that may be missing, a matrix, and items that do not lie there as the GPU can read them, with a string, a long, a union or a reference.
 // Two of the lists have no items, and others stand behind them.
 // The GPU writes the four bytes of its answer into a pixel, and the CPU compares them with its own answer.
+// A list that the GPU calculates keeps its version as long as the values that it reads are the same, also when they are made anew in each frame.
 using Lub;
 
 enum Tone { Warm, Cold, Odd }
@@ -50,6 +51,7 @@ class TestGpuLists : IGame
 
     int frame = 0;
     int seen = 0;
+    int version = 0;
 
     static int OfBool(bool isSo) => isSo ? 1 : 0;
     static int OfTone(Tone tone) => tone switch { Tone.Warm => 10, Tone.Cold => 20, Tone.Odd => 30 };
@@ -126,11 +128,29 @@ class TestGpuLists : IGame
         }
     }
 
+    // The same things. Behind a bonus that is missing stands another number in each frame, which nobody can read.
+    List<Thing> Remade()
+    {
+        List<Thing> remade = [];
+        foreach (var thing in things)
+        {
+            int? bonus = frame;
+            if (thing.Bonus is { } known) bonus = known;
+            else bonus = null;
+            remade.Add(thing with { Bonus = bonus });
+        }
+        return remade;
+    }
+
     public void Frame(float dt)
     {
         if (Check.Over()) return;
         frame++;
         Check.That(frame < 300, "readback never became ready");
+        var remade = Remade();
+        var now = Gpu.Fill("bonuses", Items, i => remade[i].Bonus ?? Missing).Buffer.Version;
+        Check.That(frame == 1 || now == version, $"the same things give the version {now} in frame {frame}, and {version} before");
+        version = now;
         var targets = names.Select(name => BindingsTestUtil.Target(name, Side, Side));
         var flat = BindingsTestUtil.Flat();
         var answers = Gpu.Fill("answers", Questions, i => Answer(i));

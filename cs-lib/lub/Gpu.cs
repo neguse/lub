@@ -308,8 +308,7 @@ static class Split
     }
 
     // The function changes nothing and reads nothing else, so the same shader with the same words and lists gives the same items. Their number comes from
-    // these, and is below zero as that of a file. 0 when a texture is among them that a pass draws into. What lies beside a bool or a byte in the items
-    // of a list counts too: then the same values can have another number, and are calculated once more.
+    // these, and is below zero as that of a file. 0 when a texture is among them that a pass draws into.
     static int VersionOf(int number, int count, int most, List<float> words, List<TextureRef> textures, List<BufferRef> lists)
     {
         number = With(With(number, count), most);
