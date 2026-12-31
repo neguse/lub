@@ -1,6 +1,7 @@
 # Throwaway. stages.py [--checker '<command that takes a .wgsl file>'] [--out <dir>] [<folder of a game>...]: has tcs write every function of the games
-# for the GPU in both forms, takes the stages out, and checks each one that is not the same as another: the SPIR-V with spirv-val, the WGSL with the
-# command. Without folders it takes the samples that draw with functions, the snowman of sdf/, and forms/probe.
+# for the GPU in every form, takes the stages out, and checks each one that is not the same as another: the SPIR-V with spirv-val, the WGSL with the
+# command, and the MSL with clang++, which is no compiler of Metal (forms/metal/metal_stdlib says what it finds and what it does not).
+# Without folders it takes the samples that draw with functions, the snowman of sdf/, and forms/probe.
 import argparse, collections, hashlib, pathlib, re, shlex, subprocess, sys, tempfile
 
 root = pathlib.Path(__file__).resolve().parents[2]
@@ -15,7 +16,15 @@ out.mkdir(parents=True, exist_ok=True)
 tcs = shlex.split(subprocess.run([root / "scripts/build-tcs-dotnet.sh"], capture_output=True, text=True, check=True).stdout)
 library = [file for folder in ("src/tcs-system", "src/tcs-system/tcs", "cs-lib", "cs-lib/lub", "cs-lib/lubx") for file in sorted((root / folder).glob("*.cs"))]
 kinds = {"@vertex": "corners", "@fragment": "pixels", "@compute": "items"}
-text = re.compile(r'"//tcs ([01]) (\d+) (\d+)\n//spirv\n([0-9a-f]+)\n//wgsl\n([^"]*)\n"')
+# A number that changes when its type does is wrong. The attributes of Metal and a pair of parentheses too many are not
+cxx = ["clang++", "-std=c++14", "-x", "c++", "-fsyntax-only", "-Werror", "-Wconversion", "-Wno-unknown-attributes", "-Wno-parentheses-equality", "-isystem", root / "prototype/forms/metal"]
+# The end of the name of each form's file, how the form says where a resource is, and the command that checks a file
+forms = {
+    "spirv": (".spv", None, ["spirv-val", "--target-env", "vulkan1.1"]),
+    "wgsl": (".wgsl", r"@binding\(", shlex.split(options.checker or "")),
+    "msl": (".metal", r" \[\[(texture|sampler|buffer)\(", cxx),
+}
+text = re.compile(r'"//tcs ([01]) (\d+) (\d+)\n' + "".join(rf'//{form}\n([^"]*?)\n' for form in forms) + '"')
 
 
 def passes(command, file):
@@ -35,36 +44,41 @@ def size(wgsl):
     return room, most
 
 
-seen, counts, valid, taken, wrong = set(), collections.Counter(), collections.Counter(), collections.Counter(), 0
+# The words of a module of SPIR-V, with the low byte in front
+def packed(digits):
+    module = bytes.fromhex(digits)
+    return b"".join(module[i:i + 4][::-1] for i in range(0, len(module), 4))
+
+
+seen, counts, right, wrong = set(), collections.Counter(), collections.Counter(), 0
 largest, deepest = 0, 0
 for game in options.games:
     files = [file for file in sorted((root / game).rglob("*.cs")) if not {"bin", "obj"} & set(file.parts)]
-    words = [word for file in library for word in ("--lib", file)]
-    done = subprocess.run([*tcs, "il", "--gpu", "spirv", "--gpu", "wgsl", *words, *files], capture_output=True, text=True)
+    words = [*(word for form in forms for word in ("--gpu", form)), *(word for file in library for word in ("--lib", file))]
+    done = subprocess.run([*tcs, "il", *words, *files], capture_output=True, text=True)
     stages, fresh = text.findall(done.stdout), 0
     if done.returncode or len(stages) != done.stdout.count('"//tcs '):
-        print(f"{game}: exit {done.returncode}, {done.stdout.count('//tcs ')} texts and {len(stages)} of them with both forms\n{done.stderr[-1500:]}")
+        print(f"{game}: exit {done.returncode}, {done.stdout.count('//tcs ')} texts and {len(stages)} of them with every form\n{done.stderr[-1500:]}")
         wrong += 1
-    for reads, textures, lists, digits, wgsl in stages:
-        name = hashlib.sha1(digits.encode()).hexdigest()[:10]
+    for reads, textures, lists, *modules in stages:
+        modules = dict(zip(forms, modules))
+        name = hashlib.sha1(modules["spirv"].encode()).hexdigest()[:10]
         if name in seen: continue
         seen.add(name)
         fresh += 1
-        kind = kinds[re.search(r"^@(vertex|fragment|compute)", wgsl, re.M)[0]]
+        kind = kinds[re.search(r"^@(vertex|fragment|compute)", modules["wgsl"], re.M)[0]]
         counts[kind] += 1
-        # The words of the module, as a file with the low byte in front
-        module = bytes.fromhex(digits)
-        (out / f"{name}.spv").write_bytes(b"".join(module[i:i + 4][::-1] for i in range(0, len(module), 4)))
-        (out / f"{name}.wgsl").write_text(wgsl + "\n")
         asked = int(reads) + 2 * int(textures) + int(lists) + (kind == "items")
-        if wgsl.count("@binding(") != asked or re.search("^//", wgsl, re.M):
-            print(f"    {name}.wgsl: {wgsl.count('@binding(')} resources and not {asked}, or a line that begins a section")
-            wrong += 1
-        valid[kind] += passes(["spirv-val", "--target-env", "vulkan1.1"], out / f"{name}.spv")
-        if options.checker: taken[kind] += passes(shlex.split(options.checker), out / f"{name}.wgsl")
-        largest, deepest = max(largest, size(wgsl)[0]), max(deepest, size(wgsl)[1])
+        for form, (end, place, command) in forms.items():
+            file, module = out / f"{name}{end}", modules[form]
+            file.write_bytes(packed(module) if form == "spirv" else f"{module}\n".encode())
+            if place and (len(re.findall(place, module)) != asked or re.search("^//", module, re.M)):
+                print(f"    {file.name}: {len(re.findall(place, module))} resources and not {asked}, or a line that begins a section")
+                wrong += 1
+            if command and passes(command, file): right[kind, form] += 1
+        largest, deepest = max(largest, size(modules["wgsl"])[0]), max(deepest, size(modules["wgsl"])[1])
     print(f"{game}: {len(stages)} stages, {fresh} that no game before had", flush=True)
 for kind in kinds.values():
-    print(f"{kind}: {counts[kind]} distinct, SPIR-V right in {valid[kind]}, WGSL right in {taken[kind] if options.checker else 'no one: no --checker'}")
+    print(f"{kind}: {counts[kind]} distinct. Taken by the checker: " + ", ".join(f"{form} {right[kind, form] if command else '- (no --checker)'}" for form, (_, _, command) in forms.items()))
 print(f"{len(seen)} distinct in {out}. The most variables of one function take {largest} bytes of 8192, the deepest braces are {deepest} of 127")
-sys.exit(bool(wrong or not seen or valid != counts or options.checker and taken != counts))
+sys.exit(bool(wrong or not seen or any(command and right[kind, form] != counts[kind] for form, (_, _, command) in forms.items() for kind in counts)))

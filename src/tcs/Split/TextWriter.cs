@@ -11,14 +11,15 @@ class TextLoop
     public List<Onward> Further = [];
 }
 
-// Writes one stage as WGSL, straight from its statements. Everything means what it means in SpirvWriter.
+// Writes one stage as WGSL or as MSL, straight from its statements. Everything means what it means in SpirvWriter.
 //
-// The first part goes through the stage and writes what looks the same in every language that looks like C. What does not is in the second part, one
-// function for each such thing.
+// The first part goes through the stage and writes what looks the same in every form that is a language like C. What does not is in the second part,
+// one function for each such thing.
 //
 // The locals of the stage are variables at the top of its function, because what is set inside of a block may be read behind it.
 class TextWriter
 {
+    public required Form Form;
     public required Stage Stage;
     public required Found Found;
 
@@ -41,7 +42,7 @@ class TextWriter
         List<string> locals = [];
         // The first one stands for the words
         for (var i = 1; i < Stage.Locals.Count; i++) locals.Add($"  {Declared(NameOf(i), rows.Contains(i) ? FourOf(Types.Int) : TypeOf(Stage.Locals[i].Type), InputOrNull(i))}\n");
-        List<string> pieces = [.. Rules(), .. Resources(), .. Structs(), .. Functions(), Head(), .. locals, .. variables, .. code, "}"];
+        List<string> pieces = [.. Start(), .. Structs(), .. Functions(), Head(), .. locals, .. variables, .. code, "}"];
         return pieces.Join("");
     }
 
@@ -76,13 +77,17 @@ class TextWriter
             case LoadLocal x: return NameOf(x.Local);
             case LoadPart x: return RowOrNull(x.Value) is { } row ? FloatOfBits($"{row}{Part(x.Part)}") : $"{Spell(x.Value)}{Part(x.Part)}";
             case Arithmetic x: return Calculated(x);
-            case Negate x: return $"(-{Operands([x.Of])[0]})";
+            case Negate x: return x.Number == NumberKind.Float ? $"(-{Operands([x.Of])[0]})" : Opposite(x.Of);
             case Convert x: return Converted(x);
             case Compare x: return Between(x.Left, SignOf(x.Relation), x.Right);
             case Equal x: return Between(x.Left, "==", x.Right);
             case Not x: return $"(!{Operands([x.Of])[0]})";
-            case And x: return Between(x.Left, "&", x.Right);
-            case Or x: return Between(x.Left, "|", x.Right);
+            case And x:
+                var both = Operands([x.Left, x.Right]);
+                return $"({Both(both[0], both[1])})";
+            case Or x:
+                var either = Operands([x.Left, x.Right]);
+                return $"({Either(either[0], either[1])})";
             case Conditional x:
                 var all = Operands([x.Condition, x.Then, x.Else]);
                 return Choice(all[0], all[1], all[2]);
@@ -155,35 +160,37 @@ class TextWriter
 
     string Calculated(Arithmetic form)
     {
-        var sign = form.Operator switch
+        var isFloat = form.Number == NumberKind.Float;
+        var isSafe = form.Right is IntLiteral known && known.Value > 0;
+        switch (form.Operator)
         {
-            ArithmeticOperator.Add => "+",
-            ArithmeticOperator.Subtract => "-",
-            ArithmeticOperator.Multiply => "*",
-            ArithmeticOperator.Divide => "/",
-            ArithmeticOperator.Remainder => "%",
-            ArithmeticOperator.And => "&",
-            ArithmeticOperator.Or => "|",
-            ArithmeticOperator.Xor => "^",
-            _ => "",
-        };
-        if (sign == "") return Shifted(form);
-        var isQuotient = form.Operator == ArithmeticOperator.Divide;
-        var isRest = form.Operator == ArithmeticOperator.Remainder;
-        if (form.Number == NumberKind.Float || !isQuotient && !isRest || form.Right is IntLiteral known && known.Value > 0) return Between(form.Left, sign, form.Right);
-        divides = divides || isQuotient;
-        takesRests = takesRests || isRest;
-        return $"{(isQuotient ? "quotient" : "rest")}({Spell(form.Left)}, {Spell(form.Right)})";
+            case ArithmeticOperator.Add: return isFloat ? Between(form.Left, "+", form.Right) : Around(form.Left, "+", form.Right);
+            case ArithmeticOperator.Subtract: return isFloat ? Between(form.Left, "-", form.Right) : Around(form.Left, "-", form.Right);
+            case ArithmeticOperator.Multiply: return isFloat ? Between(form.Left, "*", form.Right) : Around(form.Left, "*", form.Right);
+            case ArithmeticOperator.Divide:
+                if (isFloat || isSafe) return Between(form.Left, "/", form.Right);
+                divides = true;
+                return $"quotient({Spell(form.Left)}, {Spell(form.Right)})";
+            case ArithmeticOperator.Remainder:
+                if (isFloat) return RestOfFloats(form.Left, form.Right);
+                if (isSafe && HasRests()) return Between(form.Left, "%", form.Right);
+                takesRests = true;
+                return $"rest({Spell(form.Left)}, {Spell(form.Right)})";
+            case ArithmeticOperator.And: return Between(form.Left, "&", form.Right);
+            case ArithmeticOperator.Or: return Between(form.Left, "|", form.Right);
+            case ArithmeticOperator.Xor: return Between(form.Left, "^", form.Right);
+            default: return Shifted(form);
+        }
     }
 
     // C# takes the last five bits of the places.
     string Shifted(Arithmetic form)
     {
         var sides = Operands([form.Left, form.Right]);
-        var places = form.Right is IntLiteral known ? $"{known.Value & 31}u" : Unsigned($"{sides[1]} & 31i");
+        var places = form.Right is IntLiteral known ? $"{known.Value & 31}u" : Unsigned($"{sides[1]} & {Int(31)}");
         return form.Operator switch
         {
-            ArithmeticOperator.ShiftLeft => $"({sides[0]} << {places})",
+            ArithmeticOperator.ShiftLeft => ShiftedLeft(sides[0], places),
             ArithmeticOperator.ShiftRight => $"({sides[0]} >> {places})",
             _ => Signed($"{Unsigned(sides[0])} >> {places}"),
         };
@@ -326,7 +333,7 @@ class TextWriter
             Close();
         }
         if (!HasOutput()) return;
-        Line(Declared("given", "Given", null));
+        Line(Empty("given", "Given"));
         if (Stage.IsForCorners())
         {
             Line($"given.at = {FourOf(Types.Float)}({Stage.Result.Select(number => Spell(number)).Join(", ")});");
@@ -354,12 +361,12 @@ class TextWriter
     void AddItem()
     {
         var isThere = $"{NameOf(1)} < {Spell(Stage.Count ?? new IntLiteral(0))}";
-        Open($"if ({(Stage.IsDrawn is { } isDrawn ? $"({isThere}) & {Spell(isDrawn)}" : isThere)})");
+        Open($"if ({(Stage.IsDrawn is { } isDrawn ? Both($"({isThere})", Spell(isDrawn)) : isThere)})");
         var size = Int(Stage.Result.Count);
         if (Stage.Most is { } most)
         {
             Line(Declared("room", TypeOf(Types.Int), Spell(most)));
-            Line(Declared("place", TypeOf(Types.Int), CountedOn($"items[room * {size}]")));
+            Line(Counted("place", $"items[room * {size}]"));
             Open("if (place < room)");
             Line(Declared("start", TypeOf(Types.Int), $"place * {size}"));
         }
@@ -369,33 +376,54 @@ class TextWriter
         Close();
     }
 
-    // ---- From here on it is WGSL
+    // ---- From here on the forms differ. MSL is a language like C, and what it has in common with others of that kind stands beside WGSL.
 
-    static string TypeOf(TypeId type) => type == Types.Float ? "f32" : type == Types.Bool ? "bool" : type == Types.Int ? "i32" : "vec4<f32>";
+    bool IsWgsl() => Form == Form.Wgsl;
 
-    static string FourOf(TypeId type) => $"vec4<{TypeOf(type)}>";
+    string TypeOf(TypeId type)
+    {
+        if (type == Types.Bool) return "bool";
+        if (type == Types.Float) return IsWgsl() ? "f32" : "float";
+        if (type == Types.Int) return IsWgsl() ? "i32" : "int";
+        return FourOf(Types.Float);
+    }
 
-    static string Declared(string name, string type, string? value) => value is { } first ? $"var {name} : {type} = {first};" : $"var {name} : {type};";
+    string FourOf(TypeId type) => IsWgsl() ? $"vec4<{TypeOf(type)}>" : $"{TypeOf(type)}4";
 
-    static string Int(int value) => value == int.MinValue ? "i32(-2147483648)" : value < 0 ? $"({value}i)" : $"{value}i";
+    // Without a value it is 0. WGSL sees to that itself. In a language like C it would hold anything.
+    string Declared(string name, string type, string? value) => IsWgsl() ? $"var {name} : {type}{(value is { } first ? $" = {first}" : "")};" : $"{type} {name} = {value ?? "0"};";
 
-    // A decimal number may become either of the two floats beside it. A hexadecimal one is exact, and so is a whole one that is not large.
+    // Each part of it gets its value on the lines that follow.
+    string Empty(string name, string type) => IsWgsl() ? $"var {name} : {type};" : $"{type} {name};";
+
+    // A language like C has no literal below 0, only the opposite of one, and the lowest int is the opposite of none.
+    string Int(int value)
+    {
+        if (value == int.MinValue) return IsWgsl() ? "i32(-2147483648)" : "(-2147483647 - 1)";
+        var text = IsWgsl() ? $"{value}i" : $"{value}";
+        return value < 0 ? $"({text})" : text;
+    }
+
+    // A decimal number may become either of the two floats beside it. A whole one that is not large is exact. For the others WGSL has hexadecimal ones,
+    // and a language like C takes the bits. It takes them for -0 too, whose sign it may drop.
     string Float(float value)
     {
         var bits = Bits.OfFloat(value);
+        var size = Math.Abs(value);
+        if (size < 16777216 && (int)size == size && (IsWgsl() || bits != int.MinValue)) return bits < 0 ? $"(-{(int)size}.0f)" : $"{(int)size}.0f";
+        if (!IsWgsl()) return FloatOfBits($"0x{Hexadecimal(bits, 8)}u");
         var exponent = bits >>> 23 & 255;
         // No literal is infinite or no number, and no constant may be
         if (exponent == 255) return FloatOfBits(Variable(Types.Int, Int(bits)));
-        var size = Math.Abs(value);
-        var text = size < 16777216 && (int)size == size ? $"{(int)size}.0f" : $"0x{(exponent == 0 ? 0 : 1)}.{Hexadecimal(bits << 9)}p{Math.Max(exponent, 1) - 127}f";
+        var text = $"0x{(exponent == 0 ? 0 : 1)}.{Hexadecimal(bits << 9, 1)}p{Math.Max(exponent, 1) - 127}f";
         return bits < 0 ? $"(-{text})" : text;
     }
 
-    // Without the zeros at the end.
-    static string Hexadecimal(int bits)
+    // The digits from the highest one on, at least so many of them, and then without the zeros at the end.
+    static string Hexadecimal(int bits, int least)
     {
         List<string> digits = [];
-        while (digits.Count == 0 || bits != 0)
+        while (digits.Count < least || bits != 0)
         {
             digits.Add("0123456789abcdef".Chars()[bits >>> 28]);
             bits <<= 4;
@@ -403,20 +431,49 @@ class TextWriter
         return digits.Join("");
     }
 
-    static string FloatOf(string number) => $"f32({number})";
-    static string Unsigned(string number) => $"u32({number})";
-    static string Signed(string number) => $"i32({number})";
-    static string BitsOf(string number) => $"bitcast<i32>({number})";
-    static string FloatOfBits(string bits) => $"bitcast<f32>({bits})";
+    string FloatOf(string number) => $"{TypeOf(Types.Float)}({number})";
+    string Unsigned(string number) => IsWgsl() ? $"u32({number})" : $"as_type<uint>({number})";
+    string Signed(string number) => IsWgsl() ? $"i32({number})" : $"as_type<int>({number})";
+    string BitsOf(string number) => IsWgsl() ? $"bitcast<i32>({number})" : $"as_type<int>({number})";
+    string FloatOfBits(string bits) => IsWgsl() ? $"bitcast<f32>({bits})" : $"as_type<float>({bits})";
+
+    // An int of C# that gets too large goes on from the lowest one. That of WGSL does too. In a language like C only a uint does.
+    string Around(Expression left, string sign, Expression right)
+    {
+        if (IsWgsl()) return Between(left, sign, right);
+        var sides = Operands([left, right]);
+        return Signed($"{Unsigned(sides[0])} {sign} {Unsigned(sides[1])}");
+    }
+
+    string Opposite(Expression of) => IsWgsl() ? $"(-{Operands([of])[0]})" : Around(new IntLiteral(0), "-", of);
+
+    string ShiftedLeft(string number, string places) => IsWgsl() ? $"({number} << {places})" : Signed($"{Unsigned(number)} << {places}");
+
+    // With the sign of the left one.
+    string RestOfFloats(Expression left, Expression right)
+    {
+        if (IsWgsl()) return Between(left, "%", right);
+        var sides = Operands([left, right]);
+        return $"fmod({sides[0]}, {sides[1]})";
+    }
+
+    // Whether % has a meaning for an int below 0.
+    bool HasRests() => IsWgsl();
+
+    // Both sides are calculated, also when the left one decides, and so are both numbers of a choice: one of them may read how much something grows,
+    // which all pixels have to do together.
+    string Both(string left, string right) => IsWgsl() ? $"{left} & {right}" : $"bool({left} & {right})";
+    string Either(string left, string right) => IsWgsl() ? $"{left} | {right}" : $"bool({left} | {right})";
     static string Choice(string condition, string then, string otherwise) => $"select({otherwise}, {then}, {condition})";
-    static string Endless() => "loop";
-    static string Drop() => "discard;";
-    static string Growth(bool isToTheRight, string number) => $"{(isToTheRight ? "dpdx" : "dpdy")}({number})";
+
+    string Endless() => IsWgsl() ? "loop" : "while (true)";
+    string Drop() => IsWgsl() ? "discard;" : "discard_fragment();";
+    string Growth(bool isToTheRight, string number) => $"{(IsWgsl() ? "dpd" : "dfd")}{(isToTheRight ? "x" : "y")}({number})";
 
     // By the number of the instruction in GLSL.std.450.
-    static string NameOfOperation(int number) => number switch
+    string NameOfOperation(int number) => number switch
     {
-        2 => "round", // to the even one of two that are equally near
+        2 => IsWgsl() ? "round" : "rint", // to the even one of two that are equally near
         4 => "abs",
         8 => "floor",
         9 => "ceil",
@@ -437,35 +494,56 @@ class TextWriter
     };
 
     // The textures of lub have one level, so the level is always the first.
-    static string Sampled(string texture, string u, string v) => $"textureSampleLevel({texture}_texture, {texture}_sampler, vec2<f32>({u}, {v}), 0.0f)";
+    string Sampled(string texture, string u, string v) => IsWgsl()
+        ? $"textureSampleLevel({texture}_texture, {texture}_sampler, vec2<f32>({u}, {v}), 0.0f)"
+        : $"{texture}_texture.sample({texture}_sampler, float2({u}, {v}), level(0.0f))";
 
-    // A list whose items are counted holds nothing but atomic numbers.
-    static string CountedOn(string place) => $"atomicAdd(&{place}, 1i)";
+    // Declares a number with what is at the place, and adds 1 there. In WGSL a list whose items are counted holds nothing but atomic numbers.
+    string Counted(string name, string place) => Declared(name, TypeOf(Types.Int), IsWgsl()
+        ? $"atomicAdd(&{place}, 1i)"
+        : $"atomic_fetch_add_explicit((device atomic_int*)&{place}, 1, memory_order_relaxed)");
 
-    string Stored(string place, string value) => Stage.Most != null ? $"atomicStore(&{place}, {value});" : $"{place} = {value};";
+    string Stored(string place, string value) => IsWgsl() && Stage.Most != null ? $"atomicStore(&{place}, {value});" : $"{place} = {value};";
 
     string Whose() => Stage.Kind switch { StageKind.Corners => "corner", StageKind.Pixels => "pixel", StageKind.Items => "item" };
     string Words() => $"{Whose()}_words";
     string TextureOf(int number) => $"{Whose()}_texture_{number}";
     string ListOf(int number) => $"{Whose()}_list_{number}";
 
-    // WGSL refuses a derivative where it can not see that all pixels come by together. The stage takes it all the same, as the other forms do.
-    List<string> Rules() => grows ? ["diagnostic(off, derivative_uniformity);\n"] : [];
+    // What stands in front of all else. WGSL refuses a derivative where it can not see that all pixels come by together. The stage takes it all the same,
+    // as the other forms do.
+    List<string> Start()
+    {
+        if (!IsWgsl()) return ["#include <metal_stdlib>\nusing namespace metal;\n"];
+        var resources = Resources().Select(one => $"{one};\n");
+        return grows ? ["diagnostic(off, derivative_uniformity);\n", .. resources] : resources;
+    }
 
-    // lub finds each by its name and gives it its place (wgsl_place_resources in src/shader.cpp), so the numbers here only have to differ.
+    // What the stage reads and writes: textures with their samplers, then the words, the lists, and the items.
     List<string> Resources()
     {
         List<string> all = [];
-        for (var i = 0; i < Stage.Textures.Count; i++)
-        {
-            all.Add($"var {TextureOf(i)}_texture : texture_2d<f32>;");
-            all.Add($"var {TextureOf(i)}_sampler : sampler;");
-        }
-        if (Stage.HasWords()) all.Add($"var<storage, read> {Words()} : array<vec4<i32>>;");
-        for (var i = 0; i < Stage.Lists.Count; i++) all.Add($"var<storage, read> {ListOf(i)} : array<i32>;");
-        if (Stage.IsForItems()) all.Add($"var<storage, read_write> items : array<{(Stage.Most != null ? "atomic<i32>" : "i32")}>;");
-        for (var i = 0; i < all.Count; i++) all[i] = $"@binding({i}) @group(0) {all[i]}\n";
+        for (var i = 0; i < Stage.Textures.Count; i++) all = [.. all, .. TextureAt(i)];
+        var lists = Stage.HasWords() ? 1 : 0;
+        if (Stage.HasWords()) all.Add(BufferAt(0, Words(), FourOf(Types.Int), false));
+        for (var i = 0; i < Stage.Lists.Count; i++) all.Add(BufferAt(lists + i, ListOf(i), TypeOf(Types.Int), false));
+        if (Stage.IsForItems()) all.Add(BufferAt(lists + Stage.Lists.Count, "items", IsWgsl() && Stage.Most != null ? "atomic<i32>" : TypeOf(Types.Int), true));
         return all;
+    }
+
+    // lub gives each of WGSL its place by its name (wgsl_place_resources in src/shader.cpp), so there the numbers only have to differ. In MSL each is an
+    // argument of the function, and textures, samplers and buffers are counted apart. reflect_tcs_stage in src/shader.cpp has the same numbers.
+    List<string> TextureAt(int number)
+    {
+        var name = TextureOf(number);
+        if (!IsWgsl()) return [$"texture2d<float> {name}_texture [[texture({number})]]", $"sampler {name}_sampler [[sampler({number})]]"];
+        return [$"@binding({number * 2}) @group(0) var {name}_texture : texture_2d<f32>", $"@binding({number * 2 + 1}) @group(0) var {name}_sampler : sampler"];
+    }
+
+    string BufferAt(int number, string name, string type, bool isWritten)
+    {
+        if (!IsWgsl()) return $"{(isWritten ? "" : "const ")}device {type}* {name} [[buffer({number})]]";
+        return $"@binding({Stage.Textures.Count * 2 + number}) @group(0) var<storage, {(isWritten ? "read_write" : "read")}> {name} : array<{type}>";
     }
 
     // What comes from the corners, and what the stage gives.
@@ -474,42 +552,82 @@ class TextWriter
         if (Stage.IsForItems()) return [];
         List<string> passed = [];
         var floats = (Stage.Mixed.Count + 3) / 4;
-        for (var i = 0; i < floats; i++) passed.Add($"  @location({i}) mixed{i} : {FourOf(Types.Float)},\n");
-        for (var i = 0; i * 4 < Stage.Whole.Count; i++) passed.Add($"  @location({floats + i}) @interpolate(flat) whole{i} : {FourOf(Types.Int)},\n");
-        if (Stage.IsForCorners()) return ["struct Given {\n", $"  @builtin(position) at : {FourOf(Types.Float)},\n", .. passed, "}\n"];
+        for (var i = 0; i < floats; i++) passed.Add(Passed($"mixed{i}", i, Types.Float));
+        for (var i = 0; i * 4 < Stage.Whole.Count; i++) passed.Add(Passed($"whole{i}", floats + i, Types.Int));
+        if (Stage.IsForCorners()) return Struct("Given", [Field("at", FourOf(Types.Float), "builtin(position)", "position"), .. passed]);
         List<string> given = [];
-        for (var i = 0; Stage.HasColor && i * 4 < Stage.Result.Count; i++) given.Add($"  @location({i}) color{i} : {FourOf(Types.Float)},\n");
-        if (Stage.Depth != null) given.Add("  @builtin(frag_depth) depth : f32,\n");
-        List<string> all = [];
-        if (passed.Count > 0) all = ["struct Passed {\n", .. passed, "}\n"];
-        if (given.Count > 0) all = [.. all, "struct Given {\n", .. given, "}\n"];
-        return all;
+        for (var i = 0; Stage.HasColor && i * 4 < Stage.Result.Count; i++) given.Add(Field($"color{i}", FourOf(Types.Float), $"location({i})", $"color({i})"));
+        if (Stage.Depth != null) given.Add(Field("depth", TypeOf(Types.Float), "builtin(frag_depth)", "depth(any)"));
+        return [.. Struct("Passed", passed), .. Struct("Given", given)];
+    }
+
+    List<string> Struct(string name, List<string> fields) => fields.Count == 0 ? [] : [$"struct {name} {{\n", .. fields, IsWgsl() ? "}\n" : "};\n"];
+
+    string Field(string name, string type, string wgsl, string msl) => IsWgsl() ? $"  @{wgsl} {name} : {type},\n" : $"  {type} {name} [[{msl}]];\n";
+
+    // WGSL finds what belongs together by its number, and MSL by its name. An int comes as the first corner of the triangle has it, which in MSL only the
+    // pixels say.
+    string Passed(string name, int number, TypeId type)
+    {
+        var isFlat = type == Types.Int;
+        return Field(name, FourOf(type), $"location({number}){(isFlat ? " @interpolate(flat)" : "")}", $"user({name}){(isFlat && !Stage.IsForCorners() ? ", flat" : "")}");
     }
 
     // C# stops where an int has no quotient, and gives the nearest int for a float outside of them. Here the first is 0, as is the rest, and so is the
-    // int of what is no number.
+    // int of what is no number. A language like C may take it that there is no such float, so there the bits decide alone.
     List<string> Functions()
     {
-        var none = "  if (b == 0i || (b == -1i && a == i32(-2147483648))) {\n    return 0i;\n  }\n";
         List<string> all = [];
-        if (divides) all.Add($"fn quotient(a : i32, b : i32) -> i32 {{\n{none}  return a / b;\n}}\n");
-        if (takesRests) all.Add($"fn rest(a : i32, b : i32) -> i32 {{\n{none}  return a % b;\n}}\n");
-        if (rounds) all.Add("fn whole(x : f32) -> i32 {\n  if ((bitcast<u32>(x) & 0x7fffffffu) > 0x7f800000u) {\n    return 0i;\n  }\n  if (x >= 2147483648.0f) {\n    return 2147483647i;\n  }\n  return i32(x);\n}\n");
+        if (IsWgsl())
+        {
+            var none = "  if (b == 0i || (b == -1i && a == i32(-2147483648))) {\n    return 0i;\n  }\n";
+            if (divides) all.Add($"fn quotient(a : i32, b : i32) -> i32 {{\n{none}  return a / b;\n}}\n");
+            if (takesRests) all.Add($"fn rest(a : i32, b : i32) -> i32 {{\n{none}  return a % b;\n}}\n");
+            if (rounds) all.Add("fn whole(x : f32) -> i32 {\n  if ((bitcast<u32>(x) & 0x7fffffffu) > 0x7f800000u) {\n    return 0i;\n  }\n  if (x >= 2147483648.0f) {\n    return 2147483647i;\n  }\n  return i32(x);\n}\n");
+        }
+        else
+        {
+            var none = $"  if (b == 0 || (b == -1 && a == {Int(int.MinValue)})) {{\n    return 0;\n  }}\n";
+            if (divides) all.Add($"int quotient(int a, int b) {{\n{none}  return a / b;\n}}\n");
+            if (takesRests) all.Add($"int rest(int a, int b) {{\n{none}  return a - a / b * b;\n}}\n");
+            if (rounds) all.Add($"int whole(float x) {{\n  uint bits = {Unsigned("x")};\n  uint size = bits & 0x7fffffffu;\n  if (size > 0x7f800000u) {{\n    return 0;\n  }}\n  if (size >= 0x4f000000u) {{\n    return bits == size ? 2147483647 : {Int(int.MinValue)};\n  }}\n  return int(x);\n}}\n");
+        }
         return all;
     }
 
-    string Head() => Stage.Kind switch
+    string Head()
     {
-        StageKind.Corners => "@vertex\nfn vs_main(@builtin(vertex_index) corner : u32, @builtin(instance_index) which : u32) -> Given {\n",
-        StageKind.Pixels => $"@fragment\nfn fs_main({(Stage.Mixed.Count + Stage.Whole.Count > 0 ? "passed : Passed" : "")}){(HasOutput() ? " -> Given" : "")} {{\n",
-        StageKind.Items => $"@compute @workgroup_size({Stage.Group}, 1, 1)\nfn cs_main(@builtin(global_invocation_id) item : vec3<u32>) {{\n",
-    };
+        var gives = HasOutput() ? "Given" : "void";
+        var passes = Stage.Mixed.Count + Stage.Whole.Count > 0;
+        if (IsWgsl())
+        {
+            return Stage.Kind switch
+            {
+                StageKind.Corners => "@vertex\nfn vs_main(@builtin(vertex_index) corner : u32, @builtin(instance_index) which : u32) -> Given {\n",
+                StageKind.Pixels => $"@fragment\nfn fs_main({(passes ? "passed : Passed" : "")}){(HasOutput() ? " -> Given" : "")} {{\n",
+                StageKind.Items => $"@compute @workgroup_size({Stage.Group}, 1, 1)\nfn cs_main(@builtin(global_invocation_id) item : vec3<u32>) {{\n",
+            };
+        }
+        List<string> inputs = Stage.Kind switch
+        {
+            StageKind.Corners => ["uint corner [[vertex_id]]", "uint which [[instance_id]]"],
+            StageKind.Pixels => passes ? ["Passed passed [[stage_in]]"] : [],
+            StageKind.Items => ["uint3 item [[thread_position_in_grid]]"],
+        };
+        List<string> arguments = [.. Resources(), .. inputs];
+        var name = Stage.Kind switch { StageKind.Corners => $"[[vertex]] {gives} vs_main", StageKind.Pixels => $"[[fragment]] {gives} fs_main", StageKind.Items => "[[kernel]] void cs_main" };
+        return $"{name}(\n{arguments.Select(one => $"  {one}").Join(",\n")}) {{\n";
+    }
 
     // What the local begins with, when it is one that the stage gets.
     string? InputOrNull(int local)
     {
         if (Stage.IsForCorners()) return local == 1 ? Signed("corner") : local == 2 ? Signed("which") : null;
-        if (Stage.IsForItems()) return local == 1 ? $"{Signed("item.x")} + {Signed("item.y")} * {Int(Stage.Group * Stage.Row)}" : null;
+        if (Stage.IsForItems())
+        {
+            if (local != 1) return null;
+            return IsWgsl() ? $"i32(item.x) + i32(item.y) * {Stage.Group * Stage.Row}i" : Signed($"item.x + item.y * {Stage.Group * Stage.Row}u");
+        }
         var number = local - 1;
         if (number < Stage.Mixed.Count) return $"passed.mixed{number / 4}{Part(number % 4)}";
         number -= Stage.Mixed.Count;
