@@ -162,6 +162,7 @@ static partial class Stages
     static readonly (string Type, string Declared, string Answer, string[] Given)[] answers =
     [
         ("Color", "", "new Color(x, 0, 0)", ["@location(0) color0 : vec4<f32>"]),
+        ("Vec4", "", "new Vec4(x, 0, 0, 1)", ["@location(0) color0 : vec4<f32>"]),
         ("Pixel", "", "new Pixel(new Color(x, 0, 0), x)", ["@location(0) color0 : vec4<f32>", "@builtin(frag_depth) depth : f32"]),
         ("One", "record struct One(Vec4 Place);", "new One(new Vec4(x, 0, 0, 1))", ["@location(0) color0 : vec4<f32>"]),
         ("Four", "record struct Four(Color A, Vec4 B, Vec4 C, Color D);", "new Four(new Color(x, 0, 0), new Vec4(x, 0, 0, 1), new Vec4(0, x, 0, 1), new Color(0, x, 0))",
@@ -184,7 +185,6 @@ static partial class Stages
         ("Listed", "record struct Listed(Color Light, List<int> Places);", "new Listed(new Color(x, 0, 0), [])",
             "Places of Listed has the type TinySystem.List<int>, which is neither a color (Color or Vec4) nor a depth (float)"),
         ("Twice", "record struct Twice(float Near, Color Light, float Far);", "new Twice(x, new Color(x, 0, 0), x)", "Far of Twice is a second depth, and a pixel has one"),
-        ("Vec4", "", "new Vec4(x, 0, 0, 1)", "Y of Lub.Vec4 is a second depth, and a pixel has one"),
         ("Five", "record struct Five(Color A, Color B, Color C, Color D, Vec4 E);", "new Five(new Color(x, 0, 0), new Color(x, 0, 0), new Color(x, 0, 0), new Color(x, 0, 0), new Vec4(x, 0, 0, 1))",
             "E of Five is a color for a fifth target, and a pass has at most 4"),
         ("float", "", "x", "a pixel answers a Color or a record of what it writes, and float is neither"),

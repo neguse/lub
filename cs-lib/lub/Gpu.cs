@@ -12,6 +12,9 @@ record struct Corner<V>(Vec4 At, V Passed);
 /// 三角形の面の上に無い pixel。Depth は 0 (手前) から 1 (奥) で、画面の上の位置の Z / W。`Gpu.Pixels` に渡す関数が答える。
 record struct Pixel(Color Color, float Depth);
 
+/// 色を書かない pixel。色の target が無い pass (shadow map) で、`Gpu.Pixels` に渡す関数が答える。
+record struct NoColor();
+
 /// compiler が GPU の関数から作ったもの。shader の text と、shader が読む値。Version は text から決まる負の番号で、text が違えば違う。
 record struct GpuCode(string Key, string Text, int Version, List<float> Words, List<TextureRef> Textures, List<BufferRef> Lists);
 
@@ -64,9 +67,9 @@ static class Gpu
     /// `pixel` を値にする。`pixel` は、3 つの角が渡したものを混ぜた値から、pixel に書くものを答える。null を答えた pixel は、前のまま残る。
     /// 答えの型 `P` が、何を書くかを決める。
     ///
-    /// - `Color`: pass の target の色。
+    /// - `Color` か `Vec4`: pass の target の色。
     /// - 部品を並べた record: `Color` か `Vec4` の部品は、pass の target の色で、target の順に 4 つまで並べる。`float` の部品は、三角形の面の代わりに使う depth で、1 つまで。
-    /// - 色の部品の無い record: 色を書かない。`DepthTarget` だけの pass (shadow map) に使う。
+    /// - 色の部品の無い record: 色を書かない。`DepthTarget` だけの pass (shadow map) に使う。部品が 1 つも無い `NoColor` が、その 1 つである。
     ///
     /// ```
     /// record struct Surface(Color Color, Vec4 Normal);

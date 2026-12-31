@@ -194,7 +194,7 @@ class Renderer3d
     {
         Gfx.BeginPass(new PassOptions { DepthTarget = shadowMap });
         var options = new DrawOptions { Cull = GfxCull.None };
-        var solid = Gpu.Pixels<float, Renderer3dShadowPixel>(passed => new Renderer3dShadowPixel());
+        var solid = Gpu.Pixels<float, NoColor>(passed => new NoColor());
         foreach (var d in draws)
         {
             if (d.Blend == null) Gpu.DrawWith(d.Count, ShadowCorners(d, toLight), solid, options, order: Order(d));
@@ -426,6 +426,3 @@ record struct Renderer3dView(Vec3 Eye, Mat4 Proj, Mat4 ViewProj, Rect Area, int 
 record struct Renderer3dDraw(
     BufferRef Vb, int Vertices, BufferRef? Ib, int Count, bool Skinned, Mat4 Model, Color Tint, Blend? Blend,
     List<float>? Bones, GpuPixels<Renderer3dLit>? Pixels);
-
-/// shadow map の pixel。depth だけの pass に描くので、色を持たない。
-record struct Renderer3dShadowPixel();

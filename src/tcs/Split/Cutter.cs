@@ -1341,10 +1341,10 @@ class Cutter
 
     bool IsColor(TypeId type) => type == Found.Color || type == Found.Four;
 
-    // Whether a pixel can write a value of the type: a Color, or a record in which each part is a color or the depth.
+    // Whether a pixel can write a value of the type: a color, or a record in which each part is a color or the depth.
     bool IsWritable(TypeId type)
     {
-        if (type == Found.Color) return true;
+        if (IsColor(type)) return true;
         var name = NameOf(type);
         if (ShapeOf(type) is not ValueShape shape)
         {

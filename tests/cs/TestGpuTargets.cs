@@ -7,8 +7,7 @@ using Lub;
 
 record struct Three(Color First, Vec4 Second, float Depth, Color Third);
 
-// A pixel that writes nothing but the depth of its triangle, and one that has its own
-record struct Unseen();
+// A pixel that writes no colour, and a depth of its own in the place of its triangle's
 record struct Far(float Depth);
 
 class TestGpuTargets : IGame
@@ -82,7 +81,7 @@ class TestGpuTargets : IGame
         Gfx.EndPass();
 
         Gfx.BeginPass(new PassOptions { DepthTarget = written, ClearDepth = 1 });
-        Gpu.DrawWith(6, Gpu.Corners((i, k) => Left(i, 0.25f)), Gpu.Pixels<Vec2, Unseen>(part => part.Y < 0.5f ? new Unseen() : null), tested);
+        Gpu.DrawWith(6, Gpu.Corners((i, k) => Left(i, 0.25f)), Gpu.Pixels<Vec2, NoColor>(part => part.Y < 0.5f ? new NoColor() : null), tested);
         Gpu.DrawWith(6, Gpu.Corners((i, k) => Whole(i, 0)), Gpu.Pixels<Vec2, Far>(part => part.X < 0.5f ? null : new Far(0.75f)), tested);
         Gfx.EndPass();
         Gfx.BeginPass(new PassOptions { Target = targets[4], ClearColor = new Color(0, 0, 0) });
