@@ -106,8 +106,8 @@ typedef struct ShaderBlob {
 // instead; no patching, the reflection slots are Slang's HLSL register
 // indices per register class (b/t/s/u). WGSL is what the webgpu backend
 // runs: the wasm build compiles it with slang-wasm in the page, native
-// builds with Slang to export a web package; bind groups follow
-// backend_webgpu.c's layout. Metal emits MSL
+// builds with Slang to export a web package, and a stage of tcs is in WGSL
+// already; bind groups follow backend_webgpu.c's layout. Metal emits MSL
 // source text (NUL-terminated, like WGSL); the reflection slots are the
 // [[buffer]] / [[texture]] / [[sampler]] indices Slang assigned per stage.
 typedef enum ShaderTargetBackend {

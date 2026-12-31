@@ -2795,7 +2795,8 @@ static bool wgsl_place_for_name(const ShaderReflection *refl,
     if (t->stage != stage)
       continue;
     std::string img = t->name, smp = t->smp_name;
-    // A Sampler2D has no sampler of its own to name: Slang makes two of it
+    // A Sampler2D has no sampler of its own to name: Slang makes two of it, and
+    // tcs writes a texture as the same two
     if (t->smp_slot >= 0 && smp.empty()) {
       smp = img + "_sampler";
       img += "_texture";
@@ -2850,8 +2851,8 @@ static std::string wgsl_extract_var_name(const std::string &line) {
 }
 
 // Puts every resource that the code of a stage declares where the webgpu
-// backend binds it from. Slang numbers all of them in @group(0), and writes
-// each on a line `@binding(B) @group(G) var<...> name : type`.
+// backend binds it from. Slang numbers all of them in @group(0), as tcs does,
+// and both write each on a line `@binding(B) @group(G) var<...> name : type`.
 // Nothing would be bound to a declaration that this doesn't find in the
 // reflection, or in a form it doesn't know, so that fails the compile. So does
 // a texture or sampler of a kind that lub doesn't make, such as
@@ -3060,7 +3061,9 @@ static bool compile_stages(ShaderTargetBackend target, const char *const *srcs,
 #endif
 
 extern "C" const char *shader_form(ShaderTargetBackend target) {
-  return target == SHADER_TARGET_SDLGPU ? "spirv" : nullptr;
+  return target == SHADER_TARGET_SDLGPU ? "spirv"
+         : target == SHADER_TARGET_WGSL ? "wgsl"
+                                        : nullptr;
 }
 
 // Entry points: shader cache first, then the compiler this player has. A

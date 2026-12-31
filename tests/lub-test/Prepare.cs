@@ -57,13 +57,14 @@ public static class Prepare
     public static string CsProject(Site site, string entry) => site.Path_("tests", "cs", entry + ".csproj");
 
     /// <summary>All of tests/cs as one tcs VM module: what the tests of App.Use open, and what runs where no compiler is.
-    /// It stands where the tests do, because a path of a game is from the directory of its module. A test is selected with --entry.</summary>
+    /// It stands where the tests do, because a path of a game is from the directory of its module. A test is selected with --entry.
+    /// The page runs it too, so what it does on the GPU is in it as SPIR-V and as WGSL.</summary>
     public static string AllTcsb(Site site) => site.Path_("tests", "cs", "all.tcsb");
 
     public static Task CsTests(Run run) => run.Site.Need("all.tcsb", async () =>
     {
         var site = run.Site;
-        await run.MustTcs(["vm", "tests/cs/all.tcsb", .. Sources(site, site.Path_("tests", "cs"))]);
+        await run.MustTcs(["vm", "tests/cs/all.tcsb", "--gpu", "spirv", "--gpu", "wgsl", .. Sources(site, site.Path_("tests", "cs"))]);
     });
 
     /// <summary>The program in a directory as the C of `tcs c`: an executable of its own, build-tcs-c/&lt;name&gt;, which starts the game.

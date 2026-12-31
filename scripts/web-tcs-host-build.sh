@@ -9,6 +9,6 @@ libraries=()
 for file in src/tcs-system/*.cs src/tcs-system/tcs/*.cs cs-lib/*.cs cs-lib/lub/*.cs cs-lib/lubx/*.cs; do
   libraries+=(--lib "$file")
 done
-scripts/tcs.sh c "$out/game.c" "${libraries[@]}" tests/c/shutdown.cs
+scripts/tcs.sh c "$out/game.c" --gpu wgsl "${libraries[@]}" tests/c/shutdown.cs
 emcmake cmake -S . -B "$out" -G Ninja -DCMAKE_BUILD_TYPE=Release -DLUB_GAME_C="$PWD/$out/game.c"
 cmake --build "$out" --target lub

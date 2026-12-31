@@ -961,6 +961,53 @@ static void run_tcs_stages(void) {
           "tcs compute stage: the items are not what it writes");
   shader_blob_free(&vsb);
 
+  // As tcs writes them: every number of a binding is taken by both stages
+  static const char kVs[] =
+      "//tcs 1 0 1\n" TCS_SPIRV "//wgsl\n"
+      "@binding(0) @group(0) var<storage, read> corner_words : "
+      "array<vec4<i32>>;\n"
+      "@binding(1) @group(0) var<storage, read> corner_list_0 : array<i32>;\n"
+      "@vertex\n";
+  static const char kPixels[] =
+      "//tcs 1 1 0\n//wgsl\n"
+      "@binding(0) @group(0) var pixel_texture_0_texture : texture_2d<f32>;\n"
+      "@binding(1) @group(0) var pixel_texture_0_sampler : sampler;\n"
+      "@binding(2) @group(0) var<storage, read> pixel_words : "
+      "array<vec4<i32>>;\n"
+      "@fragment\n" TCS_SPIRV;
+  ok = shader_compile(kVs, kPixels, SHADER_TARGET_WGSL, &vsb, &fsb, &refl, err,
+                      sizeof err);
+  CHECK(ok, "tcs stages in WGSL: %s", err);
+  if (ok) {
+    CHECK(!strcmp((const char *)vsb.spirv,
+                  "@binding(0) @group(1) var<storage, read> corner_words : "
+                  "array<vec4<i32>>;\n"
+                  "@binding(1) @group(1) var<storage, read> corner_list_0 : "
+                  "array<i32>;\n"
+                  "@vertex\n"),
+          "tcs stages in WGSL: the corners are\n%s", (const char *)vsb.spirv);
+    char want[512];
+    snprintf(want, sizeof want,
+             "@binding(%d) @group(1) var pixel_texture_0_texture : "
+             "texture_2d<f32>;\n"
+             "@binding(%d) @group(1) var pixel_texture_0_sampler : sampler;\n"
+             "@binding(%d) @group(1) var<storage, read> pixel_words : "
+             "array<vec4<i32>>;\n"
+             "@fragment",
+             refl.texs[0].img_slot, refl.texs[0].smp_slot,
+             refl.storage_bufs[2].slot);
+    CHECK(!strcmp((const char *)fsb.spirv, want),
+          "tcs stages in WGSL: the pixels are\n%s", (const char *)fsb.spirv);
+    unsigned taken = 0;
+    for (int i = 0; i < refl.storage_buf_count; i++)
+      taken |= 1u << refl.storage_bufs[i].slot;
+    taken |= 1u << refl.texs[0].img_slot | 1u << refl.texs[0].smp_slot;
+    CHECK(refl.storage_buf_count == 3 && refl.tex_count == 1 && taken == 0x1f,
+          "tcs stages in WGSL: two resources share a binding");
+  }
+  shader_blob_free(&vsb);
+  shader_blob_free(&fsb);
+
   static const char kOther[] = "//tcs 0 0 0\n//other\nx\n//more\ny\n";
   static const char kThis[] = "//tcs 0 0 0\n//other\nx\n" TCS_SPIRV;
   expect_tcs("a tcs stage with another form in front", kThis, kThis,
@@ -968,6 +1015,12 @@ static void run_tcs_stages(void) {
   expect_tcs("a tcs stage without the form", kOther, kOther,
              SHADER_TARGET_SDLGPU,
              "as other and more, and this backend needs spirv");
+  expect_tcs("a tcs stage without WGSL", kThis, kThis, SHADER_TARGET_WGSL,
+             "as other and spirv, and this backend needs wgsl");
+  expect_tcs("a tcs stage that declares what its first line does not say", kVs,
+             "//tcs 0 1 0\n//wgsl\n@binding(0) @group(0) "
+             "var<storage, read> pixel_words : array<vec4<i32>>;\n",
+             SHADER_TARGET_WGSL, "pixel_words");
   expect_tcs("a tcs stage for a target without a form", kThis, kThis,
              SHADER_TARGET_METAL, "as other and spirv, and this backend needs");
   expect_tcs("a tcs stage for DXIL", kThis, kFs, SHADER_TARGET_D3D12,
