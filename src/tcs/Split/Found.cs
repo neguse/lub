@@ -15,11 +15,14 @@ class Found
 
     public required TypeId Four; // Lub.Vec4
     public required TypeId Floats; // the words that a stage reads
-    public required TypeId Textures;
+    public required TypeId Binding; // Lub.Binding: a name, and what the shader has under it
+    public required TypeId Bindings;
+    public required TypeId BindingValue;
+    public required int TextureCase; // of Lub.BindingValue
+    public required int BufferCase;
     public required TypeId? Color; // Lub.Color, only in a program that uses it
     public required int Draw; // what a draw calls in the end
     public required TypeId? Code; // Lub.GpuCode: what a stage is for the CPU, only in a program that draws
-    public required TypeId Buffers;
     public required int Fill; // what a list of the GPU calls in the end
     public required int Sample;
     public required int Ddx; // how much a number of a pixel grows to the next pixel, to the right and down
@@ -57,15 +60,19 @@ class Found
             if (name.EndsWith(">.At")) items.Add(i);
             if (name.EndsWith(">.Count")) counts.Add(i);
         }
+        var value = TypeOf(program, "Lub.BindingValue");
         return new Found
         {
             Four = TypeOf(program, "Lub.Vec4"),
             Floats = TypeOf(program, "TinySystem.List<float>"),
-            Textures = TypeOf(program, "TinySystem.List<Lub.TextureRef>"),
+            Binding = TypeOf(program, "Lub.Binding"),
+            Bindings = TypeOf(program, "TinySystem.List<Lub.Binding>"),
+            BindingValue = value,
+            TextureCase = CaseOf(program, value, "Lub.TextureRef"),
+            BufferCase = CaseOf(program, value, "Lub.BufferRef"),
             Color = TypeOrNull(program, "Lub.Color"),
             Draw = draw,
             Code = TypeOrNull(program, "Lub.GpuCode"),
-            Buffers = TypeOf(program, "TinySystem.List<Lub.BufferRef>"),
             Fill = fill,
             Sample = FunctionOf(program, "Lub.Gpu.Sample") ?? -1, // only in a program that calls it
             Ddx = FunctionOf(program, "Lub.Gpu.Ddx") ?? -1,
@@ -110,6 +117,13 @@ class Found
     }
 
     static TypeId TypeOf(Program program, string name) => TypeOrNull(program, name) ?? throw new Exception($"the program has no {name}");
+
+    static int CaseOf(Program program, TypeId type, string name)
+    {
+        var wanted = TypeOf(program, name);
+        if (program.Types[type.Number].Shape is UnionShape shape && shape.Cases.IndexOrNull(one => one.Type == wanted) is { } which) return which;
+        throw new Exception($"no case is a {name}");
+    }
 
     static int ExternalOf(Program program, string name)
     {

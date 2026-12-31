@@ -95,13 +95,13 @@ class TextWriter
             case EnumNumber x: return Spell(x.Of);
             case CallExternal x: return Called(x);
             case Call x:
-                if (x.Function == Found.ReadNumber) return $"{ListOf(WhichOf(x))}[{Spell(x.Arguments[1])}]";
+                if (x.Function == Found.ReadNumber) return $"{Stage.ListName(WhichOf(x))}[{Spell(x.Arguments[1])}]";
                 if (x.Function == Found.Ddx || x.Function == Found.Ddy)
                 {
                     grows = true;
                     return Growth(x.Function == Found.Ddx, Operands([x.Arguments[0]])[0]);
                 }
-                return Sampled(TextureOf(WhichOf(x)), Spell(x.Arguments[1]), Spell(x.Arguments[2]));
+                return Sampled(Stage.TextureName(WhichOf(x)), Spell(x.Arguments[1]), Spell(x.Arguments[2]));
             default: throw new Exception("this is not in a stage");
         }
     }
@@ -152,7 +152,7 @@ class TextWriter
 
     // The words are ints, and one becomes a float where it is read as one. The other way around an int that goes over would be a float for a moment, one
     // that is so small that a GPU may take it for 0.
-    string WordAt(LoadItem form) => $"{Words()}[{Spell(form.At)}]";
+    string WordAt(LoadItem form) => $"{Stage.WordsName()}[{Spell(form.At)}]";
 
     string Calculated(Arithmetic form)
     {
@@ -503,11 +503,6 @@ class TextWriter
 
     string Stored(string place, string value) => IsWgsl() && Stage.Most != null ? $"atomicStore(&{place}, {value});" : $"{place} = {value};";
 
-    string Whose() => Stage.Kind switch { StageKind.Corners => "corner", StageKind.Pixels => "pixel", StageKind.Items => "item" };
-    string Words() => $"{Whose()}_words";
-    string TextureOf(int number) => $"{Whose()}_texture_{number}";
-    string ListOf(int number) => $"{Whose()}_list_{number}";
-
     // What stands in front of all else. WGSL refuses a derivative where it can not see that all pixels come by together. The stage takes it all the same,
     // as the other forms do.
     List<string> Start()
@@ -523,8 +518,8 @@ class TextWriter
         List<string> all = [];
         for (var i = 0; i < Stage.Textures.Count; i++) all = [.. all, .. TextureAt(i)];
         var lists = Stage.HasWords() ? 1 : 0;
-        if (Stage.HasWords()) all.Add(BufferAt(0, Words(), TypeOf(Types.Int), false));
-        for (var i = 0; i < Stage.Lists.Count; i++) all.Add(BufferAt(lists + i, ListOf(i), TypeOf(Types.Int), false));
+        if (Stage.HasWords()) all.Add(BufferAt(0, Stage.WordsName(), TypeOf(Types.Int), false));
+        for (var i = 0; i < Stage.Lists.Count; i++) all.Add(BufferAt(lists + i, Stage.ListName(i), TypeOf(Types.Int), false));
         if (Stage.IsForItems()) all.Add(BufferAt(lists + Stage.Lists.Count, "items", IsWgsl() && Stage.Most != null ? "atomic<i32>" : TypeOf(Types.Int), true));
         return all;
     }
@@ -534,7 +529,7 @@ class TextWriter
     // samplers and u what is written. reflect_tcs_stage in src/shader.cpp has the same numbers for MSL and HLSL.
     List<string> TextureAt(int number)
     {
-        var name = TextureOf(number);
+        var name = Stage.TextureName(number);
         return Form switch
         {
             Form.Msl => [$"texture2d<float> {name}_texture [[texture({number})]]", $"sampler {name}_sampler [[sampler({number})]]"],

@@ -504,10 +504,11 @@ static bool is_tcs_stage(const char *src) {
   return strncmp(src, "//tcs ", 6) == 0;
 }
 
-// What the shader binds for a stage of tcs. The names are those that Gpu.cs
-// binds by. The slots are those of the text (TextureAt and BufferAt in
-// src/tcs/Split/TextWriter.cs). For SPIR-V and WGSL, join_stages gives others,
-// and what comes in must only differ.
+// What the shader binds for a stage of tcs. The names are those of Stage
+// (src/tcs/Split/Values.cs), and Gpu.cs has those of the words. The slots are
+// those of the text (TextureAt and BufferAt in src/tcs/Split/TextWriter.cs).
+// For SPIR-V and WGSL, join_stages gives others, and what comes in must only
+// differ.
 static bool reflect_tcs_stage(ShaderTargetBackend target, SglShaderStage stage,
                               bool words, int textures, int lists,
                               ShaderReflection *refl, char *err_buf,

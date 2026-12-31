@@ -518,6 +518,20 @@ static partial class Stages
         return First(hosts.Select(host => (Regex.Count(host, "add the memory of"), Regex.Count(host, @"\bloop\b")) is var got && got == wanted ? null : $"{got} copies and loops, and not {wanted}, in\n{host}"));
     }
 
+    // Whether the CPU binds what the first line of the text says that the stage reads, by the names that the engine gives it (reflect_tcs_stage in
+    // src/shader.cpp).
+    static string? Unbound(string host)
+    {
+        var said = Regex.Match(host, @"""//tcs \d (\d) (\d)").Groups;
+        var whose = host.Contains("[[vertex]]") ? "corner" : host.Contains("[[fragment]]") ? "pixel" : "item";
+        string[] wanted =
+        [
+            .. Enumerable.Range(0, int.Parse(said[1].Value)).Select(i => $"{whose}_texture_{i} Texture"),
+            .. Enumerable.Range(0, int.Parse(said[2].Value)).Select(i => $"{whose}_list_{i} Buffer"),
+        ];
+        return Differs(Regex.Matches(host, @"new Lub\.Binding\(""(\w+)"", new Lub\.BindingValue\(Lub\.(\w+)Ref ").Select(one => $"{one.Groups[1].Value} {one.Groups[2].Value}"), wanted);
+    }
+
     // Edits that move what a function reads, and leave the function and the type that it names as they are.
     static string? Moved(Tcs tcs, Func<string, string, string, string> harness)
     {
@@ -591,6 +605,7 @@ static partial class Stages
             .. Of(tcs, [Form.Msl, Form.Wgsl, Form.Spirv, Form.Hlsl], Game).Select(text => Unlike(text, Form.Msl, Form.Wgsl, Form.Spirv, Form.Hlsl)),
         ])),
         ("WGSL declares what the stage reads", tcs => First(Of(tcs, [Form.Wgsl], Game).Select(Undeclared))),
+        ("the CPU binds what the stage declares", tcs => First(new[] { Game, Draw }.SelectMany(game => Lines(tcs, [Form.Msl], game)).Where(host => host.Contains("\"//tcs ")).Select(Unbound))),
         ("what a stage gets and gives in MSL", tcs => Differs(Of(tcs, [Form.Msl], Draw).Select(Front), drawInMsl)),
         ("what a stage gets and gives in HLSL", tcs => Differs(Of(tcs, [Form.Hlsl], Draw).Select(Front), drawInHlsl)),
         ("a draw with functions is the one with these as values", tcs => Differs(
