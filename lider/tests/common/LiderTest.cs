@@ -201,8 +201,11 @@ class LiderTest
         var at = Test.LineWith(FocusFile().Lines(), line);
         Test.Check(at >= 0, $"no line has '{line}'");
         var col = FocusFile().Text(at).IndexOrNull(part) ?? throw new Exception($"no '{part}' in '{line}'");
-        return HandleView.PxOf(lider.Stage, FocusWindow(), (view.ColX(at + 1, col + 1) + view.ColX(at + 1, col + part.ByteCount() + 1)) * 0.5f, view.LineY(at + 1) + view.LineHeight() * 0.5f);
+        return WindowPx((view.ColX(at + 1, col + 1) + view.ColX(at + 1, col + part.ByteCount() + 1)) * 0.5f, view.LineY(at + 1) + view.LineHeight() * 0.5f);
     }
+
+    // Px of a point of the focused code window, which is given in px of the window
+    public Vec2 WindowPx(float x, float y) => HandleView.PxOf(lider.Stage, FocusWindow(), x, y);
 
     public void ClickText(string line, string part)
     {
@@ -217,7 +220,7 @@ class LiderTest
         var at = Test.LineWith(FocusFile().Lines(), line) + 1;
         Test.Check(at > 0, $"no line has '{line}'");
         var x = view.SquareX(at, view.Doc.ValuesOf(at).Colors[nth]) + view.Metrics.CellW;
-        return HandleView.PxOf(lider.Stage, FocusWindow(), x, view.LineY(at) + view.LineHeight() * 0.5f);
+        return WindowPx(x, view.LineY(at) + view.LineHeight() * 0.5f);
     }
 
     public void ClickSquare(string line, int nth = 0)

@@ -282,12 +282,7 @@ class Workspace
     {
         TakeFiles();
         if (FocusWindow is { } window)
-        {
-            var view = window.Code().View();
-            view.SizeX = window.PxW;
-            view.SizeY = window.PxH;
-            Editor.Focus(view);
-        }
+            Editor.Focus(window.Code().View());
         Editor.Step();
         var isNew = false;
         foreach (var doc in Docs)
