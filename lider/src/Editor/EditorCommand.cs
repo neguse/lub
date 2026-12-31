@@ -6,6 +6,8 @@ namespace LiderEditor;
 enum EditorCommand
 {
     FindFile, OpenFile, NewDoc,
+    // In the list of names
+    ListNames, CompleteName, CompleteRest, CloseNames, PreviousName, NextName,
     // In a prompt
     SubmitPrompt, CompletePrompt, ClosePrompt, PreviousSuggestion, NextSuggestion,
     // In a question
@@ -61,6 +63,12 @@ static class EditorCommands
         EditorCommand.FindFile => "core:find-file",
         EditorCommand.OpenFile => "core:open-file",
         EditorCommand.NewDoc => "core:new-doc",
+        EditorCommand.ListNames => "autocomplete:open",
+        EditorCommand.CompleteName => "autocomplete:complete",
+        EditorCommand.CompleteRest => "autocomplete:complete-rest",
+        EditorCommand.CloseNames => "autocomplete:cancel",
+        EditorCommand.PreviousName => "autocomplete:previous",
+        EditorCommand.NextName => "autocomplete:next",
         EditorCommand.SubmitPrompt => "command:submit",
         EditorCommand.CompletePrompt => "command:complete",
         EditorCommand.ClosePrompt => "command:escape",

@@ -24,6 +24,9 @@ class TestReloadNotes : IGame
         // A long one takes several rows
         Test.Check(Cells.Wrap("Game.score: it has another type", 14).Join("|") == "Game.score: |it has |another type", $"wrapped as {Cells.Wrap("Game.score: it has another type", 14).Join("|")}");
         Test.Check(Cells.Wrap("初期値は入りません", 8).Join("|") == "初期値は|入りませ|ん", $"wrapped as {Cells.Wrap("初期値は入りません", 8).Join("|")}");
+        // A word is not cut where there are full-width letters to break at, and what closes a sentence stays behind it
+        Test.Check(Cells.Wrap("3 つの float の組。位置に使う。", 12).Join("|") == "3 つの |float の組。|位置に使う。", $"wrapped as {Cells.Wrap("3 つの float の組。位置に使う。", 12).Join("|")}");
+        Test.Check(Cells.Wrap("組。位置に使う。", 14).Join("|") == "組。位置に使|う。", $"wrapped as {Cells.Wrap("組。位置に使う。", 14).Join("|")}");
     }
 
     public void Frame(float dt)

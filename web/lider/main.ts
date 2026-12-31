@@ -630,14 +630,13 @@ async function main() {
   const csproj = findProject(project);
   // Right-drag moves the window, so the browser menu is not shown
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
-  // Keeps the browser from taking keys pressed with Alt (window operations), Ctrl+P (print), Ctrl+- (zoom out), Ctrl+B and Ctrl+E (browser panels), and F1 (help)
+  // Keeps the browser from taking keys pressed with Alt (window operations), Ctrl+P (print), Ctrl+- (zoom out), Ctrl+B and Ctrl+E (browser panels), Ctrl+I (page information), and F1 (help)
   window.addEventListener(
     "keydown",
     (e) => {
       if (
         e.altKey ||
-        (e.ctrlKey &&
-          (e.key === "p" || e.key === "-" || e.key === "b" || e.key === "e")) ||
+        (e.ctrlKey && ["p", "-", "b", "e", "i"].includes(e.key)) ||
         e.key === "F1"
       )
         e.preventDefault();

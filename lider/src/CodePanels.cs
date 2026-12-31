@@ -56,29 +56,31 @@ class CodePanels
 
     // ---- The pointer
 
-    // The panel at whose text hit points (null below the text, where errors and notices are told)
-    PanelView? SeenAt(WindowHit hit) => hit.Px().Y >= hit.Window.Code().View().SizeY ? null : Of(hit.Window);
+    static bool IsCovered(Workspace w, WindowHit hit) => w.Editor.IsCovered(hit.Window.Code().View(), hit.Px().X, hit.Px().Y);
+
+    // The panel at whose text hit points (null if a list or a call is in front of it, and below the text, where errors and notices are told)
+    PanelView? SeenAt(Workspace w, WindowHit hit) => IsCovered(w, hit) || hit.Px().Y >= hit.Window.Code().View().SizeY ? null : Of(hit.Window);
 
     // The mark of an instance, and the value after the text, at which hit points (null if there is none)
-    public FieldMark? MarkAt(WindowHit hit) => SeenAt(hit) is { } panel ? panel.MarkAt(hit.Px().X, hit.Px().Y) : null;
-    public FieldValue? ValueAt(WindowHit hit) => SeenAt(hit) is { } panel ? panel.ValueAt(hit.Px().X, hit.Px().Y) : null;
+    public FieldMark? MarkAt(Workspace w, WindowHit hit) => SeenAt(w, hit) is { } panel ? panel.MarkAt(hit.Px().X, hit.Px().Y) : null;
+    public FieldValue? ValueAt(Workspace w, WindowHit hit) => SeenAt(w, hit) is { } panel ? panel.ValueAt(hit.Px().X, hit.Px().Y) : null;
 
     // The number of the text or the square of a color at which hit points (null if there is none, or a question is in front of the text)
     public ValuePlace? PlaceAt(Workspace w, WindowHit hit) =>
-        w.Editor.Asks() && w.Editor.Window == hit.Window.Code().View() ? null : SeenAt(hit) is { } panel ? panel.PlaceAt(hit.Px().X, hit.Px().Y) : null;
+        w.Editor.Asks() && w.Editor.Window == hit.Window.Code().View() ? null : SeenAt(w, hit) is { } panel ? panel.PlaceAt(hit.Px().X, hit.Px().Y) : null;
 
     // Tells the hints what can be done at hit
     public void Hint(HintContext c, Workspace w, OpenGame game, WindowHit hit)
     {
-        c.Target = HintTarget.Window;
+        c.Target = w.Editor.IsOnNames(hit.Window.Code().View(), hit.Px().X, hit.Px().Y) ? HintTarget.Names : HintTarget.Window;
         // The handles are pulled with a mouse
         if (!c.Vr && !Holding() && PlaceAt(w, hit) is { } place)
         {
             c.Color = place.IsColor;
             c.Number = !place.IsColor;
         }
-        c.Editable = game.Paused() && ValueAt(hit) != null;
-        if (MarkAt(hit) is not { } mark)
+        c.Editable = game.Paused() && ValueAt(w, hit) != null;
+        if (MarkAt(w, hit) is not { } mark)
             return;
         c.InstanceMark = mark.Id != "";
         c.MoreMark = mark.Id == "";
@@ -88,7 +90,7 @@ class CodePanels
     public List<string> LoadAt(Workspace w, LoadProfile costs, Search search, WindowHit hit)
     {
         var doc = hit.Window.Code().Doc();
-        var line = SeenAt(hit) is { } panel ? panel.CostLineAt(hit.Px().X, hit.Px().Y) : -1;
+        var line = SeenAt(w, hit) is { } panel ? panel.CostLineAt(hit.Px().X, hit.Px().Y) : -1;
         var live = line < 0 ? -1 : doc.LiveLine(line - 1);
         if (live < 0 || costs.At(doc.Path(), live + 1) is not { } cost)
             return [];

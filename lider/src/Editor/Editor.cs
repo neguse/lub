@@ -8,10 +8,15 @@ namespace LiderEditor;
 // The left button went down in View at X, Y (px of the view), Clicks times in a row
 record struct Press(DocView View, float X, float Y, float At, int Clicks);
 
+// The Rest of what came into the doc of View behind a name that was put in, while its text is that of ChangeId
+record struct Given(DocView View, int ChangeId, string Rest);
+
 class Editor
 {
     // The directory of the code that lider shows. What is typed and shown of a path begins there
     public string ProjectDir = ".";
+    // The .csproj of the game whose code is edited ("" if there is none)
+    public string Project = "";
     public Metrics Metrics = new Metrics { };
     public Keymap Keymap = new Keymap { };
     // The modifier keys that are held now
@@ -21,6 +26,8 @@ class Editor
     // What was cut or copied last
     public List<Clip> Clips = [new Clip("", false)];
 
+    // The views that are open
+    List<DocView> views = [];
     // The view of the window that has the focus (null while that window shows no code)
     public DocView? Window = null;
     // The views that had it, the latest first
@@ -28,6 +35,18 @@ class Editor
     public Prompt? Prompt = null;
     public Confirmation? Confirmation = null;
     public Press? Pressed = null;
+    // The list for the name that is typed now (null if none is). It may be over already: Names tells
+    Completion? completion = null;
+    // The call whose arguments are written now (null if none is known). It may be over already: Call tells
+    OpenCall? call = null;
+    // How often tcs was asked for names
+    public int Asked = 0;
+    // What the user does not have to type any more, but may out of habit
+    Given? given = null;
+    // Whether the key that went down last is held, and comes again and again
+    public bool IsHeld = false;
+    // Whether it has taken something away
+    bool isErasing = false;
 
     // Files that the user asked to open, by their full paths ("" for a new one), and files that the user deleted. The workspace takes them
     public List<string> Opened = [];
@@ -39,7 +58,9 @@ class Editor
     public DocView Open(string path)
     {
         Ime.Preload();
-        return new DocView { Doc = path == "" ? new Doc { NewFile = true } : Doc.Open(Paths.Normalize(path)), Metrics = Metrics };
+        var view = new DocView { Doc = path == "" ? new Doc { NewFile = true } : Doc.Open(Paths.Normalize(path)), Metrics = Metrics };
+        views.Add(view);
+        return view;
     }
 
     // The view is not used any more
@@ -47,6 +68,7 @@ class Editor
     {
         if (Window == view)
             Blur();
+        views.Remove(view);
         Recent.Remove(view);
         if (Prompt is { } prompt && prompt.From == view)
             Prompt = null;
@@ -84,7 +106,7 @@ class Editor
     public bool Asks() => Prompt != null || Confirmation != null;
 
     // Whether the next key is for the editor and not for the window around it
-    public bool Modal() => Ime.Composing() || Asks();
+    public bool Modal() => Ime.Composing() || Asks() || Names() is { } names && names.IsShown() || Call() is { } open && open.IsShown();
 
     // Files --------------------------------------------------------------------
 
@@ -167,8 +189,11 @@ class Editor
             Composed(committed);
             return true;
         }
+        var before = given;
         // What the composition does not take is typed into it
         var used = !Ime.Composing() && Keymap.Perform(Mods.Stroke(key), run);
+        if (used && given == before)
+            given = null;
         Step();
         return used;
     }
@@ -186,9 +211,27 @@ class Editor
         }
         if (Confirmation is { } question)
             question.Text(text);
-        else if (Typed() is { } view)
+        else if (Typed() is { } view && !IsGiven(view, text))
+        {
             view.Doc.TextInput(text);
+            Written(view, text, false);
+        }
         Step();
+    }
+
+    // Whether the text stands there already, because it came with a name. The user has typed it now
+    bool IsGiven(DocView view, string text)
+    {
+        if (given is not { } last)
+            return false;
+        given = null;
+        if (last.View != view || last.ChangeId != view.Doc.ChangeId())
+            return false;
+        var at = text == " " ? 0 : Str.FirstInk(last.Rest);
+        if (at < 0 || !Str.At(last.Rest, at, text))
+            return false;
+        given = last with { Rest = last.Rest.Slice(at + text.ByteCount()) };
+        return true;
     }
 
     // The composition ends, and its text stays in the view
@@ -212,16 +255,129 @@ class Editor
         Step();
     }
 
-    // The view that has the keys follows its cursor, and the prompt its text
+    // The view that has the keys follows its cursor, the prompt its text, and the list of names what is typed
     public void Step()
     {
         if (Prompt is { } prompt)
             prompt.Step();
         if (Window is { } view)
             view.Step(Typed() == view);
+        _ = Names();
+        _ = Call();
     }
 
+    // Names --------------------------------------------------------------------
+
+    // The list for the name that is typed now (null if none is): it is over when the cursor leaves the name, and when something else gets the keys
+    public Completion? Names()
+    {
+        if (completion is { } last && (Typed() != last.Place.View || Ime.Composing() || !last.Follow()))
+            completion = null;
+        return completion;
+    }
+
+    // The call whose arguments are written now (null if none is known): it is over when the cursor leaves its ( ), and when something else gets the keys
+    public OpenCall? Call()
+    {
+        if (call is { } last && (Typed() != last.Argument.View || !last.Follow(this)))
+            call = null;
+        return call;
+    }
+
+    // The user wrote this character in front of the cursor of view, or took it away from behind it
+    void Written(DocView view, string letter, bool isTaken)
+    {
+        completion = Completion.After(this, view, letter, isTaken, completion);
+        call = Call() ?? OpenCall.At(this, view);
+    }
+
+    // A held key would bring a list for every name that it takes away, so the one for what is left comes when it is released
+    public void Erased(DocView view)
+    {
+        isErasing = IsHeld;
+        if (!isErasing)
+            Written(view, view.Doc.RemovedLetter, true);
+    }
+
+    // A key was released
+    public void Release()
+    {
+        IsHeld = false;
+        if (isErasing && Typed() is { } view)
+            Written(view, view.Doc.RemovedLetter, true);
+        isErasing = false;
+    }
+
+    public void BrokeLine(DocView view) => Written(view, "\n", false);
+
+    // Shows the list for the name at the cursor, also where nothing is typed of it, and the call around it. false if none can be typed there
+    public bool ListNames()
+    {
+        if (Typed() is not { } view || Completion.At(this, view) is not { } names)
+            return false;
+        completion = names;
+        call = OpenCall.At(this, view);
+        return true;
+    }
+
+    // Puts the chosen name into the text. false if there is none. isRest: only if something is missing from the name
+    public bool CompleteName(bool isRest)
+    {
+        if (Names() is not { } names || names.Complete(isRest) is not { } then)
+            return false;
+        var view = names.Place.View;
+        given = new Given(view, view.Doc.ChangeId(), then);
+        Written(view, then.Trim(), false);
+        return true;
+    }
+
+    // Closes the list, or else what is seen of the call. false if there is neither
+    public bool CloseNames() => Names() is { } names && names.Close() || Call() is { } open && open.Close();
+
+    // The keys go to something else than code
+    public void ForgetNames()
+    {
+        completion = null;
+        call = null;
+        given = null;
+    }
+
+    // Which names can stand where one begins at byte col of line in the doc of view (both from 1), as the files of the game are in the editor.
+    // None outside of a game
+    public CodeNames NamesAt(DocView view, int line, int col)
+    {
+        if (!Project.EndsWith(".csproj") || !view.Doc.Path.EndsWith(".cs"))
+            return new CodeNames([], "", false, null);
+        Asked++;
+        // The place is one in the text of view. The file on the disk can be another one by now
+        var edited = views.Where(open => open.Doc.Path.EndsWith(".cs") && (open == view || open.Doc.IsDirty())).Select(open => new EditedFile(InProgram(open.Doc.Path), open.Doc.Content()));
+        // tcs counts characters
+        return Tcs.NamesAt(Project, edited, InProgram(view.Doc.Path), line, view.Doc.GetText(line, 1, line, col).Chars().Count + 1);
+    }
+
+    // The call in whose ( ) the place is (null if it is in none), as NamesAt
+    public CodeCall? CallAt(DocView view, int line, int col) =>
+        Names() is { } names && names.Place == new NamePlace(view, line, col) ? names.Call : NamesAt(view, line, col).Call;
+
+    // What tcs calls a file: the libraries are the same to it wherever the game is
+    string InProgram(string path) => IsOfLibrary(path) ? path : Paths.From(Paths.Dirname(Project) ?? ".", path);
+
+    static bool IsOfLibrary(string path) => path.StartsWith("cs-lib/") || path.StartsWith("tcs-system/");
+
     // Mouse. x and y are px in the view ----------------------------------------
+
+    // Whether a list or a call is in front of the text there
+    public bool IsCovered(DocView view, float x, float y) => IsOnNames(view, x, y) || Call() is { } open && open.IsAt(view, x, y);
+    public bool IsOnNames(DocView view, float x, float y) => Names() is { } names && names.IsAt(view, x, y);
+
+    // The wheel was turned at (x, y)
+    public void Scroll(DocView view, float x, float y, float notches)
+    {
+        if (Names() is { } names && names.IsAt(view, x, y))
+            names.Scroll(notches);
+        else
+            view.Scroll(notches);
+    }
 
     // Pressing again near the same spot in the same view within this time selects a word on the second press and a line on the third
     const float ClickSeconds = 0.4f;
@@ -229,6 +385,16 @@ class Editor
 
     public void Press(DocView view, float x, float y, Func<string, bool> run)
     {
+        if (Names() is { } names && names.IsAt(view, x, y))
+        {
+            if (names.ChooseAt(y))
+                _ = CompleteName(false);
+            Step();
+            return;
+        }
+        if (IsCovered(view, x, y))
+            return;
+        ForgetNames();
         Focus(view);
         Commit();
         // What is told below the text is none of it
@@ -281,6 +447,17 @@ class Editor
             question.Draw(list, w);
         if (Typed() == view)
             Ime.DrawCandidates(list, view.PreeditArea(), w, h);
+        Area? beside = null;
+        if (Call() is { } open && open.Argument.View == view)
+        {
+            open.Draw(list);
+            beside = open.Where();
+        }
+        if (Names() is { } names && names.Place.View == view)
+        {
+            names.Beside = beside;
+            names.Draw(list);
+        }
         return list;
     }
 
@@ -296,6 +473,10 @@ class Editor
             parts.Add(question.Look());
         if (Window == view)
             parts.Add(Ime.Signature());
+        if (Names() is { } names && names.Place.View == view)
+            parts.Add(names.Look());
+        if (Call() is { } open && open.Argument.View == view)
+            parts.Add(open.Look());
         return parts.Join(";");
     }
 }

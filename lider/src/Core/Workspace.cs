@@ -134,7 +134,10 @@ class Workspace
             other = null;
         }
         else
+        {
             other = window;
+            Editor.ForgetNames();
+        }
     }
 
     // Returns focus to the Code window (if there is no Code window, no window gets it)

@@ -615,12 +615,48 @@ static void checkout(void) {
   project_free(project);
 }
 
+#ifdef __linux__
+// cs-lib as a directory of the disk, for those who write it
+static void library_on_disk(void) {
+  write_file("lib/Own.cs", "1");
+  write_file("with/With.csproj", "<Project />\n");
+  char overrides[1200];
+  SDL_snprintf(overrides, sizeof overrides, "cs-lib=%s\n", at("lib"));
+  FileError why;
+  check(files_mount(&(FileMounting){.overrides = overrides}, &why),
+        "a directory for cs-lib");
+  Project *project = project_new(at("with/With.csproj"));
+  project_change(project, true);
+  project_edit(project, "cs-lib/Own.cs", "draft");
+  expect_text("a draft of the library", change_of(project), "cs-lib/Own.cs");
+  const SourceText *own = source_of(project, "cs-lib/Own.cs");
+  expect_text("its text", own->text, "draft");
+  check(own->is_library, "with a draft it is no library any more");
+  project_edit(project, "cs-lib/Own.cs", NULL);
+  expect_text("the library without it", change_of(project), "cs-lib/Own.cs");
+  expect_text("the disk again", source_of(project, "cs-lib/Own.cs")->text, "1");
+  project_free(project);
+}
+#endif
+
 int main(void) {
   SDL_snprintf(root, sizeof root, "%sproject_fixture", SDL_GetBasePath());
   char clean[512];
   files_normalize(root, clean, sizeof clean);
   SDL_strlcpy(root, clean, sizeof root);
   remove_tree(root);
+#ifdef __linux__
+  // The mounts are set once in a process
+  pid_t child = fork();
+  if (child == 0) {
+    library_on_disk();
+    _exit(failures ? 1 : 0);
+  }
+  int status = 0;
+  check(child > 0 && waitpid(child, &status, 0) == child && WIFEXITED(status) &&
+            WEXITSTATUS(status) == 0,
+        "a library on the disk");
+#endif
   FileError why;
   check(files_mount(&(FileMounting){0}, &why), "the mounts");
   attributes();
