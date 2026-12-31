@@ -83,6 +83,15 @@ static class Lookup
         return read == TypeTable.Unknown ? Operands.Fail(syntax.At) : new TypeOwner(read);
     }
 
+    // Whether a name with so many types in < > behind it can mean a type there, as ReadOwner decides it.
+    public static bool CanMeanType(BodyReader body, string name, int count)
+    {
+        if (IsVariable(body, name)) return false;
+        if (count > 0) return !IsMethodWith(body, name, count);
+        if (body.TypeOfLocal(name) is { } type) return IsNamed(body, type, name);
+        return OwnMember(body, name) is not { } member || TypeOfMember(member) is { } known && IsNamed(body, known, name);
+    }
+
     public static bool IsVariable(BodyReader body, string name) => body.Where().Variables.Any(variable => body.Show(variable) == name);
 
     // `Kind Kind`: the name is that of the type which it means at this place. A name alone never means a type with arguments.
@@ -103,8 +112,13 @@ static class Lookup
     public static Operand ReadName(BodyReader body, Place at, NameSyntax syntax)
     {
         var name = syntax.Name;
+        if (body.Contents.Caret is { } caret && caret.Reach(new Name(at, name), at))
+        {
+            Offers.OfValue(body, caret);
+            return Operands.Fail(at);
+        }
         if (name == "") return Operands.Fail(at);
-        if (syntax.TypeArguments.Count > 0) throw new Exception("a value with type arguments that nobody reads");
+        if (syntax.TypeArguments.Count > 0) return ReadCallTypes(body, at, syntax.TypeArguments, TypeUse.Local);
         if (body.FindLocal(name, at) is { } local) return Operands.Of(at, body.Locals[local].Type, body.Load(local));
         if (OwnMember(body, name) is not { } member)
         {
@@ -125,6 +139,25 @@ static class Lookup
                 return ReadMember(body, at, new Typed(OwnType(body), self, null), new Name(at, name));
         }
         throw new Exception("a member that nobody reads");
+    }
+
+    // The types of a call that has not been written further than the caret.
+    static Operand ReadCallTypes(BodyReader body, Place at, List<TypeSyntax> types, TypeUse use)
+    {
+        if (body.Contents.Caret == null) throw new Exception("a value with type arguments that nobody reads");
+        foreach (var type in types) _ = body.Reader.Read(type, use);
+        return Operands.Fail(at);
+    }
+
+    // To Parse `List<B` is a comparison as long as it goes no further. Where no value stands in front of the <, it is the first type of a List.
+    public static bool IsFirstType(BodyReader body, BinarySyntax syntax, Operand left) =>
+        body.Contents.Caret is { } caret && left.Form is Failed && syntax.Operator == BinaryOperator.Less && syntax.Right.Form is NameSyntax
+        && syntax.Right.At.Start == caret.At && syntax.Left.At.End + 1 == caret.At;
+
+    public static Operand ReadFirstType(BodyReader body, Place at, BinarySyntax syntax)
+    {
+        var isOfEnum = syntax.Left.Form is MemberSyntax of && of.Name.Text == "GetValues" && of.Of.Form is NameSyntax name && name.Name == Known.Enum;
+        return ReadCallTypes(body, at, [new TypeSyntax(syntax.Right.At, new NamedType("x", []))], isOfEnum ? TypeUse.OfEnum : TypeUse.Local);
     }
 
     static string HandedOver(string name, int count)
@@ -157,7 +190,7 @@ static class Lookup
     }
 
     // An initial value does not depend on when it is read, so it reads only what never changes and has its value already.
-    static string? WhyNotInitial(BodyReader body, string name, TypeNumber type, StaticMember member)
+    public static string? WhyNotInitial(BodyReader body, string name, TypeNumber type, StaticMember member)
     {
         if (!member.IsReadonly) return $"{name} changes while the program runs; an initial value reads only const and static readonly";
         if (member.Type != TypeTable.Unknown && !body.Contents.IsOnlyValues(member.Type)) return $"{name} holds an object that can change; an initial value reads only what is made of values";
@@ -172,8 +205,13 @@ static class Lookup
     {
         var name = syntax.Name;
         var owner = ReadOwner(body, at.Start, syntax.Of);
+        if (body.Contents.Caret is { } caret && caret.Reach(name, at))
+        {
+            Offers.Behind(body, caret, owner, syntax.Of.At);
+            return Operands.Fail(at);
+        }
+        if (syntax.TypeArguments.Count > 0) return ReadCallTypes(body, at, syntax.TypeArguments, TypeUse.Local);
         if (name.Text == "" || owner is Operand failed && failed.Form is Failed) return Operands.Fail(at);
-        if (syntax.TypeArguments.Count > 0) throw new Exception("a value with type arguments that nobody reads");
         switch (owner)
         {
             case Operand value: return Conversions.Settle(body, value) is { } typed ? ReadMember(body, at, typed, name) : Operands.Fail(at);
@@ -260,7 +298,10 @@ static class Lookup
 
     public static string NotOfType(BodyReader body, TypeId type, string name) => $"{name} belongs to a value of the type {body.Show(type)}, not to the type";
 
-    static Constant? LimitOf(NumberKind kind, string name) => kind switch
+    // The whole numbers have the first two.
+    public static readonly List<string> LimitNames = ["MaxValue", "MinValue", "PositiveInfinity", "NegativeInfinity", "NaN"];
+
+    public static Constant? LimitOf(NumberKind kind, string name) => kind switch
     {
         NumberKind.Byte => name switch { "MaxValue" => Whole(255), "MinValue" => Whole(0), _ => null },
         NumberKind.Int => name switch { "MaxValue" => Whole(int.MaxValue), "MinValue" => Whole(int.MinValue), _ => null },

@@ -3,8 +3,8 @@ using Split;
 
 namespace Cli;
 
-// What a command that takes apart what the GPU runs has in front of the files: [--gpu <form>]..., the forms that it is written in.
-record struct ForGpu(Splitter Splitter, List<string> Files);
+// What a command that takes apart what the GPU runs has behind its own words: [--gpu <form>]..., the forms that it is written in, and then the rest.
+record struct ForGpu(Splitter Splitter, List<string> Rest);
 
 static class Gpu
 {

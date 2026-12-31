@@ -66,6 +66,28 @@ class Highlighter
         return values;
     }
 
+    // The tokens of line number line (from 1) of a doc that has these texts
+    public List<Token> TokensOf(List<string> texts, int line)
+    {
+        List<Token> tokens = [];
+        _ = Lexer.Read(texts[line - 1], Before(texts, line), tokens);
+        return tokens;
+    }
+
+    // Whether column col (from 1) of line number line (from 1) is within a comment, or behind one that goes on to the end of the line
+    public bool IsInComment(List<string> texts, int line, int col)
+    {
+        var start = 0;
+        foreach (var token in TokensOf(texts, line))
+        {
+            var end = start + token.Text.ByteCount();
+            if (token.Kind == TokenKind.Comment && start < col - 1 && (col - 1 < end || col - 1 == end && !token.Text.EndsWith("*/")))
+                return true;
+            start = end;
+        }
+        return Before(texts, line) == LineState.Comment && start == 0;
+    }
+
     LineSyntax SyntaxOf(List<string> texts, int line)
     {
         if (lines.Count != texts.Count)
@@ -113,6 +135,8 @@ static class CSharpSyntax
     const string Operators = "+-=/*^%<>!~|&?:";
 
     public static bool IsKeyword(string name) => keywords.Contains(name);
+    // Whether the language has the word, so that it can be no name of the program
+    public static bool IsReserved(string name) => keywords.Contains(name) || types.Contains(name) || literals.Contains(name);
 
     // Adds the colored parts of a line to parts. before is what the previous line left open
     public static void Color(string line, LineState before, List<ColoredText> parts)

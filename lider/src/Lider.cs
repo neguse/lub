@@ -75,6 +75,7 @@ class Lider : IGame
         Game.Keep(Options.Rewind);
         var work = Stage.Work;
         work.OpenFolder(Options.Root != "" ? Paths.Normalize(Options.Root) : Game.Dir());
+        work.Editor.Project = Game.Project;
         // The columns and lines of the editor are those of the characters that lider draws
         work.Editor.Metrics.CellW = Fonts.Plain().CellW;
         work.Editor.Metrics.LineH = Fonts.Plain().LineH;
@@ -253,7 +254,7 @@ class Lider : IGame
     }
 
     // Draws the space, from the back to the front
-    void DrawScene(Workspace w, Mat4 vp)
+    public void DrawScene(Workspace w, Mat4 vp)
     {
         var world = new Canvas(vp, Stage.Eye.Around(), Stage.Opacity);
         Effects.DrawCold(world);
@@ -279,6 +280,7 @@ class Lider : IGame
                 var on = Stage.Eye.CanvasOf(Stage.ScreenFor(window), world);
                 Log.TakeCaret(Stage.Eye.PxOf(on.Vp, caret.Top), Stage.Eye.PxOf(on.Vp, caret.Bottom));
             }
+            Panels.DrawCover(Stage, window, m, world);
         }
         // Pictures of the game on screens around the viewer
         foreach (var screen in w.Screens)
@@ -328,6 +330,7 @@ class Lider : IGame
         var w = Stage.Work;
         w.SetMods(key.Mods);
         var repeated = w.Repeated(key.Key, true);
+        w.Editor.IsHeld = repeated;
         if (Handles.KeyDown(w, key, repeated))
             return;
         if (w.OnGame())
@@ -353,6 +356,7 @@ class Lider : IGame
         var w = Stage.Work;
         w.SetMods(key.Mods);
         _ = w.Repeated(key.Key, false);
+        w.Editor.Release();
         if (!Handles.KeyUp(key.Key) && w.OnGame() && !LeavesGame(key.Key, key.Plain))
             Game.Send(key);
     }
@@ -573,7 +577,7 @@ class Lider : IGame
         else if (!w.Editor.Mods.Ctrl && Inspector.At(Stage, ray) != null)
             Inspector.Board.Scroll -= notches * 3;
         else if (!w.Editor.Mods.Ctrl && !Stage.Eye.InXr && Stage.CodeAt(ray) is { } hit)
-            hit.Window.Code().View().Scroll(notches);
+            w.Editor.Scroll(hit.Window.Code().View(), hit.Px().X, hit.Px().Y, notches);
         else
             Stage.Eye.Zoom(notches);
     }
@@ -705,7 +709,7 @@ class Lider : IGame
                 return true;
             }
             w.FocusTo(hit.Window);
-            if (Panels.MarkAt(hit) is { } instance)
+            if (Panels.MarkAt(w, hit) is { } instance)
             {
                 if (instance.Id != "")
                     Inspector.ToggleInstance(Game, Fields, instance.Class, instance.Id);
@@ -713,7 +717,7 @@ class Lider : IGame
                     Fields.NextPage(instance.Class);
             }
             // While paused, pressing the value after a line rewrites that value
-            else if (Game.Paused() && Panels.ValueAt(hit) is { } field)
+            else if (Game.Paused() && Panels.ValueAt(w, hit) is { } field)
                 EditValue(w, field.Path, field.Text);
             else
             {

@@ -1,6 +1,6 @@
 #!/bin/bash
 # tests/tcs/self/self.sh: tcs reads its own source on .NET, as the C that it made of itself, and on the tcs VM. All three have to write the
-# same C and the same module, and to format its source in the same way.
+# same C and the same module, to format its source in the same way, and to know the same names at a place of it.
 #
 # CC and CFLAGS say how the C is built. LUB_TCS is the .NET tcs to use (scripts/build-tcs-dotnet.sh).
 set -euo pipefail
@@ -40,11 +40,28 @@ format "$tcs" "$out/formatted"
 # Nothing goes over more than one line there, so the rules alone put every line back
 cmp src/tcs/Cli/Main.cs "$out/formatted/src-tcs-Cli-Main.cs"
 
+# What can stand behind the first Host. of one file, and behind the first WordFor( of another, where the type asks for the name of an enum
+names() { # what runs tcs
+  local asked behind found before
+  while read -r asked behind; do
+    found=$(grep -n -m1 -F "$behind" "$asked")
+    before=${found#*:}
+    before=${before%%"$behind"*}$behind
+    $1 names "$asked" "${found%%:*}" $((${#before} + 1)) "${sources[@]}"
+  done <<<$'src/tcs/Cli/Main.cs Host.\nsrc/tcs/Cli/NamesAt.cs WordFor('
+}
+names "$tcs" >"$out/names"
+grep -q '^src/tcs/Cli/Host\.ref\.cs([0-9]*,[0-9]*): Error(string line): method void: ' "$out/names"
+grep -q '^only a name can stand there$' "$out/names"
+grep -q '^in WordFor(CandidateKind kind): 1: ' "$out/names"
+
 same() { # what runs tcs, how it is called here
   $1 c "$out/again.c" "${sources[@]}"
   $1 vm "$out/again.tcsb" "${sources[@]}"
   cmp "$out/tcs.c" "$out/again.c"
   cmp "$out/tcs.tcsb" "$out/again.tcsb"
+  names "$1" >"$out/names again"
+  cmp "$out/names" "$out/names again"
   format "$1" "$out/formatted again"
   diff -r "$out/formatted" "$out/formatted again"
   echo "$2: the same as on .NET"

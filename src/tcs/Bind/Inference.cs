@@ -55,9 +55,10 @@ class Inference
 
     static List<Bounds> NoBounds(Method method) => method.Variables.Select(variable => new Bounds { });
 
-    // Whether an extension method extends this type, by its first parameter and the types that the call writes in < >. C# looks for it without a
-    // glance at the ? of objects, and whether the value fits is asked behind that. So is whether the call writes as many types as the method has.
-    public static bool Extends(BodyReader body, Method method, TypeId type, List<TypeId> written)
+    // The types for the T's of an extension method when it extends this type, by its first parameter and the types that the call writes in < >. A T that only
+    // the other arguments can tell stands for itself. null when it does not extend the type. C# looks for it without a glance at the ? of objects, and whether
+    // the value fits is asked behind that. So is whether the call writes as many types as the method has.
+    public static List<TypeId>? Extended(BodyReader body, Method method, TypeId type, List<TypeId> written)
     {
         var to = method.Parameters[0].Type;
         var given = written.Count == method.Variables.Count ? written : [];
@@ -65,10 +66,15 @@ class Inference
         inference.Lower(type, to);
         foreach (var number in body.Table().VariablesIn(to)) inference.Fixed[number] = inference.Fixed[number] ?? inference.Best(inference.Bounds[number]);
         var filled = inference.FillKnown(to);
-        if (filled == TypeTable.Unknown || !IsOne(body.Contents, type, filled)) return false;
+        if (filled == TypeTable.Unknown || !IsOne(body.Contents, type, filled)) return null;
+        List<TypeId> types = [];
         for (var i = 0; i < method.Variables.Count; i++)
-            if (inference.Fixed[i] is { } known && !Fits(body, known, method.Variables[i])) return false;
-        return true;
+        {
+            var known = inference.Fixed[i] ?? method.Variables[i];
+            if (known != method.Variables[i] && !Fits(body, known, method.Variables[i])) return null;
+            types.Add(known);
+        }
+        return types;
     }
 
     // Whether they are the same type, or a class and an interface that it has, without a glance at the ? of objects.
@@ -126,7 +132,10 @@ class Inference
         }
         switch (operand.Form)
         {
-            case Failed: Lose(to); break;
+            case Failed:
+                // At a caret nothing is wrong yet, and the others can tell.
+                if (Body.Contents.Caret == null) Lose(to);
+                break;
             case NullOperand:
                 if (NumberOf(to) is { } number) Bounds[number].CanMiss = true;
                 Miss(operand, to);

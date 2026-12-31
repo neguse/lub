@@ -45,12 +45,12 @@ static class Measurement
     static void Save(List<SourceFile> changed)
     {
         var a = Clock.Now();
-        session.Read(changed, []);
+        session.Files.Take(changed, []);
         var b = Clock.Now();
         var bound = session.Bind();
         var c = Clock.Now();
         if (bound is not Program program) throw new Exception("there are mistakes");
-        var split = session.Splitter.Split(program, session.Files);
+        var split = session.Splitter.Split(program, session.Files.All);
         var d = Clock.Now();
         if (split is not Program made) throw new Exception("a GPU can not do it");
         var patch = session.Take(made);

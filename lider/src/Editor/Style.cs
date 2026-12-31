@@ -36,6 +36,8 @@ static class Style
     public const int SquareEdge = 0x8a93b2 << 8 | 0xff;
     public const int SquareLight = 0xd0d0d0 << 8 | 0xff;
     public const int SquareDark = 0x505050 << 8 | 0xff;
+    // What the bar of the prompt lies on
+    public const int Bar = 0x1a2130 << 8 | 0xff;
     // The confirmation strip is not painted red; it sits on the background color
     public const int Nagbar = 0x1a2142 << 8 | 0xff;
     public const int NagbarText = 0xe8ecf6 << 8 | 0xff;

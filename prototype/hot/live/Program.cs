@@ -19,7 +19,7 @@ foreach (var step in System.Environment.GetCommandLineArgs().Skip(1))
     var name = System.IO.Path.GetFileName(step);
     try
     {
-        session.Read(files, []);
+        session.Files.Take(files, []);
         if (session.Bind() is Il.Program bound && System.Environment.GetEnvironmentVariable("SHOW") is { } show)
             for (var i = 0; i < bound.Functions.Count; i++)
                 if (show.Split(',').Any(x => bound.Functions[i].Name.Contains(x))) System.Console.WriteLine($"   {i} '{bound.Functions[i].Name}' statements {bound.Functions[i].Body.Count} result {bound.Functions[i].Result.Number} locals {bound.Functions[i].Locals.Count}/{bound.Functions[i].ParameterCount}");

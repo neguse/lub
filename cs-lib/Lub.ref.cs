@@ -206,7 +206,7 @@ static partial class App
     /// 無い file を渡すと、その file が足されたのと同じになる。
     /// null を渡すと、disk の file に戻る。
     /// 次の `Step` の始めに、file を保存したときと同じに build して当てる。
-    /// 保存しても app に入らない file (どの project の directory にも無い file や、bin と obj の中の file) と、cs-lib のソースと、.tcsb で開いた app では何もしない。
+    /// 保存しても app に入らない file (どの project の directory にも無い file や、bin と obj の中の file) と、lub に入っている cs-lib のソースと、.tcsb で開いた app では何もしない。
     /// `tcs c` で作ったゲームでも何もしない。
     public static partial void Edit(AppRef app, string path, string? text);
 

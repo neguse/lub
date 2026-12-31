@@ -13,14 +13,14 @@ static class Check
 {
     public static int Run(List<string> arguments)
     {
-        if (Gpu.ReadOrNull(arguments) is not { } gpu || Sources.ReadOrNull(gpu.Files) is not { } files) return 2;
+        if (Gpu.ReadOrNull(arguments) is not { } gpu || Sources.ReadOrNull(gpu.Rest) is not { } files) return 2;
         return BindOrNull(files, gpu.Splitter) == null ? 1 : 0;
     }
 
     // tcs il [--gpu <form>]... <file>...: what Bind makes of the program, as text, and whether it keeps what it promises.
     public static int ShowIl(List<string> arguments)
     {
-        if (Gpu.ReadOrNull(arguments) is not { } gpu || Sources.ReadOrNull(gpu.Files) is not { } files) return 2;
+        if (Gpu.ReadOrNull(arguments) is not { } gpu || Sources.ReadOrNull(gpu.Rest) is not { } files) return 2;
         if (BindOrNull(files, gpu.Splitter) is not { } program) return 1;
         foreach (var function in program.Functions)
             foreach (var line in IlText.Lines(program, function)) Console.WriteLine(line);
@@ -49,21 +49,11 @@ static class Check
     // `files` by the numbers that the places of the errors have.
     public static void Report(List<Parsed> files, List<Error> errors)
     {
-        var number = -1;
-        List<byte> bytes = [];
         foreach (var error in errors)
         {
-            if (error.At.File != number)
-            {
-                number = error.At.File;
-                bytes = files[number].Text.Utf8();
-            }
-            var file = files[number].File;
-            var line = Lines.At(file.LineStarts, error.At.Start);
-            var column = 1;
-            for (var i = file.LineStarts[line]; i < error.At.Start; i++)
-                if ((bytes[i] & 0xC0) != 0x80) column++; // the first byte of a character
-            Host.Mistake(file.Path, line + 1, column, error.Text);
+            var file = files[error.At.File];
+            var spot = Spots.Of(file, error.At.Start);
+            Host.Mistake(file.File.Path, spot.Line, spot.Column, error.Text);
         }
     }
 }

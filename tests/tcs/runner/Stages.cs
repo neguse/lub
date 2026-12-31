@@ -204,7 +204,7 @@ static partial class Stages
     ];
 
     static string? Asked(string[] options, string[] files, Form[] forms) =>
-        Cli.Gpu.ReadOrNull([.. options, .. files]) is not { } read ? "it is refused" : Differs(read.Files, files) ?? Differs(read.Splitter.Forms.Select(form => $"{form}"), forms.Select(form => $"{form}"));
+        Cli.Gpu.ReadOrNull([.. options, .. files]) is not { } read ? "it is refused" : Differs(read.Rest, files) ?? Differs(read.Splitter.Forms.Select(form => $"{form}"), forms.Select(form => $"{form}"));
 
     static string? Differs(IEnumerable<string> ones, IEnumerable<string> others) => ones.SequenceEqual(others) ? null : $"{string.Join(" | ", ones)}\n  and not {string.Join(" | ", others)}";
 }

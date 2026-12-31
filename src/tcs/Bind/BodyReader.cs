@@ -26,6 +26,7 @@ class BodyReader
     public Scopes Scopes = new Scopes { };
     public List<Local> Locals = [];
     public List<LocalRule> Rules = [];
+    public List<Place> Places = []; // where each local has its name
     public int? This = null;
     public Certain Here = new Certain([], Way.Real);
     public List<int> Assigned = []; // the locals that the assignments so far have set, one after the other
@@ -82,22 +83,23 @@ class BodyReader
     // One that the writer has named. The name _ takes the value and nobody can read it.
     public int Declare(Name name, TypeId type, LocalRule rule)
     {
-        var local = Add(name.Text, type, rule);
+        var local = Add(name, type, rule);
         if (name.Text == "_" || name.Text == "") return local;
         if (Scopes.Declare(name.Text, local) is { } why) Wrong(name.At, why);
         else if (Where().Variables.Any(variable => Show(variable) == name.Text)) Wrong(name.At, $"{name.Text} is a type parameter");
         return local;
     }
 
-    int Add(string name, TypeId type, LocalRule rule)
+    int Add(Name name, TypeId type, LocalRule rule)
     {
-        Locals.Add(new Local(name, type));
+        Locals.Add(new Local(name.Text, type));
         Rules.Add(rule);
+        Places.Add(name.At);
         return Locals.Count - 1;
     }
 
     // One without a name, for what is read more than once.
-    public int AddTemporary(TypeId type) => Add("", type, new LocalRule(HasValue.Always, true));
+    public int AddTemporary(TypeId type) => Add(new Name(To.Name, ""), type, new LocalRule(HasValue.Always, true));
 
     public Expression Load(int local) => new LoadLocal(local, Locals[local].Type);
 
@@ -130,11 +132,19 @@ class BodyReader
         {
             case HasValue.Always: break;
             case HasValue.InPattern:
-                if (!Here.IsSet(local)) Wrong(at, $"{Locals[local].Name} has no value here; it has one only where its pattern fits");
+                if (!IsSet(local)) Wrong(at, $"{Locals[local].Name} has no value here; it has one only where its pattern fits");
                 break;
             case HasValue.NotYet: Wrong(at, $"{Locals[local].Name} has no value yet; this is where it gets one"); break;
         }
     }
+
+    // Whether it has its value here.
+    public bool IsSet(int local) => Rules[local].Has switch
+    {
+        HasValue.Always => true,
+        HasValue.InPattern => Here.IsSet(local),
+        HasValue.NotYet => false,
+    };
 
     public int? FindOwn(string name, Place at)
     {
@@ -159,7 +169,7 @@ class BodyReader
         for (var i = 0; i < Kept.Count; i++)
             if (Kept[i] == outer) return Keeps[i];
         if (Around is not { } around) throw new Exception("only a lambda keeps something");
-        var local = Add(around.Locals[outer].Name, around.Locals[outer].Type, new LocalRule(HasValue.Always, true));
+        var local = Add(new Name(around.Places[outer], around.Locals[outer].Name), around.Locals[outer].Type, new LocalRule(HasValue.Always, true));
         Kept.Add(outer);
         Keeps.Add(local);
         return local;
@@ -193,6 +203,7 @@ class BodyReader
     public void NotePlace(Place at, TypeId type)
     {
         if (To.Findings is { } findings) findings.Add(new Finding(at, type, null, true));
+        if (Contents.Caret is { } caret) caret.Want(at, type);
     }
 
     // The field of the object that the code gives.

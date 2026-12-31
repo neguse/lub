@@ -77,7 +77,7 @@ class Names
             && Alike.All(a.Parameters, b.Parameters, (x, y) => x.Name.Text == y.Name.Text && x.Constraint == y.Constraint);
     }
 
-    static string SpaceOf(Parsed file) => file.Syntax.Namespace is { } own ? own.Text : "";
+    public static string SpaceOf(Parsed file) => file.Syntax.Namespace is { } own ? own.Text : "";
 
     // ---- All types anew
 
@@ -300,11 +300,13 @@ class FileNames
     public required string Before; // the text to which the readings of the declarations belong
     public required FileScope Scope;
     public bool HasOtherScope = false;
+    bool hasMistakes = false; // whether there was something in the text, now or before, that could not be read
     public List<DeclaredType?> Types = []; // in the order of the syntax; null for one that can not be
 
     public void Take(Parsed now)
     {
         Before = Parsed.Text;
+        hasMistakes = Parsed.Errors.Count > 0 || now.Errors.Count > 0;
         Parsed = now;
     }
 
@@ -320,11 +322,11 @@ class FileNames
         HasOtherScope = false;
     }
 
-    // Whether the text at `now` is the one that stood at `before`, and still means the same names.
+    // Whether the text at `now` is the one that stood at `before`, and still means the same names. Around a mistake the same text can be read in another way.
     public bool SaysTheSame(Place before, Place now)
     {
         var size = now.End - now.Start;
-        return !HasOtherScope && before.File == now.File && before.End - before.Start == size && Before.Slice(before.Start, size) == Parsed.Text.Slice(now.Start, size);
+        return !HasOtherScope && !hasMistakes && before.File == now.File && before.End - before.Start == size && Before.Slice(before.Start, size) == Parsed.Text.Slice(now.Start, size);
     }
 }
 

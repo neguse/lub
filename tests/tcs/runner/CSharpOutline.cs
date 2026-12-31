@@ -10,17 +10,11 @@ namespace TcsTests;
 sealed class CSharpOutline
 {
     readonly Outline o = new();
-    readonly int[] bytes; // by the number of a char of the text, the number of its first byte
+    readonly int[] bytes;
 
     CSharpOutline(string text)
     {
-        bytes = new int[text.Length + 1];
-        for (var i = 0; i < text.Length; i++)
-        {
-            var c = text[i];
-            // Two halves of one character are 4 bytes together.
-            bytes[i + 1] = bytes[i] + (c < 0x80 ? 1 : c < 0x800 || char.IsSurrogate(c) ? 2 : 3);
-        }
+        bytes = SourceText.StartsOf(text);
     }
 
     public static string Of(string text, SyntaxNode root)

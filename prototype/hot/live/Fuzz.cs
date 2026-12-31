@@ -45,9 +45,9 @@ static class Fuzz
     static object Say(Session session, TinySystem.List<SourceFile> library, bool isFirst, string file, string text)
     {
         TinySystem.List<SourceFile> files = []; if (isFirst) foreach (var one in library) files.Add(one); files.Add(new SourceFile(file, text, false));
-        session.Read(files, []);
+        session.Files.Take(files, []);
         if (session.Bind() is not Il.Program program) return session.Bind() is Refused r ? Errors(r) : "";
-        if (session.Splitter.Split(program, session.Files) is not Il.Program split) return session.Splitter.Split(program, session.Files) is Refused r2 ? Errors(r2) : "";
+        if (session.Splitter.Split(program, session.Files.All) is not Il.Program split) return session.Splitter.Split(program, session.Files.All) is Refused r2 ? Errors(r2) : "";
         var all = new Names();
         foreach (var function in split.Functions) if (function.Name != "") all[function.Name] = string.Join("\n", IlText.Lines(split, function).Select(x => x));
         return all;

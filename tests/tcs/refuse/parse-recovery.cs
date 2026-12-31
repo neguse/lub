@@ -175,11 +175,233 @@ class A
 class A
 {
     int hp = 3;
-    void B() { lock (this { hp = 4; } } //! there is no lock //! there is no ) to this
+    void B()
+    {
+        lock //! there is no lock
+        (this { hp = 4; } //! there is no ) to this
+    }
+}
+//---- a ) too many in { } that stand in ( )
+class A
+{
+    static void B(int c)
+    {
+        Go(d => { c = 1); }, //! a lambda is one expression
+            c +); //! expected a value
+        c = 2 + ; //! expected a value
+    }
+    static int D() => 1 + ; //! expected a value
 }
 //---- a constructor is missing its )
 class A
 {
     A(int c //! there are no constructors
     static int D() => 1;
+}
+//---- a , is missing at the end of a line
+enum Kind
+{
+    Bat //! expected ,
+    Slime,
+    Wolf //! expected ,
+    Bear
+}
+class A
+{
+    static readonly List<int> all =
+    [
+        1 //! expected ,
+        2,
+        3 //! expected ,
+        4
+    ];
+    static void B(int c, Color d)
+    {
+        var e = new Bat
+        {
+            Hp = 1 //! expected ,
+            Mp = 2
+        };
+        var f = d with
+        {
+            R = 1 //! expected ,
+            G = 2,
+        };
+        var g = c switch
+        {
+            1 => 2 //! expected ,
+            2 => 3,
+            3 => 4 //! expected ,
+            _ => 5
+        };
+        Go(
+            c //! expected ,
+            c
+        );
+        c = 2 + ; //! expected a value
+    }
+}
+//---- a , is missing in a line, in front of a Name =
+class A
+{
+    static void B(int c)
+    {
+        var d = new Bat { Hp = 1 Mp = 2, Xp = 3 Yp = 4 }; //! expected , //! expected ,
+        c = 2 + ; //! expected a value
+    }
+}
+//---- each of several can have a mistake
+enum Kind { Bat, 2, Slime, 3 } //! expected a name //! expected a name
+class A
+{
+    static void B(int c)
+    {
+        Go(c +, c, -, c); //! expected a value //! expected a value
+        List<int> d = [c +, 2, c -]; //! expected a value //! expected a value
+        var e = new Bat { Hp = , Mp = 2, Xp = , Yp = 3 }; //! expected a value //! expected a value
+        var f = c switch { 1 => , 2 => 3, => 4, _ => c * }; //! expected a value //! expected a type //! expected a value
+        c = 2 + ; //! expected a value
+    }
+}
+//---- a ) or ] is missing in front of what closes the brackets around it
+record struct Part(int Id, List<int> Kinds);
+class A
+{
+    static readonly List<Part> Parts = [
+        new Part(1, [2), //! expected ]
+        new Part(2 +, [3]), //! expected a value
+        new Part(3, [4) //! expected ]
+    ];
+    static void B(int c)
+    {
+        Go(
+            [Max(1, 2, 3], //! expected )
+            4 +, //! expected a value
+            Max(5, [6, 7), //! expected ]
+            8 +, //! expected a value
+            9], //! expected )
+            10 + //! expected a value
+        );
+        Go(Max(1, [2, 3), //! expected ]
+            4 +, //! expected a value
+            5);
+        c = 2 + ; //! expected a value
+    }
+}
+//---- a line where a bracket stands alone has no more than one
+class A
+{
+    static void B(int c)
+    {
+        Go(new Vec31, 2, 3), 4 +); //! behind the type stands ( )
+        Go(5, 6], 7 +); //! expected )
+        Go(c(, 8 +); //! expected a value
+        c = 9 + ; //! expected a value
+    }
+}
+//---- a value is missing, and the next line is one of its own
+class A
+{
+    static void B(int c, Color d)
+    {
+        var e = new Bat
+        {
+            Hp =
+            Mp = 2, //! an assignment is a statement
+            Xp = 3 + , //! expected a value
+            Yp = 4
+        };
+        var f = c switch
+        {
+            1 =>
+            2 => 3, //! a lambda can stand only as an argument
+            _ => 4 + //! expected a value
+        };
+        c =
+        d.R = 3; //! an assignment is a statement
+        c = 2 + ; //! expected a value
+    }
+}
+//---- a list whose lines are not indented
+record struct Part(int Id, int Kind);
+class A
+{
+    static readonly List<Part> Parts = [
+new Part(1, 2),
+new Part(2, ), //! expected a value
+new Part(3, 4) //! expected ,
+new Part(5, //! expected )
+new Part([6, 7), //! expected ]
+new Part(8, 9)
+    ];
+    static int B() => 1 + ; //! expected a value
+}
+//---- a ( or [ has been left alone, and the lines below are none of it
+class A
+{
+    static void B(int c, Color d)
+    {
+        var e = new Bat
+        {
+            Tint = new Color( //! expected )
+            Mp = 2,
+            Xp = 3,
+            Yp = 4 + , //! expected a value
+            Items = [1, //! expected ]
+            Zp = 5,
+            Np = 6
+        };
+        Go( //! expected )
+        c = 2;
+        Go(c, //! expected )
+        d.R = 3;
+        List<int> f = [ //! expected ]
+        Go(1, 2);
+        Go(c +, //! expected a value
+        c, 3);
+        c = 2 + ; //! expected a value
+    }
+}
+//---- who writes a List with { } hears it once
+class A
+{
+    static List<int> B() => new List<int> { 1, 2, 3 }; //! a List is written [a, b]
+    static int C() => 1 + ; //! expected a value
+}
+//---- a ) is missing in front of a block
+class A
+{
+    static void B(int c, List<int> d)
+    {
+        if (c > 1 //! expected )
+        {
+            c = 2 + ; //! expected a value
+        }
+        foreach (var e in d //! expected )
+        {
+            c = 2 + ; //! expected a value
+        }
+        while (c. //! expected the name of a field or a method
+        {
+            c = 2 + ; //! expected a value
+        }
+    }
+    static int D() => 1;
+}
+//---- a case outside of a switch, or in a block in it
+class A
+{
+    static void B(int c)
+    {
+        case 1: //! stand directly in the { } of a switch
+        c = 2 + ; //! expected a value
+        switch (c)
+        {
+            case 1:
+            {
+                break;
+                default: //! stand directly in the { } of a switch
+            }
+        }
+    }
 }

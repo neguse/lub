@@ -134,7 +134,10 @@ class Workspace
             other = null;
         }
         else
+        {
             other = window;
+            Editor.ForgetNames();
+        }
     }
 
     // Returns focus to the Code window (if there is no Code window, no window gets it)
@@ -282,12 +285,7 @@ class Workspace
     {
         TakeFiles();
         if (FocusWindow is { } window)
-        {
-            var view = window.Code().View();
-            view.SizeX = window.PxW;
-            view.SizeY = window.PxH;
-            Editor.Focus(view);
-        }
+            Editor.Focus(window.Code().View());
         Editor.Step();
         var isNew = false;
         foreach (var doc in Docs)

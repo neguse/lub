@@ -5,7 +5,6 @@ using Emit;
 using Il;
 using Layers;
 using Pack;
-using Parse;
 using Split;
 
 namespace Live;
@@ -15,24 +14,21 @@ class Session
 {
     public Binder Binder = new Binder { }; // only the measurement looks into it
     public Splitter Splitter = new Splitter { };
-    // Each file by its number, which is the one in the place of an Error. One that is gone is an empty file.
-    public List<Parsed> Files = [];
-    Dictionary<string, int> numbers = [];
+    public Files Files = new Files { };
     // Each function by its number, as it went through Emit, and what came out.
     List<Function> functions = [];
     List<Routine> routines = [];
     Module? has = null; // what the VM has
 
-    // `changed` is every file that is new or says something else now, all of them at first, and `gone` the paths of those that are not there any
-    // more. The bytes say what has to become different in the VM; they fit to one that has taken all bytes before them.
+    // The bytes say what has to become different in the VM; they fit to one that has taken all bytes before them.
     public Answer Update(List<SourceFile> changed, List<string> gone)
     {
-        Read(changed, gone);
+        Files.Take(changed, gone);
         switch (Bind())
         {
             case Refused refused: return refused;
             case Program program:
-                switch (Splitter.Split(program, Files))
+                switch (Splitter.Split(program, Files.All))
                 {
                     case Refused impossible: return impossible;
                     case Program split: return Packer.Pack(Take(split));
@@ -42,14 +38,8 @@ class Session
         throw new Exception("neither a program nor refused");
     }
 
-    // The steps of Update.
-    public void Read(List<SourceFile> changed, List<string> gone)
-    {
-        foreach (var source in changed) ReadOne(source);
-        foreach (var path in gone) ReadOne(new SourceFile(path, "", false));
-    }
-
-    public Bound Bind() => Binder.Bind(Files);
+    // The steps of Update behind the files.
+    public Bound Bind() => Binder.Bind(Files.All);
 
     public Patch Take(Program program)
     {
@@ -57,19 +47,6 @@ class Session
         var patch = Between(has, module);
         has = module;
         return patch;
-    }
-
-    void ReadOne(SourceFile source)
-    {
-        var number = numbers.GetOrNull(source.Path) ?? Files.Count;
-        var parsed = Parser.Parse(number, source);
-        if (number < Files.Count)
-        {
-            Files[number] = parsed;
-            return;
-        }
-        numbers[source.Path] = number;
-        Files.Add(parsed);
     }
 
     Module Emitted(Program program)

@@ -2,6 +2,7 @@
 // What it shows on one code window is in the Reaction of that window. The rest flies in the space of the code screen.
 using Lub;
 using LiderCore;
+using LiderEditor;
 
 class Effects
 {
@@ -33,7 +34,13 @@ class Effects
     // Radius of what is in front of the front layer of the panels
     const float FrontR = Space.R - PanelView.FrontGap;
 
-    public int ParticleCount() => particles.Live.Count;
+    public int ParticleCount()
+    {
+        var count = particles.Live.Count;
+        foreach (var (_, r) in reactions.Pairs())
+            count += r.Removed.Live.Count;
+        return count;
+    }
 
     public Reaction? ReactionOf(Stage stage, Window window) => stage.MotionOf(window) is { } m ? reactions.GetOrNull(m) : null;
 
@@ -111,7 +118,7 @@ class Effects
             {
                 r.SeenRemoved = view.Doc.Removed;
                 Sound(Cues.Key, 0.1f, 0.68f + Cues.Random() * 0.1f);
-                Scatter(window, m, panel, view.RemovedAt());
+                Scatter(m, r, panel, view);
             }
             if (doc.Lights != r.SeenLights)
             {
@@ -216,13 +223,14 @@ class Effects
         r.TypedX = x;
     }
 
-    // Particles from at, the top left of a character in px of the window (none if that is outside the window)
-    void Scatter(Window window, WindowMotion m, PanelView panel, Vec2 at)
+    // Particles from where characters were taken out of the text (none if that is not seen)
+    static void Scatter(WindowMotion m, Reaction r, PanelView panel, DocView view)
     {
-        var lineH = window.Code().View().LineHeight();
-        if (at.Y < 0 || at.Y + lineH > window.PxH || at.X < 0 || at.X > window.PxW)
+        var at = view.RemovedAt();
+        var lineH = view.LineHeight();
+        if (at.Y < 0 || at.Y + lineH > view.SizeY || at.X < 0 || at.X > view.SizeX)
             return;
-        particles.Burst(panel.AngleAt(m.Angle.Value, m.Scale.Value, at.X), panel.YAt(m.Y.Value, m.Scale.Value, at.Y + lineH * 0.5f),
+        r.Removed.Burst(panel.AngleAt(m.Angle.Value, m.Scale.Value, at.X), panel.YAt(m.Y.Value, m.Scale.Value, at.Y + lineH * 0.5f),
             FrontR - 0.01f, 8, 0.25f, -0.3f, new Color(0.95f, 0.75f, 0.35f, 1), 0.35f);
     }
 
@@ -279,7 +287,7 @@ class Effects
     // How strongly the lines with errors glow (1 to 0)
     public float AlarmOf(WindowMotion m) => reactions.GetOrNull(m) is { } r ? r.Alarm : 0;
 
-    // Draws the caret and the marks of a window over its panel. Returns where the caret is (null if it is not seen)
+    // Draws the caret and the marks of a window over its text. Returns where the caret is (null if it is not seen)
     public CaretEnds? DrawOn(Stage stage, CodePanels panels, Window window, WindowMotion m, Canvas world)
     {
         if (reactions.GetOrNull(m) is not { } mark)
@@ -318,13 +326,14 @@ class Effects
             var face = Space.R + z - 0.003f;
             List<float> bands = [mark.RippleAt - spread, mark.RippleAt + spread];
             foreach (var at in bands)
-                if (at >= 0 && at <= window.PxH)
+                if (at >= 0 && at <= view.SizeY)
                     Quad3d.CurvedSolid(on, new Color(0.6f, 0.95f, 1.0f, 0.5f * mark.Ripple), angle,
                         panel.YAt(y, scale, at) * face / Space.R, face, size.X * scale * face / Space.R, 0.012f * scale);
         }
         // An error: a red glow
         if (mark.Alarm > 0)
             Quad3d.CurvedSolid(on, new Color(1.0f, 0.2f, 0.15f, 0.25f * mark.Alarm), angle, y, r, width, height);
+        DrawParticles(on, mark.Removed);
         if (!focused)
             return caret;
         // The line of the caret: a bright band between dark lines, visible on any background, after a jump, and a brief light after typing
@@ -360,10 +369,15 @@ class Effects
             Quad3d.Solid(row, row.Shape.Board(light.From + (light.To - light.From) * t, light.Y, FrontR - 0.02f, 0.04f, 0.04f),
                 new Color(0.5f, 0.9f, 1.0f, 0.9f * (1 - light.At * 0.5f)));
         }
+        DrawParticles(row, particles);
+    }
+
+    static void DrawParticles(Canvas on, Particles particles)
+    {
         foreach (var p in particles.Live)
         {
             var size = (0.01f + 0.01f * p.Life / p.MaxLife) * p.Size;
-            Quad3d.Solid(row, row.Shape.Board(p.Angle, p.Y, p.Radius, size, size),
+            Quad3d.Solid(on, on.Shape.Board(p.Angle, p.Y, p.Radius, size, size),
                 new Color(p.Color.R, p.Color.G, p.Color.B, p.Life / p.MaxLife));
         }
     }
@@ -425,6 +439,8 @@ class Reaction
     // The wave from a line that sank into the surface, and where it starts (px of the window)
     public float Ripple = 0;
     public float RippleAt = 0;
+    // The particles of characters that were taken out of the text
+    public Particles Removed = new Particles { };
     // When it was saved, how long that took to reach the game, and for how many seconds the title still tells it
     public float SavedAt = 0;
     public float LandSeconds = 0;
@@ -456,6 +472,7 @@ class Reaction
         Pulse = Math.Max(0, Pulse - dt / 0.25f);
         Alarm = Math.Max(0, Alarm - dt / 0.8f);
         Ripple = Math.Max(0, Ripple - dt / 0.6f);
+        Removed.Step(dt);
     }
 }
 
