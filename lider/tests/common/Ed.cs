@@ -32,6 +32,12 @@ static class Ed
         return view;
     }
 
+    // The files that are opened belong to the game of this .csproj
+    public static void OpenGame(string project)
+    {
+        editor.Project = project;
+    }
+
     // Opens path outside of a window of lider, drawn with the characters of text
     public static Document OpenFile(string path, MonoText text)
     {
@@ -123,11 +129,16 @@ static class Ed
         Mods(false, false);
     }
 
-    // Types text by its keys
+    // Types text by its keys. What no key types comes as from the keyboard of the system
     public static void Type(string text)
     {
         foreach (var letter in text.Chars())
-            Press(Test.KeyOf(letter));
+            if (Test.KeyOrNull(letter, false) is { } key)
+                Press(key);
+            else if (Test.KeyOrNull(letter, true) is { } shifted)
+                Shift(shifted);
+            else
+                Text(letter);
     }
 
     // Types text as the keyboard of the system gives it
@@ -157,6 +168,8 @@ static class Ed
     public static void Drag(DocView view, float x, float y) => view.Drag(x, y, editor.Mods.Ctrl);
     public static void Release(DocView view) => view.Release();
     public static void Scroll(DocView view, float notches) => view.Scroll(notches);
+    // The wheel is turned at (x, y)
+    public static void ScrollAt(DocView view, float x, float y, float notches) => editor.Scroll(view, x, y, notches);
     public static void ScrollToTop(DocView view, int line) => view.ScrollToTop(line);
 
     // ---- An open file of lider
@@ -255,6 +268,26 @@ static class Ed
                 return i;
         return -1;
     }
+
+    // ---- The list of the names that can stand where the user types
+
+    // Its names, the first in front ("" while there is no list), and the one that Enter takes
+    public static string Names() => ListOfNames().Select(row => row.Name.Name).Join(" ");
+    public static string ChosenName() => editor.Names() is { } names && names.Chosen() is { } row ? row.Name.Name : "";
+    static List<NameRow> ListOfNames() => editor.Names() is { } names && names.IsShown() ? names.Rows : [];
+
+    // The call whose arguments the user types, as it is seen: F(int a, [int b]), with the one in [ ] that is typed now ("" while it is not seen)
+    public static string Call()
+    {
+        if (editor.Call() is not { } open || !open.IsShown() || open.Call is not { } call)
+            return "";
+        List<string> parameters = [];
+        for (var i = 0; i < call.Parameters.Count; i++)
+            parameters.Add(i == call.At ? $"[{call.Parameters[i]}]" : call.Parameters[i]);
+        return $"{call.Name}({parameters.Join(", ")})";
+    }
+    // How often tcs was asked for names
+    public static int Asked() => editor.Asked;
 
     // ---- The bars and the kana-kanji conversion
 

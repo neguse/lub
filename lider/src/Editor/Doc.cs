@@ -71,10 +71,11 @@ class Doc
     public Highlighter Highlighter = new Highlighter { };
     // Number of saves (also counts copying in external changes)
     public int Saves = 0;
-    // Number of times something was removed from the text, and the last place removed
+    // Number of times something was removed from the text, the last place removed, and the first character that stood there
     public int Removed = 0;
     public int RemovedLine = 1;
     public int RemovedCol = 1;
+    public string RemovedLetter = "";
     // Not counted as a removal while the composing text is being replaced
     public bool Quiet = false;
     // What the file at Path had in it when it was read or written last (null if it was not yet)
@@ -746,6 +747,8 @@ class Doc
         Removed++;
         RemovedLine = l1;
         RemovedCol = c1;
+        var line = Lines[l1 - 1];
+        RemovedLetter = c1 <= line.ByteCount() ? line.Slice(c1 - 1, line.NextAt(c1 - 1) - c1 + 1) : "\n";
     }
 
     public void Insert(int line, int col, string text)

@@ -79,6 +79,14 @@ static class Lexer
         return at;
     }
 
+    // Position of the first of the name characters in front of byte at
+    public static int NameStart(string s, int at)
+    {
+        while (at > 0 && IsNameByte(s.ByteAt(at - 1)))
+            at--;
+        return at;
+    }
+
     // Whether s has the ASCII text part at byte at
     static bool Has(string s, int at, string part)
     {

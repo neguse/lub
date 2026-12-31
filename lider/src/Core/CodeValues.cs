@@ -260,9 +260,7 @@ class LineValues
         if (!before.EndsWith("=") || (after != "" && !after.StartsWith(";") && !after.StartsWith(",") && !after.StartsWith("}") && !after.StartsWith("//")))
             return null;
         var name = before.Slice(0, before.ByteCount() - 1).Trim();
-        var start = name.ByteCount();
-        while (start > 0 && Lexer.IsNameByte(name.ByteAt(start - 1)))
-            start--;
+        var start = Lexer.NameStart(name, name.ByteCount());
         return start < name.ByteCount() ? name.Slice(start) : null;
     }
 

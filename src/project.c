@@ -276,7 +276,7 @@ static bool is_in_program(const Project *p, const char *file) {
 }
 
 // A draft counts as the same text on the disk would: not where the program has
-// no files, and not for a library.
+// no files, and not in front of what lub carries.
 static void take_drafts(Project *p) {
   for (int32_t i = 0; i < p->count; i++)
     p->known[i].draft = NULL;
@@ -287,7 +287,7 @@ static void take_drafts(Project *p) {
     char name[FILES_PATH_MAX];
     path_relative(p->dir, draft->file, name, sizeof name);
     int32_t number = source_of(p, name, draft->file, false);
-    if (!p->sources[number].is_library)
+    if (p->known[number].file)
       p->known[number].draft = draft->text;
   }
 }
@@ -423,7 +423,10 @@ void project_edit(Project *p, const char *path, const char *text) {
   int32_t at = 0;
   while (at < p->draft_count && SDL_strcmp(p->drafts[at].file, file) != 0)
     at++;
-  if (at < p->draft_count) {
+  const char *had = at < p->draft_count ? p->drafts[at].text : NULL;
+  if (had == text || (had && text && SDL_strcmp(had, text) == 0))
+    return;
+  if (had) {
     SDL_free(p->drafts[at].file);
     SDL_free(p->drafts[at].text);
     p->drafts[at] = p->drafts[--p->draft_count];

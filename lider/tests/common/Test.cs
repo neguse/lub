@@ -43,7 +43,7 @@ static class Test
     // The character that key types on a US keyboard (0 if none)
     public static int CodeOf(Key key, bool shift = false) => UsLayout.Code(key, shift);
 
-    // The key that types letter on a US keyboard
-    public static Key KeyOf(string letter) =>
-        Enum.GetValues<Key>().FirstOrNull(key => CodeOf(key) == letter.CodeAt(0)) ?? throw new Exception($"no key types '{letter}'");
+    // The key that types letter on a US keyboard, alone or with Shift (null if none does)
+    public static Key? KeyOrNull(string letter, bool shift) => Enum.GetValues<Key>().FirstOrNull(key => CodeOf(key, shift) == letter.CodeAt(0));
+    public static Key KeyOf(string letter) => KeyOrNull(letter, false) ?? throw new Exception($"no key types '{letter}'");
 }

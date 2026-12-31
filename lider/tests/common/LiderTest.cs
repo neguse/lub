@@ -1,6 +1,7 @@
 // lider as its tests see it. A test holds one and runs it from its own Init and Frame. What the tests do with lider and what they read of it goes through here, so a change of the classes of lider ends here.
 // The editor core is in Ed.cs, and what a test says at its end in Test.cs.
 using Lub;
+using Lubx;
 using LiderCore;
 using LiderEditor;
 
@@ -112,6 +113,17 @@ class LiderTest
         lider.Slide.Area = new PixelRect { X = x, Y = y, W = w, H = h };
     }
 
+    // The space with the windows as it is on the display, in a picture that can be read
+    public TextureRef Seen(string key)
+    {
+        var (width, height) = Gfx.Size();
+        var target = Assets.RenderTarget(key, width, height, GfxPixelFormat.Rgba8);
+        Gfx.BeginPass(new PassOptions { Target = target, ClearColor = new Color(0, 0, 0, 0) });
+        lider.DrawScene(Work(), lider.Stage.Eye.World);
+        Gfx.EndPass();
+        return target;
+    }
+
     // ---- Keys, the mouse and the window, as lub gives them
 
     public void KeyDown(Key key, long mods = 0)
@@ -139,7 +151,10 @@ class LiderTest
     public void Type(string text)
     {
         foreach (var letter in text.Chars())
-            Press(Test.KeyOf(letter));
+            if (Test.KeyOrNull(letter, false) == null && Test.KeyOrNull(letter, true) is { } shifted)
+                Press(shifted, KeyMods.Shift);
+            else
+                Press(Test.KeyOf(letter));
     }
 
     // A key that goes past lider's own commands to the code window with the focus

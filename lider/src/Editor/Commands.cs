@@ -30,6 +30,7 @@ static class Commands
                 break;
             case MoveAction.Delete:
                 view.Doc.DeleteToCursor(0, command.Move, view);
+                editor.Erased(view);
                 break;
         }
         return true;
@@ -42,6 +43,14 @@ static class Commands
             case EditorCommand.NewDoc:
                 editor.Opened.Add("");
                 return true;
+            case EditorCommand.ListNames:
+                return editor.ListNames();
+            case EditorCommand.CompleteName or EditorCommand.CompleteRest:
+                return editor.CompleteName(command == EditorCommand.CompleteRest);
+            case EditorCommand.CloseNames:
+                return editor.CloseNames();
+            case EditorCommand.PreviousName or EditorCommand.NextName:
+                return editor.Names() is { } choosing && choosing.Choose(command == EditorCommand.NextName ? 1 : -1);
             case EditorCommand.SubmitPrompt or EditorCommand.CompletePrompt or EditorCommand.ClosePrompt or EditorCommand.PreviousSuggestion or EditorCommand.NextSuggestion:
                 return editor.Prompt is { } prompt && RunInPrompt(prompt, command);
             case EditorCommand.PreviousAnswer or EditorCommand.NextAnswer or EditorCommand.AnswerYes or EditorCommand.AnswerNo or EditorCommand.Answer:
@@ -204,6 +213,7 @@ static class Commands
                 return true;
             case EditorCommand.Newline:
                 Edits.Newline(doc);
+                editor.BrokeLine(dv);
                 return true;
             case EditorCommand.NewlineBelow:
                 Edits.NewlineBelow(doc);
@@ -213,9 +223,11 @@ static class Commands
                 return true;
             case EditorCommand.Delete:
                 Edits.Delete(dv);
+                editor.Erased(dv);
                 return true;
             case EditorCommand.Backspace:
                 Edits.Backspace(dv);
+                editor.Erased(dv);
                 return true;
             case EditorCommand.SelectAll:
                 dv.SelectAll();

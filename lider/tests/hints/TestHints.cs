@@ -70,6 +70,10 @@ class TestHints : IGame
         Expect(new HintContext { Vr = false, Target = HintTarget.Handle, Pulls = true },
             "MouseLeft:引いて変える (放すと保存する)|KeyCap Esc:しまう");
         Expect(new HintContext { Vr = false, Target = HintTarget.Handle }, "KeyCap Esc:しまう");
+        // The list of names is in front of the text, so nothing of the window is told there
+        Expect(new HintContext { Vr = false, Target = HintTarget.Names },
+            "MouseLeft:この名前を入れる|MouseWheel:scroll|KeyCap Tab:選んである名前を入れる|KeyCap Esc:しまう");
+        Expect(new HintContext { Vr = true, Target = HintTarget.Names }, "Trigger R:この名前を入れる|StickUpDown R:scroll");
         // When moved to the bottom-right corner, the edge-stacking rule stacks windows from the bottom with a margin from the edge, without changing their size
         var screen = new Screen { Name = "test", Size = new Vec2(4, 2), Layout = new Stack { } };
         var a = new Window { Content = new Hints { Card = new HintCard { } }, Size = new Vec2(1, 0.5f) };
