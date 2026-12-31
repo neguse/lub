@@ -70,6 +70,7 @@
     "TestClock",
     "TestSweptRefError",
     "TestShaderKeyConflict",
+    "TestShaderVersion",
     "TestShaderLimits",
     "TestBufferKeyConflict",
     "TestSpriteBatchLimit",

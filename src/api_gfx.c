@@ -788,13 +788,17 @@ static BackendShader make_shader(const App *app, const ResEntry *e,
   return made;
 }
 
-// Declares a shader by its text: first and fs are the vertex and the fragment
-// source, or first is a compute source.
+// Declares a shader: first and fs are the vertex and the fragment source, or
+// first is a compute source. The version says which text it is. With
+// VERSION_NONE the text itself does, and it is compared with the last one.
 // The text of the last declaration has the same answer as then, also when it
 // did not compile. Another text is compiled. If that fails, an older shader
 // stays in use and the log says why; without one it is an error.
 static LubStatus use_shader(App *app, const char *fn, LubStr key, LubStr first,
-                            LubStr fs, bool compute, LubShaderRef *out) {
+                            LubStr fs, bool compute, int64_t version,
+                            LubShaderRef *out) {
+  // Without the version, which is another one where tcs wrote the same shader
+  // in other forms (a game of `tcs c`)
   if (app->digest.enabled) {
     digest_tag(app, compute ? "use_shader_compute" : "use_shader");
     digest_str(app, key);
@@ -803,11 +807,13 @@ static LubStatus use_shader(App *app, const char *fn, LubStr key, LubStr first,
   ResEntry *e = declared_entry(app, fn, key, RES_SHADER, kbuf);
   if (!e)
     return LUB_ERROR;
-  bool same = same_text(e, first, fs, compute);
+  bool by_text = version == VERSION_NONE;
+  bool same = by_text ? same_text(e, first, fs, compute)
+                      : version_is(&app->versions, &e->version, version);
   if (!same && e->declared_epoch == app->declare_epoch)
     return lub_api_fail(
-        app, "%s: key '%s' declared twice in a frame with different sources",
-        fn, kbuf);
+        app, "%s: key '%s' declared twice in a frame with different %s", fn,
+        kbuf, by_text ? "sources" : "versions");
   e->declared_epoch = app->declare_epoch;
   *out = (LubShaderRef){e->handle};
   if (same)
@@ -815,6 +821,7 @@ static LubStatus use_shader(App *app, const char *fn, LubStr key, LubStr first,
 
   if (!keep_text(e, first, fs, compute))
     return lub_api_fail(app, "%s: out of memory", fn);
+  version_give(&app->versions, &e->version, version);
   free(e->u.sh.error);
   e->u.sh.error = NULL;
   char err[1024];
@@ -854,13 +861,27 @@ static LubStatus use_shader(App *app, const char *fn, LubStr key, LubStr first,
 LubStatus lub_gfx_use_shader(LubContext *ctx, LubStr key, LubStr vertex,
                              LubStr fragment, LubShaderRef *out) {
   return use_shader(lub_api_app(ctx), "use_shader", key, vertex, fragment,
-                    false, out);
+                    false, VERSION_NONE, out);
+}
+
+LubStatus lub_gfx_use_shader_made(LubContext *ctx, LubStr key, LubStr vertex,
+                                  LubStr fragment, int32_t version,
+                                  LubShaderRef *out) {
+  return use_shader(lub_api_app(ctx), "use_shader_made", key, vertex, fragment,
+                    false, version, out);
 }
 
 LubStatus lub_gfx_use_compute_shader(LubContext *ctx, LubStr key, LubStr source,
                                      LubShaderRef *out) {
   return use_shader(lub_api_app(ctx), "use_compute_shader", key, source,
-                    (LubStr){NULL, 0}, true, out);
+                    (LubStr){NULL, 0}, true, VERSION_NONE, out);
+}
+
+LubStatus lub_gfx_use_compute_shader_made(LubContext *ctx, LubStr key,
+                                          LubStr source, int32_t version,
+                                          LubShaderRef *out) {
+  return use_shader(lub_api_app(ctx), "use_compute_shader_made", key, source,
+                    (LubStr){NULL, 0}, true, version, out);
 }
 
 // ----------------------------------------------------------------- pass
