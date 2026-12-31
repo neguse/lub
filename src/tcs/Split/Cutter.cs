@@ -158,6 +158,7 @@ class Cutter
         if (type == Types.Float) return Host.Float(0);
         if (type == Types.Int) return Host.Int(0);
         if (type == Types.Bool) return Host.Bool(false);
+        if (type == Types.Byte) return Host.Convert(NumberKind.Int, NumberKind.Byte, Host.Int(0));
         if (type == Types.None) return Host.Nothing();
         switch (ShapeOf(type))
         {

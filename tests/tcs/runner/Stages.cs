@@ -391,6 +391,7 @@ static partial class Stages
         ("a loop in WGSL", tcs => Item(tcs, Form.Wgsl, "Search(a)", Loops) is var text && text.Contains(LoopsInWgsl) ? null : text),
         ("a loop in MSL", tcs => Item(tcs, Form.Msl, "Search(a)", Loops) is var text && text.Contains(LoopsLikeC("as_type<int>", "as_type<uint>")) ? null : text),
         ("a loop in HLSL", tcs => Item(tcs, Form.Hlsl, "Search(a)", Loops) is var text && text.Contains(LoopsLikeC("asint", "asuint")) ? null : text),
+        ("a byte that may be missing", tcs => Item(tcs, Form.Wgsl, "levels[a] ?? 7", "List<byte?> levels = [];") is var text && text.Contains("select(") ? null : text),
         ("no constant operation in WGSL", _ => Literals(Form.Wgsl, "vec4<f32>", one => one.Wgsl, Kept)),
         ("the bits of a literal in MSL", _ => Literals(Form.Msl, "float4", one => one.Msl)),
         ("the bits of a literal in HLSL", _ => Literals(Form.Hlsl, "float4", one => one.Hlsl)),
