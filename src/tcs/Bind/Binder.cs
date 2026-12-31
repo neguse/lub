@@ -66,16 +66,13 @@ class Steps
 
     public static Steps Make(bool isTold)
     {
-        var table = TypeTable.Make();
-        var facts = new Facts { Table = table };
-        var names = new Names { Table = table, Facts = facts };
-        var declared = new DeclarationReader { Names = names, Table = table, Facts = facts, Backlog = new Backlog { } };
+        var declared = DeclarationReader.Make();
         var types = new TypeChecks { Declared = declared };
         var bodies = new Bodies { Declared = declared, IsTold = isTold };
         return new Steps
         {
-            Table = table,
-            Names = names,
+            Table = declared.Table,
+            Names = declared.Names,
             Declared = declared,
             Constants = new Constants { Declared = declared },
             Checks = new DeclarationChecks { Declared = declared },

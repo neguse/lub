@@ -106,6 +106,7 @@ static class StatementParser
         if (tokens.Is(TokenKind.Var)) return true;
         if (TypeParser.IsBuiltIn(tokens.Kind())) return tokens.Ahead(1) != TokenKind.Dot;
         if (TypeParser.Behind(tokens, tokens.Position()) is not { } end) return false;
+        if (tokens.Is(TokenKind.OpenParen) && tokens.IsCut(end)) return true;
         return tokens.KindAt(end) == TokenKind.Name || Tokens.IsWord(tokens.KindAt(end)) && tokens.KindAt(end + 1) == TokenKind.Equal;
     }
 
@@ -289,7 +290,7 @@ static class StatementParser
         tokens.Expect(TokenKind.For);
         var open = tokens.Position();
         tokens.Expect(TokenKind.OpenParen);
-        if (!IsDeclaration(tokens)) tokens.Fail($"{NoWord(tokens)}a for makes its own variable: for (var i = 0; i < 3; i++); all else is a while");
+        if (!IsDeclaration(tokens) && !tokens.IsCut(open + 2)) tokens.Fail($"{NoWord(tokens)}a for makes its own variable: for (var i = 0; i < 3; i++); all else is a while");
         var counter = ReadLocal(tokens);
         if (tokens.Is(TokenKind.Comma)) tokens.Fail(NoSecond);
         tokens.Expect(TokenKind.Semicolon);

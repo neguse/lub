@@ -1,3 +1,5 @@
+using Syntax;
+
 namespace Bind;
 
 // Whether a way leads to a place. None: it stands behind a jump. Supposed: no way leads there, and it is asked as if one did. C# asks there only
@@ -32,7 +34,7 @@ record struct Certain(List<int>? Set, Way Way)
 // A loop or a switch that can be left, and what is certain on all ways that leave it or go to its step. No way does so at first.
 class Exit
 {
-    public required string? Label;
+    public required Name? Label;
     public required bool IsLoop;
     public required int Number;
     public required Certain Behind;

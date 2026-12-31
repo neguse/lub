@@ -11,6 +11,7 @@ class Contents
     public required TypeTable Table;
     public required Facts Facts;
     public required Reading For;
+    public Caret? Caret = null;
 
     // ---- The questions
 

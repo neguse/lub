@@ -66,9 +66,7 @@ sealed class Semantics
 
         public List<string> Run()
         {
-            var bytes = new int[text.Length + 1];
-            for (var i = 0; i < text.Length; i++)
-                bytes[i + 1] = bytes[i] + (char.IsLowSurrogate(text[i]) ? 0 : char.IsHighSurrogate(text[i]) ? 4 : Encoding.UTF8.GetByteCount(text.AsSpan(i, 1)));
+            var bytes = SourceText.StartsOf(text);
             foreach (var node in tree.GetRoot().DescendantNodes().OfType<ExpressionSyntax>())
                 if (IsValue(node)) Compare(node, new Span(bytes[node.SpanStart], bytes[node.Span.End]));
             return differences;

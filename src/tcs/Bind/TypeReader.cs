@@ -5,8 +5,8 @@ using Syntax;
 
 namespace Bind;
 
-// Where a type is written. Tuples and functions can not stand everywhere.
-enum TypeUse { Field, Case, Parameter, Operand, Result, Local, Argument, Qualifier }
+// Where a type is written. Tuples and functions can not stand everywhere. Const and OfEnum are only asked for by Finder: the others say later what is wrong there.
+enum TypeUse { Field, Const, Case, Parameter, Operand, Result, Local, Argument, OfEnum, Qualifier, New, Interface }
 
 // Types as they are written, turned into numbers.
 class TypeReader
@@ -33,6 +33,11 @@ class TypeReader
 
     TypeId ReadNamed(Place at, NamedType named, TypeUse use)
     {
+        if (Contents.Caret is { } caret && caret.Reach(new Name(at, named.Name), at))
+        {
+            Offers.OfType(Contents, caret, Site, use);
+            return TypeTable.Unknown;
+        }
         if (PlainNamed(named.Name) is { } plain) return plain;
         if (named.Name == Known.Func) return ReadFunc(at, named.Arguments, use);
         if (named.Name == Known.Exception) return Wrong(at, "Exception stands only in `throw new Exception(text)`");
@@ -50,6 +55,8 @@ class TypeReader
     }
 
     bool IsNamed(TypeId variable, string name) => Contents.Table.Of(variable) is Variable x && x.Name == name;
+
+    public static readonly List<string> PlainNames = ["bool", "byte", "int", "long", "float", "double", "string"];
 
     public static TypeId? PlainNamed(string name) => name switch
     {
@@ -69,7 +76,13 @@ class TypeReader
         if (Contents.HeadOf(type) is not { } head) return Wrong(at, $"there is no type {named.Name}");
         if (use != TypeUse.Qualifier && head.IsStatic) return Wrong(at, $"{named.Name} is a static class; there are no values of it");
         var wanted = head.Variables.Count;
-        if (named.Arguments.Count != wanted) return Wrong(at, $"{named.Name} takes {Words.Counted(wanted, "type")}, not {named.Arguments.Count}");
+        if (named.Arguments.Count != wanted)
+        {
+            // The caret can stand in one of them, and in front of the others.
+            if (Contents.Caret != null)
+                foreach (var argument in named.Arguments) _ = Read(argument, TypeUse.Argument);
+            return Wrong(at, $"{named.Name} takes {Words.Counted(wanted, "type")}, not {named.Arguments.Count}");
+        }
         // Only a List may hold tuples, and only where a tuple may stand itself.
         var inside = type == table.Library.List && AllowsTuple(use) ? use : TypeUse.Argument;
         var made = table.MakeDeclared(type, named.Arguments.Select(argument => Read(argument, inside)));
@@ -99,6 +112,9 @@ class TypeReader
 
     TypeId ReadTuple(Place at, TupleType tuple, TypeUse use)
     {
+        // The caret can stand in one of them before it is known what the tuple is for, and before the parts have their names.
+        if (Contents.Caret != null)
+            foreach (var element in tuple.Elements) _ = Read(element.Type, TypeUse.Argument);
         if (!AllowsTuple(use)) return Wrong(at, "a tuple stands only as a result, as a local and in the < > of a call; declare a record struct");
         List<string> names = [];
         foreach (var element in tuple.Elements)

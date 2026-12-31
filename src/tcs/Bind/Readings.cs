@@ -130,6 +130,18 @@ class Backlog
         MovedValues = [];
     }
 
+    // What is there only for the steps behind the declarations.
+    public void ForgetBodies()
+    {
+        Pieces = [];
+        Checks = [];
+        Entries = [];
+        Came = [];
+        Gone = [];
+        Read = [];
+        ForgetMoved();
+    }
+
     public Reading Begin(Work work, int start)
     {
         if (work is Entry) WrittenCount++;

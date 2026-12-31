@@ -14,7 +14,8 @@ static class Calls
         {
             case NameSyntax x: return ReadOwn(body, at, syntax.Method.At, x, syntax.Arguments);
             case MemberSyntax x: return ReadOf(body, at, x, syntax.Arguments);
-            default: throw new Exception("a call of what has no name");
+            // Parse has said that it is no method.
+            default: return Lost(body, at, syntax.Arguments);
         }
     }
 
@@ -59,6 +60,7 @@ static class Calls
         if (body.Table().InMaybe(type) is { } inside && body.Table().Of(inside) is Callable) return Wrong(body, at, $"{name} may be null; take the Func out with `is {{ }} x`", arguments);
         if (body.Table().Of(type) is not Callable callable) return type == TypeTable.Unknown ? Lost(body, at, arguments) : Wrong(body, at, $"{name} is {body.A(type)}, not a method", arguments);
         var given = Arguments.Read(body, arguments);
+        if (body.Contents.Caret is { } caret) OpenCalls.OfFunc(body, caret, name, callable, given);
         if (given.FirstOrNull(argument => argument.Name != null) is { } named) return body.Fail(named.At, "the arguments of a Func have no names");
         if (Arguments.Arrange(body, at, name, "argument", callable.Parameters.Select(parameter => new Slot("", parameter, null)), given) is not { } arranged) return Operands.Fail(at);
         return Operands.Of(at, callable.Result, Writer.After(arranged.First, new CallFunc(func, arranged.Values, callable.Result)));
@@ -105,11 +107,14 @@ static class Calls
         return $"{body.Show(type)} has no method {name}{types}{way}";
     }
 
+    public static readonly List<string> NumberTests = ["IsNaN", "IsFinite"];
+
     // float.IsNaN(x), double.IsFinite(x)
     static Operand ReadNumberTest(BodyReader body, Place at, Name name, TypeId type, NumberKind kind, List<ArgumentSyntax> arguments)
     {
-        if (Numbers.IsWhole(kind) || name.Text != "IsNaN" && name.Text != "IsFinite") return Wrong(body, name.At, NoMethod(body, type, name.Text, []), arguments);
+        if (Numbers.IsWhole(kind) || !NumberTests.Contains(name.Text)) return Wrong(body, name.At, NoMethod(body, type, name.Text, []), arguments);
         var given = Arguments.Read(body, arguments);
+        if (body.Contents.Caret is { } caret) OpenCalls.OfNumberTest(body, caret, name.Text, type, given);
         if (Arguments.Arrange(body, at, name.Text, "argument", [new Slot("", type, null)], given) is not { } arranged) return Operands.Fail(at);
         if (body.Purpose != Purpose.Run) return body.Fail(at, $"an initial value does not ask {name.Text}");
         List<Statement> first = [];
@@ -178,7 +183,7 @@ static class Calls
     }
 
     static bool Extends(BodyReader body, Method method, TypeId type, List<TypeId> written) =>
-        method.Kind == MethodKind.Extension && Lookup.CanSee(body, method.Access, method.In) && Inference.Extends(body, method, type, written);
+        method.Kind == MethodKind.Extension && Lookup.CanSee(body, method.Access, method.In) && Inference.Extended(body, method, type, written) != null;
 
     static string Home(BodyReader body, MethodMember methods) => body.Table().WholeNameOf(methods.Methods[0].In);
 
@@ -213,11 +218,17 @@ static class Calls
     static Operand Fit(BodyReader body, Place at, Callee callee, List<TypeId> written, List<Given> given, List<CallArgument> arguments)
     {
         var first = callee.Methods[0];
+        if (body.Contents.Caret is { } caret)
+        {
+            Offers.OfArguments(caret, Offers.ParametersOf(caret, first), given);
+            OpenCalls.OfMethod(body, caret, callee, first, [], given);
+        }
         var slots = SlotsOf(first);
         if (Arguments.Place(body, at, callee.Name, "argument", slots, given) is not { } places) return Operands.Fail(at);
         if (FillVariables(body, at, callee, first, written, places.Select(place => slots[place].Type), arguments) is not { } types) return Operands.Fail(at);
         if (Choose(body, callee, places, types, arguments) is not { } method)
             return arguments.Any(argument => argument.IsWrong()) ? Operands.Fail(at) : body.Fail(at, $"there is no {callee.Name} for {arguments.Select(argument => Describe(body, argument)).Join(" and ")}");
+        if (body.Contents.Caret is { } open) OpenCalls.OfMethod(body, open, callee, method, types, given);
         if (body.Purpose == Purpose.Initial && !method.IsForInitial)
             return body.Fail(at, $"an initial value does not call {callee.Name}; here stand new, [ ], calculations and the functions of the library that are marked [Initial]");
 
@@ -277,7 +288,8 @@ static class Calls
 
     static bool Takes(BodyReader body, CallArgument argument, TypeId type)
     {
-        if (argument.Value is { } value) return value.Form is not Failed && Conversions.Can(body, value, type);
+        // At a caret nothing is wrong yet: the others say which method it is.
+        if (argument.Value is { } value) return value.Form is Failed ? body.Contents.Caret != null : Conversions.Can(body, value, type);
         if (argument.Lambda is not { } lambda || Inference.FuncIn(body.Table(), type) is not { } func || func.Parameters.Count != lambda.Syntax.Parameters.Count) return false;
         var read = argument.Read ?? Lambdas.Read(body, lambda, func.Parameters);
         argument.Read = read;

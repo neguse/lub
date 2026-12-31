@@ -22,5 +22,16 @@ static partial class Host
     public static partial void Mistake(string path, int line, int column, string text) =>
         System.Console.Error.WriteLine($"{path}({line},{column}): error: {text}");
 
+    public static partial void Place(bool onlyNames)
+    {
+        if (onlyNames) System.Console.WriteLine("only a name can stand there");
+    }
+
+    public static partial void Call(string name, List<string> parameters, int at, string doc, int others) =>
+        System.Console.WriteLine($"in {name}({parameters.Join(", ")}): {at + 1}: {doc.Replace("\n", " ")}{(others > 0 ? $" +{others}" : "")}");
+
+    public static partial void Name(string name, string kind, string parameters, string then, string type, string doc, bool fits, string path, int line, int column) =>
+        System.Console.WriteLine($"{path}({line},{column}): {(fits ? "*" : "")}{name}{parameters}: {kind} {type}: {doc.Replace("\n", " ")}");
+
     public static partial void SetExitCode(int code) => System.Environment.ExitCode = code;
 }

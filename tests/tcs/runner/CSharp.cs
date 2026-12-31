@@ -103,7 +103,8 @@ sealed class CSharp
     // The member that the token stands in: not the type of it, whose own are the names in front of its members.
     static SyntaxNode MemberWith(SyntaxToken token) => token.Parent!.AncestorsAndSelf().First(node => node is MemberDeclarationSyntax or CompilationUnitSyntax);
 
-    static ISymbol? NamedBy(SyntaxToken token, SemanticModel model)
+    // What the name in the tree stands for. null where that is nothing that has a name.
+    public static ISymbol? NamedBy(SyntaxToken token, SemanticModel model)
     {
         var node = token.Parent!;
         if (node.Parent is NameEqualsSyntax { Parent: UsingDirectiveSyntax declared }) return model.GetDeclaredSymbol(declared);

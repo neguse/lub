@@ -159,14 +159,22 @@ static class ExpressionParser
             // Who writes a List or a Dictionary like this hears it once.
             if (!isSetting && isTold) tokens.GiveUp();
             isTold = isTold || !isSetting;
-            if (!isSetting) tokens.Fail("in these { } stands `Name = value`; a List is written [a, b], and a Dictionary [(key, value)]");
-            var name = tokens.ExpectName("a name");
+            var name = ReadSettingName(tokens);
             tokens.Expect(TokenKind.Equal);
             settings.Add(new Setting(name, ReadExpression(tokens)));
             if (!tokens.Another(open, start)) break;
         }
         tokens.Expect(TokenKind.CloseBrace);
         return settings;
+    }
+
+    // The name in front of a =. It is in the tree also where no = follows: an editor asks which names can stand there.
+    static Name ReadSettingName(Tokens tokens)
+    {
+        var token = tokens.Now();
+        if (tokens.Is(TokenKind.Name) && tokens.Ahead(1) == TokenKind.Equal) return tokens.NameHere();
+        tokens.Fail("in these { } stands `Name = value`; a List is written [a, b], and a Dictionary [(key, value)]");
+        return token.Kind == TokenKind.Name ? new Name(tokens.Of(token), token.Text) : new Name(tokens.Here(), "");
     }
 
     // ('-' | '!' | '~') unary | '(' number_type ')' unary | primary
@@ -400,7 +408,8 @@ static class ExpressionParser
     {
         if (!tokens.Is(TokenKind.Less) || TypeParser.BehindArguments(tokens, tokens.Position()) is not { } end) return TypeParser.NoArguments;
         var next = tokens.KindAt(end);
-        if (next == TokenKind.OpenParen || next == TokenKind.Dot) return TypeParser.ReadArguments(tokens);
+        // Cut off as a<b it can as well become a comparison.
+        if (next == TokenKind.OpenParen || next == TokenKind.Dot || tokens.IsCut(end) && end > tokens.Position() + 2) return TypeParser.ReadArguments(tokens);
         if (next == TokenKind.OpenBracket) tokens.Fail(TypeArguments);
         return TypeParser.NoArguments;
     }
