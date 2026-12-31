@@ -1,6 +1,8 @@
 // The same function gives the same answer where the CPU runs it and where the GPU runs it: for a pixel, for a corner, and for an item of a list that the
 // GPU calculates. Each question takes two ints and two floats from lists and does one thing with them, at the ends of an int and of a float among
 // others. The GPU writes the four bytes of its answer into a pixel, and the CPU compares them with its own answer.
+// What a GPU calculates with floats is only near to what the CPU calculates, so those answers are compared with room between them. A pixel also says
+// how its place grows to the right and downwards, reads a texture, and is left out.
 using Lub;
 
 class TestGpuAnswers : IGame
@@ -8,12 +10,18 @@ class TestGpuAnswers : IGame
     const int Side = 64;
     const int Questions = Side * Side;
     const int Finite = 13;
+    const float Grown = 11; // what a pixel says about how its place grows: 1 to the right and 10 downwards
+    const int Cleared = 255 << 24; // a pixel that nothing was drawn into
 
-    static readonly List<string> names = ["pixels", "corners", "items", "some items"];
+    static readonly List<string> names = ["pixels", "corners", "items", "some items", "floats", "texture", "dropped"];
     static readonly List<int> ints = [0, 1, -1, 2, 3, -3, 7, 31, 32, 33, 255, 65537, 123456789, -987654321, int.MaxValue, int.MinValue];
     // The last three are no number and the two without an end
     static readonly List<float> floats = [0f, 0.5f, 1.5f, 2.5f, -0.5f, -1.5f, 3.25f, -7.75f, 1000000f, 2147483648f, -2147483648f, 1e10f, -1e10f,
         0f / 0f, 1f / 0f, -1f / 0f];
+    // None is 0, and a tenth more than one of them is never near a whole multiple of another
+    static readonly List<float> tame = [0.5f, 1.5f, 2.5f, -0.5f, -1.5f, 3.25f, -7.75f, 0.25f, 0.75f, -2.25f, 1.25f, -0.125f, 5.5f, -3.5f, 0.875f, -1.75f];
+    // The four pixels of the texture, the upper row first: red, green, blue, yellow
+    static readonly List<int> texels = [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255];
     // A square of two triangles over the whole target, and the part of the target at each corner
     static readonly List<Vec4> places = [new Vec4(-1, 1, 0, 1), new Vec4(1, 1, 0, 1), new Vec4(-1, -1, 0, 1), new Vec4(-1, -1, 0, 1), new Vec4(1, 1, 0, 1), new Vec4(1, -1, 0, 1)];
     static readonly List<Vec2> parts = [new Vec2(0, 0), new Vec2(1, 0), new Vec2(0, 1), new Vec2(0, 1), new Vec2(1, 0), new Vec2(1, 1)];
@@ -75,6 +83,40 @@ class TestGpuAnswers : IGame
         };
     }
 
+    // The last kind is how the place of a pixel grows, which only a pixel knows.
+    static float FloatAnswer(int question, List<float> tame)
+    {
+        var p = tame[question / 16 % 16];
+        var q = tame[question % 16];
+        return (question / 256) switch
+        {
+            0 => p + q,
+            1 => p - q,
+            2 => p * q,
+            3 => p / q,
+            4 => (p + 0.1f) % q,
+            5 => Math.Sin(p),
+            6 => Math.Cos(p),
+            7 => Math.Tan(p / 8),
+            8 => Math.Atan2(q, p) * 2 - Math.Atan2(p, 1),
+            9 => Math.Floor(p * 3.3f) + Math.Ceiling(q * 3.3f) * 8 + Math.Round(p * q) * 64,
+            10 => Math.Atan2(p, q),
+            11 => Math.Pow(Math.Abs(p) + 0.5f, q / 2),
+            12 => Math.Exp(p / 2),
+            13 => Math.Log(Math.Abs(p) + 0.5f) + Math.Sqrt(Math.Abs(q)) * 4,
+            14 => Math.Min(p, q) - Math.Max(p, q) * 3 + Math.Abs(p) * 16,
+            _ => Grown,
+        };
+    }
+
+    static Color FloatPixel(Vec2 part, List<float> tame)
+    {
+        var grown = (Gpu.Ddx(part.X) + Gpu.Ddy(part.Y) * 10) * Side;
+        return Bytes(Bits.OfFloat(QuestionAt(part) / 256 == 15 ? grown : FloatAnswer(QuestionAt(part), tame)));
+    }
+
+    static bool IsNear(float one, float other) => Math.Abs(one - other) <= 0.002f * Math.Max(1, Math.Abs(other));
+
     static Color Bytes(int answer) => new Color((answer & 255) / 255f, (answer >>> 8 & 255) / 255f, (answer >>> 16 & 255) / 255f, (answer >>> 24) / 255f);
 
     // The question of the pixel that lies at this part of the target.
@@ -116,6 +158,17 @@ class TestGpuAnswers : IGame
         Gfx.BeginPass(new PassOptions { Target = targets[3], ClearColor = new Color(0, 0, 0) });
         Gpu.Draw(6, i => new Corner<Vec2>(places[i], parts[i]), part => Bytes(QuestionAt(part) < some.Count() ? some.At(QuestionAt(part)) : -1), flat);
         Gfx.EndPass();
+        Gfx.BeginPass(new PassOptions { Target = targets[4], ClearColor = new Color(0, 0, 0) });
+        Gpu.Draw(6, i => new Corner<Vec2>(places[i], parts[i]), part => FloatPixel(part, tame), flat);
+        Gfx.EndPass();
+        var quarters = Gfx.UseTexture("quarters", 2, 2, GfxPixelFormat.Rgba8, texels.Select(part => (byte)part), 1,
+            new TextureOptions { Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp });
+        Gfx.BeginPass(new PassOptions { Target = targets[5], ClearColor = new Color(0, 0, 0) });
+        Gpu.Draw(6, i => new Corner<Vec2>(places[i], parts[i]), part => Gpu.Sample(quarters, part), flat);
+        Gfx.EndPass();
+        Gfx.BeginPass(new PassOptions { Target = targets[6], ClearColor = new Color(0, 0, 0) });
+        Gpu.Draw(6, i => new Corner<Vec2>(places[i], parts[i]), part => QuestionAt(part) % 2 == 0 ? null : Bytes(QuestionAt(part)), flat);
+        Gfx.EndPass();
         BindingsTestUtil.EmptyMainPass();
 
         if (Gfx.TakeRead("answers") is { } read && read.Id == seen)
@@ -127,7 +180,17 @@ class TestGpuAnswers : IGame
                 got.Add(read.Pixels.At(at) | read.Pixels.At(at + 1) << 8 | read.Pixels.At(at + 2) << 16 | read.Pixels.At(at + 3) << 24);
             }
             List<int> want = [];
-            for (var i = 0; i < Questions; i++) want.Add(Answer(i, ints, floats));
+            for (var i = 0; i < Questions; i++)
+            {
+                var texel = (i / Side / (Side / 2) * 2 + i % Side / (Side / 2)) * 4;
+                want.Add(seen switch
+                {
+                    4 => Bits.OfFloat(FloatAnswer(i, tame)),
+                    5 => texels[texel] | texels[texel + 1] << 8 | texels[texel + 2] << 16 | texels[texel + 3] << 24,
+                    6 => i % 2 == 0 ? Cleared : i,
+                    _ => Answer(i, ints, floats),
+                });
+            }
             if (seen == 3)
             {
                 // They come in no order
@@ -140,11 +203,13 @@ class TestGpuAnswers : IGame
             var first = -1;
             for (var i = 0; i < Questions; i++)
             {
-                if (got[i] == want[i]) continue;
+                if (seen == 4 ? IsNear(Bits.ToFloat(got[i]), Bits.ToFloat(want[i])) : got[i] == want[i]) continue;
                 wrong++;
                 if (first < 0) first = i;
             }
-            Check.That(wrong == 0, $"{names[seen]}: {wrong} of {Questions} answers differ. The first is number {first} (kind {first / 256}): the GPU says {got[Math.Max(first, 0)]}, the CPU {want[Math.Max(first, 0)]}");
+            var said = Math.Max(first, 0);
+            var both = seen == 4 ? $"the GPU says {Bits.ToFloat(got[said])}, the CPU {Bits.ToFloat(want[said])}" : $"the GPU says {got[said]}, the CPU {want[said]}";
+            Check.That(wrong == 0, $"{names[seen]}: {wrong} of {Questions} answers differ. The first is number {first} (kind {first / 256}): {both}");
             seen++;
             if (seen == names.Count)
             {
