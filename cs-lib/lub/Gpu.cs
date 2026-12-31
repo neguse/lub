@@ -261,12 +261,12 @@ static class Split
         List<Binding> bindings = [];
         // What makes Gfx.Draw give the numbers of the list to the shader, in the place of those of the corners
         if (order is { } listed) bindings.Add(new Binding("indices", listed.Buffer));
-        if (corner.Words.Count > 0) bindings.Add(new Binding("corner words", Gfx.FrameData(corner.Words)));
-        if (pixel.Words.Count > 0) bindings.Add(new Binding("pixel words", Gfx.FrameData(pixel.Words)));
-        for (var i = 0; i < corner.Textures.Count; i++) bindings.Add(new Binding($"corner texture {i}", There(corner.Textures[i])));
-        for (var i = 0; i < pixel.Textures.Count; i++) bindings.Add(new Binding($"pixel texture {i}", There(pixel.Textures[i])));
-        for (var i = 0; i < corner.Lists.Count; i++) bindings.Add(new Binding($"corner list {i}", corner.Lists[i]));
-        for (var i = 0; i < pixel.Lists.Count; i++) bindings.Add(new Binding($"pixel list {i}", pixel.Lists[i]));
+        if (corner.Words.Count > 0) bindings.Add(new Binding("corner_words", Gfx.FrameData(corner.Words)));
+        if (pixel.Words.Count > 0) bindings.Add(new Binding("pixel_words", Gfx.FrameData(pixel.Words)));
+        for (var i = 0; i < corner.Textures.Count; i++) bindings.Add(new Binding($"corner_texture_{i}", There(corner.Textures[i])));
+        for (var i = 0; i < pixel.Textures.Count; i++) bindings.Add(new Binding($"pixel_texture_{i}", There(pixel.Textures[i])));
+        for (var i = 0; i < corner.Lists.Count; i++) bindings.Add(new Binding($"corner_list_{i}", corner.Lists[i]));
+        for (var i = 0; i < pixel.Lists.Count; i++) bindings.Add(new Binding($"pixel_list_{i}", pixel.Lists[i]));
         // Any corners go with any pixels, so the two together name the shader
         Gfx.Draw(Gfx.UseShader($"{corner.Key} + {pixel.Key}", corner.Text, pixel.Text), corners, bindings, options, many);
     }
@@ -297,9 +297,9 @@ static class Split
         if (version < 0 && Gfx.KeepBuffer(key, version) is { } same) return same;
         var buffer = version < 0 ? Gfx.UseBufferMade(key, end * 4 + (isSome ? 4 : 0), version) : Gfx.UseBufferEmpty(key, end * 4 + (isSome ? 4 : 0));
         List<Binding> bindings = [new Binding("items", buffer)];
-        if (words.Count > 0) bindings.Add(new Binding("item words", Gfx.FrameData(words)));
-        for (var i = 0; i < textures.Count; i++) bindings.Add(new Binding($"item texture {i}", There(textures[i])));
-        for (var i = 0; i < lists.Count; i++) bindings.Add(new Binding($"item list {i}", lists[i]));
+        if (words.Count > 0) bindings.Add(new Binding("item_words", Gfx.FrameData(words)));
+        for (var i = 0; i < textures.Count; i++) bindings.Add(new Binding($"item_texture_{i}", There(textures[i])));
+        for (var i = 0; i < lists.Count; i++) bindings.Add(new Binding($"item_list_{i}", lists[i]));
         if (isSome) Gfx.Dispatch(Gfx.UseComputeShader("lub zero", Zero), 1, 1, 1, [new Binding("items", buffer), new Binding("at", Bits.ToFloat(end))]);
         var groups = (Math.Max(count, 0) + 63) / 64;
         Gfx.Dispatch(Gfx.UseComputeShader(shader, text), Math.Min(groups, 65535), (groups + 65534) / 65535, 1, bindings);

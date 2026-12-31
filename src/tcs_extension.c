@@ -12,7 +12,7 @@ LUB_NATIVE(Tcs_Format) {
   SourceText file = {"", text->bytes, (size_t)text->count,
                      *(bool *)arguments[1]};
   if (!formatter)
-    formatter = compiler_new();
+    formatter = compiler_new(NULL);
   Build made = compiler_format(formatter, &file);
   /* A mistake of the writer has a line. Without one it is a bug of tcs */
   if (made.error_count > 0 && made.errors[0].line == 0)

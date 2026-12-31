@@ -30,6 +30,7 @@ class Splitter
 {
     // A float in the source of the game goes over with the words of a draw. So turning one changes no shader.
     public bool AreNumbersSent = true;
+    public List<Form> Forms = [Form.Spirv]; // that a stage is written in
     List<Facts?> facts = [];
     List<bool> draws = []; // of each function, whether it draws
     List<Function> seen = [];
@@ -66,6 +67,14 @@ class Splitter
             Games = program.Games,
             Main = program.Main,
         };
+    }
+
+    public bool WritesAs(Splitter other)
+    {
+        if (Forms.Count != other.Forms.Count) return false;
+        for (var i = 0; i < Forms.Count; i++)
+            if (Forms[i] != other.Forms[i]) return false;
+        return true;
     }
 
     // Whether it stands in the source of the game.
@@ -114,7 +123,7 @@ class Splitter
 
     void Rewrite(Program program, Found known, List<bool> isLibrary, int number, List<Function> functions)
     {
-        var writer = new DrawWriter { Program = program, Found = known, Facts = facts, IsLibrary = isLibrary, Taken = taken, Number = number, Functions = functions, Wrong = wrong };
+        var writer = new DrawWriter { Program = program, Found = known, Forms = Forms, Facts = facts, IsLibrary = isLibrary, Taken = taken, Number = number, Functions = functions, Wrong = wrong };
         var function = program.Functions[number];
         var body = writer.All(function.Body);
         if (rewritten.GetOrNull(number) is not { } last || last.Was != function)
@@ -133,6 +142,7 @@ class DrawWriter
 {
     public required Program Program;
     public required Found Found;
+    public required List<Form> Forms;
     public required List<Facts?> Facts;
     public required List<bool> IsLibrary;
     public required Dictionary<DrawKey, Taken> Taken;
@@ -267,7 +277,7 @@ class DrawWriter
         var isCorners = (taking == Taking.Corners || taking == Taking.ManyCorners);
         if (isCorners) cut.CutCorners(Number, at, new Fun(function.Function, keeps), taking == Taking.ManyCorners);
         else cut.CutPixels(Number, at, new Fun(function.Function, keeps), taking);
-        var made = new Taken { Signature = signature, Cut = cut, Text = cut.Wrong == null ? new SpirvWriter { Stage = isCorners ? cut.Corners : cut.Pixels, Found = Found }.Write() : "" };
+        var made = new Taken { Signature = signature, Cut = cut, Text = cut.Wrong == null ? StageText.Write(isCorners ? cut.Corners : cut.Pixels, Found, Forms) : "" };
         Taken[key] = made;
         return made;
     }
@@ -318,7 +328,7 @@ class DrawWriter
         List<Held> keeps = [];
         for (var i = 0; i < item.Keeps.Count; i++) keeps.Add(Given(cut, signature[2 + i], item.Keeps[i]));
         cut.CutItems(Number, at, new Fun(item.Function, keeps), 1, isSome ? 2 : null);
-        var made = new Taken { Signature = signature, Cut = cut, Text = cut.Wrong == null ? new SpirvWriter { Stage = cut.Items, Found = Found }.Write() : "" };
+        var made = new Taken { Signature = signature, Cut = cut, Text = cut.Wrong == null ? StageText.Write(cut.Items, Found, Forms) : "" };
         Taken[key] = made;
         return made;
     }

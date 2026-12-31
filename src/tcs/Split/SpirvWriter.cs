@@ -161,7 +161,7 @@ class SpirvWriter
                 Put(decorations, 71, [Of(Known.Struct), 2]);
                 Put(decorations, 72, [Of(Known.Struct), 0, 35, 0]);
                 return Keep(key, Resource("words", Storage, Of(Known.Struct), Stage.Textures.Count));
-            case Known.Picture: return Keep(key, Resource($"texture {a}", Uniform, Of(Known.Sampled), a));
+            case Known.Picture: return Keep(key, Resource($"texture_{a}", Uniform, Of(Known.Sampled), a));
             case Known.Three: return Keep(key, Global(23, [Of(Known.Uint), 3]));
             case Known.Ints:
                 var ints = Global(29, [Of(Known.Int)]);
@@ -174,9 +174,7 @@ class SpirvWriter
                 Put(decorations, 72, [numbers, 0, 35, 0]);
                 return Keep(key, numbers);
             // They stand behind the words, which are always there then
-            case Known.List:
-                _ = Of(Known.Word);
-                return Keep(key, Resource($"list {a}", Storage, Of(Known.Numbers), Stage.Textures.Count + 1 + a));
+            case Known.List: return Keep(key, Resource($"list_{a}", Storage, Of(Known.Numbers), Stage.Textures.Count + 1 + a));
             case Known.Made: return Keep(key, Resource("items", Storage, Of(Known.Numbers), 0, true));
         }
         throw new Exception("not known");
@@ -216,7 +214,7 @@ class SpirvWriter
     int Resource(string name, int storage, int type, int binding, bool isWritten = false)
     {
         var id = Variable(storage, type);
-        var (whose, set) = Stage.Kind switch { StageKind.Corners => ("corner ", 0), StageKind.Pixels => ("pixel ", 2), StageKind.Items => (isWritten ? "" : "item ", isWritten ? 1 : 0) };
+        var (whose, set) = Stage.Kind switch { StageKind.Corners => ("corner_", 0), StageKind.Pixels => ("pixel_", 2), StageKind.Items => (isWritten ? "" : "item_", isWritten ? 1 : 0) };
         Put(names, 5, [id, .. Text($"{whose}{name}")]);
         Put(decorations, 71, [id, 34, set]);
         Put(decorations, 71, [id, 33, binding]);
@@ -538,7 +536,7 @@ class SpirvWriter
 
     // ---- The whole
 
-    // The words of the module, as the text that a shader is handed over in: what it reads, then the words in hexadecimal digits.
+    // The words of the module, in hexadecimal digits.
     public string Write()
     {
         extended = New();
@@ -559,13 +557,14 @@ class SpirvWriter
         Put1(start, 248, New());
         all[3] = next;
         List<int> module = [.. all, .. names, .. decorations, .. globals, .. start, .. variables, .. code];
-        return $"//spirv {(known.ContainsKey(new KnownKey(Known.Word, 0, 0)) ? 1 : 0)} {Stage.Textures.Count} {Stage.Lists.Count} {Digits(module)}";
+        return Digits(module);
     }
 
     void Prepare()
     {
         var inputs = Stage.Kind switch { StageKind.Corners => 3, StageKind.Pixels => 1 + Stage.Mixed.Count + Stage.Whole.Count, StageKind.Items => 2 };
         for (var i = 0; i < Stage.Locals.Count; i++) values.Add(0);
+        if (Stage.HasWords()) _ = Of(Known.Word);
         for (var i = 0; i < Stage.Lists.Count; i++) _ = Of(Known.List, i);
         if (Stage.IsForItems())
         {

@@ -1,7 +1,7 @@
 // The compiler that lub holds (src/compiler.h): a program from nothing, an
-// edit, a mistake and its repair, a file that goes away, and the white space
-// of a file. It runs in the directory of the repository and takes the standard
-// library from there.
+// edit, a mistake and its repair, a file that goes away, the forms of what the
+// GPU runs, and the white space of a file. It runs in the directory of the
+// repository and takes the standard library from there.
 #include "../../src/compiler.h"
 #include <SDL3/SDL.h>
 #include <stdlib.h>
@@ -16,7 +16,7 @@ static void check(bool ok, const char *what) {
   failures++;
 }
 
-#define MOST_FILES 64
+#define MOST_FILES 128
 static SourceText files[MOST_FILES];
 static int32_t file_count;
 
@@ -63,9 +63,53 @@ static bool formats(Compiler *formatter, const char *text, bool is_library,
                 : !made.bytes;
 }
 
+// How often the text stands in the bytes.
+static int count_in(const Build *build, const char *text) {
+  size_t size = strlen(text);
+  int count = 0;
+  for (size_t i = 0; build->bytes && i + size <= build->size; i++)
+    count += !memcmp(build->bytes + i, text, size);
+  return count;
+}
+
+// A game with one function for each stage, in the forms that lub asks for.
+static void check_forms(void) {
+  int32_t count = file_count;
+  add_library("cs-lib");
+  add_library("cs-lib/lub");
+  files[file_count++] =
+      source("Game.cs",
+             "using Lub;\nclass Game : IGame\n{\n    public void Init() { }\n"
+             "    public void Frame(float dt) => Gpu.Draw(3,\n"
+             "        i => new Corner<float>(new Vec4(i, 0, 0, 1), i),\n"
+             "        x => new Color(x, dt, 1), new DrawOptions { });\n}\n");
+  static const char *const spirv[] = {"spirv", NULL};
+  static const char *const other[] = {"spirv", "other", NULL};
+  Compiler *compiler = compiler_new(spirv);
+  Build build = compiler_build(compiler, files, file_count);
+  check(count_in(&build, "//tcs ") == 2 && count_in(&build, "\n//spirv\n") == 2,
+        "the two stages do not come as spirv");
+  SourceText edit = files[file_count - 1];
+  edit.text = "using Lub;\nclass Game : IGame\n{\n    public void Init() { }\n"
+              "    public void Frame(float dt) => Gpu.Draw(3,\n"
+              "        i => new Corner<float>(new Vec4(i, 0, 0, 1), i),\n"
+              "        x => new Color(dt, x, 1), new DrawOptions { });\n}\n";
+  edit.size = strlen(edit.text);
+  build = compiler_build(compiler, &edit, 1);
+  check(count_in(&build, "//tcs ") == 1,
+        "an edit of one stage brings the other one");
+  compiler_free(compiler);
+  compiler = compiler_new(other);
+  build = compiler_build(compiler, files, file_count);
+  check(!build.bytes && is_error(&build, "", 0, 0, "\"other\""),
+        "a form that there is none of");
+  compiler_free(compiler);
+  file_count = count;
+}
+
 static void check_format(void) {
   const char *const good = "class A\n{\n    int a = 1; // あ\n}\n";
-  Compiler *formatter = compiler_new();
+  Compiler *formatter = compiler_new(NULL);
   check(formats(formatter, "  ", false, ""),
         "a file of white space does not become empty");
   check(formats(formatter, "class A{\n  int a=1; // あ\n}\n", false, good),
@@ -92,6 +136,7 @@ int main(void) {
   add_library("src/tcs-system");
   add_library("src/tcs-system/tcs");
   check(file_count > 10, "the standard library is not there");
+  check_forms();
   files[file_count++] =
       source("Game.cs", "static class Game\n{\n    static void Main()\n    {\n"
                         "        Console.WriteLine($\"{Other.Two()}\");\n"
@@ -100,7 +145,7 @@ int main(void) {
       source("Other.cs", "static class Other\n{\n"
                          "    public static int Two() => 2;\n}\n");
 
-  Compiler *compiler = compiler_new();
+  Compiler *compiler = compiler_new(NULL);
   check(compiler_is_new(compiler), "a compiler begins with nothing");
   Build build = compiler_build(compiler, files, file_count);
   check(build.bytes && build.error_count == 0, "the program is not built");

@@ -2,6 +2,7 @@
 // goes to the compiler, what the compiler makes of it goes to the VM, and the
 // player goes on in the program that comes out. All of it happens in one call
 // at the border of a frame.
+#include "api_internal.h"
 #include "compiler.h"
 #include "extension.h"
 #include "project.h"
@@ -148,7 +149,7 @@ static void begin_anew(Live *live) {
   program_drop(live->newest);
   live->newest = NULL;
   compiler_free(live->compiler);
-  live->compiler = compiler_new();
+  live->compiler = compiler_new(shader_forms());
 }
 
 // The next X.ref.cs of the game, from the source at on. NULL after the last.
@@ -311,6 +312,6 @@ Origin *live_open(const char *csproj) {
     return NULL;
   live->origin = (Origin){update, close_live, folders, edit, true};
   live->project = project_new(csproj);
-  live->compiler = compiler_new();
+  live->compiler = compiler_new(shader_forms());
   return &live->origin;
 }

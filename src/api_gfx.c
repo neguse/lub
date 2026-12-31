@@ -80,6 +80,42 @@ static ShaderTargetBackend shader_target_for_backend(void) {
 #endif
 }
 
+// The targets that this run may compile a shader for. The game is built before
+// its App.Config chooses the backend, so they are those of every backend that
+// this lub has.
+static int shader_targets(const ShaderTargetBackend **out) {
+#if defined(__EMSCRIPTEN__)
+  static const ShaderTargetBackend targets[] = {SHADER_TARGET_WGSL};
+#else
+#if defined(_WIN32)
+  static const ShaderTargetBackend targets[] = {SHADER_TARGET_D3D12,
+                                                SHADER_TARGET_SDLGPU};
+#elif defined(__APPLE__)
+  static const ShaderTargetBackend targets[] = {SHADER_TARGET_METAL,
+                                                SHADER_TARGET_SDLGPU};
+#else
+  static const ShaderTargetBackend targets[] = {SHADER_TARGET_SDLGPU};
+#endif
+  if (export_active())
+    return export_targets(out);
+#endif
+  *out = targets;
+  return (int)SDL_arraysize(targets);
+}
+
+const char *const *shader_forms(void) {
+  static const char *forms[4];
+  const ShaderTargetBackend *targets;
+  int n = shader_targets(&targets), count = 0;
+  for (int i = 0; i < n; ++i) {
+    const char *form = shader_form(targets[i]);
+    if (form)
+      forms[count++] = form;
+  }
+  forms[count] = NULL;
+  return forms;
+}
+
 #ifndef __EMSCRIPTEN__
 // On export, also compile for the remaining targets used by that OS's player
 // and put the results in the generated cache (the output is not used). On

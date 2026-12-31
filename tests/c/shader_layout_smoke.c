@@ -8,7 +8,7 @@
 // can't bind fail the compile instead of reaching the GPU. The WGSL target
 // (what the web player runs) checks the pairing and the bind groups the
 // webgpu backend expects. Shaders that share a stage come out as they do
-// without the other.
+// without the other. A stage that tcs wrote is taken in the form of the target.
 #include "../../src/shader.h"
 #include <stdio.h>
 #include <string.h>
@@ -894,6 +894,92 @@ static void run_shared_stage(ShaderTargetBackend target) {
   }
 }
 
+// Stages that tcs wrote. The module is only the head of one, which is enough
+// for what lub does with it.
+#define TCS_SPIRV "//spirv\n0723020300010300000000000000000100000000\n"
+
+static void expect_tcs(const char *label, const char *vs, const char *fs,
+                       ShaderTargetBackend target, const char *err_needle) {
+  ShaderBlob vsb = {0}, fsb = {0};
+  ShaderReflection refl;
+  char err[1024] = {0};
+  bool ok = shader_compile(vs, fs, target, &vsb, &fsb, &refl, err, sizeof err);
+  if (err_needle)
+    CHECK(!ok && strstr(err, err_needle), "%s: error lacks '%s': %s", label,
+          err_needle, err);
+  else
+    CHECK(ok, "%s: %s", label, err);
+  shader_blob_free(&vsb);
+  shader_blob_free(&fsb);
+}
+
+static void run_tcs_stages(void) {
+  ShaderBlob vsb = {0}, fsb = {0};
+  ShaderReflection refl;
+  char err[1024] = {0};
+  bool ok =
+      shader_compile("//tcs 1 0 1\n" TCS_SPIRV, "//tcs 1 2 0\n" TCS_SPIRV,
+                     SHADER_TARGET_SDLGPU, &vsb, &fsb, &refl, err, sizeof err);
+  CHECK(ok, "tcs stages: %s", err);
+  if (ok) {
+    CHECK(vsb.bytes == 20 && vsb.spirv[0] == 0x07230203u &&
+              vsb.spirv[1] == 0x00010300u,
+          "tcs stages: another module came out");
+    CHECK(refl.storage_buf_count == 3 && refl.tex_count == 2 &&
+              !refl.is_compute,
+          "tcs stages: %d buffers and %d textures", refl.storage_buf_count,
+          refl.tex_count);
+    static const struct {
+      const char *name;
+      int slot, stride;
+    } kBufs[] = {{"corner_words", 0, 16},
+                 {"corner_list_0", 1, 4},
+                 {"pixel_words", 0, 16}};
+    for (int i = 0; i < 3; i++) {
+      const ShaderStorageBuf *b = &refl.storage_bufs[i];
+      CHECK(!strcmp(b->name, kBufs[i].name) && b->slot == kBufs[i].slot &&
+                b->elem_stride == kBufs[i].stride && b->readonly,
+            "tcs stages: buffer %d is %s in slot %d with stride %d", i, b->name,
+            b->slot, b->elem_stride);
+    }
+    CHECK(!strcmp(refl.texs[1].name, "pixel_texture_1") &&
+              refl.texs[1].img_slot == 1 && refl.texs[1].smp_slot == 1 &&
+              refl.texs[1].stage == SGL_STAGE_FRAGMENT,
+          "tcs stages: texture 1 is %s", refl.texs[1].name);
+  }
+  shader_blob_free(&vsb);
+  shader_blob_free(&fsb);
+
+  ok = shader_compile_compute("//tcs 1 0 1\n" TCS_SPIRV, SHADER_TARGET_SDLGPU,
+                              &vsb, &refl, err, sizeof err);
+  CHECK(ok, "tcs compute stage: %s", err);
+  if (ok)
+    CHECK(refl.is_compute && refl.workgroup[0] == 64 &&
+              refl.storage_buf_count == 3 &&
+              !strcmp(refl.storage_bufs[2].name, "items") &&
+              refl.storage_bufs[2].slot == 0 && !refl.storage_bufs[2].readonly,
+          "tcs compute stage: the items are not what it writes");
+  shader_blob_free(&vsb);
+
+  static const char kOther[] = "//tcs 0 0 0\n//other\nx\n//more\ny\n";
+  static const char kThis[] = "//tcs 0 0 0\n//other\nx\n" TCS_SPIRV;
+  expect_tcs("a tcs stage with another form in front", kThis, kThis,
+             SHADER_TARGET_SDLGPU, NULL);
+  expect_tcs("a tcs stage without the form", kOther, kOther,
+             SHADER_TARGET_SDLGPU,
+             "as other and more, and this backend needs spirv");
+  expect_tcs("a tcs stage for a target without a form", kThis, kThis,
+             SHADER_TARGET_METAL, "as other and spirv, and this backend needs");
+  expect_tcs("a tcs stage for DXIL", kThis, kFs, SHADER_TARGET_D3D12,
+             "as other and spirv, and this backend needs");
+  expect_tcs("a tcs stage with a stage of Slang", kThis, kFs,
+             SHADER_TARGET_SDLGPU, NULL);
+  expect_tcs("too many lists", "//tcs 1 0 4\n" TCS_SPIRV, kThis,
+             SHADER_TARGET_SDLGPU, "corner_list_3");
+  expect_tcs("too many textures", kThis, "//tcs 0 9 0\n" TCS_SPIRV,
+             SHADER_TARGET_SDLGPU, "pixel_texture_8");
+}
+
 int main(void) {
   run_uniform_target(SHADER_TARGET_SDLGPU);
   run_uniform_target(SHADER_TARGET_WGSL);
@@ -915,6 +1001,7 @@ int main(void) {
   run_texture_target(SHADER_TARGET_METAL);
   run_ub_limit_target(SHADER_TARGET_METAL);
   run_shared_stage(SHADER_TARGET_METAL);
+  run_tcs_stages();
 #ifdef _WIN32
   run_uniform_target(SHADER_TARGET_D3D12);
 #endif

@@ -69,6 +69,11 @@ bool shader_compile_compute_for_backend(const char *cs, ShaderBlob *out_cs,
                                         ShaderReflection *out_refl, char *err,
                                         size_t err_size);
 
+// The forms that tcs has to write the functions for the GPU in, so that the two
+// above can compile them: those of every target of this run, NULL behind the
+// last (compiler.h). On export it is right once the OS is known (export_begin).
+const char *const *shader_forms(void);
+
 // Maximum key length (including the terminating NUL).
 #define LUB_KEY_MAX 256
 

@@ -495,6 +495,109 @@ static bool compile_stage(ShaderTargetBackend target, SglShaderStage stage,
                           const char *src, CompiledStage *out, char *err_buf,
                           size_t err_buf_size);
 
+// A stage that tcs wrote by itself, in the forms that it was asked for
+// (src/tcs/Split/Form.cs has the text). Slang has no part in it.
+static bool is_tcs_stage(const char *src) {
+  return strncmp(src, "//tcs ", 6) == 0;
+}
+
+// What the shader binds for a stage of tcs. The names are those that Gpu.cs
+// binds by, and join_stages gives the slots of the target.
+static bool reflect_tcs_stage(SglShaderStage stage, bool words, int textures,
+                              int lists, ShaderReflection *refl, char *err_buf,
+                              size_t err_buf_size) {
+  const char *whose = stage == SGL_STAGE_VERTEX     ? "corner"
+                      : stage == SGL_STAGE_FRAGMENT ? "pixel"
+                                                    : "item";
+  char name[32];
+  int next = 0;
+  for (int i = 0; i < textures; ++i) {
+    snprintf(name, sizeof(name), "%s_texture_%d", whose, i);
+    if (refl->tex_count == SGL_MAX_TEXTURES)
+      return resource_limit_error(kLimitTextures, SGL_MAX_TEXTURES, stage, name,
+                                  err_buf, err_buf_size);
+    ShaderTexture *t = &refl->texs[refl->tex_count++];
+    memcpy(t->name, name, sizeof(name));
+    t->img_slot = next++;
+    t->smp_slot = next++;
+    t->stage = stage;
+  }
+  auto add = [&](int elem_stride, bool readonly) {
+    if (refl->storage_buf_count == SGL_MAX_STORAGE_BUFS)
+      return resource_limit_error(kLimitStorageBufs, SGL_MAX_STORAGE_BUFS,
+                                  stage, name, err_buf, err_buf_size);
+    ShaderStorageBuf *b = &refl->storage_bufs[refl->storage_buf_count++];
+    memcpy(b->name, name, sizeof(name));
+    b->slot = next++;
+    b->stage = stage;
+    b->readonly = readonly;
+    b->elem_stride = elem_stride;
+    return true;
+  };
+  snprintf(name, sizeof(name), "%s_words", whose);
+  if (words && !add(16, true))
+    return false;
+  for (int i = 0; i < lists; ++i) {
+    snprintf(name, sizeof(name), "%s_list_%d", whose, i);
+    if (!add(4, true))
+      return false;
+  }
+  if (stage != SGL_STAGE_COMPUTE)
+    return true;
+  snprintf(name, sizeof(name), "items");
+  refl->is_compute = true;
+  refl->workgroup[0] = 64;
+  refl->workgroup[1] = refl->workgroup[2] = 1;
+  return add(4, false);
+}
+
+// The words of a SPIR-V module from their hexadecimal digits.
+static std::string spirv_of_digits(const std::string &digits) {
+  std::string code(digits.size() / 8 * 4, '\0');
+  for (size_t i = 0; i < code.size() / 4; ++i) {
+    uint32_t word =
+        (uint32_t)strtoul(digits.substr(i * 8, 8).c_str(), nullptr, 16);
+    memcpy(&code[i * 4], &word, 4);
+  }
+  return code;
+}
+
+static bool take_tcs_stage(ShaderTargetBackend target, SglShaderStage stage,
+                           const char *src, CompiledStage *out, char *err_buf,
+                           size_t err_buf_size) {
+  int words = 0, textures = 0, lists = 0;
+  sscanf(src, "//tcs %d %d %d", &words, &textures, &lists);
+  // The sections, each behind a line of its own with the name of its form
+  const char *form = shader_form(target);
+  std::string text = src, forms;
+  bool is_there = false;
+  size_t at = text.find("\n//");
+  while (at != std::string::npos) {
+    size_t line = at + 3, begin = text.find('\n', line);
+    if (begin == std::string::npos)
+      break;
+    std::string name = text.substr(line, begin - line);
+    begin++;
+    at = text.find("\n//", begin);
+    forms += (forms.empty() ? "" : " and ") + name;
+    if (form && name == form) {
+      is_there = true;
+      out->code = text.substr(begin, at == std::string::npos ? at : at - begin);
+    }
+  }
+  if (!is_there) {
+    snprintf(err_buf, err_buf_size,
+             "tcs wrote this %s stage as %s, and this backend needs %s",
+             stage_label(stage), forms.empty() ? "nothing" : forms.c_str(),
+             form ? form : "a form that tcs does not write yet");
+    return false;
+  }
+  if (target == SHADER_TARGET_SDLGPU)
+    out->code = spirv_of_digits(out->code);
+  return reflect_tcs_stage(stage, words != 0, textures, lists, &out->refl,
+                           err_buf, err_buf_size);
+}
+
 // The stages that were compiled, by target, stage and source.
 static std::unordered_map<std::string, CompiledStage> g_stages;
 
@@ -510,7 +613,11 @@ static const CompiledStage *stage_of(ShaderTargetBackend target,
   if (at != g_stages.end())
     return &at->second;
   CompiledStage made = {};
-  if (!compile_stage(target, stage, src, &made, err_buf, err_buf_size))
+  bool is_made =
+      is_tcs_stage(src)
+          ? take_tcs_stage(target, stage, src, &made, err_buf, err_buf_size)
+          : compile_stage(target, stage, src, &made, err_buf, err_buf_size);
+  if (!is_made)
     return nullptr;
   return &g_stages.emplace(std::move(key), std::move(made)).first->second;
 }
@@ -1885,79 +1992,9 @@ static bool compile_native_stage(ShaderTargetBackend target,
          check_msl_layout(out->code, stage, &out->refl, err_buf, err_buf_size);
 }
 
-// Throwaway: a stage that tcs wrote as SPIR-V by itself (src/tcs/Split), as
-// text: "//spirv <reads words> <textures> <hexadecimal digits>". nullptr when
-// it is Slang.
-static bool take_spirv(ShaderTargetBackend target, SglShaderStage stage,
-                       const char *src, CompiledStage *out, char *err_buf,
-                       size_t err_buf_size, bool *taken) {
-  int words = 0, pictures = 0, lists = 0, skip = 0;
-  *taken =
-      sscanf(src, "//spirv %d %d %d %n", &words, &pictures, &lists, &skip) == 3;
-  if (!*taken)
-    return true;
-  if (target != SHADER_TARGET_SDLGPU || pictures > SGL_MAX_TEXTURES ||
-      words + lists + (stage == SGL_STAGE_COMPUTE) > SGL_MAX_STORAGE_BUFS) {
-    snprintf(err_buf, err_buf_size, "this backend takes no SPIR-V of tcs yet");
-    return false;
-  }
-  const char *whose = stage == SGL_STAGE_VERTEX     ? "corner"
-                      : stage == SGL_STAGE_FRAGMENT ? "pixel"
-                                                    : "item";
-  auto digit = [](char c) -> uint32_t {
-    return c <= '9' ? c - '0' : c - 'a' + 10;
-  };
-  const char *at = src + skip;
-  size_t count = strlen(at) / 8;
-  out->code.resize(count * 4);
-  uint32_t *to = (uint32_t *)out->code.data();
-  for (size_t i = 0; i < count; ++i) {
-    uint32_t word = 0;
-    for (int k = 0; k < 8; ++k)
-      word = word << 4 | digit(at[i * 8 + k]);
-    to[i] = word;
-  }
-  ShaderReflection *refl = &out->refl;
-  for (int i = 0; i < pictures; ++i) {
-    ShaderTexture *t = &refl->texs[refl->tex_count++];
-    snprintf(t->name, sizeof(t->name), "%s texture %d", whose, i);
-    t->img_slot = t->smp_slot = i;
-    t->stage = stage;
-  }
-  if (words) {
-    ShaderStorageBuf *b = &refl->storage_bufs[refl->storage_buf_count++];
-    snprintf(b->name, sizeof(b->name), "%s words", whose);
-    b->stage = stage;
-    b->readonly = true;
-    b->elem_stride = 16;
-  }
-  for (int i = 0; i < lists; ++i) {
-    ShaderStorageBuf *b = &refl->storage_bufs[refl->storage_buf_count++];
-    snprintf(b->name, sizeof(b->name), "%s list %d", whose, i);
-    b->slot = words + i;
-    b->stage = stage;
-    b->readonly = true;
-    b->elem_stride = 4;
-  }
-  if (stage == SGL_STAGE_COMPUTE) {
-    ShaderStorageBuf *b = &refl->storage_bufs[refl->storage_buf_count++];
-    snprintf(b->name, sizeof(b->name), "items");
-    b->stage = stage;
-    b->elem_stride = 4;
-    refl->is_compute = true;
-    refl->workgroup[0] = 64;
-    refl->workgroup[1] = refl->workgroup[2] = 1;
-  }
-  return true;
-}
-
 static bool compile_stage(ShaderTargetBackend target, SglShaderStage stage,
                           const char *src, CompiledStage *out, char *err_buf,
                           size_t err_buf_size) {
-  bool taken = false;
-  if (!take_spirv(target, stage, src, out, err_buf, err_buf_size, &taken) ||
-      taken)
-    return taken && out->code.size() > 0;
   if (!ensure_global_session(err_buf, err_buf_size))
     return false;
   if (target == SHADER_TARGET_WGSL)
@@ -3002,7 +3039,8 @@ static bool compile_stages(ShaderTargetBackend target, const char *const *srcs,
                            ShaderReflection *out_refl, char *err_buf,
                            size_t err_buf_size) {
 #ifdef LUB_HAS_SLANG
-  if (target == SHADER_TARGET_D3D12 && count == 2)
+  if (target == SHADER_TARGET_D3D12 && count == 2 && !is_tcs_stage(srcs[0]) &&
+      !is_tcs_stage(srcs[1]))
     return compile_d3d12_graphics(srcs[0], srcs[1], blobs[0], blobs[1],
                                   out_refl, err_buf, err_buf_size);
 #endif
@@ -3020,6 +3058,10 @@ static bool compile_stages(ShaderTargetBackend target, const char *const *srcs,
                      err_buf_size);
 }
 #endif
+
+extern "C" const char *shader_form(ShaderTargetBackend target) {
+  return target == SHADER_TARGET_SDLGPU ? "spirv" : nullptr;
+}
 
 // Entry points: shader cache first, then the compiler this player has. A
 // cache directory that shader_cache.h writes to is written through.

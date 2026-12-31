@@ -9,6 +9,7 @@
 #include <string.h>
 
 struct Compiler {
+  const char *const *forms; // for the GPU, NULL behind the last
   TcsHeap *heap;
   bool built;           // tcs has got files
   SDL_Thread *clearing; // uses the heap until it has ended
@@ -78,13 +79,16 @@ static void forget_answer(Compiler *c) {
 #define NUMBER(number) (*(int32_t *)arguments[number])
 #define COMPILER ((Compiler *)tcs_host(heap))
 
-// tcs vm <out> [--gone <path>]... [[--lib] <file>]...
+// tcs vm <out> [--gone <path>]... [--gpu <form>]... [[--lib] <file>]...
 // tcs format [--lib] <file>
 NATIVE(Machine_Host_Arguments) {
   UNUSED;
   Compiler *c = COMPILER;
   bool builds = strcmp(c->command, "vm") == 0;
-  int32_t count = builds ? 2 : 1;
+  int32_t form_count = 0;
+  while (builds && c->forms && c->forms[form_count])
+    form_count++;
+  int32_t count = (builds ? 2 : 1) + form_count * 2;
   for (int32_t i = 0; i < c->changed_count; i++)
     count += !c->changed[i].text || c->changed[i].is_library ? 2 : 1;
   TcsList *all = tcs_list(heap, types->result, count);
@@ -97,6 +101,10 @@ NATIVE(Machine_Host_Arguments) {
       continue;
     *word++ = tcs_string_z(heap, "--gone");
     *word++ = tcs_string_z(heap, c->changed[i].path);
+  }
+  for (int32_t i = 0; i < form_count; i++) {
+    *word++ = tcs_string_z(heap, "--gpu");
+    *word++ = tcs_string_z(heap, c->forms[i]);
   }
   for (int32_t i = 0; i < c->changed_count; i++) {
     if (!c->changed[i].text)
@@ -159,7 +167,12 @@ NATIVE(Machine_Host_SetExitCode) {
 
 // ---- compiler.h
 
-Compiler *compiler_new(void) { return (Compiler *)calloc(1, sizeof(Compiler)); }
+Compiler *compiler_new(const char *const *forms) {
+  Compiler *c = (Compiler *)calloc(1, sizeof(Compiler));
+  if (c)
+    c->forms = forms;
+  return c;
+}
 
 static int clear(void *heap) {
   tcs_clear((TcsHeap *)heap);

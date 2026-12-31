@@ -117,6 +117,12 @@ typedef enum ShaderTargetBackend {
   SHADER_TARGET_METAL = 3,
 } ShaderTargetBackend;
 
+// The form in which tcs writes a stage for this target, by the name that tcs
+// has for it (src/tcs/Split/Form.cs). NULL: it writes none for it.
+const char *shader_form(ShaderTargetBackend target);
+
+// A source is Slang, or a stage that tcs wrote (Form.cs says how the text
+// looks).
 bool shader_compile(const char *vs_src, const char *fs_src,
                     ShaderTargetBackend target, ShaderBlob *out_vs,
                     ShaderBlob *out_fs, ShaderReflection *out_refl,

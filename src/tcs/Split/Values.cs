@@ -46,6 +46,10 @@ class Stage
     public bool HasColor = true; // of a pixel; without one only its depth is drawn
     public Expression? Count = null; // of items: how many there are to calculate
     public Expression? Most = null; // of items that are not all there: how many have room
+
+    // Whether the words are declared, which is so in every form. The place of a list that was sent is among them, and the lists of the GPU stand
+    // behind them.
+    public bool HasWords() => Slots.Count > 0 || Lists.Count > 0;
 }
 record struct StageLocal(TypeId Type, bool IsOnce);
 
