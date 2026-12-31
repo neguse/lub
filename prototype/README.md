@@ -66,6 +66,18 @@
 - driver は、シェーダの定数同士を先に掛け合わせる (`(x * 1920) * 0.1031` を `x * 197.952` にする)。C# の数は値として GPU に渡るので、GPU は書いた順に計算する。`12_sfb` の SSAO は、乱数に見える式でこの違いを大きくする。C# の版の写しで、その式を driver の畳み方に書き直す。
 - `Vec3.Normalize` は、長さの逆数を掛ける。Slang の `normalize` とは最後の 1 bit が違い、CPU が作る行列も同じだけ違う。Slang の版の `normalize` を同じ計算に書き直し、Slang の版の `Math.cs` を checkout のものにする。
 
+## GPU の仕事を CPU にさせる
+
+角の関数、pixel の関数、list の item の関数を、同じ関数のまま CPU で動かしたときの時間である。
+
+| 数 | 命令 |
+| --- | --- |
+| 海と船の角と pixel、雪だるまの 3 つの list。`tcs VM` と `tcs C` で | repo の root で、`scripts/build-tcs-dotnet.sh` と `prototype/cpu/measure.sh build` の後、`prototype/cpu/measure.sh run 5` |
+
+`cpu/harbor` は `hot/melted` の海と船を、`cpu/snow` は `sdf/snow` の雪だるまの list を、CPU で計算する。
+三角形の塗り方と list の loop は、`cs-lib/lub/Gpu.cs` が `Gpu.Draw`、`Gpu.Fill`、`Gpu.Collect` の意味として書いているものを写した。
+ゲームは `Sys.Seconds` で時間を測り、決まった数のフレームの中央値を 1 行で出す。`--fixed-dt` を付けると時計が止まるので、付けない。
+
 ## 正しさ
 
 | 確かめること | 命令 |
