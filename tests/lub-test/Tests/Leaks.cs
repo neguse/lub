@@ -3,7 +3,8 @@ namespace LubTest.Tests;
 /// <summary>Leaks: a sample or a game of tests/leak runs for many frames, and what it holds must not grow.
 /// - It exits with 0.
 /// - At shutdown no GPU resource is left: every `*_live` of the `LUB_GPU_STATS label=shutdown` line is 0.
-/// - The counts of live GPU resources are the same halfway and at the end (these counts are the same on every run).
+/// - At the end no more GPU resources are live than at some time in the first half (these counts are the same on every run).
+///   They are not always the same: lub lets go of what a game has not used for a while, and makes it again when the game uses it again.
 /// - The resident memory of the process does not grow from the middle frame of the run to the last one by more than a limit.
 ///   A run of a sample first grows while it warms up, then stays flat.
 ///   MALLOC_PERTURB_ makes glibc write on all memory that it gives out, so a page of the heap counts from then on. Otherwise it would count only from when somebody writes on it,
@@ -95,10 +96,10 @@ public static class Leaks
         run.Check(left.Count == 0, "GPU resources left at shutdown: " + string.Join(" ", left));
         var perFrame = lines.Where(l => l.Contains("label=frame", StringComparison.Ordinal)).ToList();
         run.Check(perFrame.Count >= 4, "too few lines of GPU statistics: " + perFrame.Count);
-        var half = Live(perFrame[perFrame.Count / 2 - 1]);
-        var end = Live(perFrame[^1]);
-        var grown = end.Where(kv => half.GetValueOrDefault(kv.Key) != kv.Value).Select(kv => $"{kv.Key} {half.GetValueOrDefault(kv.Key)} -> {kv.Value}").ToList();
-        run.Check(grown.Count == 0, "the counts of live GPU resources changed between half way and the end: " + string.Join(", ", grown));
+        var firstHalf = perFrame.Take(perFrame.Count / 2).Select(Live).ToList();
+        long Most(string count) => firstHalf.Max(live => live.GetValueOrDefault(count));
+        var grown = Live(perFrame[^1]).Where(kv => kv.Value > Most(kv.Key)).Select(kv => $"{kv.Key} {Most(kv.Key)} -> {kv.Value}").ToList();
+        run.Check(grown.Count == 0, "more GPU resources are live at the end than ever in the first half: " + string.Join(", ", grown));
 
         run.Log("resident memory by frame: " + string.Join(" ", held.Select(h => $"{h.Frame}:{h.Kb}kB")));
         run.Log("memory regions by frame: " + string.Join(" ", held.Select(h => $"{h.Frame}:{h.Regions}")));
