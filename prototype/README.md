@@ -95,4 +95,5 @@
 | 窓を出して、手で直すように保存する | `python3 hot/window.py`、`python3 sdf/window.py` |
 | 書いた SPIR-V が仕様に合う | `hot/vm.sh vm prototype/hot/run/melted.tcsb prototype/hot/melted/Harbor.cs` の後、`python3 hot/shaders.py hot/run/melted.tcsb hot/run/shaders` |
 | 描く関数を使うゲーム全部の stage が、SPIR-V と WGSL の両方で仕様に合う | `python3 forms/stages.py --checker '<.wgsl を 1 つ受け取って調べる命令>'`。同じ stage は 1 度だけ数える。`--out <dir>` を付けると、stage ごとの `.spv` と `.wgsl` がそこに残る。`forms/probe` は、stage に書ける物を 1 つずつ持つゲームである |
+| 書き出した page が、browser の WebGPU で動く | web の player を build し (`web/README.md`)、`lub export web <.csproj> -o <dir>` の後、`python3 forms/page.py <dir> <絵.png> 12`。headless の chromium (swiftshader の WebGPU) で開き、12 秒後の絵と、console に出た行と error の数を出す |
 | #1363 の不具合 | `python3 hot/settle2.py`、`hot/settle3.py`、`hot/settle4.py`。直っていない lub を `LUB` に入れると、止まる所が見える |
