@@ -1,0 +1,157 @@
+// The same function gives the same answer where the CPU runs it and where the GPU runs it: for a pixel, for a corner, and for an item of a list that the
+// GPU calculates. Each question takes two ints and two floats from lists and does one thing with them, at the ends of an int and of a float among
+// others. The GPU writes the four bytes of its answer into a pixel, and the CPU compares them with its own answer.
+using Lub;
+
+class TestGpuAnswers : IGame
+{
+    const int Side = 64;
+    const int Questions = Side * Side;
+    const int Finite = 13;
+
+    static readonly List<string> names = ["pixels", "corners", "items", "some items"];
+    static readonly List<int> ints = [0, 1, -1, 2, 3, -3, 7, 31, 32, 33, 255, 65537, 123456789, -987654321, int.MaxValue, int.MinValue];
+    // The last three are no number and the two without an end
+    static readonly List<float> floats = [0f, 0.5f, 1.5f, 2.5f, -0.5f, -1.5f, 3.25f, -7.75f, 1000000f, 2147483648f, -2147483648f, 1e10f, -1e10f,
+        0f / 0f, 1f / 0f, -1f / 0f];
+    // A square of two triangles over the whole target, and the part of the target at each corner
+    static readonly List<Vec4> places = [new Vec4(-1, 1, 0, 1), new Vec4(1, 1, 0, 1), new Vec4(-1, -1, 0, 1), new Vec4(-1, -1, 0, 1), new Vec4(1, 1, 0, 1), new Vec4(1, -1, 0, 1)];
+    static readonly List<Vec2> parts = [new Vec2(0, 0), new Vec2(1, 0), new Vec2(0, 1), new Vec2(0, 1), new Vec2(1, 0), new Vec2(1, 1)];
+
+    int frame = 0;
+    int seen = 0;
+
+    // C# stops where there is no quotient, so the question is only asked where there is one.
+    static bool HasQuotient(int a, int b) => b != 0 && !(a == int.MinValue && b == -1);
+
+    // A loop with a step, and a `continue` that has to take the step.
+    static int Sum(int count)
+    {
+        var sum = 0;
+        for (var k = 0; k < count; k++)
+        {
+            if (k % 3 == 1) continue;
+            sum += k * k * 1000003;
+        }
+        return sum;
+    }
+
+    // Leaves two loops at once.
+    static int Find(int wanted)
+    {
+        for (var i = 1; i < 16; i++)
+            for (var k = 1; k < 16; k++)
+                if (i * k == wanted) return i * 16 + k;
+        return -1;
+    }
+
+    static int Answer(int question, List<int> ints, List<float> floats)
+    {
+        var a = ints[question / 16 % 16];
+        var b = ints[question % 16];
+        var f = floats[question / 16 % 16];
+        var g = floats[question % 16];
+        // A float that is a number with an end
+        var p = floats[question / 16 % Finite];
+        var q = floats[question % Finite];
+        return (question / 256) switch
+        {
+            0 => a + b,
+            1 => a - b,
+            2 => a * b,
+            3 => HasQuotient(a, b) ? a / b : 0,
+            4 => HasQuotient(a, b) ? a % b : 0,
+            5 => a << b,
+            6 => a >> b,
+            7 => a >>> b,
+            8 => (a & b) + (a | b) * 3 + (a ^ b) * 5,
+            9 => Math.Min(a, b) - Math.Max(a, b) * 7,
+            10 => (a < b ? 1 : 0) + (a == b ? 2 : 0) + (a >= b ? 4 : 0) - a,
+            11 => (int)f + (int)g * 3,
+            12 => (int)Math.Floor(p) + (int)Math.Ceiling(q) * 3,
+            13 => (int)Math.Round(p) * 8 + (p < q ? 1 : 0) + (p == q ? 2 : 0) + (p >= q ? 4 : 0),
+            14 => Sum(a & 15) ^ Bits.OfFloat(q),
+            _ => Find(question % 256),
+        };
+    }
+
+    static Color Bytes(int answer) => new Color((answer & 255) / 255f, (answer >>> 8 & 255) / 255f, (answer >>> 16 & 255) / 255f, (answer >>> 24) / 255f);
+
+    // The question of the pixel that lies at this part of the target.
+    static int QuestionAt(Vec2 part) => (int)(part.X * Side) + (int)(part.Y * Side) * Side;
+
+    // A corner of the pixel of a question: the two triangles of its square.
+    static Vec4 CornerOf(int corner, int question)
+    {
+        var which = corner < 3 ? corner : corner == 3 ? 2 : corner == 4 ? 1 : 3;
+        var x = question % Side + (which & 1);
+        var y = question / Side + (which >> 1);
+        return new Vec4(x * 2f / Side - 1, 1 - y * 2f / Side, 0, 1);
+    }
+
+    public void Init()
+    {
+    }
+
+    public void Frame(float dt)
+    {
+        if (Check.Over()) return;
+        frame++;
+        Check.That(frame < 300, "readback never became ready");
+        var targets = names.Select(name => BindingsTestUtil.Target(name, Side, Side));
+        var flat = BindingsTestUtil.Flat();
+        var answers = Gpu.Fill("answers", Questions, i => Answer(i, ints, floats));
+        var some = Gpu.Collect<int>("some answers", Questions, Questions, i => Answer(i, ints, floats) % 3 == 0 ? Answer(i, ints, floats) : null);
+
+        Gfx.BeginPass(new PassOptions { Target = targets[0], ClearColor = new Color(0, 0, 0) });
+        Gpu.Draw(6, i => new Corner<Vec2>(places[i], parts[i]), part => Bytes(Answer(QuestionAt(part), ints, floats)), flat);
+        Gfx.EndPass();
+        Gfx.BeginPass(new PassOptions { Target = targets[1], ClearColor = new Color(0, 0, 0) });
+        Gpu.DrawMany(6, Questions, (i, k) => new Corner<int>(CornerOf(i, k), Answer(k, ints, floats)), answer => Bytes(answer), flat);
+        Gfx.EndPass();
+        Gfx.BeginPass(new PassOptions { Target = targets[2], ClearColor = new Color(0, 0, 0) });
+        Gpu.Draw(6, i => new Corner<Vec2>(places[i], parts[i]), part => Bytes(answers.At(QuestionAt(part))), flat);
+        Gfx.EndPass();
+        // Behind the items that were found stands -1, which is never among them
+        Gfx.BeginPass(new PassOptions { Target = targets[3], ClearColor = new Color(0, 0, 0) });
+        Gpu.Draw(6, i => new Corner<Vec2>(places[i], parts[i]), part => Bytes(QuestionAt(part) < some.Count() ? some.At(QuestionAt(part)) : -1), flat);
+        Gfx.EndPass();
+        BindingsTestUtil.EmptyMainPass();
+
+        if (Gfx.TakeRead("answers") is { } read && read.Id == seen)
+        {
+            List<int> got = [];
+            for (var i = 0; i < Questions; i++)
+            {
+                var at = i / Side * read.Stride + i % Side * 4;
+                got.Add(read.Pixels.At(at) | read.Pixels.At(at + 1) << 8 | read.Pixels.At(at + 2) << 16 | read.Pixels.At(at + 3) << 24);
+            }
+            List<int> want = [];
+            for (var i = 0; i < Questions; i++) want.Add(Answer(i, ints, floats));
+            if (seen == 3)
+            {
+                // They come in no order
+                want = want.Where(answer => answer % 3 == 0).OrderBy(answer => answer);
+                var found = got.Take(want.Count).OrderBy(answer => answer);
+                got = [.. found, .. got.Skip(want.Count)];
+                while (want.Count < Questions) want.Add(-1);
+            }
+            var wrong = 0;
+            var first = -1;
+            for (var i = 0; i < Questions; i++)
+            {
+                if (got[i] == want[i]) continue;
+                wrong++;
+                if (first < 0) first = i;
+            }
+            Check.That(wrong == 0, $"{names[seen]}: {wrong} of {Questions} answers differ. The first is number {first} (kind {first / 256}): the GPU says {got[Math.Max(first, 0)]}, the CPU {want[Math.Max(first, 0)]}");
+            seen++;
+            if (seen == names.Count)
+            {
+                Check.Pass();
+                return;
+            }
+        }
+        if (seen < names.Count) Gfx.RequestRead("answers", targets[seen], seen);
+    }
+}
