@@ -776,6 +776,20 @@ void tcs_list_append(TcsHeap *heap, TcsList *list, const TcsList *from) {
     tcs_wrote(heap, list);
 }
 
+void tcs_list_append_memory(TcsHeap *heap, TcsList *floats,
+                            const TcsList *from) {
+  uint64_t count =
+      (uint64_t)from->count * (tcs_type_of(from)->of->size / sizeof(float));
+  if (count == 0)
+    return;
+  if (count > INT32_MAX)
+    tcs_stop(heap, "a list of more than 2147483647 items");
+  tcs_list_grow(heap, floats, (int32_t)count);
+  memcpy((float *)floats->items + floats->count, from->items,
+         sizeof(float) * (size_t)count);
+  floats->count += (int32_t)count;
+}
+
 // ---- Calls and stops
 
 void tcs_finish(TcsHeap *heap) {

@@ -52,7 +52,7 @@ class Routine
 union Instruction(
     IntOp, LongOp, FloatOp, DoubleOp, StringOp, CopyOp,
     LoadStaticOp, StoreStaticOp, LoadFieldOp, StoreFieldOp, LoadPartOp, LoadItemOp, StoreItemOp, LoadCountOp, LoadCaseOp,
-    AddItemOp, AddItemsOp, InsertItemOp, RemoveItemOp, ClearListOp,
+    AddItemOp, AddItemsOp, AddMemoryOp, InsertItemOp, RemoveItemOp, ClearListOp,
     ArithmeticOp, NegateOp, ConvertOp, CompareOp, EqualOp, NotOp,
     NewValueOp, NewCaseOp, NewObjectOp, NewListOp, NewFilledOp, NewStringOp, NewFuncOp, IsCaseOp, EnumNumberOp, AsInterfaceOp,
     CallOp, CallExternalOp, CallInterfaceOp, CallFuncOp,
@@ -77,6 +77,7 @@ record struct LoadCaseOp(int Into, int Union, int Case);
 
 record struct AddItemOp(int List, int From);
 record struct AddItemsOp(int List, int From);
+record struct AddMemoryOp(int List, int From);
 record struct InsertItemOp(int List, int At, int From);
 record struct RemoveItemOp(int List, int At);
 record struct ClearListOp(int List);

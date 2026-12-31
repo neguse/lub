@@ -196,6 +196,7 @@ sealed class Same
         (StoreItem x, StoreItem y) => Value(x.List, y.List) && Value(x.At, y.At) && Value(x.Value, y.Value),
         (AddItem x, AddItem y) => Value(x.List, y.List) && Value(x.Value, y.Value),
         (AddItems x, AddItems y) => Value(x.List, y.List) && Value(x.From, y.From),
+        (AddMemory x, AddMemory y) => Value(x.List, y.List) && Value(x.From, y.From),
         (InsertItem x, InsertItem y) => Value(x.List, y.List) && Value(x.At, y.At) && Value(x.Value, y.Value),
         (RemoveItem x, RemoveItem y) => Value(x.List, y.List) && Value(x.At, y.At),
         (ClearList x, ClearList y) => Value(x.List, y.List),

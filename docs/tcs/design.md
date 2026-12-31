@@ -145,6 +145,7 @@ C の関数は、ライブラリのファイルに `partial` のメソッドと�
 - 使い方を間違えると bug で止まるメソッドは、調べる所を TinyC# で書き、その先だけを `internal` の `partial` のメソッドにする。だから、止まった場所はいつも TinyC# の中にある。
 - engine の関数は、`tools/lub-gen` が宣言を読んで、`TcsNative` から `include/lub/lub_api.h` の関数を呼ぶ C を書く。VM も C も同じものを使う。
 - `List` の要素の型が決まらないと書けない仕事は、C の関数ではなく命令にする。`List` のメソッドと、`Lists.Repeat` が使う `Lists.Filled` がそうである。Bind は、この呼び出しを IL の文や式 (`AddItem`、`NewFilled` など) に変える。
+- `AddMemory` は、`List<float>` の後ろに、別の `List` の要素を、メモリに並んでいるとおりに 1 度で写す命令である。プログラムには書けず、コンパイラだけが書く。写せるのは、どの機械でも同じ 4 byte の語の並びになる要素だけで、`src/tcs/Contract/Memory.cs` が決める。
 - `Console.WriteLine` の行は、host が `tcs_on_write` で受け取る。受け取り手を決めなければ標準出力に出る。
 - 途中で値を聞くために渡したラムダ式は、`tcs_call_func` で呼ぶ。関数が返った後は使えない。
 

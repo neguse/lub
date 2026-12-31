@@ -36,6 +36,7 @@ class Unnumbered
         StoreItem x => new StoreItem(In(x.List), In(x.At), In(x.Value)),
         AddItem x => new AddItem(In(x.List), In(x.Value)),
         AddItems x => new AddItems(In(x.List), In(x.From)),
+        AddMemory x => new AddMemory(In(x.List), In(x.From)),
         InsertItem x => new InsertItem(In(x.List), In(x.At), In(x.Value)),
         RemoveItem x => new RemoveItem(In(x.List), In(x.At)),
         ClearList x => new ClearList(In(x.List)),

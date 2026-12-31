@@ -163,6 +163,7 @@ class DrawWriter
         StoreItem x => new StoreItem(In(x.List, at), In(x.At, at), In(x.Value, at)),
         AddItem x => new AddItem(In(x.List, at), In(x.Value, at)),
         AddItems x => new AddItems(In(x.List, at), In(x.From, at)),
+        AddMemory x => new AddMemory(In(x.List, at), In(x.From, at)),
         InsertItem x => new InsertItem(In(x.List, at), In(x.At, at), In(x.Value, at)),
         RemoveItem x => new RemoveItem(In(x.List, at), In(x.At, at)),
         ClearList x => new ClearList(In(x.List, at)),

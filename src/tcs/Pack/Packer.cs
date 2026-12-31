@@ -10,7 +10,7 @@ namespace Pack;
 static class Packer
 {
     // Goes up when the bytes of the same Patch become other ones.
-    const int Version = 4;
+    const int Version = 5;
 
     public static List<byte> Pack(Patch patch)
     {
@@ -271,85 +271,86 @@ static class Packer
             case LoadCaseOp x: WriteThree(to, 14, x.Into, x.Union, x.Case); break;
             case AddItemOp x: WriteTwo(to, 15, x.List, x.From); break;
             case AddItemsOp x: WriteTwo(to, 16, x.List, x.From); break;
-            case InsertItemOp x: WriteThree(to, 17, x.List, x.At, x.From); break;
-            case RemoveItemOp x: WriteTwo(to, 18, x.List, x.At); break;
+            case AddMemoryOp x: WriteTwo(to, 17, x.List, x.From); break;
+            case InsertItemOp x: WriteThree(to, 18, x.List, x.At, x.From); break;
+            case RemoveItemOp x: WriteTwo(to, 19, x.List, x.At); break;
             case ClearListOp x:
-                to.WriteInt(19);
+                to.WriteInt(20);
                 to.WriteInt(x.List);
                 break;
             case ArithmeticOp x:
-                WriteThree(to, 20, x.Into, NumberOfOperator(x.Operator), NumberOfKind(x.Number));
+                WriteThree(to, 21, x.Into, NumberOfOperator(x.Operator), NumberOfKind(x.Number));
                 to.WriteInt(x.Left);
                 to.WriteInt(x.Right);
                 break;
-            case NegateOp x: WriteThree(to, 21, x.Into, NumberOfKind(x.Number), x.Of); break;
+            case NegateOp x: WriteThree(to, 22, x.Into, NumberOfKind(x.Number), x.Of); break;
             case ConvertOp x:
-                WriteThree(to, 22, x.Into, NumberOfKind(x.From), NumberOfKind(x.To));
+                WriteThree(to, 23, x.Into, NumberOfKind(x.From), NumberOfKind(x.To));
                 to.WriteInt(x.Of);
                 break;
             case CompareOp x:
-                WriteThree(to, 23, x.Into, NumberOfRelation(x.Relation), NumberOfKind(x.Number));
+                WriteThree(to, 24, x.Into, NumberOfRelation(x.Relation), NumberOfKind(x.Number));
                 to.WriteInt(x.Left);
                 to.WriteInt(x.Right);
                 break;
-            case EqualOp x: WriteThree(to, 24, x.Into, x.Left, x.Right); break;
-            case NotOp x: WriteTwo(to, 25, x.Into, x.Of); break;
+            case EqualOp x: WriteThree(to, 25, x.Into, x.Left, x.Right); break;
+            case NotOp x: WriteTwo(to, 26, x.Into, x.Of); break;
             case NewValueOp x:
-                to.WriteInt(26);
+                to.WriteInt(27);
                 to.WriteInt(x.Into);
                 to.WriteInts(x.Parts);
                 break;
-            case NewCaseOp x: WriteThree(to, 27, x.Into, x.Case, x.Of); break;
+            case NewCaseOp x: WriteThree(to, 28, x.Into, x.Case, x.Of); break;
             case NewObjectOp x:
-                to.WriteInt(28);
+                to.WriteInt(29);
                 to.WriteInt(x.Into);
                 break;
             case NewListOp x:
-                to.WriteInt(29);
+                to.WriteInt(30);
                 to.WriteInt(x.Into);
                 to.WriteInts(x.Items);
                 break;
-            case NewFilledOp x: WriteThree(to, 30, x.Into, x.Item, x.Count); break;
+            case NewFilledOp x: WriteThree(to, 31, x.Into, x.Item, x.Count); break;
             case NewStringOp x:
-                to.WriteInt(31);
+                to.WriteInt(32);
                 to.WriteInt(x.Into);
                 to.WriteInts(x.Pieces);
                 break;
             case NewFuncOp x:
-                WriteTwo(to, 32, x.Into, x.Function);
+                WriteTwo(to, 33, x.Into, x.Function);
                 to.WriteInts(x.Keeps);
                 break;
-            case IsCaseOp x: WriteThree(to, 33, x.Into, x.Union, x.Case); break;
-            case EnumNumberOp x: WriteTwo(to, 34, x.Into, x.Of); break;
-            case AsInterfaceOp x: WriteTwo(to, 35, x.Into, x.Object); break;
+            case IsCaseOp x: WriteThree(to, 34, x.Into, x.Union, x.Case); break;
+            case EnumNumberOp x: WriteTwo(to, 35, x.Into, x.Of); break;
+            case AsInterfaceOp x: WriteTwo(to, 36, x.Into, x.Object); break;
             case CallOp x:
-                WriteTwo(to, 36, x.Into, x.Function);
+                WriteTwo(to, 37, x.Into, x.Function);
                 to.WriteInts(x.Arguments);
                 break;
             case CallExternalOp x:
-                WriteTwo(to, 37, x.Into, x.External);
+                WriteTwo(to, 38, x.Into, x.External);
                 to.WriteInts(x.Arguments);
                 break;
             case CallInterfaceOp x:
-                WriteThree(to, 38, x.Into, x.Object, x.Method);
+                WriteThree(to, 39, x.Into, x.Object, x.Method);
                 to.WriteInts(x.Arguments);
                 break;
             case CallFuncOp x:
-                WriteTwo(to, 39, x.Into, x.Func);
+                WriteTwo(to, 40, x.Into, x.Func);
                 to.WriteInts(x.Arguments);
                 break;
             case JumpOp x:
-                to.WriteInt(40);
+                to.WriteInt(41);
                 to.WriteInt(x.To);
                 break;
             case JumpIfOp x:
-                to.WriteInt(41);
+                to.WriteInt(42);
                 to.WriteInt(x.Condition);
                 to.WriteBool(x.Wanted);
                 to.WriteInt(x.To);
                 break;
             case SwitchOp x:
-                to.WriteInt(42);
+                to.WriteInt(43);
                 to.WriteInt(x.On);
                 to.WriteInt(x.Targets.Count);
                 foreach (var target in x.Targets)
@@ -360,11 +361,11 @@ static class Packer
                 to.WriteInt(x.Else);
                 break;
             case ReturnOp x:
-                to.WriteInt(43);
+                to.WriteInt(44);
                 to.WriteInt(x.Value);
                 break;
             case StopOp x:
-                to.WriteInt(44);
+                to.WriteInt(45);
                 to.WriteInt(x.Text);
                 break;
         }

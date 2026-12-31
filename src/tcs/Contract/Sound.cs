@@ -179,6 +179,12 @@ class Sound
                 _ = ItemOf(Types.Of(x.List));
                 AskType(x.From, Types.Of(x.List), "the list that is added");
                 break;
+            case AddMemory x:
+                AskValue(x.List);
+                Ask(ItemOf(Types.Of(x.List)) == Types.Float, $"memory behind the items of {NameOf(Types.Of(x.List))}");
+                AskValue(x.From);
+                Ask(new Memory { Types = Program.Types }.WordsOf(ItemOf(Types.Of(x.From))) != null, $"the memory of {NameOf(Types.Of(x.From))}, whose items are not the same words everywhere");
+                break;
             case InsertItem x:
                 AskValue(x.List);
                 AskType(x.At, Types.Int, "the place in a list");

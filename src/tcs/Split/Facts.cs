@@ -84,6 +84,10 @@ class Facts
                 Change(x.List);
                 In(x.From);
                 break;
+            case AddMemory x:
+                Change(x.List);
+                In(x.From);
+                break;
             case InsertItem x:
                 CanStop = true;
                 Change(x.List);

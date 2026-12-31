@@ -9,7 +9,7 @@
 #include <stdlib.h>
 
 enum {
-  VERSION = 4,
+  VERSION = 5,
   MOST_DEPTH = 100, // values in values; walks over a value call themselves
   MOST_METHODS = 1 << 16,
   // Bytes of one value, of an object or of all statics. Bind lets nothing
@@ -195,7 +195,8 @@ static const char *const forms[INSTRUCTION_KINDS] = {
     "ii", "iL", "iF", "iD", "is", "ii", "ii", "ii", "iii", "iii", "iii", "iii",
     "iii", "ii", "iii",
     // AddItemOp to NotOp
-    "ii", "ii", "iii", "ii", "i", "iiiii", "iii", "iiii", "iiiii", "iii", "ii",
+    "ii", "ii", "ii", "iii", "ii", "i", "iiiii", "iii", "iiii", "iiiii", "iii",
+    "ii",
     // NewValueOp to AsInterfaceOp
     "i*", "iii", "i", "i*", "iii", "i*", "ii*", "iii", "ii", "ii",
     // CallOp to StopOp

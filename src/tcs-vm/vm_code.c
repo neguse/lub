@@ -1063,6 +1063,17 @@ static void write_instruction(Writer *w, const Instruction *it,
     simple(w, APPEND_OPERATION, list, read_type_of(w, v[1], type), 0);
     break;
   }
+  case ADD_MEMORY_OP: {
+    const TcsType *type = of_kind(w, v[0], TCS_LIST, "a list");
+    const TcsType *from = of_kind(w, v[1], TCS_LIST, "a list");
+    if (type->of->kind != TCS_FLOAT)
+      wrong(w, type, "a list of floats");
+    if (from->of->has_pointers || from->of->align > 4 || from->of->size % 4)
+      wrong(w, from, "a list of whole words");
+    uint32_t list = read_type_of(w, v[0], type);
+    simple(w, APPEND_MEMORY_OPERATION, list, read_type_of(w, v[1], from), 0);
+    break;
+  }
   case REMOVE_ITEM_OP: {
     const TcsType *type = of_kind(w, v[0], TCS_LIST, "a list");
     uint32_t list = read_type_of(w, v[0], type);

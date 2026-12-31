@@ -267,6 +267,10 @@ void *tcs_list_gap(TcsHeap *heap, TcsList *list, int32_t at);
 void tcs_list_close(TcsList *list, int32_t at);
 // All items of `from`, as many as it has now, behind those of `list`.
 void tcs_list_append(TcsHeap *heap, TcsList *list, const TcsList *from);
+// The memory of all items of `from` behind the items of a list of float, one
+// for each 4 bytes. An item of `from` takes whole words and holds no pointer.
+void tcs_list_append_memory(TcsHeap *heap, TcsList *floats,
+                            const TcsList *from);
 
 // ---- Calls and stops
 

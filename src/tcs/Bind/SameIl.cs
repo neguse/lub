@@ -48,6 +48,7 @@ static class SameIl
         (StoreItem a, StoreItem b) => Is(a.List, b.List) && Is(a.At, b.At) && Is(a.Value, b.Value),
         (AddItem a, AddItem b) => Is(a.List, b.List) && Is(a.Value, b.Value),
         (AddItems a, AddItems b) => Is(a.List, b.List) && Is(a.From, b.From),
+        (AddMemory a, AddMemory b) => Is(a.List, b.List) && Is(a.From, b.From),
         (InsertItem a, InsertItem b) => Is(a.List, b.List) && Is(a.At, b.At) && Is(a.Value, b.Value),
         (RemoveItem a, RemoveItem b) => Is(a.List, b.List) && Is(a.At, b.At),
         (ClearList a, ClearList b) => Is(a.List, b.List),

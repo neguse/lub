@@ -136,6 +136,7 @@ class Calls
     {
         AddItemOp x => function.Registers[x.List].Type,
         AddItemsOp x => function.Registers[x.List].Type,
+        AddMemoryOp x => function.Registers[x.List].Type,
         InsertItemOp x => function.Registers[x.List].Type,
         RemoveItemOp x => function.Registers[x.List].Type,
         ClearListOp x => function.Registers[x.List].Type,

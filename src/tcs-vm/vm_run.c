@@ -453,6 +453,11 @@ next:
     tcs_list_append(heap, A(TcsList *), B(TcsList *));
     NEXT;
   }
+  CASE(APPEND_MEMORY) {
+    SAVE;
+    tcs_list_append_memory(heap, A(TcsList *), B(TcsList *));
+    NEXT;
+  }
   CASE(INSERT) {
     TcsList *list = A(TcsList *);
     int32_t at = B(int32_t);

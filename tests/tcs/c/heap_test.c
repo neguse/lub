@@ -145,8 +145,49 @@ static void room_for_the_next_call(void) {
   tcs_heap_free(heap);
 }
 
+// The memory of any items that are whole words, one behind the other.
+static void memory_behind_floats(void) {
+  typedef struct Bat {
+    int32_t level;
+    bool is_red;
+  } Bat;
+  static const TcsType bat = {.name = "Test.Bat",
+                              .kind = TCS_VALUE,
+                              .size = sizeof(Bat),
+                              .align = _Alignof(Bat)};
+  static const TcsType bats = {.name = "TinySystem.List<Test.Bat>",
+                               .kind = TCS_LIST,
+                               .size = sizeof(void *),
+                               .align = _Alignof(void *),
+                               .has_pointers = true,
+                               .of = &bat};
+  static const TcsType floats = {.name = "TinySystem.List<float>",
+                                 .kind = TCS_LIST,
+                                 .size = sizeof(void *),
+                                 .align = _Alignof(void *),
+                                 .has_pointers = true,
+                                 .of = &types[TCS_FLOAT]};
+  TcsHeap *heap = tcs_heap_new(&program, NULL);
+  TcsList *words = tcs_list(heap, &floats, 3);
+  ((float *)words->items)[2] = 2.5f;
+  TcsList *from = tcs_list(heap, &bats, 2);
+  Bat *all = from->items;
+  all[1] = (Bat){0x3FC00000, true};
+  tcs_list_append_memory(heap, words, from);
+  float *at = words->items;
+  CHECK(words->count == 7 && at[2] == 2.5f && at[3] == 0 && at[5] == 1.5f);
+  CHECK(*(bool *)&at[6] && !*(bool *)&at[4]);
+  tcs_list_append_memory(heap, words, tcs_list(heap, &bats, 0));
+  CHECK(words->count == 7);
+  tcs_list_append_memory(heap, words, words);
+  at = words->items;
+  CHECK(words->count == 14 && at[9] == 2.5f && at[12] == 1.5f);
+  tcs_heap_free(heap);
+}
+
 int main(void) {
   random_changes();
+  memory_behind_floats();
   room_for_the_next_call();
   collects_by_itself();
   stops();
