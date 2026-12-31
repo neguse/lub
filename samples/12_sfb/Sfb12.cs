@@ -49,7 +49,9 @@ class Sfb12 : IGame
     // From the world to the screen, in the frame before. The motion blur needs it.
     Mat4? lastViewProj = null;
 
+    // The triangles of the sphere stand one after the other, so its order is 0, 1, 2, ...
     List<HeroVertex> sphere = [];
+    List<int> sphereOrder = [];
     // Pixels: the colors and the bumps of the hero, the direction in which the water flows, its ripples, and the colors after the grading
     List<byte> checker = [];
     List<byte> bumps = [];
@@ -80,6 +82,7 @@ class Sfb12 : IGame
         }
 
         sphere = Sphere(new Vec3(0.1f, 0.5f, -0.95f), 0.45f);
+        for (var i = 0; i < sphere.Count; i++) sphereOrder.Add(i);
         checker = Paint(TextureSize, TextureSize, (x, y) => CheckerPixel(x, y));
         bumps = Paint(TextureSize, TextureSize, (x, y) => NormalPixel(Wave(x, 8, 0) * 0.6f, Wave(y, 8, 0) * 0.6f));
         flow = Paint(TextureSize, TextureSize, (x, y) => FlowPixel(y));
@@ -290,11 +293,8 @@ class Sfb12 : IGame
                     Mat4.ScaleTrans(8.5f, new Vec3(0.1f, 0, -0.7f)));
             }
         }
-        // The triangles of the sphere stand one after the other
-        List<int> order = [];
-        for (var i = 0; i < sphere.Count; i++) order.Add(i);
         return new Hero(new GpuList<HeroVertex>(Gfx.UseBuffer("sfb_hero", sphere, 1), sphere.Count, false, []),
-            new GpuList<int>(Gfx.UseIndices("sfb_heroIdx", order, 1), order.Count, false, []), Mat4.Identity);
+            new GpuList<int>(Gfx.UseIndices("sfb_heroIdx", sphereOrder, 1), sphereOrder.Count, false, []), Mat4.Identity);
     }
 
     static List<HeroVertex> Sphere(Vec3 center, float radius)
