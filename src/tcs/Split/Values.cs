@@ -29,6 +29,9 @@ enum StageKind { Corners, Pixels, Items }
 // as it is, and two draws whose pixels do the same have the same shader for them.
 class Stage
 {
+    public const int Group = 64; // how many items run together, and how many of these groups stand in a row; the library has the same numbers
+    public const int Row = 65535;
+
     public required StageKind Kind;
     public bool IsForCorners() => Kind == StageKind.Corners;
     public bool IsForItems() => Kind == StageKind.Items;

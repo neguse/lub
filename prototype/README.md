@@ -6,7 +6,7 @@
 ## 動かす前に
 
 - repo の root で `scripts/build-release.sh` を走らせる。script は `build-release-linux/lub` を使う。ほかの lub で測るときは、環境変数 `LUB` にその絶対 path を入れる。
-- Linux と Vulkan、Python 3 と numpy と Pillow が要る。`window.py` は Xvfb と ImageMagick も、`shaders.py` は SPIR-V Tools も使う。
+- Linux と Vulkan、Python 3 と numpy と Pillow が要る。`window.py` は Xvfb と ImageMagick も、`shaders.py` と `stages.py` は SPIR-V Tools も使う。
 - 下の命令は、この directory から書いてある。
 - 時間は、ほかの物が動いていないときに、1 つずつ測る。並べて測ると、GPU の時間が 2 倍から 5 倍に延びることがある。
 
@@ -94,4 +94,5 @@
 | ほかの device と backend | `python3 hot/devices.py vulkan sdlgpu vulkan:lavapipe`、`python3 sdf/backends.py sdf/snow-sharp 20 vulkan vulkan+validation` |
 | 窓を出して、手で直すように保存する | `python3 hot/window.py`、`python3 sdf/window.py` |
 | 書いた SPIR-V が仕様に合う | `hot/vm.sh vm prototype/hot/run/melted.tcsb prototype/hot/melted/Harbor.cs` の後、`python3 hot/shaders.py hot/run/melted.tcsb hot/run/shaders` |
+| 描く関数を使うゲーム全部の stage が、SPIR-V と WGSL の両方で仕様に合う | `python3 forms/stages.py --checker '<.wgsl を 1 つ受け取って調べる命令>'`。同じ stage は 1 度だけ数える。`--out <dir>` を付けると、stage ごとの `.spv` と `.wgsl` がそこに残る。`forms/probe` は、stage に書ける物を 1 つずつ持つゲームである |
 | #1363 の不具合 | `python3 hot/settle2.py`、`hot/settle3.py`、`hot/settle4.py`。直っていない lub を `LUB` に入れると、止まる所が見える |

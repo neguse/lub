@@ -20,9 +20,6 @@ record struct Onward(int Loop, bool IsBreak, int Flag);
 // Writes one stage as SPIR-V, straight from its statements.
 class SpirvWriter
 {
-    public const int Group = 64; // how many items run together, and how many of these groups stand in a row; the library has the same numbers
-    public const int Row = 65535;
-
     const int Uniform = 0;
     const int Input = 1;
     const int Output = 3;
@@ -550,7 +547,7 @@ class SpirvWriter
         Put2(all, 14, 0, 1);
         Put(all, 15, [Stage.Kind switch { StageKind.Corners => 0, StageKind.Pixels => 4, StageKind.Items => 5 }, main, .. Text("main"), .. interfaces]);
         if (Stage.Kind == StageKind.Pixels) Put2(all, 16, main, 7);
-        if (Stage.IsForItems()) Put(all, 16, [main, 17, Group, 1, 1]);
+        if (Stage.IsForItems()) Put(all, 16, [main, 17, Stage.Group, 1, 1]);
         if (Stage.Depth != null) Put2(all, 16, main, 12);
         List<int> start = [];
         Put4(start, 54, Of(Known.Void), main, 0, Of(Known.Function));
@@ -571,7 +568,7 @@ class SpirvWriter
             var at = Make1(Of(Known.Three), 61, Between(Input, Of(Known.Three), 11, 28));
             var column = Make1(Of(Known.Int), 124, Make2(Of(Known.Uint), 81, at, 0));
             var row = Make1(Of(Known.Int), 124, Make2(Of(Known.Uint), 81, at, 1));
-            values[1] = Make2(Of(Known.Int), 128, column, Make2(Of(Known.Int), 132, row, Int(Group * Row)));
+            values[1] = Make2(Of(Known.Int), 128, column, Make2(Of(Known.Int), 132, row, Int(Stage.Group * Stage.Row)));
         }
         else if (Stage.IsForCorners())
         {
