@@ -65,6 +65,7 @@
     "TestDrawCounts",
     "TestGpuOrder",
     "TestGpuAnswers",
+    "TestGpuTargets",
     "TestCosts",
     "TestClock",
     "TestSweptRefError",
@@ -163,6 +164,7 @@
   "dotnetSkip": {
     "TestGpuOrder": "on .NET a function for the GPU draws into the picture of the CPU, not into the target of the pass",
     "TestGpuAnswers": "on .NET a function for the GPU draws into the picture of the CPU, not into the target of the pass",
+    "TestGpuTargets": "on .NET a function for the GPU draws into the picture of the CPU, not into the target of the pass",
     "TestOpenApp": "App.Use is not available on .NET",
     "TestAppState": "App.Use is not available on .NET",
     "TestAppSavedBytes": "App.Use is not available on .NET",
