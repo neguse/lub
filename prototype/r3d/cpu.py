@@ -1,6 +1,6 @@
 # Throwaway. cpu.py [name...]: how many instructions the CPU runs for a frame, for the programs as they are in BASE (shaders in Slang) and in the
 # checkout (in C#). perf counts the instructions of lub and of the driver in its process, for a short run and for a long one, and the difference is
-# what the frames between them take. What else runs on the machine makes no difference to the count.
+# what the frames between them take. Another process that draws with the GPU at the same time makes the count larger, so one program is counted at a time.
 # GAMES=name=root[=cs-lib[=lub]],... as in passes.py. BASE names the checkout with the shaders in Slang. FRAMES=short,long.
 import json, os, subprocess, sys, glob
 HERE=os.path.dirname(os.path.abspath(__file__)); REPO=os.path.dirname(os.path.dirname(HERE))
@@ -13,7 +13,8 @@ def counted(lub, root, lib, program, frames):
     project=glob.glob(f'{root}/{program}/*.csproj')[0]; out=f'{RUN}/cpu-perf.txt'
     asked=json.dumps({'cmd':'run','frames':frames})+'\n'+json.dumps({'cmd':'quit'})+'\n'
     done=subprocess.run(['perf','stat','-x,','-e','instructions:u','-o',out,lub,project,'--virtual','--backend',BACKEND,'--mount',f'cs-lib={lib}'], input=asked, capture_output=True, text=True, env=env)
-    if done.returncode!=0 or '"ok":true' not in done.stdout: raise SystemExit(f'{program}: {done.stdout[-300:]} {done.stderr[-600:]}')
+    # A game that stops still answers every command, and its frames cost next to nothing
+    if done.returncode!=0 or '"ok":true' not in done.stdout or '"event":"error"' in done.stdout: raise SystemExit(f'{program}: {done.stdout[-300:]} {done.stderr[-600:]}')
     for line in open(out):
         if 'instructions' in line: return int(line.split(',')[0])
     raise SystemExit('perf gave no count: '+open(out).read())

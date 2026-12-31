@@ -15,6 +15,7 @@ class Game:
             line=self.p.stdout.readline()
             if not line: raise SystemExit('lub ended')
             a=json.loads(line)
+            if a.get('event')=='error': raise SystemExit('the game stopped: '+a.get('text',''))
             if 'event' not in a: return a
     def frames(self, n):
         t=time.perf_counter(); self.ask(cmd='run', frames=n); return (time.perf_counter()-t)*1000/n
