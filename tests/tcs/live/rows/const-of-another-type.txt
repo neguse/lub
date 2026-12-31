@@ -1,0 +1,32 @@
+==== a const needs one that stands further down
+---- Game.cs
+static class Cave
+{
+    public const int Wide = High + 1;
+    public const int High = 2;
+}
+static class Program { static void Main() => Console.WriteLine($"{Cave.Wide}"); }
+==== both get another type at once
+---- Game.cs
+static class Cave
+{
+    public const float Wide = High + 1;
+    public const float High = 2;
+}
+static class Program { static void Main() => Console.WriteLine($"{Cave.Wide}"); }
+==== there is nothing to calculate with
+---- Game.cs
+static class Cave
+{
+    public const double Wide = High + 1;
+    public const bool High = true;
+}
+static class Program { static void Main() => Console.WriteLine($"{Cave.Wide}"); }
+==== both are right again
+---- Game.cs
+static class Cave
+{
+    public const long Wide = High + 1;
+    public const long High = 2;
+}
+static class Program { static void Main() => Console.WriteLine($"{Cave.Wide}"); }

@@ -454,6 +454,8 @@ class DeclarationReader
     {
         value.Name = name;
         value.Syntax = syntax;
+        // Until it has been read again it has no value: that of before is none of this type, and others may be read first.
+        if (value.Type != type) value.Fact.Set(new NoConstant());
         value.Type = type;
         value.Site = site;
         Renew(value);
