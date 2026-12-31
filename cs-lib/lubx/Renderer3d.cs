@@ -96,8 +96,9 @@ class Renderer3d
         mesh.Ensure();
         if (mesh.Vb is not { } vb || !mesh.Ready()) return;
         var o = options ?? new Draw3dOptions { };
+        // The pass of the shadow and that of the picture both read the matrices of the bones, so they are made here
         draws.Add(new Renderer3dDraw(
-            vb, mesh.VertexCount, mesh.Ib, mesh.IndexCount, mesh.Skinned, model, o.Tint, o.Blend, o.Bones, o.Pixels));
+            vb, mesh.VertexCount, mesh.Ib, mesh.IndexCount, mesh.Skinned ? MatricesOf(o.Bones) : null, model, o.Tint, o.Blend, o.Pixels));
     }
 
     /// 集めたものを画面に描く。
@@ -206,10 +207,9 @@ class Renderer3d
     static GpuCorners<float> ShadowCorners(Renderer3dDraw d, Mat4 toLight)
     {
         var model = d.Model;
-        if (d.Skinned)
+        if (d.Bones is { } bones)
         {
             var skinned = new GpuList<SkinnedCorner>(d.Vb, d.Vertices, false, []);
-            var bones = MatricesOf(d.Bones);
             return Gpu.Corners(i => Renderer3dPasses.ShadowCorner(Renderer3dPasses.SkinnedAt(skinned.At(i), bones), model, toLight));
         }
         var corners = new GpuList<MeshCorner>(d.Vb, d.Vertices, false, []);
@@ -229,10 +229,9 @@ class Renderer3d
     static GpuCorners<Renderer3dLit> LitCorners(Renderer3dDraw d, Mat4 toScreen, Mat4 toLight)
     {
         var (model, tint) = (d.Model, d.Tint);
-        if (d.Skinned)
+        if (d.Bones is { } bones)
         {
             var skinned = new GpuList<SkinnedCorner>(d.Vb, d.Vertices, false, []);
-            var bones = MatricesOf(d.Bones);
             return Gpu.Corners(i => SkinnedLit(skinned.At(i), bones, toScreen, model, toLight, tint));
         }
         var corners = new GpuList<MeshCorner>(d.Vb, d.Vertices, false, []);
@@ -424,5 +423,5 @@ record struct Renderer3dView(Vec3 Eye, Mat4 Proj, Mat4 ViewProj, Rect Area, int 
 
 /// `Renderer3d.Draw` が覚えた 1 つ。
 record struct Renderer3dDraw(
-    BufferRef Vb, int Vertices, BufferRef? Ib, int Count, bool Skinned, Mat4 Model, Color Tint, Blend? Blend,
-    List<float>? Bones, GpuPixels<Renderer3dLit>? Pixels);
+    BufferRef Vb, int Vertices, BufferRef? Ib, int Count, List<Mat4>? Bones, Mat4 Model, Color Tint, Blend? Blend,
+    GpuPixels<Renderer3dLit>? Pixels);
