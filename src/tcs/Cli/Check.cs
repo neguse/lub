@@ -46,21 +46,11 @@ static class Check
     // `files` by the numbers that the places of the errors have.
     public static void Report(List<Parsed> files, List<Error> errors)
     {
-        var number = -1;
-        List<byte> bytes = [];
         foreach (var error in errors)
         {
-            if (error.At.File != number)
-            {
-                number = error.At.File;
-                bytes = files[number].Text.Utf8();
-            }
-            var file = files[number].File;
-            var line = Lines.At(file.LineStarts, error.At.Start);
-            var column = 1;
-            for (var i = file.LineStarts[line]; i < error.At.Start; i++)
-                if ((bytes[i] & 0xC0) != 0x80) column++; // the first byte of a character
-            Host.Mistake(file.Path, line + 1, column, error.Text);
+            var file = files[error.At.File];
+            var spot = Spots.Of(file, error.At.Start);
+            Host.Mistake(file.File.Path, spot.Line, spot.Column, error.Text);
         }
     }
 }

@@ -358,7 +358,7 @@ static class Bags { static Bag Make() => new Bag { }; } //! Size
 class Bag { public int Size = 3; }
 static class Bags { static Bag Make() => new Bag { Size = 1, Size = 2 }; } //! Size
 //---- 12.8.17.2.1, 12.8.17.3: the last place of a list that is made
-static class Bags { static void Show() { _ = new Shelf { [^1] = 3, Sizes = { 1, 2 } }; } } //! Name = value
+static class Bags { static void Show() { _ = new Shelf { [^1] = 3, Sizes = { 1, 2 } }; } } //! Name = value //! expected a value
 class Shelf
 {
     public List<int> Sizes = [];

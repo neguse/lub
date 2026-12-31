@@ -108,6 +108,7 @@ static class Expressions
     {
         var isEquality = syntax.Operator == BinaryOperator.Equal || syntax.Operator == BinaryOperator.Unequal;
         var left = isEquality ? ReadHanded(body, syntax.Left) : Read(body, syntax.Left);
+        if (Lookup.IsFirstType(body, syntax, left)) return Lookup.ReadFirstType(body, at, syntax);
         var right = isEquality ? ReadHanded(body, syntax.Right) : Read(body, syntax.Right);
         return Operators.Binary(body, at, syntax.Operator, left, right);
     }
@@ -145,6 +146,7 @@ static class Expressions
             case UnarySyntax x:
                 if (x.Operator != UnaryOperator.Not) break;
                 var of = ReadBoth(body, x.Of);
+                if (body.Contents.Caret is { } caret) caret.Want(x.Of.At, Types.Bool);
                 var turned = of.Value.Form is Typed value && value.Type == Types.Bool
                     ? value.Constant is bool known ? Operands.Known(syntax.At, Types.Bool, !known) : Operands.Of(syntax.At, Types.Bool, new Not(value.Code))
                     : Operators.Unary(body, syntax.At, UnaryOperator.Not, of.Value);
@@ -191,7 +193,7 @@ static class Expressions
         var before = body.Here;
         // The names are there also when something is wrong, so that they are not missing further down.
         var lost = before with { Set = null };
-        var fit = Patterns.ReadQuestion(body, at, syntax.Question, of is { } known ? known.Type : TypeTable.Unknown, !syntax.IsNot);
+        var fit = Patterns.ReadQuestion(body, at, syntax.Question, of is { } known ? known.Type : TypeTable.Unknown, syntax.IsNot ? PatternPlace.IsNot : PatternPlace.Is);
         if (body.Purpose != Purpose.Run) return new Condition(body.Fail(at, "an initial value asks nothing with is"), lost, lost);
         if (of is not { } value || fit is not { } right) return new Condition(Operands.Fail(at), lost, lost);
         List<Statement> first = [];
@@ -207,11 +209,15 @@ static class Expressions
 
     // ---- What takes one way or the other
 
-    static Branch ReadOutcome(BodyReader body, Outcome outcome)
+    // Its value is that of the `whole`.
+    static Branch ReadOutcome(BodyReader body, Outcome outcome, Place whole)
     {
         switch (outcome)
         {
-            case ExpressionSyntax value: return Read(body, value);
+            case ExpressionSyntax value:
+                var operand = Read(body, value);
+                if (body.Contents.Caret is { } caret) caret.GoOn(value.At, whole);
+                return operand;
             case ThrowSyntax stop:
                 if (body.Purpose != Purpose.Run) return body.Fail(stop.At, "throw stands only in a method");
                 var text = ReadAs(body, stop.Text, Types.String);
@@ -225,7 +231,7 @@ static class Expressions
     {
         var left = Conversions.Settle(body, Operands.NumberOf(Read(body, syntax.Of)));
         var before = body.Here;
-        var other = ReadOutcome(body, syntax.Else);
+        var other = ReadOutcome(body, syntax.Else, at);
         body.Here = before.Join(body.Here);
         if (left is not { } value) return Operands.Fail(at);
         if (body.Table().InMaybe(value.Type) is not { } inside) return body.Fail(syntax.Of.At, $"{body.A(value.Type)} is always there, so nothing stands behind a ??");
@@ -255,10 +261,10 @@ static class Expressions
     static Operand ReadConditional(BodyReader body, Place at, ConditionalSyntax syntax)
     {
         var condition = ReadTest(body, syntax.Condition);
-        var then = ReadOutcome(body, syntax.Then);
+        var then = ReadOutcome(body, syntax.Then, at);
         var behindThen = body.Here;
         body.Here = condition.WhenFalse;
-        var other = ReadOutcome(body, syntax.Else);
+        var other = ReadOutcome(body, syntax.Else, at);
         body.Here = behindThen.Join(body.Here);
         var code = Conversions.To(body, condition.Value, Types.Bool);
         if (condition.Value.Form is Failed) return Operands.Fail(at);
@@ -279,7 +285,7 @@ static class Expressions
         {
             body.Here = before;
             body.Scopes.Enter();
-            if (Patterns.Read(body, arm.Pattern, subject.Type) is { } fit)
+            if (Patterns.ReadBelow(body, fits, arm.Pattern, subject.Type) is { } fit)
             {
                 fits.Add(fit);
                 foreach (var local in Switches.LocalsOf(fit)) body.Here = body.Here.With(local);
@@ -289,7 +295,7 @@ static class Expressions
                 isRight = false;
                 body.Here = before with { Set = null }; // the names of the pattern are there, but what they stand for is not known
             }
-            branches.Add(ReadOutcome(body, arm.Value));
+            branches.Add(ReadOutcome(body, arm.Value, at));
             body.Scopes.Leave();
             behind = behind.Join(body.Here);
         }

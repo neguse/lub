@@ -14,24 +14,17 @@ static class ToVm
 
     public static int Run(List<string> arguments)
     {
-        List<string> gone = [];
-        var next = 1;
-        while (next + 1 < arguments.Count && arguments[next] == "--gone")
-        {
-            gone.Add(arguments[next + 1]);
-            next += 2;
-        }
         if (arguments.Count < 2)
         {
             Host.Error("usage: tcs vm <out> [--gone <path>]... <file>...");
             return 2;
         }
-        if (Sources.ReadOrNull(arguments.Skip(next)) is not { } files) return 2;
+        if (Sources.ChangesOrNull(arguments.Skip(1)) is not { } changes) return 2;
         var path = arguments[0];
-        switch (session.Update(files, gone))
+        switch (session.Update(changes.Files, changes.Gone))
         {
             case Refused refused:
-                Check.Report(session.Files, refused.Errors);
+                Check.Report(session.Files.All, refused.Errors);
                 return 1;
             case List<byte> bytes:
                 if (Host.Write(path, bytes)) return 0;

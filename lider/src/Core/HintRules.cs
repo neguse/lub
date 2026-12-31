@@ -32,6 +32,8 @@ enum HintTarget
     Edge,
     // What is open beside a number or a color (CodeHandles)
     Handle,
+    // The list of the names that can stand where one types
+    Names,
 }
 
 class Hint
@@ -108,6 +110,16 @@ static class HintRules
                 if (c.Undoes)
                     hints.Add(new Hint { Icon = HintIcon.KeyCap, Key = KeysOf(keys, ["doc:undo"]), Label = "引く前に戻す" });
                 hints.Add(new Hint { Icon = HintIcon.KeyCap, Key = "Esc", Label = c.Pulled ? "引く前に戻す" : "しまう" });
+                return Bound(hints);
+            case HintTarget.Names:
+                press.Label = "この名前を入れる";
+                hints.Add(press);
+                hints.Add(scroll);
+                if (!c.Vr)
+                {
+                    hints.Add(new Hint { Icon = HintIcon.KeyCap, Key = KeysOf(keys, ["autocomplete:complete"]), Label = "選んである名前を入れる" });
+                    hints.Add(new Hint { Icon = HintIcon.KeyCap, Key = "Esc", Label = "しまう" });
+                }
                 return Bound(hints);
             case HintTarget.Window:
                 press.Label = c.Number ? "数字を変えるツマミを出す" : c.Color ? "色を選ぶ" : c.InstanceMark ? "この個体に絞り込む・やめる" : c.MoreMark ? "続きの個体を並べる" : c.Editable ? "値を書き換える" : "カーソルを置く・引いて選ぶ";

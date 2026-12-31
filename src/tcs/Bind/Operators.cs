@@ -10,6 +10,8 @@ static class Operators
 {
     public static Operand Binary(BodyReader body, Place at, BinaryOperator by, Operand left, Operand right)
     {
+        // Most often the two sides of a comparison are of one type.
+        if (left.Form is Typed known && Folding.RelationOf(by) != null && body.Contents.Caret is { } caret) caret.Want(right.At, known.Type);
         if (left.Form is Failed || right.Form is Failed) return Operands.Fail(at);
         if (IsText(left) && right.Form is CharacterOperand || IsText(right) && left.Form is CharacterOperand)
             return body.Fail(at, "a character is a whole number here, no string; write it in \"\"");
@@ -251,8 +253,8 @@ static class Operators
 
     public static Operand Cast(BodyReader body, Place at, TypeId to, Operand of)
     {
-        if (to == TypeTable.Unknown || Conversions.Settle(body, Operands.NumberOf(of)) is not { } value) return Operands.Fail(at);
-        if (Numbers.KindOf(to) is not { } wanted) throw new Exception("a cast to what is no number");
+        // About a cast to something else than a number Parse has said what is wrong.
+        if (Numbers.KindOf(to) is not { } wanted || Conversions.Settle(body, Operands.NumberOf(of)) is not { } value) return Operands.Fail(at);
         if (Numbers.KindOf(value.Type) is not { } given)
             return body.Fail(at, body.Table().InMaybe(value.Type) is { } inside ? Lookup.WhyMaybe(body, inside) : body.Contents.IsEnum(value.Type) ? $"the enum {body.Show(value.Type)} has no numbers; a switch gives one for each name" : $"{body.A(value.Type)} does not become {body.A(to)}");
         if (value.Constant is not { } known) return Operands.Of(at, to, given == wanted ? value.Code : new Convert(given, wanted, value.Code));

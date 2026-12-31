@@ -1,6 +1,7 @@
 // Sys.* for a program that runs under the VM (debug.h).
 #include "debug.h"
 #include "api_internal.h"
+#include "files.h"
 #include "player.h"
 #include "tcs-vm/tcs_vm.h"
 #include <SDL3/SDL.h>
@@ -293,12 +294,6 @@ static void add_node(void *context, const TcsNode *node) {
                            node->is_outside};
 }
 
-// The libraries are in every program under these names (project.h).
-static bool is_library(const char *file) {
-  return file && (strncmp(file, "cs-lib/", 7) == 0 ||
-                  strncmp(file, "tcs-system/", 11) == 0);
-}
-
 typedef struct Roots {
   List *list;
   int32_t from, count;
@@ -307,7 +302,8 @@ typedef struct Roots {
 // The statics of the libraries are found by their path only.
 static void add_root(void *context, const TcsNode *node) {
   Roots *roots = (Roots *)context;
-  if (is_library(node->file) || roots->from-- > 0 || roots->count <= 0)
+  if ((node->file && files_is_library(node->file)) || roots->from-- > 0 ||
+      roots->count <= 0)
     return;
   roots->count--;
   add_node(roots->list, node);

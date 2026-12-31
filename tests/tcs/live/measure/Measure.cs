@@ -57,7 +57,7 @@ static class Measurement
         var most = arguments[0].ToIntOrNull() ?? throw new Exception($"{arguments[0]} is not a number of edits");
         files = Sources.ReadOrNull(arguments.Skip(2)) ?? throw new Exception("the files can not be read");
         samples.Add(Measured("the first time", files, []));
-        edits = new Maker { Files = files, Most = most }.All().Where(edit => edit.Kind.Contains(arguments[1]));
+        edits = new Maker { Files = session.Files.All, Most = most }.All().Where(edit => edit.Kind.Contains(arguments[1]));
         if (edits.Count == 0) throw new Exception($"there is no kind of edit with {arguments[1]} in its name");
     }
 
@@ -68,7 +68,7 @@ static class Measurement
         for (var i = 0; i < files.Count; i++)
         {
             var own = edit.Changes.Where(change => change.File == i);
-            if (own.Count > 0) changed.Add(isBack ? files[i] : files[i] with { Text = Changed(files[i].Text.Utf8(), own) });
+            if (own.Count > 0) changed.Add(isBack ? files[i] : files[i] with { Text = Changed((files[i].Text ?? "").Utf8(), own) });
         }
         List<string> gone = [];
         foreach (var change in edit.Changes)
@@ -94,7 +94,7 @@ static class Measurement
     static Sample Measured(string kind, List<SourceFile> changed, List<string> gone)
     {
         var start = Clock.Now();
-        session.Read(changed, gone);
+        session.Files.Take(changed, gone);
         var parsed = Clock.Now();
         var before = Made();
         var bound = session.Bind();

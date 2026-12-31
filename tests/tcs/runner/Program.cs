@@ -14,6 +14,7 @@ namespace TcsTests;
 //                 a `//!` is taken like a file of accept/
 //   programs/*.cs cases like those of refuse/ and standard/, of several files: a line `//-- name.cs` begins one
 //   format/*.cs   what tcs format makes of a file, and Roslyn too (Whitespace)
+//   caret/*.cs    cases like those of programs/, of files that are being written: which names tcs offers at a place (Carets)
 //   run/*.cs      programs that print: taken like those of accept/. run/run.sh runs them
 //   the repo      all TinyC# in it: tcs reads the tree that the C# compiler reads, and takes itself, the engine with lubx, and every game as it
 //                 takes a file of accept/. A game is a folder with a .csproj, with all that stands in it and below, and with the same of
@@ -132,6 +133,13 @@ static class Program
                 small.Add((title, files));
                 if (one.Expected.Count == 0) right.Add((title, files));
             }
+        foreach (var file in Files(Path.Combine(tests, "caret"), ""))
+            foreach (var one in Case.Split(file))
+                all.Add(($"{file.NameIn(tests)}: {one.Title}", name =>
+                {
+                    foreach (var wrong in Carets.Wrong(one, tcs)) Fail(name, wrong);
+                }
+                ));
         foreach (var file in accept.Concat(Files(Path.Combine(tests, "refuse"), "")).Where(file => Path.GetFileName(file.Path).StartsWith("parse-")))
         {
             string[] texts = file.IsIn("accept") ? [file.Text] : [.. Case.Split(file).Select(one => one.Text.TrimStart('\n'))];
@@ -142,6 +150,8 @@ static class Program
                 }
                 ));
         }
+        // No file of these folders can be one.
+        all.Add(("a file that is not UTF-8", name => Judge(name, Tcs.Misread(Parse.Parser.Parse(0, new Common.SourceFile("", null, false))), [new Mistake(1, "this file is not UTF-8")])));
         // A part of the edits of one file is one test, so that a long file does not hold up the others.
         foreach (var file in accept.Where(file => file.NameIn(tests).StartsWith("accept/parse-")))
             foreach (var edits in Edits.Of(file).Concat(Some(Edits.Wrapped(file), every)).Chunk(100)) all.Add(($"edits of {file.NameIn(tests)}", name => Array.ForEach(edits, edit => Edited(name, file, edit))));
@@ -165,6 +175,35 @@ static class Program
                     foreach (var (word, other) in Some(Edits.Renames(files), every * Rare))
                         Compare($"{title}: {word} becomes {other} everywhere", [.. files.Select(file => Edits.Renamed(file, word, other))], [], tcsOfEdits, csharp.Value);
                 }
+            }
+            ));
+        void Everywhere(string title, SourceText[] files, SourceText[] engine, SourceText[] inNet, int every) => all.Add(($"names at each place of {title}", name =>
+        {
+            foreach (var missing in Carets.Missing([.. engine, .. files], inNet, every, tcs, csharp.Value)) Fail(name, missing);
+        }
+        ));
+        all.Add(("names at each place of src/tcs", name =>
+        {
+            foreach (var missing in Carets.Missing(self, Files(Path.Combine(root, "src", "tcs", "dotnet"), "").ToArray(), every * Rare, tcs, csharp.Value)) Fail(name, missing);
+        }
+        ));
+        foreach (var (title, files) in right) Everywhere(title, files, [], [], 1);
+        foreach (var file in accept) Everywhere(file.NameIn(tests), [file], [], [], 1);
+        var ofLibrary = library.SelectMany(file => Carets.NamesIn(CSharp.Read(file.Text, file.Path))).Distinct().ToArray();
+        foreach (var some in right.Concat(accept.Select(file => (Name: file.NameIn(tests), Files: new[] { file }))).Chunk(20))
+            all.Add(($"other names at places of {some[0].Name} and on", name =>
+            {
+                foreach (var (title, files) in some)
+                    foreach (var untrue in Carets.Untrue(title, files, ofLibrary, every, tcs, tcsOfEdits)) Fail($"{name}: {title}", untrue);
+            }
+            ));
+        foreach (var file in Files(Path.Combine(tests, "run"), "").Where(file => !file.IsLibrary)) Everywhere(file.NameIn(tests), [file], toy, toyInNet, 1);
+        foreach (var some in small.Chunk(20))
+            all.Add(($"names at edits of {some[0].Name} and on", name =>
+            {
+                foreach (var (title, files) in some)
+                    for (var i = 0; i < files.Length; i++)
+                        foreach (var wrong in Carets.Forgetful(files, i, Some(Edits.Of(files[i]), every), tcs)) Fail($"{name}: {title}", wrong);
             }
             ));
         void Namesakes(string title, SourceText[] files, SourceText[] engine, SourceText[] inNet, int every) => all.Add(($"one name for two in {title}", name =>
@@ -257,7 +296,10 @@ static class Program
                 all.Add(($"{Path.GetRelativePath(root, folder).Replace('\\', '/')} as a game", name =>
                 {
                     var files = Files(folder, "*").ToArray();
-                    Play(name, files, files.SelectMany(Block.ErrorsIn).ToArray(), tcsWithTaken, csharpWithTaken.Value);
+                    var expected = files.SelectMany(Block.ErrorsIn).ToArray();
+                    Play(name, files, expected, tcsWithTaken, csharpWithTaken.Value);
+                    if (expected.Length > 0) return;
+                    foreach (var missing in Carets.Missing(files, [], every * Rare, tcsWithTaken, csharpWithTaken.Value)) Fail($"{name}, its names", missing);
                 }
                 ));
         }
@@ -482,7 +524,7 @@ static class Program
     }
 
     // One in so many of them, always the same ones, but not in step with a list that comes again and again in them.
-    static IEnumerable<T> Some<T>(IEnumerable<T> all, int every) => all.Where((_, n) => ((uint)n * 2654435761u >> 12) % every == 0);
+    public static IEnumerable<T> Some<T>(IEnumerable<T> all, int every) => all.Where((_, n) => ((uint)n * 2654435761u >> 12) % every == 0);
 
     // What the grammar derives, Parse takes, and C# reads it as the same, or the document says why not.
     static void Read(string name, SourceText written, Sentences grammar)

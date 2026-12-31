@@ -65,6 +65,17 @@ class Scopes
     static bool HasBeen(Dictionary<string, int> steps, string name, Scope scope) => steps.GetOrNull(name) is { } step && step >= scope.Start;
 
     public int? Find(string name) => seen.GetOrNull(name);
+
+    // All that can be seen, the last one first.
+    public List<string> Names()
+    {
+        List<string> names = [];
+        for (var i = open.Count - 1; i >= 0; i--)
+            for (var j = open[i].Names.Count - 1; j >= 0; j--)
+                if (!open[i].Names[j].EndsWith(":") && !elsewhere.Contains(open[i].Names[j])) names.Add(open[i].Names[j]);
+        return names;
+    }
+
     public bool IsElsewhere(string name) => elsewhere.Contains(name);
 
     // The name means something else than a local here.

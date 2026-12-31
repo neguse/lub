@@ -17,12 +17,25 @@ class Braces
     int column = 0; // how far the line is indented that is read
     int first = 0; // the number of its first token in `tokens`
 
-    public static Lexed Mend(Lexed source)
+    public static Lexed Mend(Lexed source) => DoFit(source.Tokens) ? source : ByIndentation(source);
+
+    // Also where they fit. In a file that has been cut off that means nothing.
+    public static Lexed ByIndentation(Lexed source)
     {
-        if (DoFit(source.Tokens)) return source;
         var braces = new Braces { Source = source };
         for (var i = 0; i < source.Tokens.Count; i++) braces.Read(i);
         return new Lexed(braces.tokens, braces.Docs(), source.LineStarts, [.. source.Mistakes, .. braces.mistakes]);
+    }
+
+    // Of a file that has been cut off: a } at its end for each { that is still open.
+    public static Lexed Close(Lexed source)
+    {
+        var last = source.Tokens[source.Tokens.Count - 1];
+        var open = source.Tokens.Count(token => token.Kind == TokenKind.OpenBrace) - source.Tokens.Count(token => token.Kind == TokenKind.CloseBrace);
+        var tokens = source.Tokens.Take(source.Tokens.Count - 1);
+        for (var i = 0; i < open; i++) tokens.Add(new Token(TokenKind.CloseBrace, last.Start, last.Start, false, ""));
+        tokens.Add(last);
+        return source with { Tokens = tokens };
     }
 
     static bool DoFit(List<Token> tokens)

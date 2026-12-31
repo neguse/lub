@@ -10,6 +10,14 @@ record struct Lexed(List<Token> Tokens, Dictionary<int, string> Docs, List<int> 
 {
     // How far the line of a byte is indented, for a byte that is the first of its line behind the spaces.
     public int ColumnAt(int start) => start - LineStarts[Lines.At(LineStarts, start)];
+
+    // The number of the first token on the line of token number `number`.
+    public int FirstOfLine(int number)
+    {
+        var first = number;
+        while (first > 0 && !Tokens[first].StartsLine) first--;
+        return first;
+    }
 }
 
 // A sign, and what is wrong with it when only C# has it. Then Kind is the one that comes nearest.

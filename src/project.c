@@ -8,10 +8,6 @@
 #include <SDL3/SDL.h>
 #include <stdlib.h>
 
-// The standard library as a pack (cmake/Pack.cmake), under tcs-system/
-extern const unsigned char lub_tcs_system_pack[];
-extern const size_t lub_tcs_system_pack_size;
-
 // What is known of the source with the same number in Project.sources
 typedef struct Known {
   char *file; // where it is on the disk, NULL: lub carries it
@@ -280,7 +276,7 @@ static bool is_in_program(const Project *p, const char *file) {
 }
 
 // A draft counts as the same text on the disk would: not where the program has
-// no files, and not for a library.
+// no files, and not in front of what lub carries.
 static void take_drafts(Project *p) {
   for (int32_t i = 0; i < p->count; i++)
     p->known[i].draft = NULL;
@@ -291,7 +287,7 @@ static void take_drafts(Project *p) {
     char name[FILES_PATH_MAX];
     path_relative(p->dir, draft->file, name, sizeof name);
     int32_t number = source_of(p, name, draft->file, false);
-    if (!p->sources[number].is_library)
+    if (p->known[number].file)
       p->known[number].draft = draft->text;
   }
 }
@@ -328,30 +324,6 @@ static void read_source(Project *p, int32_t number) {
   p->is_due = true;
 }
 
-// The standard library is what tcs was made with, and no mount replaces it.
-static void take_standard_library(Project *p) {
-  FileSource pack;
-  FileError why;
-  if (!files_pack(&pack, lub_tcs_system_pack, lub_tcs_system_pack_size, &why)) {
-    log_error("lub: the standard library: %s", why.text);
-    abort();
-  }
-  for (int i = 0; i < pack.pack.count; i++) {
-    const FilePackEntry *entry = &pack.pack.entries[i];
-    char path[FILES_PATH_MAX];
-    SDL_snprintf(path, sizeof path, "tcs-system/%.*s", (int)entry->name_len,
-                 entry->name);
-    char *text = (char *)checked(SDL_malloc((size_t)entry->size + 1));
-    SDL_memcpy(text, entry->data, entry->size);
-    text[entry->size] = 0;
-    int32_t number = source_of(p, path, NULL, true);
-    p->known[number].seen = CARRIED;
-    p->known[number].is_certain = true;
-    put_text(p, number, text, entry->size);
-  }
-  SDL_free((void *)pack.pack.entries);
-}
-
 static void forget_projects(Project *p) {
   for (int32_t i = 0; i < p->error_count; i++) {
     SDL_free((void *)p->errors[i].path);
@@ -375,9 +347,9 @@ ProjectChange project_change(Project *p, bool all) {
     return (ProjectChange){NULL, 0, p->errors, p->error_count};
   }
   bool is_first = p->look++ == 0;
-  if (is_first)
-    take_standard_library(p);
   char dir[FILES_PATH_MAX];
+  if (is_first)
+    find_sources(p, "tcs-system", "tcs-system", true, 0);
   if (files_real_path(NULL, "cs-lib", dir, sizeof dir))
     find_sources(p, dir, "cs-lib", false, 0);
   else if (is_first)
@@ -451,7 +423,10 @@ void project_edit(Project *p, const char *path, const char *text) {
   int32_t at = 0;
   while (at < p->draft_count && SDL_strcmp(p->drafts[at].file, file) != 0)
     at++;
-  if (at < p->draft_count) {
+  const char *had = at < p->draft_count ? p->drafts[at].text : NULL;
+  if (had == text || (had && text && SDL_strcmp(had, text) == 0))
+    return;
+  if (had) {
     SDL_free(p->drafts[at].file);
     SDL_free(p->drafts[at].text);
     p->drafts[at] = p->drafts[--p->draft_count];

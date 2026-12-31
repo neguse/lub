@@ -60,9 +60,7 @@ class Bodies
     {
         var name = declared.Syntax.Signature.Name;
         var body = Start(piece, name, method.In, method.Variables, Purpose.Run, method.Result);
-        if (method.Kind == MethodKind.Instance) body.This = body.Declare(new Name(name.At, "this"), Lookup.OwnType(body), new LocalRule(HasValue.Always, true));
-        var parameters = declared.Syntax.Signature.Parameters;
-        for (var i = 0; i < parameters.Count; i++) _ = body.Declare(parameters[i].Name, method.Parameters[i].Type, new LocalRule(HasValue.Always, false));
+        DeclareParameters(body, method.Kind, declared.Syntax.Signature, method.Parameters.Select(parameter => parameter.Type));
         // What the declaration has said about them is not said again.
         body.Contents.For.Errors = null;
         var count = body.Locals.Count;
@@ -74,7 +72,14 @@ class Bodies
         End(piece, body);
     }
 
-    static List<Statement> ReadBody(BodyReader body, Body syntax, TypeId result)
+    // They are the first locals, and `this` stands in front of them.
+    public static void DeclareParameters(BodyReader body, MethodKind kind, Signature signature, List<TypeId> types)
+    {
+        if (kind == MethodKind.Instance) body.This = body.Declare(new Name(signature.Name.At, "this"), Lookup.OwnType(body), new LocalRule(HasValue.Always, true));
+        for (var i = 0; i < types.Count; i++) _ = body.Declare(signature.Parameters[i].Name, types[i], new LocalRule(HasValue.Always, false));
+    }
+
+    public static List<Statement> ReadBody(BodyReader body, Body syntax, TypeId result)
     {
         switch (syntax)
         {

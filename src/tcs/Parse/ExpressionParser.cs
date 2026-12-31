@@ -124,13 +124,14 @@ static class ExpressionParser
     {
         tokens.Expect(TokenKind.Switch);
         List<ArmSyntax> arms = [];
-        tokens.Expect(TokenKind.OpenBrace);
+        if (tokens.Open(TokenKind.OpenBrace) is not { } open) return new SwitchExpressionSyntax(on, arms);
         while (!tokens.Is(TokenKind.CloseBrace) || arms.Count == 0)
         {
+            var start = tokens.Position();
             var pattern = PatternParser.ReadPattern(tokens);
             tokens.Expect(TokenKind.Arrow);
             arms.Add(new ArmSyntax(pattern, ReadOutcome(tokens)));
-            if (!tokens.Take(TokenKind.Comma)) break;
+            if (!tokens.Another(open, start)) break;
         }
         tokens.Expect(TokenKind.CloseBrace);
         return new SwitchExpressionSyntax(on, arms);
@@ -149,18 +150,31 @@ static class ExpressionParser
     static List<Setting> ReadSettings(Tokens tokens)
     {
         List<Setting> settings = [];
-        tokens.Expect(TokenKind.OpenBrace);
+        if (tokens.Open(TokenKind.OpenBrace) is not { } open) return settings;
+        var isTold = false;
         while (!tokens.Is(TokenKind.CloseBrace))
         {
-            if (!tokens.Failed() && (!tokens.Is(TokenKind.Name) || tokens.Ahead(1) != TokenKind.Equal))
-                tokens.Fail("in these { } stands `Name = value`; a List is written [a, b], and a Dictionary [(key, value)]");
-            var name = tokens.ExpectName("a name");
+            var start = tokens.Position();
+            var isSetting = tokens.Is(TokenKind.Name) && tokens.Ahead(1) == TokenKind.Equal;
+            // Who writes a List or a Dictionary like this hears it once.
+            if (!isSetting && isTold) tokens.GiveUp();
+            isTold = isTold || !isSetting;
+            var name = ReadSettingName(tokens);
             tokens.Expect(TokenKind.Equal);
             settings.Add(new Setting(name, ReadExpression(tokens)));
-            if (!tokens.Take(TokenKind.Comma)) break;
+            if (!tokens.Another(open, start)) break;
         }
         tokens.Expect(TokenKind.CloseBrace);
         return settings;
+    }
+
+    // The name in front of a =. It is in the tree also where no = follows: an editor asks which names can stand there.
+    static Name ReadSettingName(Tokens tokens)
+    {
+        var token = tokens.Now();
+        if (tokens.Is(TokenKind.Name) && tokens.Ahead(1) == TokenKind.Equal) return tokens.NameHere();
+        tokens.Fail("in these { } stands `Name = value`; a List is written [a, b], and a Dictionary [(key, value)]");
+        return token.Kind == TokenKind.Name ? new Name(tokens.Of(token), token.Text) : new Name(tokens.Here(), "");
     }
 
     // ('-' | '!' | '~') unary | '(' number_type ')' unary | primary
@@ -394,7 +408,8 @@ static class ExpressionParser
     {
         if (!tokens.Is(TokenKind.Less) || TypeParser.BehindArguments(tokens, tokens.Position()) is not { } end) return TypeParser.NoArguments;
         var next = tokens.KindAt(end);
-        if (next == TokenKind.OpenParen || next == TokenKind.Dot) return TypeParser.ReadArguments(tokens);
+        // Cut off as a<b it can as well become a comparison.
+        if (next == TokenKind.OpenParen || next == TokenKind.Dot || tokens.IsCut(end) && end > tokens.Position() + 2) return TypeParser.ReadArguments(tokens);
         if (next == TokenKind.OpenBracket) tokens.Fail(TypeArguments);
         return TypeParser.NoArguments;
     }
@@ -432,17 +447,20 @@ static class ExpressionParser
     // '[' (item (',' item)* ','?)? ']'
     static ExpressionSyntax ReadList(Tokens tokens)
     {
-        var start = tokens.Position();
+        var first = tokens.Position();
         List<ListItem> items = [];
-        tokens.Expect(TokenKind.OpenBracket);
-        while (!tokens.Is(TokenKind.CloseBracket))
+        if (tokens.Open(TokenKind.OpenBracket) is { } open)
         {
-            var isSpread = tokens.Take(TokenKind.DotDot);
-            items.Add(new ListItem(isSpread, ReadExpression(tokens)));
-            if (!tokens.Take(TokenKind.Comma)) break;
+            while (!tokens.Is(TokenKind.CloseBracket))
+            {
+                var start = tokens.Position();
+                var isSpread = tokens.Take(TokenKind.DotDot);
+                items.Add(new ListItem(isSpread, ReadExpression(tokens)));
+                if (!tokens.Another(open, start)) break;
+            }
+            tokens.Expect(TokenKind.CloseBracket);
         }
-        tokens.Expect(TokenKind.CloseBracket);
-        return new ExpressionSyntax(tokens.Since(start), new ListSyntax(items));
+        return new ExpressionSyntax(tokens.Since(first), new ListSyntax(items));
     }
 
     // 'new' named_type '(' arguments? ')' | 'new' named_type '{' (setting (',' setting)* ','?)? '}'
@@ -473,10 +491,14 @@ static class ExpressionParser
     static List<ArgumentSyntax> ReadArguments(Tokens tokens)
     {
         List<ArgumentSyntax> arguments = [];
-        tokens.Expect(TokenKind.OpenParen);
-        if (tokens.Take(TokenKind.CloseParen)) return arguments;
-        arguments.Add(ReadArgument(tokens));
-        while (tokens.Take(TokenKind.Comma)) arguments.Add(ReadArgument(tokens));
+        if (tokens.Open(TokenKind.OpenParen) is not { } open) return arguments;
+        var isMore = !tokens.Is(TokenKind.CloseParen);
+        while (isMore)
+        {
+            var start = tokens.Position();
+            arguments.Add(ReadArgument(tokens));
+            isMore = tokens.Another(open, start);
+        }
         tokens.Expect(TokenKind.CloseParen);
         return arguments;
     }

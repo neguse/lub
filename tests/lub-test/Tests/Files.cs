@@ -268,7 +268,7 @@ public static class Files
 
     /// <summary>cs-lib: with --mount cs-lib=cs-lib (a directory relative to where lub starts), an edit of cs-lib/lubx reloads;
     /// without it, lub builds from the copy it embeds and the same edit changes nothing.
-    /// A prefix given twice, or a directory that is not there, ends lub before it starts.</summary>
+    /// A prefix given twice, a directory that is not there, or one for the standard library, ends lub before it starts.</summary>
     private static async Task Mount(Run run)
     {
         await Prepare.Lub(run);
@@ -306,6 +306,8 @@ public static class Files
         run.Check(!twice.Ok && twice.Text.Contains("--mount gives cs-lib twice", StringComparison.Ordinal), "a prefix given twice was taken");
         var missing = await run.Exec(run.Site.Lub, [csproj, "--mount", "cs-lib=missing", "--headless"], cwd: work);
         run.Check(!missing.Ok && missing.Text.Contains("is not a directory", StringComparison.Ordinal), "a missing directory was taken");
+        var replaced = await run.Exec(run.Site.Lub, [csproj, "--mount", "tcs-system=game", "--headless"], cwd: work);
+        run.Check(!replaced.Ok && replaced.Text.Contains("no directory replaces it", StringComparison.Ordinal), "a directory was taken for the standard library");
     }
 
     /// <summary>A game whose csproj declares keep (AppData) and work (WorkDir): it writes keep/note.txt and reads work/marker.txt.

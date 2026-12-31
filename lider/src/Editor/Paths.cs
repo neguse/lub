@@ -29,8 +29,11 @@ static class Paths
     public static string ToProject(string projectDir, string path)
     {
         path = Normalize(path);
-        return projectDir != "." && path.StartsWith($"{projectDir}/") ? path.Slice(projectDir.ByteCount() + 1) : path;
+        return projectDir != "." && IsIn(projectDir, path) ? path.Slice(projectDir.ByteCount() + 1) : path;
     }
+
+    // Whether a full path is that of something in dir
+    public static bool IsIn(string dir, string path) => dir == "." ? !path.StartsWith("../") : path.StartsWith($"{dir}/");
 
     // The full path of a path in the project dir
     public static string Absolute(string projectDir, string path) => Normalize($"{projectDir}/{path}");

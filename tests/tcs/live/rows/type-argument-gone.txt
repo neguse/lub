@@ -1,0 +1,34 @@
+==== a class is only the type argument of a method, and no value of it is there
+---- Box.cs
+class Box { public int Size = 0; }
+---- Game.cs
+static class Program
+{
+    static void Main() => Show<Box>();
+    static void Show<T>() => Console.WriteLine("nothing");
+}
+==== the class is gone, and the method makes a list now
+---- Box.cs
+---- Game.cs
+static class Program
+{
+    static void Main() => Show<string>();
+    static void Show<T>()
+    {
+        List<T> all = [];
+        Console.WriteLine($"{all.Count}");
+    }
+}
+==== it is there again
+---- Box.cs
+class Box { public int Size = 0; }
+---- Game.cs
+static class Program
+{
+    static void Main() => Show<Box>();
+    static void Show<T>()
+    {
+        List<T> all = [];
+        Console.WriteLine($"{all.Count}");
+    }
+}

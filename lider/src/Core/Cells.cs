@@ -59,16 +59,18 @@ static class Cells
         return text;
     }
 
-    // Breaks text into rows of at most cells columns, after a space where there is one in the row
+    // Breaks text into rows of at most cells columns, within a word only where a row has no other place
     public static List<string> Wrap(string text, int cells)
     {
         List<string> rows = [];
-        // Where the row begins, how many columns it has so far, and where it would end after its last space
+        // Where the row begins, how many columns it has so far, and the last place in it where it can end
         var start = 0;
         var used = 0;
         int? gap = null;
         for (var at = 0; at < text.ByteCount(); at = text.NextAt(at))
         {
+            if (at > start && CanBreak(text, at))
+                gap = at;
             var w = OfCode(text.CodeAt(at));
             if (used + w > cells && at > start)
             {
@@ -79,11 +81,23 @@ static class Cells
                 gap = null;
             }
             used += w;
-            if (text.ByteAt(at) == ' ')
-                gap = at + 1;
         }
         rows.Add(text.Slice(start));
         return rows;
+    }
+
+    // What no row begins with, and what none ends with
+    const string Closing = "、。，．：；！？）］｝」』】ー";
+    const string Opening = "（［｛「『【";
+
+    // Whether a row can end in front of byte at: behind a space, and beside a full-width letter, as their words have no spaces between them
+    static bool CanBreak(string text, int at)
+    {
+        var last = text.PreviousAt(at);
+        if (text.ByteAt(last) == ' ' || text.ByteAt(at) == ' ')
+            return text.ByteAt(at) != ' ';
+        return (OfCode(text.CodeAt(last)) == 2 || OfCode(text.CodeAt(at)) == 2)
+            && !Closing.Contains(text.Slice(at, text.NextAt(at) - at)) && !Opening.Contains(text.Slice(last, at - last));
     }
 
     // List of full-width ranges (first, last, step). Same as doublewidth_table in src/unidata.h of Lite XL 2.1.8

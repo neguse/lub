@@ -26,6 +26,14 @@ class DeclarationReader
     List<DeclaredType> loose = [];
     bool hasOtherExtensions = false;
 
+    // With nothing in it, and with a table of names of its own.
+    public static DeclarationReader Make()
+    {
+        var table = TypeTable.Make();
+        var facts = new Facts { Table = table };
+        return new DeclarationReader { Names = new Names { Table = table, Facts = facts }, Table = table, Facts = facts, Backlog = new Backlog { } };
+    }
+
     public void Update(List<DeclaredType> touched)
     {
         hasOtherExtensions = hasOtherExtensions || Names.HasOtherTypes;
@@ -391,7 +399,7 @@ class DeclarationReader
         var reading = reader.Contents.For;
         foreach (var syntax in d.Interfaces)
         {
-            var asked = reader.Read(syntax, TypeUse.Argument);
+            var asked = reader.Read(syntax, TypeUse.Interface);
             if (asked == TypeTable.Unknown) continue;
             if (!reader.Contents.IsInterface(asked)) reading.Wrong(syntax.At, $"{Table.Show(asked)} is no interface; a class only implements interfaces");
             else if (type.Interfaces.Any(other => reader.Contents.Bare(other) == reader.Contents.Bare(asked))) reading.Wrong(syntax.At, $"{Table.Show(asked)} stands here twice");
@@ -454,6 +462,8 @@ class DeclarationReader
     {
         value.Name = name;
         value.Syntax = syntax;
+        // Until it has been read again it has no value: that of before is none of this type, and others may be read first.
+        if (value.Type != type) value.Fact.Set(new NoConstant());
         value.Type = type;
         value.Site = site;
         Renew(value);
@@ -683,7 +693,7 @@ class DeclarationReader
     }
 
     // The T's of the type, and behind them its own.
-    List<TypeId> VariablesOf(Reading reading, List<TypeId> ofType, Signature signature)
+    public List<TypeId> VariablesOf(Reading reading, List<TypeId> ofType, Signature signature)
     {
         List<TypeId> variables = [.. ofType];
         foreach (var parameter in signature.TypeParameters)
