@@ -64,11 +64,11 @@ public static class Prepare
     public static Task CsTests(Run run) => run.Site.Need("all.tcsb", async () =>
     {
         var site = run.Site;
-        await run.MustTcs(["vm", "tests/cs/all.tcsb", "--gpu", "spirv", "--gpu", "wgsl", "--gpu", "msl", .. Sources(site, site.Path_("tests", "cs"))]);
+        await run.MustTcs(["vm", "tests/cs/all.tcsb", "--gpu", "spirv", "--gpu", "wgsl", "--gpu", "msl", "--gpu", "hlsl", .. Sources(site, site.Path_("tests", "cs"))]);
     });
 
     /// <summary>The forms in which the lub of this machine takes what a game does on the GPU, as the options of tcs: one for each kind of backend that it has (shader_targets in src/api_gfx.c).</summary>
-    private static string[] GpuForms(Site site) => site.Mac ? ["--gpu", "msl", "--gpu", "spirv"] : ["--gpu", "spirv"];
+    private static string[] GpuForms(Site site) => site.Mac ? ["--gpu", "msl", "--gpu", "spirv"] : site.Windows ? ["--gpu", "hlsl", "--gpu", "spirv"] : ["--gpu", "spirv"];
 
     /// <summary>The program in a directory as the C of `tcs c`: an executable of its own, build-tcs-c/&lt;name&gt;, which starts the game.
     /// All of them come out of one build directory, one after the other, so the engine is compiled once.

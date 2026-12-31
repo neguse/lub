@@ -1,8 +1,8 @@
-// Slang -> DXIL smoke: shader_compile / shader_compile_compute with
-// SHADER_TARGET_D3D12 must produce signed DXIL containers and reflection whose
-// slots are HLSL register indices. No D3D12 device involved; this only
-// exercises the compiler path (dxcompiler.dll must be loadable, see the DXC
-// fetch in CMakeLists.txt).
+// DXIL smoke: shader_compile / shader_compile_compute with SHADER_TARGET_D3D12
+// must produce signed DXIL containers and reflection whose slots are HLSL
+// register indices, from Slang and from the HLSL that tcs writes. No D3D12
+// device involved; this only exercises the compiler path (dxcompiler.dll must
+// be loadable, see the DXC fetch in CMakeLists.txt).
 #include "../../src/shader.h"
 #include <stdio.h>
 #include <string.h>
@@ -296,6 +296,80 @@ static void test_buffer_layout(void) {
   printf("PASS: buffer layout\n");
 }
 
+// The HLSL of a stage of tcs goes to dxc without Slang
+static void test_tcs_stages(void) {
+  static const char kVs[] =
+      "//tcs 1 0 0\n//hlsl\n"
+      "StructuredBuffer<int4> corner_words : register(t0);\n"
+      "struct Given {\n"
+      "  float4 mixed0 : mixed0;\n"
+      "  nointerpolation int4 whole0 : whole0;\n"
+      "  float4 at : SV_Position;\n"
+      "};\n"
+      "Given vs_main(uint corner : SV_VertexID) {\n"
+      "  Given given;\n"
+      "  given.mixed0 = asfloat(corner_words[0]);\n"
+      "  given.whole0 = corner_words[1];\n"
+      "  given.at = asfloat(corner_words[2 + corner]);\n"
+      "  return given;\n"
+      "}\n";
+  static const char kPixels[] =
+      "//tcs 1 0 0\n//hlsl\n"
+      "StructuredBuffer<int4> pixel_words : register(t12);\n"
+      "struct Passed {\n"
+      "  float4 mixed0 : mixed0;\n"
+      "  nointerpolation int4 whole0 : whole0;\n"
+      "};\n"
+      "float4 fs_main(Passed passed) : SV_Target0 {\n"
+      "  return passed.mixed0 + float4(passed.whole0) + "
+      "asfloat(pixel_words[0]);\n"
+      "}\n";
+  static const char kWrong[] = "//tcs 0 0 0\n//hlsl\n"
+                               "float4 fs_main() : SV_Target0 {\n"
+                               "  return nothing;\n"
+                               "}\n";
+  // The pixels of Gfx.Pick (src/pick.c), which take nothing from the corners
+  static const char kPick[] = "struct LubPick { float4 id; };\n"
+                              "ConstantBuffer<LubPick> lub_pick;\n"
+                              "[shader(\"fragment\")] float4 fs_main() : "
+                              "SV_Target { return lub_pick.id; }\n";
+  ShaderBlob vsb = {0}, fsb = {0};
+  ShaderReflection refl;
+  char err[1024] = {0};
+  bool ok = shader_compile(kVs, kPixels, SHADER_TARGET_D3D12, &vsb, &fsb, &refl,
+                           err, sizeof(err));
+  CHECK(ok, "tcs: compile failed: %s", err);
+  if (ok) {
+    CHECK(is_dxil_container(&vsb), "tcs: vs blob is not a DXIL container");
+    CHECK(is_dxil_container(&fsb), "tcs: fs blob is not a DXIL container");
+  }
+  shader_blob_free(&vsb);
+  shader_blob_free(&fsb);
+
+  ok = shader_compile(kVs, kPick, SHADER_TARGET_D3D12, &vsb, &fsb, &refl, err,
+                      sizeof(err));
+  CHECK(ok, "tcs and pick: compile failed: %s", err);
+  if (ok) {
+    CHECK(is_dxil_container(&fsb), "tcs and pick: fs blob is not a DXIL "
+                                   "container");
+    CHECK(refl.ub_count == 1 && refl.ubs[0].slot == 0 &&
+              refl.ubs[0].stage == SGL_STAGE_FRAGMENT,
+          "tcs and pick: the index of the draw is not in b0");
+    CHECK(refl.storage_buf_count == 1 && refl.storage_bufs[0].slot == 0,
+          "tcs and pick: the words of the corners are not in t0");
+  }
+  shader_blob_free(&vsb);
+  shader_blob_free(&fsb);
+
+  ok = shader_compile(kVs, kWrong, SHADER_TARGET_D3D12, &vsb, &fsb, &refl, err,
+                      sizeof(err));
+  CHECK(!ok && strstr(err, "undeclared identifier 'nothing'"),
+        "tcs: the message is not dxc's: %s", err);
+  shader_blob_free(&vsb);
+  shader_blob_free(&fsb);
+  printf("PASS: tcs\n");
+}
+
 int main(void) {
   test_triangle();
   test_uniforms_and_texture();
@@ -303,6 +377,7 @@ int main(void) {
   test_separate_sampler();
   test_cross_stage_names();
   test_buffer_layout();
+  test_tcs_stages();
   if (g_failures > 0) {
     printf("%d check(s) failed\n", g_failures);
     return 1;

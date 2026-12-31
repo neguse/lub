@@ -95,5 +95,6 @@
 | 窓を出して、手で直すように保存する | `python3 hot/window.py`、`python3 sdf/window.py` |
 | 書いた SPIR-V が仕様に合う | `hot/vm.sh vm prototype/hot/run/melted.tcsb prototype/hot/melted/Harbor.cs` の後、`python3 hot/shaders.py hot/run/melted.tcsb hot/run/shaders` |
 | 描く関数を使うゲーム全部の stage が、SPIR-V と WGSL で仕様に合い、HLSL が DXIL になり、MSL が C++ として読める | `python3 forms/stages.py --checker '<.wgsl を 1 つ受け取って調べる命令>' --dxc <dxc>`。同じ stage は 1 度だけ数える。`--out <dir>` を付けると、stage ごとの `.spv` と `.wgsl` と `.metal` と `.hlsl`、`dxc` が書いた DXIL の一覧 `.dxil.txt` がそこに残る。Linux に Metal の compiler は無いので、MSL は `forms/metal/metal_stdlib` の宣言を使って `clang++` に読ませる。書き間違い、宣言の無い名前、合わない型は見つかるが、Metal の属性と規則は見ない。通っても、正しい MSL だとは言えない。`forms/probe` は、stage に書ける物を 1 つずつ持つゲームである |
+| Windows の lub が HLSL を DXIL にする `src/dxc.cpp` が、全部の stage を通し、間違った HLSL には `dxc` の言葉を返す | `forms/dxil.sh <DirectXShaderCompiler の Linux の release> <dir>/*.hlsl`。`<dir>` は `stages.py --out` が残した所。間違いは、`.hlsl` を 1 つ書き換えて渡すと見られる |
 | 書き出した page が、browser の WebGPU で動く | web の player を build し (`web/README.md`)、`lub export web <.csproj> -o <dir>` の後、`python3 forms/page.py <dir> <絵.png> 12`。headless の chromium (swiftshader の WebGPU) で開き、12 秒後の絵と、console に出た行と error の数を出す |
 | #1363 の不具合 | `python3 hot/settle2.py`、`hot/settle3.py`、`hot/settle4.py`。直っていない lub を `LUB` に入れると、止まる所が見える |

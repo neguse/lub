@@ -229,6 +229,7 @@ cd templates/game && ../../build-game/lub
 | --- | --- |
 | `spirv` | `vulkan`、`sdlgpu`、`openxr` |
 | `msl` | `metal` |
+| `hlsl` | `d3d12` |
 | `wgsl` | Web (`scripts/web-tcs-host-build.sh`) |
 
 `App.Use` で別のゲームを開くゲームには、開かれるゲームの C も `LUB_GAME_APPS` で渡す。`<module>=<C のファイル>` を `;` でつなぐ。module は、ゲームが `App.Use` に渡す文字列と同じに書く。C のファイルは絶対パスで書く。

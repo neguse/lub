@@ -11,6 +11,9 @@
 // On wasm the JS bridge returns WGSL bytes (stashed into ShaderBlob.spirv)
 // plus a reflection JSON blob — see the EM_JS section below.
 #include "shader.h"
+#ifdef LUB_HAS_DXC
+#include "dxc.h"
+#endif
 
 // Native builds link Slang unless LUB_NO_SLANG is set (iOS: no Slang there).
 // Such a player can only use shaders from the shader cache — see the public
@@ -513,10 +516,13 @@ static bool reflect_tcs_stage(ShaderTargetBackend target, SglShaderStage stage,
                       : stage == SGL_STAGE_FRAGMENT ? "pixel"
                                                     : "item";
   char name[32];
-  // Metal counts textures, samplers and buffers apart
-  bool is_metal = target == SHADER_TARGET_METAL;
-  int next[3] = {0, 0, 0};
-  int &next_image = next[0], &next_sampler = next[is_metal ? 1 : 0],
+  // Metal counts textures, samplers and buffers apart, and HLSL the samplers
+  // and what is written
+  bool is_metal = target == SHADER_TARGET_METAL,
+       is_hlsl = target == SHADER_TARGET_D3D12,
+       is_behind = is_hlsl && stage == SGL_STAGE_FRAGMENT;
+  int next[3] = {is_behind ? TCS_PIXEL_T : 0, is_behind ? TCS_PIXEL_S : 0, 0};
+  int &next_image = next[0], &next_sampler = next[is_metal || is_hlsl ? 1 : 0],
       &next_buffer = next[is_metal ? 2 : 0];
   for (int i = 0; i < textures; ++i) {
     snprintf(name, sizeof(name), "%s_texture_%d", whose, i);
@@ -535,7 +541,7 @@ static bool reflect_tcs_stage(ShaderTargetBackend target, SglShaderStage stage,
                                   stage, name, err_buf, err_buf_size);
     ShaderStorageBuf *b = &refl->storage_bufs[refl->storage_buf_count++];
     memcpy(b->name, name, sizeof(name));
-    b->slot = next_buffer++;
+    b->slot = is_hlsl && !readonly ? 0 : next_buffer++;
     b->stage = stage;
     b->readonly = readonly;
     b->elem_stride = elem_stride;
@@ -602,6 +608,14 @@ static bool refl_stex_exists(const ShaderReflection *refl, SglShaderStage stage,
   return false;
 }
 
+static bool refl_smp_exists(const ShaderReflection *refl, SglShaderStage stage,
+                            int slot) {
+  for (int i = 0; i < refl->tex_count; ++i)
+    if (refl->texs[i].stage == stage && refl->texs[i].smp_slot == slot)
+      return true;
+  return false;
+}
+
 // Whether the metal backend binds something at an index of a stage. `space` is
 // what the attribute of the MSL calls it.
 static bool metal_binds(const ShaderReflection *refl, SglShaderStage stage,
@@ -612,10 +626,7 @@ static bool metal_binds(const ShaderReflection *refl, SglShaderStage stage,
   if (space == "texture")
     return refl_tex_exists(refl, stage, index, nullptr) ||
            refl_stex_exists(refl, stage, index, nullptr);
-  for (int i = 0; i < refl->tex_count; ++i)
-    if (refl->texs[i].stage == stage && refl->texs[i].smp_slot == index)
-      return true;
-  return false;
+  return refl_smp_exists(refl, stage, index);
 }
 
 // Every buffer, texture and sampler that the MSL of a stage takes must be where
@@ -637,6 +648,55 @@ static bool check_msl_layout(const std::string &msl, SglShaderStage stage,
     }
   }
   return true;
+}
+
+// The same for the HLSL that tcs writes: every register that it names must be
+// one that the d3d12 backend fills. D3D12 has the rest empty, or no place for
+// it, and then it is the pipeline that fails.
+static bool check_hlsl_layout(const std::string &hlsl, SglShaderStage stage,
+                              const ShaderReflection *refl, char *err,
+                              size_t errsz) {
+  static const std::string kPlace = " : register(";
+  for (size_t at = hlsl.find(kPlace); at != std::string::npos;
+       at = hlsl.find(kPlace, at + 1)) {
+    char kind = hlsl[at + kPlace.size()];
+    int index = atoi(hlsl.c_str() + at + kPlace.size() + 1);
+    bool is_there =
+        kind == 's'
+            ? refl_smp_exists(refl, stage, index)
+            : kind == 't' && refl_tex_exists(refl, stage, index, nullptr);
+    for (int i = 0; i < refl->storage_buf_count; ++i) {
+      const ShaderStorageBuf *b = &refl->storage_bufs[i];
+      is_there |= b->stage == stage && b->slot == index &&
+                  kind == (b->readonly ? 't' : 'u');
+    }
+    if (is_there)
+      continue;
+    size_t name = hlsl.rfind(' ', at - 1) + 1;
+    return nothing_to_bind(hlsl.substr(name, at - name).c_str(), stage, err,
+                           errsz);
+  }
+  return true;
+}
+
+// Has dxc make DXIL of the HLSL in code.
+static bool dxil_of_hlsl(SglShaderStage stage, std::string *code, char *err_buf,
+                         size_t err_buf_size) {
+#ifdef LUB_HAS_DXC
+  ShaderBlob dxil = {};
+  if (!dxc_compile(code->c_str(), stage, &dxil, err_buf, err_buf_size))
+    return false;
+  code->assign((const char *)dxil.spirv, dxil.bytes);
+  shader_blob_free(&dxil);
+  return true;
+#else
+  (void)stage;
+  (void)code;
+  snprintf(err_buf, err_buf_size,
+           "HLSL becomes DXIL with dxcompiler, which only the Windows build of "
+           "lub has");
+  return false;
+#endif
 }
 
 // The words of a SPIR-V module from their hexadecimal digits.
@@ -682,11 +742,17 @@ static bool take_tcs_stage(ShaderTargetBackend target, SglShaderStage stage,
   }
   if (target == SHADER_TARGET_SDLGPU)
     out->code = spirv_of_digits(out->code);
-  return reflect_tcs_stage(target, stage, words != 0, textures, lists,
-                           &out->refl, err_buf, err_buf_size) &&
-         (target != SHADER_TARGET_METAL ||
-          check_msl_layout(out->code, stage, &out->refl, err_buf,
-                           err_buf_size));
+  if (!reflect_tcs_stage(target, stage, words != 0, textures, lists, &out->refl,
+                         err_buf, err_buf_size))
+    return false;
+  if (target == SHADER_TARGET_METAL)
+    return check_msl_layout(out->code, stage, &out->refl, err_buf,
+                            err_buf_size);
+  if (target == SHADER_TARGET_D3D12)
+    return check_hlsl_layout(out->code, stage, &out->refl, err_buf,
+                             err_buf_size) &&
+           dxil_of_hlsl(stage, &out->code, err_buf, err_buf_size);
+  return true;
 }
 
 // The stages that were compiled, by target, stage and source.
@@ -1621,9 +1687,9 @@ static void merge_stage_reflection(ShaderReflection *dst,
   if (target == SHADER_TARGET_SDLGPU) {
     remap_stage_for_sdlgpu(&stage);
   }
-  // D3D12: no remap. The slots are Slang's HLSL register indices and the
-  // DXIL blob can't be re-numbered after the fact; the backend builds its
-  // root signature from these values instead.
+  // D3D12: no remap. The slots are HLSL register indices and the DXIL blob
+  // can't be re-numbered after the fact; the backend builds its root signature
+  // from these values instead.
   // Metal: no remap either. The slots are the per-stage [[buffer]] /
   // [[texture]] / [[sampler]] indices in the MSL, and the backend binds to
   // them directly.
@@ -3074,6 +3140,7 @@ extern "C" const char *shader_form(ShaderTargetBackend target) {
   return target == SHADER_TARGET_SDLGPU  ? "spirv"
          : target == SHADER_TARGET_WGSL  ? "wgsl"
          : target == SHADER_TARGET_METAL ? "msl"
+         : target == SHADER_TARGET_D3D12 ? "hlsl"
                                          : nullptr;
 }
 

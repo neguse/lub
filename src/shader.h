@@ -15,6 +15,13 @@ extern "C" {
 #define SGL_MAX_STORAGE_BUFS 4
 #define SGL_MAX_STORAGE_TEXTURES 4
 
+// The registers of D3D12 are those of a whole draw. tcs writes its corners and
+// its pixels without knowing which go together, so the pixels count theirs from
+// behind the most that corners may have. The HLSL of tcs has the same numbers
+// (FirstT and FirstS in src/tcs/Split/TextWriter.cs).
+#define TCS_PIXEL_T (SGL_MAX_TEXTURES + SGL_MAX_STORAGE_BUFS)
+#define TCS_PIXEL_S SGL_MAX_TEXTURES
+
 typedef enum SglShaderStage {
   SGL_STAGE_NONE = 0,
   SGL_STAGE_VERTEX = 1,
@@ -103,8 +110,8 @@ typedef struct ShaderBlob {
 // Target backend for shader codegen. SDL_GPU expects a per-stage Vulkan
 // descriptor-set layout (vs textures=0/UB=1, fs textures=2/UB=3) so the
 // SPIR-V emitted by Slang has to be rewritten to match. D3D12 emits DXIL
-// instead; no patching, the reflection slots are Slang's HLSL register
-// indices per register class (b/t/s/u). WGSL is what the webgpu backend
+// instead; no patching, the reflection slots are the HLSL register indices per
+// register class (b/t/s/u). WGSL is what the webgpu backend
 // runs: the wasm build compiles it with slang-wasm in the page, native
 // builds with Slang to export a web package; bind groups follow
 // backend_webgpu.c's layout. Metal emits MSL source text (NUL-terminated, like

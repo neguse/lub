@@ -539,7 +539,7 @@ class TextWriter
 
     // lub gives each of WGSL its place by its name (wgsl_place_resources in src/shader.cpp), so there the numbers only have to differ. In MSL each is an
     // argument of the function, and textures, samplers and buffers are counted apart. In HLSL t counts the textures and the buffers that are read, s the
-    // samplers and u what is written. reflect_tcs_stage in src/shader.cpp has the same numbers for MSL.
+    // samplers and u what is written. reflect_tcs_stage in src/shader.cpp has the same numbers for MSL and HLSL.
     List<string> TextureAt(int number)
     {
         var name = TextureOf(number);
@@ -559,7 +559,7 @@ class TextWriter
     };
 
     // The corners and the pixels of a draw see the same registers of D3D12, and each is written without knowing the other one. So the pixels count from
-    // behind all that corners may have: SGL_MAX_TEXTURES and SGL_MAX_STORAGE_BUFS of src/shader.h for t, and SGL_MAX_TEXTURES for s.
+    // behind all that corners may have. src/shader.h has the same two numbers, made of its limits (TCS_PIXEL_T, TCS_PIXEL_S).
     int FirstT() => Stage.Kind == StageKind.Pixels ? 12 : 0;
     int FirstS() => Stage.Kind == StageKind.Pixels ? 8 : 0;
 
