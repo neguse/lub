@@ -63,8 +63,8 @@ class TestGpuTargets : IGame
 
         // The plane lies at 0.5. Without the depth of the pixels the first draw would lie there too, and the plane would cover all of it
         Gfx.BeginPass(new PassOptions { Target = targets[0], ClearColor = new Color(0, 0, 0), DepthTarget = depth, ClearDepth = 1 });
-        Gpu.DrawDeep(6, i => Whole(i, 0.5f), part => new Pixel(new Color(1, 0, 0), Bent(part)), tested);
-        Gpu.Draw(6, i => Whole(i, 0.5f), part => new Color(0, 1, 0), tested);
+        Gpu.DrawWith(6, Gpu.Corners((i, k) => Whole(i, 0.5f)), Gpu.Pixels<Vec2, Pixel>(part => new Pixel(new Color(1, 0, 0), Bent(part))), tested);
+        Gpu.Draw(6, (i, k) => Whole(i, 0.5f), part => new Color(0, 1, 0), tested);
         Gfx.EndPass();
 
         Gfx.BeginPass(new PassOptions
@@ -77,16 +77,16 @@ class TestGpuTargets : IGame
         });
         var bent = Gpu.Pixels<Vec2, Three>(part => new Three(new Color(1, 0, 0), new Vec4(0, 1, 0, 1), Bent(part), new Color(0, 0, 1)));
         var plane = Gpu.Pixels<Vec2, Three>(part => new Three(new Color(1, 1, 1), new Vec4(0, 0, 0, 1), 0.5f, new Color(1, 1, 0)));
-        Gpu.DrawWith(6, Gpu.Corners(i => Whole(i, 0)), bent, tested);
-        Gpu.DrawWith(6, Gpu.Corners(i => Whole(i, 0)), plane, tested);
+        Gpu.DrawWith(6, Gpu.Corners((i, k) => Whole(i, 0)), bent, tested);
+        Gpu.DrawWith(6, Gpu.Corners((i, k) => Whole(i, 0)), plane, tested);
         Gfx.EndPass();
 
         Gfx.BeginPass(new PassOptions { DepthTarget = written, ClearDepth = 1 });
-        Gpu.DrawWith(6, Gpu.Corners(i => Left(i, 0.25f)), Gpu.Pixels<Vec2, Unseen>(part => part.Y < 0.5f ? new Unseen() : null), tested);
-        Gpu.DrawWith(6, Gpu.Corners(i => Whole(i, 0)), Gpu.Pixels<Vec2, Far>(part => part.X < 0.5f ? null : new Far(0.75f)), tested);
+        Gpu.DrawWith(6, Gpu.Corners((i, k) => Left(i, 0.25f)), Gpu.Pixels<Vec2, Unseen>(part => part.Y < 0.5f ? new Unseen() : null), tested);
+        Gpu.DrawWith(6, Gpu.Corners((i, k) => Whole(i, 0)), Gpu.Pixels<Vec2, Far>(part => part.X < 0.5f ? null : new Far(0.75f)), tested);
         Gfx.EndPass();
         Gfx.BeginPass(new PassOptions { Target = targets[4], ClearColor = new Color(0, 0, 0) });
-        Gpu.Draw(6, i => Whole(i, 0), part => new Color(Gpu.Sample(written, part).R, 0, 0), flat);
+        Gpu.Draw(6, (i, k) => Whole(i, 0), part => new Color(Gpu.Sample(written, part).R, 0, 0), flat);
         Gfx.EndPass();
         BindingsTestUtil.EmptyMainPass();
 

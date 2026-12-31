@@ -32,11 +32,11 @@ class TestGpuVersion : IGame
         Check.That(frame < 300, "readback never became ready");
         var target = BindingsTestUtil.Target("target", 2, 1);
         List<Vec4> whole = [new Vec4(-1, 3, 0, 1), new Vec4(3, -1, 0, 1), new Vec4(-1, -1, 0, 1)];
-        var corner = Gpu.Corners(i => new Corner<float>(whole[i], 1)).Code;
+        var corner = Gpu.Corners((i, k) => new Corner<float>(whole[i], 1)).Code;
         var pixel = Gpu.Pixels<float, Color>(one => new Color(one, 0, 0)).Code;
         if (frame >= 2) pixel = Edited(pixel, Gpu.Pixels<float, Color>(one => new Color(0, one, 0)).Code);
         // Only over the left pixel
-        if (frame >= 3) corner = Edited(corner, Gpu.Corners(i => new Corner<float>(new Vec4(i == 1 ? 0 : -1, i == 0 ? 3 : -1, 0, 1), 1)).Code);
+        if (frame >= 3) corner = Edited(corner, Gpu.Corners((i, k) => new Corner<float>(new Vec4(i == 1 ? 0 : -1, i == 0 ? 3 : -1, 0, 1), 1)).Code);
         Draw(target, corner, pixel);
         Draw(target, Bare(corner), Bare(pixel));
         BindingsTestUtil.EmptyMainPass();

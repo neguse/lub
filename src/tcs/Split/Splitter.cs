@@ -90,10 +90,8 @@ class Splitter
         if (name.StartsWith("Lub.Gpu.Fill")) return Taking.Fill;
         if (name.StartsWith("Lub.Gpu.Collect")) return Taking.Collect;
         if (name.StartsWith("Lub.Gpu.Corners")) return Taking.Corners;
-        if (name.StartsWith("Lub.Gpu.ManyCorners")) return Taking.ManyCorners;
         if (name.StartsWith("Lub.Gpu.Pixels")) return Taking.Pixels;
-        if (!name.StartsWith("Lub.Gpu.Draw") || name.StartsWith("Lub.Gpu.DrawWith")) return Taking.Nothing;
-        return name.StartsWith("Lub.Gpu.DrawMany") ? Taking.DrawMany : Taking.Draw;
+        return name.StartsWith("Lub.Gpu.Draw") && !name.StartsWith("Lub.Gpu.DrawWith") ? Taking.Draw : Taking.Nothing;
     }
 
     static bool IsForGpu(Program program, int function) => TakingOf(program, function) != Taking.Nothing;
@@ -134,7 +132,7 @@ class Splitter
     }
 }
 
-enum Taking { Nothing, Draw, DrawMany, Corners, ManyCorners, Pixels, Fill, Collect }
+enum Taking { Nothing, Draw, Corners, Pixels, Fill, Collect }
 
 // Goes through one function that hands functions to the GPU.
 class DrawWriter
@@ -217,21 +215,20 @@ class DrawWriter
         {
             case Taking.Nothing: return call;
             case Taking.Fill or Taking.Collect: return Items(call, at);
-            case Taking.Draw or Taking.DrawMany: return Draw(call, taking == Taking.DrawMany, at);
+            case Taking.Draw: return Draw(call, at);
             default:
                 // The value has the code as its one part
                 return Stage(call.Arguments[0], taking, at) is { } code ? new NewValue([code], call.Type) : call;
         }
     }
 
-    // A draw with the two functions as values: how many corners, how many of them, the values, the options, the order.
-    Expression Draw(Call call, bool isMany, Span at)
+    // A draw with the two functions as values, and everything else as it was.
+    Expression Draw(Call call, Span at)
     {
-        var first = isMany ? 2 : 1;
-        var corners = Stage(call.Arguments[first], isMany ? Taking.ManyCorners : Taking.Corners, at);
-        var pixels = Stage(call.Arguments[first + 1], Taking.Pixels, at);
+        var corners = Stage(call.Arguments[1], Taking.Corners, at);
+        var pixels = Stage(call.Arguments[2], Taking.Pixels, at);
         if (corners is not { } corner || pixels is not { } pixel) return call;
-        return new Call(Found.Draw, [call.Arguments[0], isMany ? call.Arguments[1] : new IntLiteral(1), corner, pixel, call.Arguments[first + 2], call.Arguments[first + 3]], Types.None);
+        return new Call(Found.Draw, [call.Arguments[0], corner, pixel, .. call.Arguments.Skip(3)], Types.None);
     }
 
     // The call of the host function that gives the code of a stage. It gets what the function keeps. null when something is wrong.
@@ -245,7 +242,7 @@ class DrawWriter
             return null;
         }
         List<Expression> given = [];
-        List<int> signature = [made.Function, taking switch { Taking.Corners => 0, Taking.ManyCorners => 1, _ => 2 }];
+        List<int> signature = [made.Function, taking == Taking.Corners ? 0 : 1];
         foreach (var keep in made.Keeps) signature.Add(Give(given, keep, 0));
         foreach (var one in given) signature.Add(Types.Of(one).Number);
         var taken = Taken.GetOrNull(key) is { } known && IsFresh(known, signature) ? known : TakeStage(key, signature, given, made, taking, at);
@@ -258,7 +255,7 @@ class DrawWriter
         var values = ValuesOf(taken.Cut);
         if (taken.Host is not { } host || taken.At != at || !IsSame(taken.Values, values))
         {
-            var stage = (taking == Taking.Corners || taking == Taking.ManyCorners) ? taken.Cut.Corners : taken.Cut.Pixels;
+            var stage = taking == Taking.Corners ? taken.Cut.Corners : taken.Cut.Pixels;
             host = new HostWriter { Program = Program, Found = Found, Cut = taken.Cut, Values = values, At = at }.WriteStage(Program.Functions[made.Function].Name, $"{Program.Functions[Number].Name}#{key.Number}", given.Count, stage, taken.Text, taken.Version, code);
             taken.At = at;
             taken.Values = values;
@@ -274,8 +271,8 @@ class DrawWriter
         foreach (var one in given) _ = cut.NewHostLocal(Types.Of(one));
         List<Held> keeps = [];
         for (var i = 0; i < function.Keeps.Count; i++) keeps.Add(Given(cut, signature[2 + i], function.Keeps[i]));
-        var isCorners = (taking == Taking.Corners || taking == Taking.ManyCorners);
-        if (isCorners) cut.CutCorners(Number, at, new Fun(function.Function, keeps), taking == Taking.ManyCorners);
+        var isCorners = taking == Taking.Corners;
+        if (isCorners) cut.CutCorners(Number, at, new Fun(function.Function, keeps));
         else cut.CutPixels(Number, at, new Fun(function.Function, keeps));
         var text = cut.Wrong == null ? StageText.Write(isCorners ? cut.Corners : cut.Pixels, Found, Forms) : "";
         var made = new Taken { Signature = signature, Cut = cut, Text = text, Version = StageText.VersionOf(text) };

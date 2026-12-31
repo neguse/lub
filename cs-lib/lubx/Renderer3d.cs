@@ -210,10 +210,10 @@ class Renderer3d
         {
             var skinned = new GpuList<SkinnedCorner>(d.Vb, d.Vertices, false, []);
             var bones = MatricesOf(d.Bones);
-            return Gpu.Corners(i => Renderer3dPasses.ShadowCorner(Renderer3dPasses.SkinnedAt(skinned.At(i), bones), model, toLight));
+            return Gpu.Corners((i, k) => Renderer3dPasses.ShadowCorner(Renderer3dPasses.SkinnedAt(skinned.At(i), bones), model, toLight));
         }
         var corners = new GpuList<MeshCorner>(d.Vb, d.Vertices, false, []);
-        return Gpu.Corners(i => Renderer3dPasses.ShadowCorner(corners.At(i).At, model, toLight));
+        return Gpu.Corners((i, k) => Renderer3dPasses.ShadowCorner(corners.At(i).At, model, toLight));
     }
 
     // Which vertex every corner of the triangles of a mesh is. null when the vertices stand in the order of the corners.
@@ -233,10 +233,10 @@ class Renderer3d
         {
             var skinned = new GpuList<SkinnedCorner>(d.Vb, d.Vertices, false, []);
             var bones = MatricesOf(d.Bones);
-            return Gpu.Corners(i => SkinnedLit(skinned.At(i), bones, toScreen, model, toLight, tint));
+            return Gpu.Corners((i, k) => SkinnedLit(skinned.At(i), bones, toScreen, model, toLight, tint));
         }
         var corners = new GpuList<MeshCorner>(d.Vb, d.Vertices, false, []);
-        return Gpu.Corners(i => StaticLit(corners.At(i), toScreen, model, toLight, tint));
+        return Gpu.Corners((i, k) => StaticLit(corners.At(i), toScreen, model, toLight, tint));
     }
 
     static Corner<Renderer3dLit> StaticLit(MeshCorner corner, Mat4 toScreen, Mat4 model, Mat4 toLight, Color tint) =>

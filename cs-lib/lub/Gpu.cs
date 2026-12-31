@@ -1,5 +1,5 @@
 /// ゲームの関数で描く。`corner` は三角形の角がどこにあり、何を pixel へ渡すかを、`pixel` は 3 つの角が渡したものを混ぜた値から pixel の色を答える。
-/// `corner` が受け取るのは頂点の番号である。`order` が無ければ角の番号がそのまま頂点の番号で、`order` を渡すと、その中の角の番号の所にある番号になる。
+/// `corner` が受け取る頂点の番号は、`order` が無ければ角の番号そのもので、`order` を渡すと、その中の角の番号の所にある番号になる。
 /// 同じ番号の頂点の計算を、GPU は使い回せる。`order` は `Gfx.UseIndices` の buffer を持つ list。
 /// ここに書いてあるのは、描くことの意味である。compiler が、同じことを GPU にさせる。
 namespace Lub;
@@ -54,15 +54,8 @@ static class Gpu
         return new GpuList<T>(new BufferRef(0, 0), most, true, items);
     }
 
-    /// `corner` を値にする。`corner` は、番号の角がどこにあり、pixel へ何を渡すかを答える。
-    public static GpuCorners<V> Corners<V>(Func<int, Corner<V>> corner)
-    {
-        Split.Keep();
-        throw new Exception("only the compiler of tcs makes a function for the GPU");
-    }
-
-    /// いくつも描くときの `corner` を値にする。`corner` は、何個目かも受け取る。
-    public static GpuCorners<V> ManyCorners<V>(Func<int, int, Corner<V>> corner)
+    /// `corner` を値にする。`corner` は、頂点の番号と、何個目かの番号を受け取り、その角がどこにあり、pixel へ何を渡すかを答える。
+    public static GpuCorners<V> Corners<V>(Func<int, int, Corner<V>> corner)
     {
         Split.Keep();
         throw new Exception("only the compiler of tcs makes a function for the GPU");
@@ -84,47 +77,26 @@ static class Gpu
         throw new Exception("only the compiler of tcs makes a function for the GPU");
     }
 
-    /// 値にした関数で三角形を描く。`many` は描く回数。
+    /// 三角形を `many` 回描く。`corner` は、頂点の番号と、何個目かの番号を受け取る。何個目かは、0 から `many` より 1 小さい数までで、1 回だけ描くときは 0。
+    /// `pixel` が null を答えた pixel は、前のまま残る。
+    /// pixel に色のほかの物も書くときと、関数を library から受け取るときは、`Gpu.DrawWith` で描く。
+    ///
+    /// ```
+    /// Gpu.Draw(36, (i, k) => Hull(i, boats[k]), spot => Shade(spot), new DrawOptions { }, many: boats.Count);
+    /// ```
+    public static void Draw<V>(int corners, Func<int, int, Corner<V>> corner, Func<V, Color?> pixel, DrawOptions options, int many = 1, GpuList<int>? order = null)
+    {
+        Split.Keep();
+        for (var k = 0; k < many; k++)
+        {
+            for (var i = 0; i + 2 < corners; i += 3)
+                Picture.Triangle(corner(Vertex(order, i), k), corner(Vertex(order, i + 1), k), corner(Vertex(order, i + 2), k), pixel);
+        }
+    }
+
+    /// 同じことを、`Gpu.Corners` と `Gpu.Pixels` で値にした関数でする。
     public static void DrawWith<V>(int corners, GpuCorners<V> corner, GpuPixels<V> pixel, DrawOptions options, int many = 1, GpuList<int>? order = null) =>
-        Split.Draw(corners, many, corner.Code, pixel.Code, options, order);
-
-    /// 三角形を描く。`pixel` が null を答えた pixel は、前のまま残る。
-    public static void Draw<V>(int corners, Func<int, Corner<V>> corner, Func<V, Color?> pixel, DrawOptions options, GpuList<int>? order = null)
-    {
-        Split.Keep();
-        for (var i = 0; i + 2 < corners; i += 3)
-            Picture.Triangle(corner(Vertex(order, i)), corner(Vertex(order, i + 1)), corner(Vertex(order, i + 2)), passed => Dot.Flat(pixel(passed)));
-    }
-
-    /// 同じだが、`pixel` は pixel の depth も答える。三角形の面と違う形を描ける。
-    public static void DrawDeep<V>(int corners, Func<int, Corner<V>> corner, Func<V, Pixel?> pixel, DrawOptions options, GpuList<int>? order = null)
-    {
-        Split.Keep();
-        for (var i = 0; i + 2 < corners; i += 3)
-            Picture.Triangle(corner(Vertex(order, i)), corner(Vertex(order, i + 1)), corner(Vertex(order, i + 2)), passed => Dot.Deep(pixel(passed)));
-    }
-
-    /// 同じものを `many` 回描く。`corner` は、何個目かも受け取る。
-    public static void DrawMany<V>(int corners, int many, Func<int, int, Corner<V>> corner, Func<V, Color?> pixel, DrawOptions options, GpuList<int>? order = null)
-    {
-        Split.Keep();
-        for (var k = 0; k < many; k++)
-        {
-            for (var i = 0; i + 2 < corners; i += 3)
-                Picture.Triangle(corner(Vertex(order, i), k), corner(Vertex(order, i + 1), k), corner(Vertex(order, i + 2), k), passed => Dot.Flat(pixel(passed)));
-        }
-    }
-
-    /// depth も答える `pixel` で、`many` 回描く。
-    public static void DrawManyDeep<V>(int corners, int many, Func<int, int, Corner<V>> corner, Func<V, Pixel?> pixel, DrawOptions options, GpuList<int>? order = null)
-    {
-        Split.Keep();
-        for (var k = 0; k < many; k++)
-        {
-            for (var i = 0; i + 2 < corners; i += 3)
-                Picture.Triangle(corner(Vertex(order, i), k), corner(Vertex(order, i + 1), k), corner(Vertex(order, i + 2), k), passed => Dot.Deep(pixel(passed)));
-        }
-    }
+        Split.Draw(corners, corner.Code, pixel.Code, options, many, order);
 
     // The number of the vertex that a corner is.
     static int Vertex(GpuList<int>? order, int corner) => order is { } listed ? listed.At(corner) : corner;
@@ -140,13 +112,6 @@ static class Gpu
 
     /// x が、下隣の pixel までにどれだけ増えるか。pixel の関数の中でだけ呼べる。
     public static float Ddy(float x) => throw new Exception("only in a function that runs on the GPU");
-}
-
-// What a pixel becomes. Without a Depth it lies on its triangle.
-record struct Dot(Color Color, float? Depth)
-{
-    public static Dot? Flat(Color? color) => color is { } there ? new Dot(there, null) : null;
-    public static Dot? Deep(Pixel? pixel) => pixel is { } there ? new Dot(there.Color, there.Depth) : null;
 }
 
 /// GPU が描かないときに、`Gpu.Draw` が描き込む絵。
@@ -175,7 +140,7 @@ static class Picture
     // To the 256th part of a pixel, as a GPU does.
     static float Snap(float x) => Math.Floor(x * 256 + 0.5f) / 256;
 
-    public static void Triangle<V>(Corner<V> a, Corner<V> b, Corner<V> c, Func<V, Dot?> pixel)
+    public static void Triangle<V>(Corner<V> a, Corner<V> b, Corner<V> c, Func<V, Color?> pixel)
     {
         if (a.At.W <= 0 || b.At.W <= 0 || c.At.W <= 0) return;
         var (ax, ay) = (Snap((a.At.X / a.At.W + 1) * 0.5f * width), Snap((1 - a.At.Y / a.At.W) * 0.5f * height));
@@ -198,15 +163,13 @@ static class Picture
                 var toC = ((ax - px) * (by - py) - (ay - py) * (bx - px)) / area;
                 if (toA < 0 || toB < 0 || toC < 0) continue;
                 var depth = toA * a.At.Z / a.At.W + toB * b.At.Z / b.At.W + toC * c.At.Z / c.At.W;
-                if (depth < 0 || depth > 1) continue;
+                if (depth < 0 || depth > 1 || depth >= depths[y * width + x]) continue;
                 // What is far away takes less of the screen, so the shares follow the depth.
                 var (wa, wb, wc) = (toA / a.At.W, toB / b.At.W, toC / c.At.W);
                 var all = wa + wb + wc;
-                if (pixel(Gpu.Mix(a.Passed, b.Passed, c.Passed, wa / all, wb / all, wc / all)) is not { } dot) continue;
-                depth = dot.Depth ?? depth;
-                if (depth < 0 || depth > 1 || depth >= depths[y * width + x]) continue;
+                if (pixel(Gpu.Mix(a.Passed, b.Passed, c.Passed, wa / all, wb / all, wc / all)) is not { } color) continue;
                 depths[y * width + x] = depth;
-                colors[y * width + x] = dot.Color;
+                colors[y * width + x] = color;
             }
         }
     }
@@ -243,7 +206,7 @@ static class Picture
 // What the compiler calls in the place of the functions of Gpu that take a function.
 static class Split
 {
-    public static void Draw(int corners, int many, GpuCode corner, GpuCode pixel, DrawOptions options, GpuList<int>? order)
+    public static void Draw(int corners, GpuCode corner, GpuCode pixel, DrawOptions options, int many, GpuList<int>? order)
     {
         if (corners <= 0 || many <= 0) return;
         List<Binding> bindings = [];
@@ -265,7 +228,7 @@ static class Split
         texture.Id != 0 ? texture : Gfx.UseTextureEmpty("lub/no texture", 1, 1, GfxPixelFormat.Rgba8, new TextureOptions { Target = true });
 
     // So that the compiler finds what it calls in every program that has a function for the GPU.
-    public static void Keep() => Draw(0, 0, new GpuCode("", "", 0, Words(), [], []), new GpuCode("", "", 0, [], [], []), new DrawOptions { }, null);
+    public static void Keep() => Draw(0, new GpuCode("", "", 0, Words(), [], []), new GpuCode("", "", 0, [], [], []), new DrawOptions { }, 0, null);
 
     // With what the compiler calls to bring a number into the words and to stay inside of a list.
     static List<float> Words() => [Bits.ToFloat(Math.Max(Math.Min(Bits.OfFloat(0), 1), 0))];

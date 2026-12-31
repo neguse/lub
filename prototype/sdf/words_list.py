@@ -10,11 +10,11 @@ def one(m):
 ''')
     if how=='sharp': lists.append(f'''        var tips{k} = Gpu.Fill("tips {k}", field.CellCount(), i => field.Tip(p => {f}, far{k}, i));
 ''')
-    if how!='ask': return f'''            Gpu.Draw(net{k}.Most * 6, i => PutCorner({f"field.Sharp(p => {f}, tips{k}, net{k}, i)" if how=="sharp" else f"field.Dressed(p => {f}, far{k}, net{k}, i)"}, {k}, view), v => Lit(v.At, v.Normal.Normalize(), v.Rgb, v.MetalRough.X, v.MetalRough.Y), new DrawOptions {{ }});
+    if how!='ask': return f'''            Gpu.Draw(net{k}.Most * 6, (i, k) => PutCorner({f"field.Sharp(p => {f}, tips{k}, net{k}, i)" if how=="sharp" else f"field.Dressed(p => {f}, far{k}, net{k}, i)"}, {k}, view), v => Lit(v.At, v.Normal.Normalize(), v.Rgb, v.MetalRough.X, v.MetalRough.Y), new DrawOptions {{ }});
 '''
-    return f'''            Gpu.Draw(net{k}.Most * 6, i => Put(i / 6 < net{k}.Count() ? field.Corner(far{k}, net{k}.At(i / 6), i % 6) : null, {k}, view), at => Skin(p => {f}, at), new DrawOptions {{ }});
+    return f'''            Gpu.Draw(net{k}.Most * 6, (i, k) => Put(i / 6 < net{k}.Count() ? field.Corner(far{k}, net{k}.At(i / 6), i % 6) : null, {k}, view), at => Skin(p => {f}, at), new DrawOptions {{ }});
 '''
-s=re.sub(r' {12}Gpu\.DrawDeep\(SdfMarch\.Corners, i => Placed\(SdfMarch\.Corner\(i, Low, High, view\), (\d+)\), back => Seen\(SdfMarch\.Hit\(p => (.*), Low, High, Eye, back\), view\), new DrawOptions \{ \}\);\n',one,s)
+s=re.sub(r' {12}Gpu\.DrawWith\(SdfMarch\.Corners, Gpu\.Corners\(\(i, k\) => Placed\(SdfMarch\.Corner\(i, Low, High, view\), (\d+)\)\), Gpu\.Pixels<Vec3, Pixel>\(back => Seen\(SdfMarch\.Hit\(p => (.*), Low, High, Eye, back\), view\)\), new DrawOptions \{ \}\);\n',one,s)
 b='        Gfx.BeginPass('; assert s.count(b)==1; s=s.replace(b,f'        var field = SdfField.Of(Low, High, {n});\n'+''.join(lists)+b)
 s=s.replace('    static Pixel? Seen(',f'''    static float Far(Func<SdfPoint, SdfSurface> shape, Vec3 at) => shape(new SdfPoint(at)).Distance;
     static Corner<Vec3> Put(Vec3? at, int k, Mat4 view) => at is {{ }} there ? new Corner<Vec3>(Cell(view * Vec4.FromVec3(there, 1), k), there) : new Corner<Vec3>(new Vec4(0, 0, 2, 1), Vec3.Zero);

@@ -148,8 +148,8 @@ class Sfb12 : IGame
 
         // The shadow map: how far from the sun the nearest surface is
         Gfx.BeginPass(new PassOptions { Target = shadow, DepthTarget = shadowDepth, ClearColor = Color.White, ClearDepth = 1 });
-        Gpu.Draw(thingOrder.Count, i => Effects.Cast(Vec4.FromVec3(thingPlaces[thingOrder[i]], 1), toSun), depth => Effects.Packed(depth), Solid);
-        Gpu.Draw(heroOrder.Most, i => Effects.Cast(pose * Vec4.FromVec3(heroVertices.At(i).Position, 1), toSun), depth => Effects.Packed(depth), Solid, heroOrder);
+        Gpu.Draw(thingOrder.Count, (i, k) => Effects.Cast(Vec4.FromVec3(thingPlaces[thingOrder[i]], 1), toSun), depth => Effects.Packed(depth), Solid);
+        Gpu.Draw(heroOrder.Most, (i, k) => Effects.Cast(pose * Vec4.FromVec3(heroVertices.At(i).Position, 1), toSun), depth => Effects.Packed(depth), Solid, order: heroOrder);
         Gfx.EndPass();
 
         // The scene, into three textures at once: a pixel becomes a Surface
@@ -169,12 +169,12 @@ class Sfb12 : IGame
         var texel = 1f / ShadowSize;
         Gpu.DrawWith(
             thingOrder.Count,
-            Gpu.Corners(i => Effects.ThingCorner(thingPlaces[thingOrder[i]], thingNormals[thingOrder[i]], thingColors[thingOrder[i]], toView, proj, toSun)),
+            Gpu.Corners((i, k) => Effects.ThingCorner(thingPlaces[thingOrder[i]], thingNormals[thingOrder[i]], thingColors[thingOrder[i]], toView, proj, toSun)),
             Gpu.Pixels<SeenThing, Surface>(seen => Effects.ThingSurface(seen, sun, shadow, texel)),
             Solid);
         Gpu.DrawWith(
             heroOrder.Most,
-            Gpu.Corners(i => Effects.HeroCorner(heroVertices.At(i), pose, toView, proj, toSun)),
+            Gpu.Corners((i, k) => Effects.HeroCorner(heroVertices.At(i), pose, toView, proj, toSun)),
             Gpu.Pixels<SeenHero, Surface>(seen => Effects.HeroSurface(seen, sun, shadow, texel, checkerTexture, bumpsTexture)),
             Solid,
             order: heroOrder);

@@ -1323,15 +1323,15 @@ class Cutter
         EndStage(Items);
     }
 
-    // What runs for each corner. `drawing` is the function that it is written in, for the place of what is wrong.
-    public void CutCorners(int drawing, Span at, Fun corner, bool isMany)
+    // What runs for each corner. It gets the number of the vertex and the number of the one of many. `drawing` is the function that it is written in,
+    // for the place of what is wrong.
+    public void CutCorners(int drawing, Span at, Fun corner)
     {
         BeginStage(Corners);
         frames.Add(new Frame { Number = drawing, Function = Program.Functions[drawing], Facts = FactsOf(corner.Function), Values = [], Exit = -1, At = at });
-        List<Held> numbers = [new Later(new LoadLocal(NewLocal(Types.Int, true), Types.Int))];
-        var one = NewLocal(Types.Int, true);
-        if (isMany) numbers.Add(new Later(new LoadLocal(one, Types.Int)));
-        var made = Opened(Inlined(corner.Function, [.. corner.Keeps, .. numbers]));
+        var vertex = new Later(new LoadLocal(NewLocal(Types.Int, true), Types.Int));
+        var one = new Later(new LoadLocal(NewLocal(Types.Int, true), Types.Int));
+        var made = Opened(Inlined(corner.Function, [.. corner.Keeps, vertex, one]));
         if (Wrong != null) return;
         if (made is not Parts both) return;
         Corners.Result = Numbers(both.Of[0]);

@@ -90,7 +90,7 @@ class Fill
             Target = target,
             Load = area == null && blend == null ? GfxLoadAction.Clear : GfxLoadAction.Load,
         });
-        Gpu.DrawWith(6, Gpu.Corners(i => Corner(i, painted)), pixel, new DrawOptions
+        Gpu.DrawWith(6, Gpu.Corners((i, k) => Corner(i, painted)), pixel, new DrawOptions
         {
             Cull = GfxCull.None,
             Depth = false,

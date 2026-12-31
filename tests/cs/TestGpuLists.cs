@@ -156,13 +156,13 @@ class TestGpuLists : IGame
         var answers = Gpu.Fill("answers", Questions, i => Answer(i));
 
         Gfx.BeginPass(new PassOptions { Target = targets[0], ClearColor = new Color(0, 0, 0) });
-        Gpu.Draw(6, i => new Corner<Vec2>(places[i], parts[i]), part => Bytes(Answer(QuestionAt(part))), flat);
+        Gpu.Draw(6, (i, k) => new Corner<Vec2>(places[i], parts[i]), part => Bytes(Answer(QuestionAt(part))), flat);
         Gfx.EndPass();
         Gfx.BeginPass(new PassOptions { Target = targets[1], ClearColor = new Color(0, 0, 0) });
-        Gpu.DrawMany(6, Questions, (i, k) => new Corner<int>(CornerOf(i, k), Answer(k)), answer => Bytes(answer), flat);
+        Gpu.Draw(6, (i, k) => new Corner<int>(CornerOf(i, k), Answer(k)), answer => Bytes(answer), flat, many: Questions);
         Gfx.EndPass();
         Gfx.BeginPass(new PassOptions { Target = targets[2], ClearColor = new Color(0, 0, 0) });
-        Gpu.Draw(6, i => new Corner<Vec2>(places[i], parts[i]), part => Bytes(answers.At(QuestionAt(part))), flat);
+        Gpu.Draw(6, (i, k) => new Corner<Vec2>(places[i], parts[i]), part => Bytes(answers.At(QuestionAt(part))), flat);
         Gfx.EndPass();
         BindingsTestUtil.EmptyMainPass();
 

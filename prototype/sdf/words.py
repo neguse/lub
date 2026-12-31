@@ -17,7 +17,7 @@ hard=[
 if 'hard' in sys.argv: cases=hard
 careful='careful' in sys.argv; out=[a[4:] for a in sys.argv if a.startswith('out=')][0]
 print(len(cases),'words')
-draw=''.join(f'        Gpu.DrawDeep(SdfMarch.Corners, i => Placed(SdfMarch.Corner(i, Low, High, view), {k}), back => Seen(SdfMarch.Hit(p => {f}, Low, High, Eye, back), view), new DrawOptions {{ }});\n' for k,(n,t,f) in enumerate(cases))
+draw=''.join(f'        Gpu.DrawWith(SdfMarch.Corners, Gpu.Corners((i, k) => Placed(SdfMarch.Corner(i, Low, High, view), {k})), Gpu.Pixels<Vec3, Pixel>(back => Seen(SdfMarch.Hit(p => {f}, Low, High, Eye, back), view)), new DrawOptions {{ }});\n' for k,(n,t,f) in enumerate(cases))
 ask=''.join(f'            case {k}: Ask({k}, "{n}", back => Seen(SdfMarch.Hit(p => {f}, Low, High, Eye, back), view)); break;\n' for k,(n,t,f) in enumerate(cases))
 mesh=''.join(f'            {k} => {t},\n' for k,(n,t,f) in enumerate(cases))
 names=''.join(l for l in open(S+'same/Same.cs') if re.match(r'        var (a|b|by|axis|red|blue|half|one|two) = ',l))
@@ -115,10 +115,10 @@ class Words : IGame
             mesh.SetSdf(Tree(k), 64);
             meshes.Add(mesh);
         }
-        for (var k = 0; k < meshes.Count; k++)
+        for (var n = 0; n < meshes.Count; n++)
         {
-            if (meshes[k].Data is not { } data) continue;
-            Gpu.Draw(data.Indices.Count, i => Placed3(data.Positions[data.Indices[i]], data.Normals[data.Indices[i]], data.Colors[data.Indices[i]], data.MetalRough[data.Indices[i]], view, k),
+            if (meshes[n].Data is not { } data) continue;
+            Gpu.Draw(data.Indices.Count, (i, k) => Placed3(data.Positions[data.Indices[i]], data.Normals[data.Indices[i]], data.Colors[data.Indices[i]], data.MetalRough[data.Indices[i]], view, n),
                 v => Lit(v.At, v.Normal.Normalize(), v.Rgb, v.MetalRough.X, v.MetalRough.Y), new DrawOptions { Cull = GfxCull.None });
         }
     }

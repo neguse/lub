@@ -9,15 +9,8 @@ record struct Corner<V>(Vec4 At, V Passed);
 
 static class Gpu
 {
-    /// Draws triangles. A pixel for which `pixel` gives null stays as it is.
-    public static void Draw<V>(int corners, Func<int, Corner<V>> corner, Func<V, Color?> pixel, DrawOptions options)
-    {
-        Split.Keep(options);
-        for (var i = 0; i + 2 < corners; i += 3) Picture.Triangle(corner(i), corner(i + 1), corner(i + 2), pixel);
-    }
-
-    /// The same, `many` times. `corner` also gets which one it is.
-    public static void DrawMany<V>(int corners, int many, Func<int, int, Corner<V>> corner, Func<V, Color?> pixel, DrawOptions options)
+    /// Draws triangles, `many` times. `corner` gets the number of a corner and of the copy it is in. A pixel for which `pixel` gives null stays as it is.
+    public static void Draw<V>(int corners, Func<int, int, Corner<V>> corner, Func<V, Color?> pixel, DrawOptions options, int many = 1)
     {
         Split.Keep(options);
         for (var k = 0; k < many; k++)

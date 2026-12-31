@@ -89,7 +89,7 @@ static void check_forms(void) {
       source("Game.cs",
              "using Lub;\nclass Game : IGame\n{\n    public void Init() { }\n"
              "    public void Frame(float dt) => Gpu.Draw(3,\n"
-             "        i => new Corner<float>(new Vec4(i, 0, 0, 1), i),\n"
+             "        (i, k) => new Corner<float>(new Vec4(i, 0, 0, 1), i),\n"
              "        x => new Color(x, dt, 1), new DrawOptions { });\n}\n");
   static const char *const spirv[] = {"spirv", NULL};
   static const char *const other[] = {"spirv", "other", NULL};
@@ -100,7 +100,7 @@ static void check_forms(void) {
   SourceText edit = files[file_count - 1];
   edit.text = "using Lub;\nclass Game : IGame\n{\n    public void Init() { }\n"
               "    public void Frame(float dt) => Gpu.Draw(3,\n"
-              "        i => new Corner<float>(new Vec4(i, 0, 0, 1), i),\n"
+              "        (i, k) => new Corner<float>(new Vec4(i, 0, 0, 1), i),\n"
               "        x => new Color(dt, x, 1), new DrawOptions { });\n}\n";
   edit.size = strlen(edit.text);
   build = compiler_build(compiler, &edit, 1);

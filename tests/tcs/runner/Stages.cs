@@ -23,8 +23,8 @@ static partial class Stages
                 var texture = Gfx.UseTextureEmpty("picture", 1, 1, GfxPixelFormat.Rgba8, new TextureOptions { Target = true });
                 var heights = Gpu.Fill("heights", frame, i => i / (1 + i));
                 var some = Gpu.Collect<int>("some", frame, 8, i => heights.At(i) > 2 ? i : null);
-                Gpu.Draw(3, i => new Corner<float>(new Vec4(i, 0, 0, 1), i), x => new Color(x, frame, 1), new DrawOptions { });
-                Gpu.Draw(3, i => new Corner<float>(new Vec4(i, some.At(i), 0, 1), i), x => Gpu.Sample(texture, new Vec2(x, x)), new DrawOptions { });
+                Gpu.Draw(3, (i, k) => new Corner<float>(new Vec4(i, 0, 0, 1), i), x => new Color(x, frame, 1), new DrawOptions { });
+                Gpu.Draw(3, (i, k) => new Corner<float>(new Vec4(i, some.At(i), 0, 1), i), x => Gpu.Sample(texture, new Vec2(x, x)), new DrawOptions { });
             }
         }
         """;
@@ -43,8 +43,8 @@ static partial class Stages
                 var texture = Gfx.UseTextureEmpty("picture", 1, 1, GfxPixelFormat.Rgba8, new TextureOptions { Target = true });
                 var all = Gpu.Fill("all", 8, i => i + frame);
                 var some = Gpu.Collect<int>("some", 8, 8, i => all.At(i) > 2 ? i : null);
-                Gpu.DrawDeep(3, i => new Corner<Passed>(new Vec4(i, some.At(i), 0, 1), new Passed(i, i)),
-                    passed => new Pixel(Gpu.Sample(texture, new Vec2(passed.X, all.At(passed.Which))), Gpu.Ddx(passed.X)), new DrawOptions { });
+                Gpu.DrawWith(3, Gpu.Corners((i, k) => new Corner<Passed>(new Vec4(i, some.At(i), 0, 1), new Passed(i, i))),
+                    Gpu.Pixels<Passed, Pixel>(passed => new Pixel(Gpu.Sample(texture, new Vec2(passed.X, all.At(passed.Which))), Gpu.Ddx(passed.X))), new DrawOptions { });
             }
         }
         """;
@@ -189,6 +189,11 @@ static partial class Stages
             "E of Five is a color for a fifth target, and a pass has at most 4"),
         ("float", "", "x", "a pixel answers a Color or a record of what it writes, and float is neither"),
     ];
+
+    // The same draw with its functions, and with these functions as values.
+    static readonly (string WithFunctions, string WithValues) draws = (
+        "Gpu.Draw(3, (i, k) => new Corner<float>(new Vec4(i, k, dt, 1), i), x => new Color(x, dt, 1), new DrawOptions { }, many: 8);",
+        "Gpu.DrawWith(3, Gpu.Corners((i, k) => new Corner<float>(new Vec4(i, k, dt, 1), i)), Gpu.Pixels<float, Color>(x => new Color(x, dt, 1)), new DrawOptions { }, many: 8);");
 
     // What a function of C# is in each form. It is the item of a list: `a` is its number, and `b` and `x` are an int and a float that the CPU sends.
     static readonly (string Code, string Wgsl, string Msl, string Hlsl)[] spelled =
@@ -426,8 +431,8 @@ static partial class Stages
         return all.All(one => one.Version < 0) ? null : "a version that is not below 0";
     }
 
-    // A game whose pixels answer a value of the type. The left ones are not there.
-    static string Pixels(string type, string declared, string answer) => $$"""
+    // A game that does this in its frame.
+    static string Doing(string statement, string declared = "") => $$"""
         using Lub;
         {{declared}}
         class Game : IGame
@@ -435,10 +440,13 @@ static partial class Stages
             public void Init() { }
             public void Frame(float dt)
             {
-                _ = Gpu.Pixels<float, {{type}}>(x => x > 0.5f ? {{answer}} : null);
+                {{statement}}
             }
         }
         """;
+
+    // A game whose pixels answer a value of the type. The left ones are not there.
+    static string Pixels(string type, string declared, string answer) => Doing($"_ = Gpu.Pixels<float, {type}>(x => x > 0.5f ? {answer} : null);", declared);
 
     static string? Written(Tcs tcs, (string Type, string Declared, string Answer, string[] Given) one)
     {
@@ -488,7 +496,7 @@ static partial class Stages
             {{beside}}
             public void Init() { }
             public void Frame(float dt) =>
-                Gpu.Draw(3, a => new Corner<int>(new Vec4({{code}}, 0, 0, 1), a), a => new Color({{code}}, 0, 0), new DrawOptions { });
+                Gpu.Draw(3, (a, k) => new Corner<int>(new Vec4({{code}}, 0, 0, 1), a), a => new Color({{code}}, 0, 0), new DrawOptions { });
         }
         {{types}}
         """;
@@ -585,6 +593,8 @@ static partial class Stages
         ("WGSL declares what the stage reads", tcs => First(Of(tcs, [Form.Wgsl], Game).Select(Undeclared))),
         ("what a stage gets and gives in MSL", tcs => Differs(Of(tcs, [Form.Msl], Draw).Select(Front), drawInMsl)),
         ("what a stage gets and gives in HLSL", tcs => Differs(Of(tcs, [Form.Hlsl], Draw).Select(Front), drawInHlsl)),
+        ("a draw with functions is the one with these as values", tcs => Differs(
+            Of(tcs, [Form.Spirv, Form.Wgsl], Doing(draws.WithFunctions)), Of(tcs, [Form.Spirv, Form.Wgsl], Doing(draws.WithValues)))),
         ("what a pixel writes is what it answers", tcs => First(answers.Select(one => Written(tcs, one)))),
         ("what a pixel can not answer", tcs => First(refused.Select(one => NotRefused(tcs, one)))),
         ("C# in WGSL", tcs => First(spelled.Select(one => Not(tcs, Form.Wgsl, one.Code, one.Wgsl)))),
