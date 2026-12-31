@@ -13,7 +13,8 @@ record struct Corner<V>(Vec4 At, V Passed);
 record struct Pixel(Color Color, float Depth);
 
 /// compiler が GPU の関数から作ったもの。shader の text と、shader が読む値。Version は text から決まる負の番号で、text が違えば違う。
-record struct GpuCode(string Key, string Text, int Version, List<float> Words, List<TextureRef> Textures, List<BufferRef> Lists);
+/// Words は数、Bindings は texture と、GPU の list の buffer。
+record struct GpuCode(string Key, string Text, int Version, List<float> Words, List<Binding> Bindings);
 
 /// 角の関数を値にしたもの。関数そのものと違って、変数や field に入れて渡せる。`Gpu.Corners` が作る。
 /// 関数が周りから読む値は、この値を作ったときのものが GPU に渡る。
@@ -258,26 +259,29 @@ static class Split
     public static void Draw(int corners, int many, GpuCode corner, GpuCode pixel, DrawOptions options, GpuList<int>? order)
     {
         if (corners <= 0 || many <= 0) return;
-        List<Binding> bindings = [];
+        var bindings = Bound(corner.Bindings, pixel.Bindings);
         // What makes Gfx.Draw give the numbers of the list to the shader, in the place of those of the corners
         if (order is { } listed) bindings.Add(new Binding("indices", listed.Buffer));
         if (corner.Words.Count > 0) bindings.Add(new Binding("corner_words", Gfx.FrameData(corner.Words)));
         if (pixel.Words.Count > 0) bindings.Add(new Binding("pixel_words", Gfx.FrameData(pixel.Words)));
-        for (var i = 0; i < corner.Textures.Count; i++) bindings.Add(new Binding($"corner_texture_{i}", There(corner.Textures[i])));
-        for (var i = 0; i < pixel.Textures.Count; i++) bindings.Add(new Binding($"pixel_texture_{i}", There(pixel.Textures[i])));
-        for (var i = 0; i < corner.Lists.Count; i++) bindings.Add(new Binding($"corner_list_{i}", corner.Lists[i]));
-        for (var i = 0; i < pixel.Lists.Count; i++) bindings.Add(new Binding($"pixel_list_{i}", pixel.Lists[i]));
         // Any corners go with any pixels, so the two together name the shader, and its version comes from both
         var version = With(corner.Version, pixel.Version) | int.MinValue;
         Gfx.Draw(Gfx.UseShaderMade($"{corner.Key} + {pixel.Key}", corner.Text, pixel.Text, version), corners, bindings, options, many);
     }
 
     // A texture that the game does not have (a `TextureRef?` that is null) is not read, but the shader names it, so something has to stand there.
-    static TextureRef There(TextureRef texture) =>
-        texture.Id != 0 ? texture : Gfx.UseTextureEmpty("lub/no texture", 1, 1, GfxPixelFormat.Rgba8, new TextureOptions { Target = true });
+    // It is declared in the frame that draws, because a stage as a value can be older than that.
+    static List<Binding> Bound(List<Binding> ones, List<Binding> others)
+    {
+        List<Binding> all = [.. ones, .. others];
+        for (var i = 0; i < all.Count; i++)
+            if (all[i].Value is TextureRef texture && texture.Id == 0)
+                all[i] = new Binding(all[i].Name, Gfx.UseTextureEmpty("lub/no texture", 1, 1, GfxPixelFormat.Rgba8, new TextureOptions { Target = true }));
+        return all;
+    }
 
     // So that the compiler finds what it calls in every program that has a function for the GPU.
-    public static void Keep() => Draw(0, 0, new GpuCode("", "", 0, Words(), [], []), new GpuCode("", "", 0, [], [], []), new DrawOptions { }, null);
+    public static void Keep() => Draw(0, 0, new GpuCode("", "", 0, Words(), []), new GpuCode("", "", 0, [], []), new DrawOptions { }, null);
 
     // With what the compiler calls to bring a number into the words and to stay inside of a list.
     static List<float> Words() => [Bits.ToFloat(Math.Max(Math.Min(Bits.OfFloat(0), 1), 0))];
@@ -291,16 +295,14 @@ static class Split
         """;
 
     // What the compiler calls in the place of Gpu.Fill and Gpu.Collect. An item has `size` numbers, and `number` is the version of the text.
-    public static BufferRef Fill(string key, string shader, string text, int count, int most, int size, bool isSome, int number, List<float> words, List<TextureRef> textures, List<BufferRef> lists)
+    public static BufferRef Fill(string key, string shader, string text, int count, int most, int size, bool isSome, int number, List<float> words, List<Binding> reads)
     {
         var end = Math.Max(most, 1) * size;
-        var version = VersionOf(number, count, most, words, textures, lists);
+        var version = VersionOf(number, count, most, words, reads);
         if (version < 0 && Gfx.KeepBuffer(key, version) is { } same) return same;
         var buffer = version < 0 ? Gfx.UseBufferMade(key, end * 4 + (isSome ? 4 : 0), version) : Gfx.UseBufferEmpty(key, end * 4 + (isSome ? 4 : 0));
-        List<Binding> bindings = [new Binding("items", buffer)];
+        var bindings = Bound([new Binding("items", buffer)], reads);
         if (words.Count > 0) bindings.Add(new Binding("item_words", Gfx.FrameData(words)));
-        for (var i = 0; i < textures.Count; i++) bindings.Add(new Binding($"item_texture_{i}", There(textures[i])));
-        for (var i = 0; i < lists.Count; i++) bindings.Add(new Binding($"item_list_{i}", lists[i]));
         if (isSome) Gfx.Dispatch(Gfx.UseComputeShader("lub zero", Zero), 1, 1, 1, [new Binding("items", buffer), new Binding("at", Bits.ToFloat(end))]);
         var groups = (Math.Max(count, 0) + 63) / 64;
         Gfx.Dispatch(Gfx.UseComputeShaderMade(shader, text, number), Math.Min(groups, 65535), (groups + 65534) / 65535, 1, bindings);
@@ -309,19 +311,22 @@ static class Split
 
     // The function changes nothing and reads nothing else, so the same shader with the same words and lists gives the same items. Their number comes from
     // these, and is below zero as that of a file. 0 when a texture is among them that a pass draws into.
-    static int VersionOf(int number, int count, int most, List<float> words, List<TextureRef> textures, List<BufferRef> lists)
+    static int VersionOf(int number, int count, int most, List<float> words, List<Binding> reads)
     {
         number = With(With(number, count), most);
         foreach (var word in words) number = With(number, Bits.OfFloat(word));
-        foreach (var texture in textures)
+        foreach (var read in reads)
         {
-            if (texture.Version == 0) return 0;
-            number = With(With(number, texture.Id), texture.Version);
-        }
-        foreach (var list in lists)
-        {
-            if (list.Version == 0) return 0;
-            number = With(number, list.Version);
+            if (read.Value is TextureRef texture)
+            {
+                if (texture.Version == 0) return 0;
+                number = With(With(number, texture.Id), texture.Version);
+            }
+            if (read.Value is BufferRef list)
+            {
+                if (list.Version == 0) return 0;
+                number = With(number, list.Version);
+            }
         }
         return number | int.MinValue;
     }
@@ -335,6 +340,6 @@ static class Split
     // So that the compiler finds it in every program that has a list of the GPU.
     public static void KeepFill()
     {
-        _ = Fill("", "", "", 0, 0, 0, false, 0, Words(), [], []);
+        _ = Fill("", "", "", 0, 0, 0, false, 0, Words(), []);
     }
 }

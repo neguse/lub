@@ -384,7 +384,7 @@ class HostWriter
         locals = [.. Cut.Locals];
         Begin();
         var words = Words(stage);
-        Do(new Return(new NewValue([new StringLiteral(key), new StringLiteral(text), new IntLiteral(version), Get(words), Textures(stage), Buffers(stage)], code)));
+        Do(new Return(new NewValue([new StringLiteral(key), new StringLiteral(text), new IntLiteral(version), Get(words), Bindings(stage)], code)));
         return new Function { Name = name, Locals = locals, ParameterCount = given, Result = code, Body = body };
     }
 
@@ -394,7 +394,7 @@ class HostWriter
         locals = [.. Cut.Locals];
         Begin();
         var words = Words(Cut.Items);
-        List<Expression> arguments = [Get(0), new StringLiteral(key), new StringLiteral(text), Get(1), Get(2), new IntLiteral(Cut.Items.Result.Count), new BoolLiteral(isSome), new IntLiteral(version), Get(words), Textures(Cut.Items), Buffers(Cut.Items)];
+        List<Expression> arguments = [Get(0), new StringLiteral(key), new StringLiteral(text), Get(1), Get(2), new IntLiteral(Cut.Items.Result.Count), new BoolLiteral(isSome), new IntLiteral(version), Get(words), Bindings(Cut.Items)];
         if (Program.Types[list.Number].Shape is ValueShape shape) Do(new Return(new NewValue([new Call(Found.Fill, arguments, shape.Parts[0].Type), Get(2), new BoolLiteral(isSome), new NewList([], shape.Parts[3].Type)], list)));
         return new Function { Name = name, Locals = locals, ParameterCount = given, Result = list, Body = body };
     }
@@ -412,9 +412,17 @@ class HostWriter
         return locals.Count - 1;
     }
 
-    Expression Textures(Stage stage) => new NewList(stage.Textures.Select(node => Cut.Host.Nodes[node]), Found.Textures);
+    // What the stage reads besides the words. The names stand here as literals, so that no draw joins them.
+    Expression Bindings(Stage stage)
+    {
+        List<Expression> all = [];
+        for (var i = 0; i < stage.Textures.Count; i++) all.Add(Binding(stage.TextureName(i), Found.TextureCase, stage.Textures[i]));
+        for (var i = 0; i < stage.Lists.Count; i++) all.Add(Binding(stage.ListName(i), Found.BufferCase, stage.Lists[i]));
+        return new NewList(all, Found.Bindings);
+    }
 
-    Expression Buffers(Stage stage) => new NewList(stage.Lists.Select(node => Cut.Host.Nodes[node]), Found.Buffers);
+    Expression Binding(string name, int which, int node) =>
+        new NewValue([new StringLiteral(name), new NewCase(which, Cut.Host.Nodes[node], Found.BindingValue)], Found.Binding);
 
     // The local with all that the stage reads: the slots, and behind them the lists.
     int Words(Stage stage)

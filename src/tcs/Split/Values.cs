@@ -56,6 +56,13 @@ class Stage
     // Whether the words are declared, which is so in every form. The place of a list that was sent is among them, and the lists of the GPU stand
     // behind them.
     public bool HasWords() => Slots.Count > 0 || Lists.Count > 0;
+
+    // The names of what it reads, in its text and where the CPU binds it. The engine makes the same ones from the first line of the text
+    // (reflect_tcs_stage in src/shader.cpp).
+    public string WordsName() => $"{Whose()}_words";
+    public string TextureName(int number) => $"{Whose()}_texture_{number}";
+    public string ListName(int number) => $"{Whose()}_list_{number}";
+    string Whose() => Kind switch { StageKind.Corners => "corner", StageKind.Pixels => "pixel", StageKind.Items => "item" };
 }
 record struct StageLocal(TypeId Type, bool IsOnce);
 
