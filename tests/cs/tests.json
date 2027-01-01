@@ -88,6 +88,7 @@
     "TestFrameBuffer",
     "TestFrameBufferErrors",
     "TestFrameBufferLimit",
+    "TestFrameRangeReuse",
     "TestBlend",
     "TestDrawStates",
     "TestUnboundBindings",

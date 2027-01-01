@@ -26,6 +26,20 @@ public static class CsSteps
             foreach (var entry in new[] { "TestReadbackFixedLatency", "TestReadbackNoWait" })
                 yield return new Test($"cs.{entry}.{directName}.nowait", ["cs", "cs-steps", directName], run => CsRuntime.OnVm(run, entry, direct, []));
         }
+        // The game sends the same amounts with Gfx.FrameData in every frame. After the first frames a backend has the buffers for them, and makes no more
+        foreach (var pair in site.Backends)
+        {
+            string name = Site.BackendOf(pair);
+            yield return new Test($"cs.TestFrameRangeReuse.buffers.{name}", ["cs", "cs-steps", name], async run =>
+            {
+                var output = await CsRuntime.OnVm(run, "TestFrameRangeReuse", pair, [.. list.Args, "--gpu-stats", "10"]);
+                var made = System.Text.RegularExpressions.Regex.Matches(output.Text, @"label=frame frame=(\d+) .*?buffers_created=(\d+)");
+                run.Check(made.Count >= 3, $"lub printed {made.Count} lines of GPU statistics for the frames");
+                if (made.Count < 3) return;
+                var (before, after) = (made[^2].Groups, made[^1].Groups);
+                run.Check(before[2].Value == after[2].Value, $"{before[2].Value} buffers were made until frame {before[1].Value}, and {after[2].Value} until frame {after[1].Value}");
+            });
+        }
         // A fragment shader writes to a storage texture, which sdlgpu cannot do, so this runs on vulkan only
         if (site.Linux && site.Pair("vulkan") is { } vulkan)
         {
