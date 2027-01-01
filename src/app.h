@@ -115,6 +115,15 @@ typedef struct Process {
   int32_t res_next_handle;
 } Process;
 
+// The shader of a made draw, by where the keys of its two stages lie
+// (made_shader in src/api_gfx.c). It is that of `handle` while the key of that
+// entry is still what lies there.
+typedef struct MadeShader {
+  const char *corner, *pixel;
+  int32_t handle;
+} MadeShader;
+#define MADE_SHADERS 64
+
 typedef struct App {
   Process *proc;
   // What the app's paths name (src/files.h): the directory of its project and
@@ -124,6 +133,7 @@ typedef struct App {
   PassState pass;
   ProfileState profile;
   ResTable res;
+  MadeShader made_shaders[MADE_SHADERS];
   // Of its textures, buffers, sounds, and lists of a physics form
   Versions versions;
   PhysState phys;
