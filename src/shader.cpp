@@ -557,6 +557,14 @@ static bool reflect_tcs_stage(ShaderTargetBackend target, SglShaderStage stage,
     if (!add(4, true))
       return false;
   }
+  if (block * 4 > SGL_MAX_UNIFORM_FLOATS) {
+    if (err_buf && err_buf_size)
+      snprintf(err_buf, err_buf_size,
+               "the %ss of this draw read %d numbers outside of lists, and at "
+               "most %d go with a draw",
+               whose, block * 4, SGL_MAX_UNIFORM_FLOATS);
+    return false;
+  }
   if (block > 0) {
     ShaderUniformBlock *u = &refl->ubs[refl->ub_count++];
     snprintf(u->name, sizeof(u->name), "%s_slots", whose);

@@ -1289,6 +1289,12 @@ static void run_tcs_stages(void) {
              SHADER_TARGET_SDLGPU, "corner_list_3");
   expect_tcs("too many textures", kThis, "//tcs 0 0 9 0\n" TCS_SPIRV,
              SHADER_TARGET_SDLGPU, "pixel_texture_8");
+  expect_tcs("the most numbers", "//tcs 128 0 0 0\n" TCS_SPIRV, kThis,
+             SHADER_TARGET_SDLGPU, NULL);
+  expect_tcs("too many numbers", kThis, "//tcs 129 0 0 0\n" TCS_SPIRV,
+             SHADER_TARGET_SDLGPU,
+             "the pixels of this draw read 516 numbers outside of lists, and "
+             "at most 512 go with a draw");
 }
 
 int main(void) {

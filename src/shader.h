@@ -12,6 +12,8 @@ extern "C" {
 #define SGL_MAX_UB_MEMBERS 32
 #define SGL_MAX_TEXTURES 8
 #define SGL_MAX_UNIFORM_BLOCKS 2
+// The most floats of one uniform block
+#define SGL_MAX_UNIFORM_FLOATS 512
 #define SGL_MAX_STORAGE_BUFS 4
 #define SGL_MAX_STORAGE_TEXTURES 4
 
