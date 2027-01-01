@@ -10,12 +10,15 @@ record struct SdfHit(Vec3 At, Vec3 Normal, SdfSurface Surface);
 /// どれも普通の関数なので、CPU からも呼べる。銃弾やマウスの当たりは、絵と同じ `Hit` で調べられる。
 static class SdfMarch
 {
+    // How many steps a ray takes at most. One that goes along close to a surface needs many, and when they run out nobody knows what it would have met.
+    const int Steps = 256;
+
     /// from から way (長さ 1) へ光線を進め、形の面に着くまでの長さを返す。near から far までに面が無ければ null。
     /// 1 歩の長さは `SdfSurface.Free()` である。だから面を通り抜けず、何も無い所は大きく進む。
     public static float? March(Func<SdfPoint, SdfSurface> shape, Vec3 from, Vec3 way, float near, float far)
     {
         var t = near;
-        for (var i = 0; i < 256; i++)
+        for (var i = 0; i < Steps; i++)
         {
             if (t > far) return null;
             var here = shape(new SdfPoint(from + way * t));
@@ -44,7 +47,7 @@ static class SdfMarch
     {
         var light = 1f;
         var t = near;
-        for (var i = 0; i < 24; i++)
+        for (var i = 0; i < Steps; i++)
         {
             if (t > far) return light;
             var here = shape(new SdfPoint(at + toLight * t));

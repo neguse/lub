@@ -1,6 +1,7 @@
 // A shape that is a function of a place (SdfPoint), drawn from that one function in two ways: as a mesh that the GPU spreads over it, and by rays that
 // the pixels of a box around it send to it. A wall goes slantwise through the middle of the ball. In both pictures the ball has to cover the wall
 // where its surface is nearer, and the wall the ball where the wall is.
+// The CPU asks the same function how much light comes past a shape.
 using Lub;
 using Lubx;
 
@@ -39,6 +40,17 @@ class TestSdfPoint : IGame
     {
         App.Config(new ConfigOptions { Width = Size, Height = Size });
         renderers = [Plain("sdf_meshed"), Plain("sdf_marched")];
+        LightPastAWall();
+    }
+
+    // A ray that goes along close to something takes many short steps before it meets what stands at its end.
+    static void LightPastAWall()
+    {
+        var up = new Vec3(0, 1, 0);
+        var toBall = SdfMarch.Light(p => p.Move(new Vec3(0.55f, 0, 0)).Box(new Vec3(0.5f, 9, 9)).Union(p.Move(new Vec3(0, 4, 0)).Sphere(0.3f)), Vec3.Zero, up, 0.02f, 5, 0.01f);
+        Check.That(toBall == 0, $"behind a ball at the end of a wall there is {toBall} of the light, want none");
+        var past = SdfMarch.Light(p => p.Move(new Vec3(0.55f, 0, 0)).Box(new Vec3(0.5f, 9, 9)), Vec3.Zero, up, 0.02f, 5, 0.001f);
+        Check.That(past == 1, $"beside the wall alone there is {past} of the light, want all");
     }
 
     public void Frame(float dt)
