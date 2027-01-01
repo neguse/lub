@@ -544,11 +544,12 @@ class TextWriter
         };
     }
 
-    // The slots: rows of four ints, behind the buffers. In HLSL the corners have b0 and the pixels b1, as they see the same registers.
+    // The slots: rows of four ints, behind the buffers. In HLSL the pixels have b0 and the corners b1, as they see the same registers: b0 is where a
+    // fragment shader that is compiled alone has its block, and Gfx.Pick draws the corners with one (src/pick.c).
     string BlockAt(int number) => Form switch
     {
         Form.Msl => $"const device {FourOf(Types.Int)}* {Stage.SlotsName()} [[buffer({number})]]",
-        Form.Hlsl => $"cbuffer {Stage.SlotsName()}_block : register(b{(Stage.Kind == StageKind.Pixels ? 1 : 0)}) {{ {FourOf(Types.Int)} {Stage.SlotsName()}[{Stage.Block()}]; }}",
+        Form.Hlsl => $"cbuffer {Stage.SlotsName()}_block : register(b{(Stage.Kind == StageKind.Pixels ? 0 : 1)}) {{ {FourOf(Types.Int)} {Stage.SlotsName()}[{Stage.Block()}]; }}",
         _ => $"@binding({Stage.Textures.Count * 2 + number}) @group(0) var<uniform> {Stage.SlotsName()} : array<{FourOf(Types.Int)}, {Stage.Block()}>",
     };
 
