@@ -170,7 +170,7 @@ class Lider : IGame
     // Brings everything that is seen up to date: the textures, which are drawn outside the pass to the display, and the places of the windows
     void Prepare(Workspace w, float dt)
     {
-        PanelView.DeclareShaders();
+        Unseen.Draw();
         Effects.Cues.Declare();
         Stage.Fade(dt);
         w.Tick(dt);

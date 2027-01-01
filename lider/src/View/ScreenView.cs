@@ -6,46 +6,20 @@ using LiderCore;
 
 static class ScreenView
 {
-    // rect is the destination rectangle (top-left x, y and bottom-right x, y in clip space), tint.a is the opacity
-    const string Vs = """
-        struct Uniforms { float4 rect; float4 tint; };
-        ConstantBuffer<Uniforms> u;
-        struct VSOut { float2 uv : TEXCOORD0; float alpha : COLOR; float4 pos : SV_Position; };
-        [shader("vertex")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {
-          float2 c = float2(float(vid & 1), float(vid >> 1));
-          VSOut o;
-          o.pos = float4(lerp(u.rect.x, u.rect.z, c.x), lerp(u.rect.y, u.rect.w, c.y), 0.0, 1.0);
-          o.uv = c;
-          o.alpha = u.tint.a;
-          return o;
-        }
+    static readonly DrawOptions Over = new DrawOptions { Blend = Blends.Alpha, Cull = GfxCull.None, Depth = false };
 
-        """;
-    const string Fs = """
-        LUB_TEXTURE2D(tex);
-        struct FSIn { float2 uv : TEXCOORD0; float alpha : COLOR; };
-        [shader("fragment")] float4 fs_main(FSIn i) : SV_Target {
-          return float4(LUB_SAMPLE(tex, i.uv).rgb, i.alpha);
-        }
-
-        """;
+    // Shows a picture in that rectangle of the display: the clip coordinates of its top left and of its bottom right.
+    // Only opacity says how much of it is seen through, not the alpha of the picture
+    static void Show(TextureRef picture, Vec4 rect, float opacity) =>
+        Gpu.Draw(Corners.Count, (i, k) => Corners.In(i, rect), uv => Gpu.Sample(picture, uv) with { A = opacity }, Over);
 
     // viewportW and viewportH are the display size (display coordinates).
     // behind is the game image placed in Space (null if none). Copied full-screen, behind every screen
     public static void Draw(List<Screen> screens, float viewportW, float viewportH, TextureRef? behind)
     {
-        var shader = Gfx.UseShader("lider_screen", Vs, Fs);
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         if (behind is { } game)
-        {
-            Gfx.Draw(shader, 4,
-                [
-                    new Binding("tex", game),
-                    new Binding("rect", new Vec4(-1, 1, 1, -1)),
-                    new Binding("tint", new Vec4(1, 1, 1, 1)),
-                ],
-                new DrawOptions { Blend = Blends.Alpha, Cull = GfxCull.None, Primitive = GfxPrimitive.TriangleStrip, Depth = false });
-        }
+            Show(game, new Vec4(-1, 1, 1, -1), 1);
         // Farthest from the view first
         foreach (var screen in screens.OrderByDescending(screen => screen.Distance()))
         {
@@ -56,13 +30,7 @@ static class ScreenView
             {
                 if (window.ContentRect is not { } at || window.Content.Picture() is not { } picture)
                     continue;
-                Gfx.Draw(shader, 4,
-                    [
-                        new Binding("tex", picture),
-                        new Binding("rect", new Vec4(at.X / viewportW * 2 - 1, 1 - at.Y / viewportH * 2, (at.X + at.W) / viewportW * 2 - 1, 1 - (at.Y + at.H) / viewportH * 2)),
-                        new Binding("tint", new Vec4(1, 1, 1, screen.Opacity)),
-                    ],
-                    new DrawOptions { Blend = Blends.Alpha, Cull = GfxCull.None, Primitive = GfxPrimitive.TriangleStrip, Depth = false });
+                Show(picture, new Vec4(at.X / viewportW * 2 - 1, 1 - at.Y / viewportH * 2, (at.X + at.W) / viewportW * 2 - 1, 1 - (at.Y + at.H) / viewportH * 2), screen.Opacity);
             }
         }
         Gfx.EndPass();
