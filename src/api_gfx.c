@@ -1071,8 +1071,6 @@ LubStatus lub_gfx_end_pass(LubContext *ctx) {
 
 // ----------------------------------------------------------------- draw
 
-enum { UB_MAX_FLOATS = 512 };
-
 typedef struct BoundBuffer {
   LubStr name;
   BackendBuffer buf;
@@ -1213,7 +1211,8 @@ static LubStatus split_bindings(App *app, const char *fn,
 // Fill the reflected uniform block from the list of named values.
 // check_uniforms has already validated the mapping of fields to values, so only
 // the padding between fields stays 0. Only the size passed to the backend is
-// zero-filled, and the caller has checked that size is at most UB_MAX_FLOATS.
+// zero-filled, and the caller has checked that size is at most
+// SGL_MAX_UNIFORM_FLOATS.
 static void pack_uniform_block(const ShaderUniformBlock *ub,
                                const Uniform *uniforms, int32_t n, float *dst,
                                int size) {
@@ -1591,16 +1590,16 @@ static LubStatus draw(LubContext *ctx, LubShaderRef shader, int32_t count,
   }
 
   if ((made || bs.n_uniforms > 0) && sh->u.sh.refl.ub_count > 0) {
-    float buf[UB_MAX_FLOATS];
+    float buf[SGL_MAX_UNIFORM_FLOATS];
     for (int i = 0; i < sh->u.sh.refl.ub_count; ++i) {
       const ShaderUniformBlock *ub = &sh->u.sh.refl.ubs[i];
       if (ub->stage == SGL_STAGE_COMPUTE)
         continue;
       int size = ub->size_floats < 0 ? 0 : ub->size_floats;
-      if (size > UB_MAX_FLOATS)
+      if (size > SGL_MAX_UNIFORM_FLOATS)
         return lub_api_fail(app,
                             "draw: uniform block too large (%d floats > %d)",
-                            size, UB_MAX_FLOATS);
+                            size, SGL_MAX_UNIFORM_FLOATS);
       const float *numbers = buf;
       if (made) {
         const LubGpuCode *code =
@@ -1927,16 +1926,16 @@ LubStatus lub_gfx_dispatch(LubContext *ctx, LubShaderRef shader, int32_t x,
         return lub_api_fail(app, "dispatch: same texture cannot be read and "
                                  "written in one dispatch");
 
-  float ubufs[SGL_MAX_UNIFORM_BLOCKS][UB_MAX_FLOATS];
+  float ubufs[SGL_MAX_UNIFORM_BLOCKS][SGL_MAX_UNIFORM_FLOATS];
   if (bs.n_uniforms > 0 && refl->ub_count > 0) {
     for (int i = 0;
          i < refl->ub_count && dd.uniform_count < SGL_MAX_UNIFORM_BLOCKS; ++i) {
       const ShaderUniformBlock *ub = &refl->ubs[i];
       int size = ub->size_floats < 0 ? 0 : ub->size_floats;
-      if (size > UB_MAX_FLOATS)
+      if (size > SGL_MAX_UNIFORM_FLOATS)
         return lub_api_fail(
             app, "dispatch: uniform block too large (%d floats > %d)", size,
-            UB_MAX_FLOATS);
+            SGL_MAX_UNIFORM_FLOATS);
       pack_uniform_block(ub, bs.uniforms, bs.n_uniforms,
                          ubufs[dd.uniform_count], size);
       dd.uniforms[dd.uniform_count].stage = ub->stage;
