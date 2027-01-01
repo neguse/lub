@@ -83,7 +83,7 @@ class Flappy : IGame
     void Draw(View view)
     {
         var ground = Mat4.Translate(new Vec3(0, -Ceiling - 2.5f, 0)) * Mat4.Scale(new Vec3(14, 5, 1.5f));
-        Gfx.Draw(view.Shader, Render.CubeVertices, view.Cube(ground, Soil), Render.Options);
+        Gpu.Draw(Render.CubeVertices, (i, k) => Render.Cube(i, view.Camera * ground, Soil), color => color, Render.Options);
         field.Draw(view);
         bird.Draw(view, phase == Phase.Over);
     }

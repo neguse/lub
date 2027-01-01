@@ -4,8 +4,7 @@
 using Lub;
 using Lubx;
 
-// The same as V in data/10_breakout3d.vs.slang
-record struct Vertex(Vec3 Position, float Pad, Color Color);
+record struct Vertex(Vec3 Position, Color Color);
 
 // The game itself is flat. x goes to the right, y up, and z only into the picture.
 record struct Box(float Left, float Bottom, float Right, float Top);
@@ -81,9 +80,6 @@ class Breakout3d10 : IGame
             Tick();
         }
 
-        if (Assets.Shader("breakout3d_shader", "data/10_breakout3d.vs.slang", "data/10_breakout3d.fs.slang")
-            is not { } shader) return;
-
         List<Vertex> vertices = [];
         AddRoom(vertices);
         AddBricks(vertices);
@@ -91,13 +87,16 @@ class Breakout3d10 : IGame
             new Color(0.94f, 0.96f, 0.86f));
         AddSphere(vertices, new Vec3(ballX, ballY, -0.20f), BallRadius, new Color(1, 0.95f, 0.65f));
         AddLivesAndScore(vertices);
-        var all = Gfx.FrameData(vertices);
+        var camera = Camera(time);
 
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.025f, 0.032f, 0.048f) });
-        Gfx.Draw(shader, vertices.Count, [new Binding("verts", all), new Binding("mvp", Camera(time))],
+        Gpu.Draw(vertices.Count, (i, k) => Corner(vertices[i], camera), color => color,
             new DrawOptions { Cull = GfxCull.None });
         Gfx.EndPass();
     }
+
+    static Corner<Color> Corner(Vertex vertex, Mat4 camera) =>
+        new Corner<Color>(camera * Vec4.FromVec3(vertex.Position, 1), vertex.Color);
 
     void Restart()
     {
@@ -331,7 +330,7 @@ class Breakout3d10 : IGame
     static void AddSide(List<Vertex> vertices, Vec3 a, Vec3 b, Vec3 c, Vec3 d, Color color)
     {
         List<Vec3> corners = [a, b, c, a, c, d];
-        foreach (var corner in corners) vertices.Add(new Vertex(corner, 0, color));
+        foreach (var corner in corners) vertices.Add(new Vertex(corner, color));
     }
 
     static void AddSphere(List<Vertex> vertices, Vec3 center, float radius, Color color)
@@ -355,7 +354,7 @@ class Breakout3d10 : IGame
                 {
                     // Brighter where it looks up or toward the eye
                     var light = 0.70f + Math.Max(direction.Y, 0) * 0.25f + Math.Max(-direction.Z, 0) * 0.18f;
-                    vertices.Add(new Vertex(center + direction * radius, 0, Shade(color, light)));
+                    vertices.Add(new Vertex(center + direction * radius, Shade(color, light)));
                 }
             }
         }

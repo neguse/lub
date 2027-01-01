@@ -3,8 +3,7 @@
 using Lub;
 using Lubx;
 
-// The same as V in data/16_color.vs.slang
-record struct Vertex(Vec3 Position, float Pad, Color Color);
+record struct Vertex(Vec2 Position, Color Color);
 
 class Box2d16 : IGame
 {
@@ -45,10 +44,9 @@ class Box2d16 : IGame
             if (Phys2d.FindBody(world, $"box:{i}") is { } box) AddBox(vertices, Phys2d.BodyState(box), BoxHalf, blue);
         }
 
-        if (Assets.Shader("box2d16_color", "data/16_color.vs.slang", "data/16_color.fs.slang") is not { } shader) return;
-        var all = Gfx.FrameData(vertices);
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.03f, 0.04f, 0.055f) });
-        Gfx.Draw(shader, vertices.Count, [new Binding("verts", all)], new DrawOptions { Depth = false, Cull = GfxCull.None });
+        Gpu.Draw(vertices.Count, (i, k) => Corner(vertices[i]), color => color,
+            new DrawOptions { Depth = false, Cull = GfxCull.None });
         Gfx.EndPass();
     }
 
@@ -80,23 +78,26 @@ class Box2d16 : IGame
         if (flash > 0) flash--;
     }
 
+    static Corner<Color> Corner(Vertex vertex) =>
+        new Corner<Color>(new Vec4(vertex.Position.X, vertex.Position.Y, 0, 1), vertex.Color);
+
     static void AddBox(List<Vertex> vertices, BodyState2d body, Vec2 half, Color color)
     {
         var a = OnScreen(body, new Vec2(-half.X, -half.Y));
         var b = OnScreen(body, new Vec2(half.X, -half.Y));
         var c = OnScreen(body, new Vec2(half.X, half.Y));
         var d = OnScreen(body, new Vec2(-half.X, half.Y));
-        List<Vec3> corners = [a, b, c, a, c, d];
-        foreach (var corner in corners) vertices.Add(new Vertex(corner, 0, color));
+        List<Vec2> corners = [a, b, c, a, c, d];
+        foreach (var corner in corners) vertices.Add(new Vertex(corner, color));
     }
 
     // Where a point of the body is on the screen, which goes from -1 to 1
-    static Vec3 OnScreen(BodyState2d body, Vec2 point)
+    static Vec2 OnScreen(BodyState2d body, Vec2 point)
     {
         var cos = Math.Cos(body.Angle);
         var sin = Math.Sin(body.Angle);
         var x = body.Position.X + cos * point.X - sin * point.Y;
         var y = body.Position.Y + sin * point.X + cos * point.Y;
-        return new Vec3(x / ViewX, y / ViewY, 0);
+        return new Vec2(x / ViewX, y / ViewY);
     }
 }

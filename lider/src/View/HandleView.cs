@@ -188,7 +188,6 @@ class HandleView
     // Outside of the pass to the display
     public void Prepare(MonoText text, MonoText small)
     {
-        batch.Ensure();
         Picture.Ensure(w, h);
         colors.Ensure();
         batch.LogicalW = (int)w;
