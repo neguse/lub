@@ -1,6 +1,6 @@
 // A glTF scene with deferred lighting: the scene is drawn once into textures that hold the color, the normal and the position of what each pixel shows,
 // and every pass after that fills a texture from the ones before it. Frame lists the passes: shadows, geometry, ambient occlusion (SSAO), lighting,
-// fog, bloom, outlines, depth of field and motion blur.
+// fog, bloom, outlines, depth of field and motion blur. What the GPU does for the occlusion and the light is in Effects.cs.
 //
 // Run: lub samples/14_sponza/Sponza14.csproj
 // Drag to look around, W A S D to move, E and Q to go up and down.
@@ -20,7 +20,6 @@ class Sponza14 : IGame
 {
     const string ScenePath = "data/Sponza/Sponza.gltf";
     const float SceneScale = 0.002f;
-    const int ShadowSize = 2048;
 
     static readonly DrawOptions Solid = new DrawOptions { Depth = true, DepthWrite = true, Cull = GfxCull.None };
 
@@ -47,8 +46,6 @@ class Sponza14 : IGame
     Mat4? lastViewProj = null;
 
     // Each of these fills a texture from others, with a shader that runs for every pixel
-    Fill ssao = new Fill { Key = "sponza_ssao", Path = "data/14_sponza_ssao.fs.slang" };
-    Fill lighting = new Fill { Key = "sponza_lighting", Path = "data/14_sponza_light.fs.slang" };
     Fill fog = new Fill { Key = "sponza_fog", Path = "data/14_sponza_fog.fs.slang" };
     Fill bright = new Fill { Key = "sponza_bright", Path = "data/14_sponza_bright.fs.slang" };
     Fill blurX = new Fill { Key = "sponza_blurh", Path = "data/14_sponza_blur_h.fs.slang" };
@@ -137,8 +134,8 @@ class Sponza14 : IGame
         var position = Assets.RenderTarget("sponza_g_position", width, height, GfxPixelFormat.Rgba16f, GfxFilter.Nearest);
         var depth = Assets.RenderTarget("sponza_g_depth", width, height, GfxPixelFormat.Depth32f, GfxFilter.Nearest);
         var ao = Assets.RenderTarget("sponza_ao", width, height, GfxPixelFormat.Rgba8);
-        var shadow = Assets.RenderTarget("sponza_shadow_map", ShadowSize, ShadowSize, GfxPixelFormat.Rgba8, GfxFilter.Nearest);
-        var shadowDepth = Assets.RenderTarget("sponza_shadow_depth", ShadowSize, ShadowSize, GfxPixelFormat.Depth32f, GfxFilter.Nearest);
+        var shadow = Assets.RenderTarget("sponza_shadow_map", Effects.ShadowSize, Effects.ShadowSize, GfxPixelFormat.Rgba8, GfxFilter.Nearest);
+        var shadowDepth = Assets.RenderTarget("sponza_shadow_depth", Effects.ShadowSize, Effects.ShadowSize, GfxPixelFormat.Depth32f, GfxFilter.Nearest);
         // A pass cannot read the texture that it fills, so the picture goes back and forth between a and b.
         // They hold numbers above 1, and so do the ones for the blur.
         var a = Assets.RenderTarget("sponza_texA", width, height, GfxPixelFormat.Rgba16f);
@@ -169,22 +166,12 @@ class Sponza14 : IGame
             ClearDepth = 1,
         }, proj, toView, model, toSun);
         var scenePosition = new Binding("gpos", position);
-        ssao.Draw(ao,
-            [new Binding("gnormal", normal), scenePosition, new Binding("params", new Vec4(proj.M00, proj.M11, 0, 0))]);
+        var lens = new Vec2(proj.M00, proj.M11);
+        Fill.Paint(ao, Gpu.Pixels<Vec2, Color>(uv => Effects.Ssao(normal, position, lens, uv)));
 
-        lighting.Draw(a,
-        [
-            new Binding("g_albedo", albedo),
-            new Binding("g_normal", normal),
-            new Binding("g_position", position),
-            new Binding("shadow_map", shadow),
-            new Binding("ao_map", ao),
-            LightBinding("light0", toView, Sun, 5.6f),
-            LightBinding("light1", toView, Skylight, 0.7f),
-            // The brightness of all lights, the light that comes from everywhere, and how dark the shadows and the occlusion are
-            new Binding("params", new Vec4(1, 0.05f, 0.82f, 0.85f)),
-            .. RowBindings("vl", toSun * toWorld),
-        ]);
+        var (sun, skylight) = (toView.MulDir(Sun).Normalize(), toView.MulDir(Skylight).Normalize());
+        var viewToSun = toSun * toWorld;
+        Fill.Paint(a, Gpu.Pixels<Vec2, Color>(uv => Effects.Lighted(albedo, normal, position, shadow, ao, sun, skylight, viewToSun, uv)));
         fog.Draw(b, [new Binding("scene", a), scenePosition]);
 
         // Bloom: what is bright is blurred and added again
@@ -355,13 +342,6 @@ class Sponza14 : IGame
             new Binding("base_color_factor", material.BaseColor),
             new Binding("material", new Vec4(material.Metallic, material.Roughness, material.AlphaCutoff, hasHoles)),
         ];
-    }
-
-    // The shader wants the direction as the camera sees it, and the strength in w.
-    static Binding LightBinding(string name, Mat4 toView, Vec3 direction, float strength)
-    {
-        var seen = toView.MulDir(direction).Normalize();
-        return new Binding(name, Vec4.FromVec3(seen, strength));
     }
 
     // The rows of m as four values, name0 to name3.
