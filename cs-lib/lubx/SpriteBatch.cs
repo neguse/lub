@@ -20,65 +20,10 @@ using TinySystem;
 class SpriteBatch
 {
     /// 絵 1 つが `Gfx.FrameData` で使う float の数 (Instanced のとき)。
-    public const int InstanceStride = 16;
+    public const int InstanceStride = 14;
 
-    const string InstancedVs = """
-        struct Uniforms { float4 params; };
-        ConstantBuffer<Uniforms> u;
-        struct Corner { float2 at; float2 uv; };
-        struct Sprite { float2 pos; float2 size; float2 rot; float2 pad; float4 uv; float4 color; };
-        StructuredBuffer<Corner> verts;
-        StructuredBuffer<Sprite> insts;
-        struct VSOut { float2 uv : TEXCOORD0; float4 color : COLOR; float4 pos : SV_Position; };
-        [shader("vertex")]
-        VSOut vs_main(uint vid : LUB_VERTEX_ID, uint iid : LUB_INSTANCE_ID) {
-            Corner c = verts[vid];
-            Sprite i = insts[iid];
-            float2 local = c.at * i.size;
-            float2 p = i.pos + float2(local.x * i.rot.x - local.y * i.rot.y, local.x * i.rot.y + local.y * i.rot.x);
-            VSOut o;
-            o.pos = float4(p.x / u.params.x * 2.0 - 1.0, 1.0 - p.y / u.params.y * 2.0, 0.0, 1.0);
-            o.uv = lerp(i.uv.xy, i.uv.zw, c.uv);
-            o.color = i.color;
-            return o;
-        }
-        """;
-
-    const string VertexVs = """
-        struct Uniforms { float4 params; };
-        ConstantBuffer<Uniforms> u;
-        struct Vertex { float2 pos; float2 uv; float4 color; };
-        StructuredBuffer<Vertex> verts;
-        struct VSOut { float2 uv : TEXCOORD0; float4 color : COLOR; float4 pos : SV_Position; };
-        [shader("vertex")]
-        VSOut vs_main(uint vid : LUB_VERTEX_ID) {
-            Vertex i = verts[vid];
-            VSOut o;
-            o.pos = float4(i.pos.x / u.params.x * 2.0 - 1.0, 1.0 - i.pos.y / u.params.y * 2.0, 0.0, 1.0);
-            o.uv = i.uv;
-            o.color = i.color;
-            return o;
-        }
-        """;
-
-    const string Fs = """
-        LUB_TEXTURE2D(atlas);
-        struct FSIn { float2 uv : TEXCOORD0; float4 color : COLOR; };
-        [shader("fragment")]
-        float4 fs_main(FSIn i) : SV_Target {
-            float4 c = LUB_SAMPLE(atlas, i.uv) * i.color;
-            if (c.a < 0.004) discard;
-            return c;
-        }
-        """;
-
-    // The corners of a sprite of size 1 around its center, and where in the source they are, as a triangle strip
-    static readonly List<Vec4> Corners = [
-        new Vec4(-0.5f, -0.5f, 0, 0),
-        new Vec4(0.5f, -0.5f, 1, 0),
-        new Vec4(-0.5f, 0.5f, 0, 1),
-        new Vec4(0.5f, 0.5f, 1, 1),
-    ];
+    // The two triangles of a sprite, by its corners: top left, top right, bottom left, bottom right
+    static readonly List<int> Triangles = [0, 1, 2, 1, 3, 2];
 
     const int DiscSize = 64;
     static readonly Atlas White = new Atlas { Key = "lubx_white" };
@@ -100,17 +45,11 @@ class SpriteBatch
     // The layer of the last sprite, which mostly takes the next one too
     SpriteLayer? last = null;
 
-    /// shader を宣言する。
-    /// 描かない frame が続くときに呼んでおくと、次に描く frame で compile し直さない。
+    /// 描かない frame が続くときに呼ぶ。
+    /// 何もしない。絵を描く関数は、描く frame に GPU へ渡る。
     public void Ensure()
     {
-        _ = UseShader();
     }
-
-    // The source is always the same, so all batches share one shader.
-    ShaderRef UseShader() => Instanced
-        ? Gfx.UseShader("lubx/sprite/instanced", InstancedVs, Fs)
-        : Gfx.UseShader("lubx/sprite/legacy", VertexVs, Fs);
 
     /// 絵を集め始める。前に集めたものは捨てる。
     public void Begin()
@@ -162,28 +101,37 @@ class SpriteBatch
     /// 集めた絵を描く。pass の中で呼ぶ。
     public void Flush()
     {
-        var shader = UseShader();
         var options = new DrawOptions { Depth = false, Cull = GfxCull.None, Blend = Blend };
-        var screen = new Binding("params", new Vec4(LogicalW, LogicalH, 0, 0));
-        if (!Instanced)
-        {
-            foreach (var layer in order)
-            {
-                if (TextureOf(layer) is not { } texture) continue;
-                var verts = new Binding("verts", Gfx.FrameData(layer.Vertices));
-                Gfx.Draw(shader, layer.Vertices.Count, [verts, new Binding("atlas", texture), screen], options);
-            }
-            return;
-        }
-        var corner = new Binding("verts", Gfx.UseBuffer($"{Key}/quad", Corners, 1));
-        options.Primitive = GfxPrimitive.TriangleStrip;
+        var screen = new Vec2(LogicalW, LogicalH);
+        var triangles = new GpuList<int>(Gfx.UseIndices($"{Key}/quad", Triangles, 1), Triangles.Count, false, Triangles);
         foreach (var layer in order)
         {
             if (TextureOf(layer) is not { } texture) continue;
-            var sprites = new Binding("insts", Gfx.FrameData(layer.Sprites));
-            Gfx.Draw(shader, Corners.Count, [corner, sprites, new Binding("atlas", texture), screen], options,
-                layer.Sprites.Count);
+            var (sprites, vertices) = (layer.Sprites, layer.Vertices);
+            if (Instanced) Gpu.Draw(Triangles.Count, (i, k) => CornerOf(sprites[k], i, screen), spot => ColorOf(spot, texture), options, many: sprites.Count, order: triangles);
+            else Gpu.Draw(vertices.Count, (i, k) => Placed(vertices[i], screen), spot => ColorOf(spot, texture), options);
         }
+    }
+
+    // Corner i of a sprite, in the order that Triangles counts them in.
+    static Corner<SpriteSpot> CornerOf(SpriteInstance sprite, int i, Vec2 screen)
+    {
+        var (isRight, isBottom) = (i == 1 || i == 3, i >= 2);
+        var (x, y) = ((isRight ? 0.5f : -0.5f) * sprite.Size.X, (isBottom ? 0.5f : -0.5f) * sprite.Size.Y);
+        var (cos, sin) = (sprite.Rot.X, sprite.Rot.Y);
+        var uv = new Vec2(isRight ? sprite.Uv.Z : sprite.Uv.X, isBottom ? sprite.Uv.W : sprite.Uv.Y);
+        return Placed(new SpriteVertex(sprite.Center + new Vec2(x * cos - y * sin, x * sin + y * cos), uv, sprite.Tint), screen);
+    }
+
+    static Corner<SpriteSpot> Placed(SpriteVertex vertex, Vec2 screen) => new Corner<SpriteSpot>(
+        new Vec4(vertex.Position.X / screen.X * 2 - 1, 1 - vertex.Position.Y / screen.Y * 2, 0, 1), new SpriteSpot(vertex.Uv, vertex.Tint));
+
+    // null where there is next to nothing to see.
+    static Color? ColorOf(SpriteSpot spot, TextureRef texture)
+    {
+        var (there, tint) = (Gpu.Sample(texture, spot.Uv), spot.Tint);
+        var alpha = there.A * tint.A;
+        return alpha < 0.004f ? null : new Color(there.R * tint.R, there.G * tint.G, there.B * tint.B, alpha);
     }
 
     // Text may have added glyphs to the atlas after the layer was opened.
@@ -203,7 +151,7 @@ class SpriteBatch
         var v1 = (float)(src.Y + src.H) / atlas.H;
         if (Instanced)
         {
-            layer.Sprites.Add(new SpriteInstance(center, size, rot, Vec2.Zero, new Vec4(u0, v0, u1, v1), tint));
+            layer.Sprites.Add(new SpriteInstance(center, size, rot, new Vec4(u0, v0, u1, v1), tint));
             return;
         }
         var right = rot * (size.X * 0.5f);
@@ -275,9 +223,11 @@ class SpriteLayer
     public bool Open = false;
 }
 
-/// 絵 1 つ。shader の `Sprite` と同じ並び。
-/// Rot は角度の cos と sin、Uv は Atlas の中の左上と右下。
-record struct SpriteInstance(Vec2 Center, Vec2 Size, Vec2 Rot, Vec2 Pad, Vec4 Uv, Color Tint);
+/// 絵 1 つ。Rot は角度の cos と sin、Uv は Atlas の中の左上と右下。
+record struct SpriteInstance(Vec2 Center, Vec2 Size, Vec2 Rot, Vec4 Uv, Color Tint);
 
-/// 絵の角 1 つ。shader の `Vertex` と同じ並び。
+/// 絵の角 1 つ。
 record struct SpriteVertex(Vec2 Position, Vec2 Uv, Color Tint);
+
+/// 絵の pixel が受け取るもの。Uv は Atlas の中の場所。
+record struct SpriteSpot(Vec2 Uv, Color Tint);
