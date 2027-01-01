@@ -22,7 +22,8 @@ class Game:
     def end(self): self.ask(cmd='quit'); self.p.wait()
 def main():
     args=sys.argv[1:]; rounds=int(args.pop(0)) if args and args[0].isdigit() else 7
-    for program in [p for p in PROGRAMS if not args or any(a in p for a in args)]:
+    # A name with a / in it is a program itself (samples/13_sprites), and other names choose among PROGRAMS
+    for program in [a for a in args if '/' in a] or [p for p in PROGRAMS if not args or any(a in p for a in args)]:
         games={'slang': Game(BASE, program), 'cs': Game(REPO, program)}; times={k:[] for k in games}
         for g in games.values(): g.frames(60)
         for i in range(rounds):

@@ -24,7 +24,8 @@ for part in os.environ.get('GAMES','slang=base,cs=').split(','):
     name,root,lib,lub=(part.split('=')+['','',''])[:4]
     root=BASE if root=='base' else root or REPO
     games.append((name, root, lib or root+'/cs-lib', lub or LUB))
-wanted=[p for p in PROGRAMS if not sys.argv[1:] or any(n in p for n in sys.argv[1:])]
+# A name with a / in it is a program itself (samples/13_sprites), and other names choose among PROGRAMS
+args=sys.argv[1:]; wanted=[a for a in args if '/' in a] or [p for p in PROGRAMS if not args or any(n in p for n in args)]
 print('instructions of the CPU for a frame, in thousands\n'+'program'.ljust(24)+''.join(name.rjust(12) for name,_,_,_ in games)+'   last / first')
 for program in wanted:
     each=[]
