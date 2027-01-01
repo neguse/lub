@@ -18,6 +18,7 @@
 | --- | --- |
 | hot reload、Slang | `python3 hot/today_hot.py`、新しい式は `python3 hot/today_new.py` |
 | hot reload、C# だけ | `python3 hot/melted_hot.py` |
+| 隠れていた絵が戻る frame の時間と、そこで作る shader | `python3 hot/hidden_hot.py` |
 | 同じ 2 つを、ほかの backend で | 環境変数 `BACKEND` に backend を入れる (`metal`、`d3d12:warp`)。各行の下に、その保存で lub がシェーダを作るのにかけた時間が出る。CI の `linux (runtime)`、`windows (runtime)`、`macos (1/3)` が、test の後にこの 2 つを動かして数を log に出す |
 | 30 種類の船が使うシェーダの hot reload | `python3 hot/scale.py 30` |
 | フレームの時間、船 12 隻 | `hot/frame.sh 3` |

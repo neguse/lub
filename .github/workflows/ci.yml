@@ -225,6 +225,7 @@ jobs:
           export LUB="$PWD/build-release-linux/lub" BACKEND=vulkan:lavapipe
           python3 prototype/hot/today_hot.py
           python3 prototype/hot/melted_hot.py
+          python3 prototype/hot/hidden_hot.py
 
       - name: ccache stats
         if: always()
@@ -430,6 +431,7 @@ jobs:
           export LUB="$PWD/build-release/lub.exe" BACKEND=d3d12:warp
           python prototype/hot/today_hot.py
           python prototype/hot/melted_hot.py
+          python prototype/hot/hidden_hot.py
 
       # Log which D3D12 runtime (Agility SDK or inbox) and WARP were loaded, and the feature flags the backend sees.
       # WARP uses the runner's inbox version (the goldens were captured with its output; the NuGet version differs in the LSB).
@@ -553,6 +555,7 @@ jobs:
           export LUB="$PWD/build-mac/lub" BACKEND=metal
           python3 prototype/hot/today_hot.py
           python3 prototype/hot/melted_hot.py
+          python3 prototype/hot/hidden_hot.py
 
       - name: ccache stats
         if: always()
