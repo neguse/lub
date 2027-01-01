@@ -1594,6 +1594,88 @@ LubStatus lub_gfx_draw(LubContext *ctx, LubShaderRef shader, int32_t count,
   return LUB_OK;
 }
 
+// The words of a stage, as what it reads in this frame.
+static LubStatus made_words(LubContext *ctx, const LubGpuCode *code,
+                            const char *name, LubBinding *all, int32_t *n) {
+  if (code->words_count <= 0)
+    return LUB_OK;
+  LubBinding *to = &all[(*n)++];
+  to->name = (LubStr){name, (int32_t)strlen(name)};
+  to->value.which = LUB_BINDING_VALUE_FRAME_RANGE;
+  return lub_gfx_frame_data(ctx, code->words, code->words_count,
+                            (int32_t)sizeof(float), &to->value.of.frame_range);
+}
+
+// A texture that the game does not have is not read, but the stage names it,
+// so something stands there. It is declared in the frame that draws, because a
+// stage as a value can be older than that.
+static LubStatus made_bindings(LubContext *ctx, const LubBinding *from,
+                               int32_t count, LubBinding *all, int32_t *n) {
+  static const char none[] = "lub/no texture";
+  for (int32_t i = 0; i < count; i++) {
+    LubBinding *to = &all[(*n)++];
+    *to = from[i];
+    if (to->value.which != LUB_BINDING_VALUE_TEXTURE_REF ||
+        to->value.of.texture_ref.id != 0)
+      continue;
+    LubTextureOptions options = {LUB_GFX_FILTER_LINEAR, LUB_GFX_WRAP_REPEAT,
+                                 true, false};
+    if (lub_gfx_use_texture_empty(ctx, (LubStr){none, sizeof(none) - 1}, 1, 1,
+                                  LUB_GFX_PIXEL_FORMAT_RGBA8, &options,
+                                  &to->value.of.texture_ref) != LUB_OK)
+      return LUB_ERROR;
+  }
+  return LUB_OK;
+}
+
+enum { MADE_BINDINGS_MAX = 64 };
+
+LubStatus lub_gfx_draw_made(LubContext *ctx, const LubGpuCode *corner,
+                            const LubGpuCode *pixel, int32_t count,
+                            const LubBinding *more, int32_t more_count,
+                            const LubDrawOptions *options, int32_t instances) {
+  App *app = lub_api_app(ctx);
+  if (count <= 0 || instances <= 0)
+    return LUB_OK;
+  if (corner->bindings_count + pixel->bindings_count + more_count + 2 >
+      MADE_BINDINGS_MAX)
+    return lub_api_fail(app, "draw_made: more than %d bindings",
+                        MADE_BINDINGS_MAX - 2);
+  // Any corners go with any pixels, so the two together name the shader, and
+  // its version comes from both
+  static const char between[] = " + ";
+  char key[LUB_KEY_MAX];
+  int32_t size =
+      corner->key.len + pixel->key.len + (int32_t)sizeof(between) - 1;
+  if (corner->key.len <= 0 || pixel->key.len <= 0 || size >= LUB_KEY_MAX)
+    return lub_api_fail(app, "draw_made: the keys have %d and %d bytes",
+                        (int)corner->key.len, (int)pixel->key.len);
+  memcpy(key, corner->key.ptr, (size_t)corner->key.len);
+  memcpy(key + corner->key.len, between, sizeof(between) - 1);
+  memcpy(key + size - pixel->key.len, pixel->key.ptr, (size_t)pixel->key.len);
+  uint32_t mixed =
+      ((uint32_t)corner->version ^ (uint32_t)pixel->version) * 2654435769u;
+  int32_t version = (int32_t)((mixed ^ mixed >> 15) | 0x80000000u);
+
+  LubBinding all[MADE_BINDINGS_MAX];
+  int32_t n = 0;
+  if (made_bindings(ctx, corner->bindings, corner->bindings_count, all, &n) !=
+          LUB_OK ||
+      made_bindings(ctx, pixel->bindings, pixel->bindings_count, all, &n) !=
+          LUB_OK)
+    return LUB_ERROR;
+  for (int32_t i = 0; i < more_count; i++)
+    all[n++] = more[i];
+  if (made_words(ctx, corner, "corner_words", all, &n) != LUB_OK ||
+      made_words(ctx, pixel, "pixel_words", all, &n) != LUB_OK)
+    return LUB_ERROR;
+  LubShaderRef shader;
+  if (use_shader(app, "draw_made", (LubStr){key, size}, corner->text,
+                 pixel->text, false, version, &shader) != LUB_OK)
+    return LUB_ERROR;
+  return lub_gfx_draw(ctx, shader, count, all, n, options, instances);
+}
+
 LubStatus lub_gfx_pick(LubContext *ctx, LubAppRef of, LubTextureRef target,
                        int32_t x, int32_t y) {
   App *app = lub_api_app(ctx);
