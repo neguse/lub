@@ -1,9 +1,9 @@
 # Throwaway. frame.py [rounds] [name...]: the time of a frame, for the programs as they are in BASE (shaders in Slang) and in the checkout (in C#).
 # Both run at once and take turns, 100 frames each, so that what else the machine does hits both alike. The time is taken from outside, from the
-# command to its answer, so it has the work of the CPU and the wait for the GPU in it. LUB names another lub, BACKEND another backend.
+# command to its answer, so it has the work of the CPU and the wait for the GPU in it. LUB names another lub, BACKEND another backend, BASE another checkout with the shaders in Slang.
 import json, os, subprocess, sys, time, glob, statistics as st
 HERE=os.path.dirname(os.path.abspath(__file__)); REPO=os.path.dirname(os.path.dirname(HERE))
-LUB=os.environ.get('LUB', REPO+'/build-release-linux/lub'); RUN=HERE+'/run'; BASE=RUN+'/base-67bb8ddd'; BACKEND=os.environ.get('BACKEND','vulkan')
+LUB=os.environ.get('LUB', REPO+'/build-release-linux/lub'); RUN=HERE+'/run'; BASE=os.environ.get('BASE', RUN+'/base-67bb8ddd'); BACKEND=os.environ.get('BACKEND','vulkan')
 PROGRAMS=['samples/26_renderer3d','samples/18_coin_pusher','samples/19_sdf','samples/22_tonton','samples/23_crane_game','samples/24_baseball','samples/25_bowling','samples/12_sfb']
 class Game:
     def __init__(self, root, program):
