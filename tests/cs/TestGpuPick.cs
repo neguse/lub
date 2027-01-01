@@ -12,7 +12,7 @@ class TestGpuPick : IGame
     // Two triangles from the left side to the right side, over the whole height
     static void Plane(float left, float right, float z)
     {
-        Gpu.Draw(6, i => new Corner<float>(new Vec4(i == 1 || i == 2 || i == 4 ? right : left, i == 2 || i == 4 || i == 5 ? 1 : -1, z, 1), 0),
+        Gpu.Draw(6, (i, k) => new Corner<float>(new Vec4(i == 1 || i == 2 || i == 4 ? right : left, i == 2 || i == 4 || i == 5 ? 1 : -1, z, 1), 0),
             passed => new Color(0.5f, 0.5f, 0.5f), new DrawOptions { Cull = GfxCull.None });
     }
 

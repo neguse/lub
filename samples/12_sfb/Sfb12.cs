@@ -148,8 +148,8 @@ class Sfb12 : IGame
 
         // The shadow map: how far from the sun the nearest surface is
         Gfx.BeginPass(new PassOptions { Target = shadow, DepthTarget = shadowDepth, ClearColor = Color.White, ClearDepth = 1 });
-        Gpu.Draw(thingOrder.Count, i => Effects.Cast(Vec4.FromVec3(thingPlaces[thingOrder[i]], 1), toSun), depth => Effects.Packed(depth), Solid);
-        Gpu.Draw(heroOrder.Most, i => Effects.Cast(pose * Vec4.FromVec3(heroVertices.At(i).Position, 1), toSun), depth => Effects.Packed(depth), Solid, heroOrder);
+        Gpu.Draw(thingOrder.Count, (i, k) => Effects.Cast(Vec4.FromVec3(thingPlaces[thingOrder[i]], 1), toSun), depth => Effects.Packed(depth), Solid);
+        Gpu.Draw(heroOrder.Most, (i, k) => Effects.Cast(pose * Vec4.FromVec3(heroVertices.At(i).Position, 1), toSun), depth => Effects.Packed(depth), Solid, order: heroOrder);
         Gfx.EndPass();
 
         // The scene, into three textures at once: a pixel becomes a Surface
@@ -169,13 +169,13 @@ class Sfb12 : IGame
         var texel = 1f / ShadowSize;
         Gpu.DrawWith(
             thingOrder.Count,
-            Gpu.Corners(i => Effects.ThingCorner(thingPlaces[thingOrder[i]], thingNormals[thingOrder[i]], thingColors[thingOrder[i]], toView, proj, toSun)),
-            Gpu.TargetPixels<SeenThing, Surface>(seen => Effects.ThingSurface(seen, sun, shadow, texel)),
+            Gpu.Corners((i, k) => Effects.ThingCorner(thingPlaces[thingOrder[i]], thingNormals[thingOrder[i]], thingColors[thingOrder[i]], toView, proj, toSun)),
+            Gpu.Pixels<SeenThing, Surface>(seen => Effects.ThingSurface(seen, sun, shadow, texel)),
             Solid);
         Gpu.DrawWith(
             heroOrder.Most,
-            Gpu.Corners(i => Effects.HeroCorner(heroVertices.At(i), pose, toView, proj, toSun)),
-            Gpu.TargetPixels<SeenHero, Surface>(seen => Effects.HeroSurface(seen, sun, shadow, texel, checkerTexture, bumpsTexture)),
+            Gpu.Corners((i, k) => Effects.HeroCorner(heroVertices.At(i), pose, toView, proj, toSun)),
+            Gpu.Pixels<SeenHero, Surface>(seen => Effects.HeroSurface(seen, sun, shadow, texel, checkerTexture, bumpsTexture)),
             Solid,
             order: heroOrder);
         Gfx.EndPass();
@@ -183,30 +183,30 @@ class Sfb12 : IGame
         var lens = new Vec2(proj.M00, proj.M11);
         var pixel = new Vec2(1f / width, 1f / height);
         var (across, down) = (new Vec2(pixel.X, 0), new Vec2(0, pixel.Y));
-        Fill.Paint(a, Gpu.Pixels<Vec2>(uv => Effects.Ssao(color, normal, position, lens, uv)));
-        Fill.Paint(b, Gpu.Pixels<Vec2>(uv => Effects.Fog(a, position, uv)));
+        Fill.Paint(a, Gpu.Pixels<Vec2, Color>(uv => Effects.Ssao(color, normal, position, lens, uv)));
+        Fill.Paint(b, Gpu.Pixels<Vec2, Color>(uv => Effects.Fog(a, position, uv)));
 
         // Bloom: what is bright is blurred and added again
-        Fill.Paint(blurred, Gpu.Pixels<Vec2>(uv => Effects.Bright(b, uv)));
-        Fill.Paint(halfBlurred, Gpu.Pixels<Vec2>(uv => Effects.Blur(blurred, across, uv)));
-        Fill.Paint(blurred, Gpu.Pixels<Vec2>(uv => Effects.Blur(halfBlurred, down, uv)));
-        Fill.Paint(a, Gpu.Pixels<Vec2>(uv => Effects.WithBloom(b, blurred, uv)));
-        Fill.Paint(b, Gpu.Pixels<Vec2>(uv => Effects.Outline(a, normal, position, pixel, uv)));
+        Fill.Paint(blurred, Gpu.Pixels<Vec2, Color>(uv => Effects.Bright(b, uv)));
+        Fill.Paint(halfBlurred, Gpu.Pixels<Vec2, Color>(uv => Effects.Blur(blurred, across, uv)));
+        Fill.Paint(blurred, Gpu.Pixels<Vec2, Color>(uv => Effects.Blur(halfBlurred, down, uv)));
+        Fill.Paint(a, Gpu.Pixels<Vec2, Color>(uv => Effects.WithBloom(b, blurred, uv)));
+        Fill.Paint(b, Gpu.Pixels<Vec2, Color>(uv => Effects.Outline(a, normal, position, pixel, uv)));
 
-        if (hasWater) Fill.Paint(a, Gpu.Pixels<Vec2>(uv => Effects.Water(b, position, flowTexture, ripplesTexture, toWorld, time, WaterY, lens, uv)));
-        else Fill.Paint(a, Gpu.Pixels<Vec2>(uv => Effects.Copy(b, uv)));
+        if (hasWater) Fill.Paint(a, Gpu.Pixels<Vec2, Color>(uv => Effects.Water(b, position, flowTexture, ripplesTexture, toWorld, time, WaterY, lens, uv)));
+        else Fill.Paint(a, Gpu.Pixels<Vec2, Color>(uv => Effects.Copy(b, uv)));
 
         // Depth of field: the farther something is from the distance in focus, the more of the blurred picture it gets
-        Fill.Paint(halfBlurred, Gpu.Pixels<Vec2>(uv => Effects.Blur(a, across, uv)));
-        Fill.Paint(blurred, Gpu.Pixels<Vec2>(uv => Effects.Blur(halfBlurred, down, uv)));
-        Fill.Paint(b, Gpu.Pixels<Vec2>(uv => Effects.Focused(a, blurred, position, uv)));
+        Fill.Paint(halfBlurred, Gpu.Pixels<Vec2, Color>(uv => Effects.Blur(a, across, uv)));
+        Fill.Paint(blurred, Gpu.Pixels<Vec2, Color>(uv => Effects.Blur(halfBlurred, down, uv)));
+        Fill.Paint(b, Gpu.Pixels<Vec2, Color>(uv => Effects.Focused(a, blurred, position, uv)));
 
         var picture = b;
         var free = a;
         if (lastViewProj is { } last && last != viewProj)
         {
             var toBefore = last * toWorld;
-            Fill.Paint(a, Gpu.Pixels<Vec2>(uv => Effects.Smeared(b, position, toBefore, uv)));
+            Fill.Paint(a, Gpu.Pixels<Vec2, Color>(uv => Effects.Smeared(b, position, toBefore, uv)));
             picture = a;
             free = b;
         }
@@ -220,9 +220,9 @@ class Sfb12 : IGame
             _ => picture,
         };
         // The number is how wide the color fringes are
-        Fill.Paint(free, Gpu.Pixels<Vec2>(uv => Effects.Toy(shown, mode, 0.004f, pixel, uv)));
+        Fill.Paint(free, Gpu.Pixels<Vec2, Color>(uv => Effects.Toy(shown, mode, 0.004f, pixel, uv)));
         // How much grain there is, how much the table changes the colors, and the gamma
-        Fill.Paint(Gfx.MainTex, Gpu.Pixels<Vec2>(uv => Effects.Graded(free, lutTexture, time, 0.025f, 0.65f, 2.2f, uv)));
+        Fill.Paint(Gfx.MainTex, Gpu.Pixels<Vec2, Color>(uv => Effects.Graded(free, lutTexture, time, 0.025f, 0.65f, 2.2f, uv)));
     }
 
     // --- Camera ---

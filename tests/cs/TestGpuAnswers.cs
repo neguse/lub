@@ -150,28 +150,28 @@ class TestGpuAnswers : IGame
         var some = Gpu.Collect<int>("some answers", Questions, Questions, i => Answer(i, ints, floats) % 3 == 0 ? Answer(i, ints, floats) : null);
 
         Gfx.BeginPass(new PassOptions { Target = targets[0], ClearColor = new Color(0, 0, 0) });
-        Gpu.Draw(6, i => new Corner<Vec2>(places[i], parts[i]), part => Bytes(Answer(QuestionAt(part), ints, floats)), flat);
+        Gpu.Draw(6, (i, k) => new Corner<Vec2>(places[i], parts[i]), part => Bytes(Answer(QuestionAt(part), ints, floats)), flat);
         Gfx.EndPass();
         Gfx.BeginPass(new PassOptions { Target = targets[1], ClearColor = new Color(0, 0, 0) });
-        Gpu.DrawMany(6, Questions, (i, k) => new Corner<int>(CornerOf(i, k), Answer(k, ints, floats)), answer => Bytes(answer), flat);
+        Gpu.Draw(6, (i, k) => new Corner<int>(CornerOf(i, k), Answer(k, ints, floats)), answer => Bytes(answer), flat, many: Questions);
         Gfx.EndPass();
         Gfx.BeginPass(new PassOptions { Target = targets[2], ClearColor = new Color(0, 0, 0) });
-        Gpu.Draw(6, i => new Corner<Vec2>(places[i], parts[i]), part => Bytes(answers.At(QuestionAt(part))), flat);
+        Gpu.Draw(6, (i, k) => new Corner<Vec2>(places[i], parts[i]), part => Bytes(answers.At(QuestionAt(part))), flat);
         Gfx.EndPass();
         // Behind the items that were found stands -1, which is never among them
         Gfx.BeginPass(new PassOptions { Target = targets[3], ClearColor = new Color(0, 0, 0) });
-        Gpu.Draw(6, i => new Corner<Vec2>(places[i], parts[i]), part => Bytes(QuestionAt(part) < some.Count() ? some.At(QuestionAt(part)) : -1), flat);
+        Gpu.Draw(6, (i, k) => new Corner<Vec2>(places[i], parts[i]), part => Bytes(QuestionAt(part) < some.Count() ? some.At(QuestionAt(part)) : -1), flat);
         Gfx.EndPass();
         Gfx.BeginPass(new PassOptions { Target = targets[4], ClearColor = new Color(0, 0, 0) });
-        Gpu.Draw(6, i => new Corner<Vec2>(places[i], parts[i]), part => FloatPixel(part, tame), flat);
+        Gpu.Draw(6, (i, k) => new Corner<Vec2>(places[i], parts[i]), part => FloatPixel(part, tame), flat);
         Gfx.EndPass();
         var quarters = Gfx.UseTexture("quarters", 2, 2, GfxPixelFormat.Rgba8, texels.Select(part => (byte)part), 1,
             new TextureOptions { Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp });
         Gfx.BeginPass(new PassOptions { Target = targets[5], ClearColor = new Color(0, 0, 0) });
-        Gpu.Draw(6, i => new Corner<Vec2>(places[i], parts[i]), part => Gpu.Sample(quarters, part), flat);
+        Gpu.Draw(6, (i, k) => new Corner<Vec2>(places[i], parts[i]), part => Gpu.Sample(quarters, part), flat);
         Gfx.EndPass();
         Gfx.BeginPass(new PassOptions { Target = targets[6], ClearColor = new Color(0, 0, 0) });
-        Gpu.Draw(6, i => new Corner<Vec2>(places[i], parts[i]), part => QuestionAt(part) % 2 == 0 ? null : Bytes(QuestionAt(part)), flat);
+        Gpu.Draw(6, (i, k) => new Corner<Vec2>(places[i], parts[i]), part => QuestionAt(part) % 2 == 0 ? null : Bytes(QuestionAt(part)), flat);
         Gfx.EndPass();
         BindingsTestUtil.EmptyMainPass();
 

@@ -12,7 +12,7 @@ T={
  'field':[('    public float Height = 0;','    public float Height = 0;\n    public float Load = 1.5f;'),('var scale = new Vec3(0.9f,','var scale = new Vec3(0.9f * boat.Load,')],
  'part':[('record struct Spot(Vec3 At, Vec3 Normal, Color Paint);','record struct Spot(Vec3 At, Vec3 Normal, Color Paint, float Foam);'),('new Color(0.05f, 0.25f, 0.33f)));','new Color(0.05f, 0.25f, 0.33f), Math.Max(at.Y, 0)));'),('pose.Turn(normal), boat.Paint));','pose.Turn(normal), boat.Paint, 0));'),('var glint = ','var glint = spot.Foam * 0.5f + ')],
  'hole':[('        var normal = spot.Normal.Normalize();\n','        if (spot.At.X * spot.At.X + spot.At.Z * spot.At.Z < 4) return null;\n        var normal = spot.Normal.Normalize();\n')],
- 'moved':[('        Gpu.Draw(','        // a line more\n\n        Gpu.Draw(')],
+ 'moved':[('        Gpu.Draw(Side','        // a line more\n\n        Gpu.Draw(Side')],
  'number and move':[('* 0.8f + 0.2f;','* 0.75f + 0.25f; // a longer line'),('* 6 / (1 +','* 7.5f / (1 +')],
  'one':[('size *= 0.5f;','size *= 1f;')],
  'top':[('record struct Spot','// a line more\nrecord struct Spot')],

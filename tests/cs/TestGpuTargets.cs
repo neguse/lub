@@ -1,10 +1,14 @@
 // What a pixel function gives besides one colour: its own depth, a colour for each of several targets, and nothing but whether it is there.
 // - The pixels of the first draw say how deep they are, nearer in the left half than a plane that is drawn behind them and further in the right half.
-// - The pixels of the second draw give three targets a colour each.
-// - The third draw writes only depth, and only in its upper half. A later draw reads that depth as a texture.
+// - The pixels of the second pass give three targets a colour each, and say how deep they are. They lie as those of the first pass do.
+// - The third pass has only depth. In the upper left the first draw writes that of its triangles, and in the right half the second one that of its pixels.
+//   A later draw reads that depth as a texture.
 using Lub;
 
-record struct Three(Color First, Vec4 Second, Color Third);
+record struct Three(Color First, Vec4 Second, float Depth, Color Third);
+
+// A pixel that writes no colour, and a depth of its own in the place of its triangle's
+record struct Far(float Depth);
 
 class TestGpuTargets : IGame
 {
@@ -23,9 +27,8 @@ class TestGpuTargets : IGame
     // The left half of the target.
     static Corner<Vec2> Left(int i, float depth) => new Corner<Vec2>(new Vec4((places[i].X - 1) / 2, places[i].Y, depth, 1), new Vec2(parts[i].X / 2, parts[i].Y));
 
-    static Three Colours(Vec2 part) => part.X < 0.5f
-        ? new Three(new Color(1, 0, 0), new Vec4(0, 1, 0, 1), new Color(0, 0, 1))
-        : new Three(new Color(1, 1, 1), new Vec4(0, 0, 0, 1), new Color(1, 1, 0));
+    // In front of a plane at 0.5 in the left half, and behind it in the right half.
+    static float Bent(Vec2 part) => part.X < 0.5f ? 0.25f : 0.75f;
 
     // The red, green and blue that the pixel of a target has to have.
     static List<int> Wanted(int target, int x, int y)
@@ -37,7 +40,7 @@ class TestGpuTargets : IGame
             1 => isLeft ? [255, 0, 0] : [255, 255, 255],
             2 => isLeft ? [0, 255, 0] : [0, 0, 0],
             3 => isLeft ? [0, 0, 255] : [255, 255, 0],
-            _ => isLeft && y < Size / 2 ? [64, 0, 0] : [255, 0, 0],
+            _ => !isLeft ? [191, 0, 0] : y < Size / 2 ? [64, 0, 0] : [255, 0, 0],
         };
     }
 
@@ -59,8 +62,8 @@ class TestGpuTargets : IGame
 
         // The plane lies at 0.5. Without the depth of the pixels the first draw would lie there too, and the plane would cover all of it
         Gfx.BeginPass(new PassOptions { Target = targets[0], ClearColor = new Color(0, 0, 0), DepthTarget = depth, ClearDepth = 1 });
-        Gpu.DrawDeep(6, i => Whole(i, 0.5f), part => new Pixel(new Color(1, 0, 0), part.X < 0.5f ? 0.25f : 0.75f), tested);
-        Gpu.Draw(6, i => Whole(i, 0.5f), part => new Color(0, 1, 0), tested);
+        Gpu.DrawWith(6, Gpu.Corners((i, k) => Whole(i, 0.5f)), Gpu.Pixels<Vec2, Pixel>(part => new Pixel(new Color(1, 0, 0), Bent(part))), tested);
+        Gpu.Draw(6, (i, k) => Whole(i, 0.5f), part => new Color(0, 1, 0), tested);
         Gfx.EndPass();
 
         Gfx.BeginPass(new PassOptions
@@ -68,15 +71,21 @@ class TestGpuTargets : IGame
             Target = targets[1],
             ClearColor = new Color(0, 0, 0),
             ExtraTargets = [new ColorTarget(targets[2], new Color(0, 0, 0)), new ColorTarget(targets[3], new Color(0, 0, 0))],
+            DepthTarget = depth,
+            ClearDepth = 1,
         });
-        Gpu.DrawWith(6, Gpu.Corners(i => Whole(i, 0)), Gpu.TargetPixels<Vec2, Three>(part => Colours(part)), flat);
+        var bent = Gpu.Pixels<Vec2, Three>(part => new Three(new Color(1, 0, 0), new Vec4(0, 1, 0, 1), Bent(part), new Color(0, 0, 1)));
+        var plane = Gpu.Pixels<Vec2, Three>(part => new Three(new Color(1, 1, 1), new Vec4(0, 0, 0, 1), 0.5f, new Color(1, 1, 0)));
+        Gpu.DrawWith(6, Gpu.Corners((i, k) => Whole(i, 0)), bent, tested);
+        Gpu.DrawWith(6, Gpu.Corners((i, k) => Whole(i, 0)), plane, tested);
         Gfx.EndPass();
 
         Gfx.BeginPass(new PassOptions { DepthTarget = written, ClearDepth = 1 });
-        Gpu.DrawWith(6, Gpu.Corners(i => Left(i, 0.25f)), Gpu.DepthOnly<Vec2>(part => part.Y < 0.5f), tested);
+        Gpu.DrawWith(6, Gpu.Corners((i, k) => Left(i, 0.25f)), Gpu.Pixels<Vec2, NoColor>(part => part.Y < 0.5f ? new NoColor() : null), tested);
+        Gpu.DrawWith(6, Gpu.Corners((i, k) => Whole(i, 0)), Gpu.Pixels<Vec2, Far>(part => part.X < 0.5f ? null : new Far(0.75f)), tested);
         Gfx.EndPass();
         Gfx.BeginPass(new PassOptions { Target = targets[4], ClearColor = new Color(0, 0, 0) });
-        Gpu.Draw(6, i => Whole(i, 0), part => new Color(Gpu.Sample(written, part).R, 0, 0), flat);
+        Gpu.Draw(6, (i, k) => Whole(i, 0), part => new Color(Gpu.Sample(written, part).R, 0, 0), flat);
         Gfx.EndPass();
         BindingsTestUtil.EmptyMainPass();
 

@@ -88,7 +88,7 @@ static class SdfMarch
         return new SdfHit(at, Normal(shape, at, t * 0.0005f), shape(new SdfPoint(at)));
     }
 
-    /// その場所が画面でどれだけ奥か。`Gpu.DrawDeep` の画素が返す。
+    /// その場所が画面でどれだけ奥か。pixel が `Pixel` の Depth に入れて答える。
     public static float Depth(Vec3 at, Mat4 viewProjection)
     {
         var place = viewProjection * Vec4.FromVec3(at, 1);

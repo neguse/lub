@@ -13,8 +13,8 @@ LUB=os.environ.get('LUB', REPO+'/build-release-linux/lub'); BASE=RUN+'/base-67bb
 # After the line that starts with the first text comes a stop that shows the texture
 SLANG=[('        fog.Draw(b,', 'a', 1, True), ('        fog.Draw(b,', 'b', 2, False), ('        combine.Draw(a,', 'a', 3, False), ('        outline.Draw(b,', 'b', 4, False),
        ('        blurX.Draw(halfBlurred, [new Binding("scene", a)]);', 'a', 5, True), ('        dof.Draw(b,', 'b', 6, False)]
-CS=[('        Fill.Paint(b, Gpu.Pixels<Vec2>(uv => Effects.Fog(', 'a', 1, True), ('        Fill.Paint(b, Gpu.Pixels<Vec2>(uv => Effects.Fog(', 'b', 2, False), ('        Fill.Paint(a, Gpu.Pixels<Vec2>(uv => Effects.WithBloom(', 'a', 3, False),
-    ('        Fill.Paint(b, Gpu.Pixels<Vec2>(uv => Effects.Outline(', 'b', 4, False), ('        Fill.Paint(halfBlurred, Gpu.Pixels<Vec2>(uv => Effects.Blur(a, across, uv)));', 'a', 5, True), ('        Fill.Paint(b, Gpu.Pixels<Vec2>(uv => Effects.Focused(', 'b', 6, False)]
+CS=[('        Fill.Paint(b, Gpu.Pixels<Vec2, Color>(uv => Effects.Fog(', 'a', 1, True), ('        Fill.Paint(b, Gpu.Pixels<Vec2, Color>(uv => Effects.Fog(', 'b', 2, False), ('        Fill.Paint(a, Gpu.Pixels<Vec2, Color>(uv => Effects.WithBloom(', 'a', 3, False),
+    ('        Fill.Paint(b, Gpu.Pixels<Vec2, Color>(uv => Effects.Outline(', 'b', 4, False), ('        Fill.Paint(halfBlurred, Gpu.Pixels<Vec2, Color>(uv => Effects.Blur(a, across, uv)));', 'a', 5, True), ('        Fill.Paint(b, Gpu.Pixels<Vec2, Color>(uv => Effects.Focused(', 'b', 6, False)]
 def stopped(root, tag, stops, show):
     to=f'{RUN}/stops-{tag}'; shutil.rmtree(to, ignore_errors=True); os.makedirs(to); shutil.copytree(root+'/samples/12_sfb', to+'/game'); shutil.copytree(root+'/cs-lib', to+'/cs-lib')
     p=to+'/game/Sfb12.cs'; lines=open(p).read().split('\n'); out=[]
@@ -38,7 +38,7 @@ def draw(to, tag, mode, backend):
     if not os.path.exists(png): raise SystemExit(said.stderr[-1500:])
     return np.asarray(Image.open(png).convert('RGB')).astype(int)
 slang=stopped(BASE, 'slang', SLANG, lambda t: f'copy.Draw(Gfx.MainTex, [new Binding("scene", {t})]);')
-cs=stopped(REPO, 'cs', CS, lambda t: f'Fill.Paint(Gfx.MainTex, Gpu.Pixels<Vec2>(uv => Effects.Copy({t}, uv)));')
+cs=stopped(REPO, 'cs', CS, lambda t: f'Fill.Paint(Gfx.MainTex, Gpu.Pixels<Vec2, Color>(uv => Effects.Copy({t}, uv)));')
 names={1:'ssao',2:'fog',3:'bloom',4:'outline',5:'water',6:'depth of field'}
 for backend in os.environ.get('BACKENDS','vulkan:lavapipe').split(','):
     for stop in range(1,7):

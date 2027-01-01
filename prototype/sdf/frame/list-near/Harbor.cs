@@ -133,9 +133,9 @@ class Harbor : IGame
         var squares = Gpu.Collect("squares", field.Edges(), 32768, i => field.Square(far, i));
 
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.10f, 0.14f, 0.22f) });
-        Gpu.Draw(Side * Side * 6, i => Water(i, camera.ViewProjection()), spot => Shade(spot, 60), new DrawOptions { });
-        Gpu.Draw(squares.Most * 6, i => Placed(i / 6 < squares.Count() ? field.Corner(far, squares.At(i / 6), i % 6) : null, camera.ViewProjection()), at => Skin(at), new DrawOptions { });
-        Gpu.DrawMany(36, boats.Count, (i, k) => Hull(i, boats[k], camera.ViewProjection()), spot => Shade(spot, 8), new DrawOptions { });
+        Gpu.Draw(Side * Side * 6, (i, k) => Water(i, camera.ViewProjection()), spot => Shade(spot, 60), new DrawOptions { });
+        Gpu.Draw(squares.Most * 6, (i, k) => Placed(i / 6 < squares.Count() ? field.Corner(far, squares.At(i / 6), i % 6) : null, camera.ViewProjection()), at => Skin(at), new DrawOptions { });
+        Gpu.Draw(36, (i, k) => Hull(i, boats[k], camera.ViewProjection()), spot => Shade(spot, 8), new DrawOptions { }, many: boats.Count);
         Gfx.EndPass();
     }
 

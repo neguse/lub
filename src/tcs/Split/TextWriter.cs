@@ -337,12 +337,12 @@ class TextWriter
             Give("mixed", Types.Float, Stage.Mixed);
             Give("whole", Types.Int, Stage.Whole);
         }
-        else if (Stage.HasColor) Give("color", Types.Float, Stage.Result);
+        else Give("color", Types.Float, Stage.Result);
         if (Stage.Depth is { } depth) Line($"given.depth = {Spell(depth)};");
         Line("return given;");
     }
 
-    bool HasOutput() => Stage.IsForCorners() || Stage.HasColor || Stage.Depth != null;
+    bool HasOutput() => Stage.IsForCorners() || Stage.Result.Count > 0 || Stage.Depth != null;
 
     void Give(string name, TypeId type, List<Expression> numbers)
     {
@@ -580,7 +580,7 @@ class TextWriter
             return Struct("Given", Form == Form.Hlsl ? [.. passed, at] : [at, .. passed]);
         }
         List<string> given = [];
-        for (var i = 0; Stage.HasColor && i * 4 < Stage.Result.Count; i++) given.Add(Field($"color{i}", FourOf(Types.Float), $"location({i})", $"color({i})", $"SV_Target{i}"));
+        for (var i = 0; i * 4 < Stage.Result.Count; i++) given.Add(Field($"color{i}", FourOf(Types.Float), $"location({i})", $"color({i})", $"SV_Target{i}"));
         if (Stage.Depth != null) given.Add(Field("depth", TypeOf(Types.Float), "builtin(frag_depth)", "depth(any)", "SV_Depth"));
         return [.. Struct("Passed", passed), .. Struct("Given", given)];
     }

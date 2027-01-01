@@ -57,18 +57,18 @@ sealed class Pass(Program p, bool lift, bool clamp, int native)
 
     Expression Apart(Call c, Span at, int inside)
     {
-        var many = p.Functions[c.Function].Name.StartsWith("Lub.Gpu.DrawMany"); var s = new Splitter(p, lift, clamp, native); var given = new Exprs(); var place = new System.Collections.Generic.Dictionary<string, int>();
+        var s = new Splitter(p, lift, clamp, native); var given = new Exprs(); var place = new System.Collections.Generic.Dictionary<string, int>();
         int Take(Expression e) { given.Add(e); s.HostLocals.Add(new Local("", Types.Of(e))); return given.Count - 1; }
-        var corners = Take(c.Arguments[0]); var times = many ? Take(c.Arguments[1]) : -1; var n = many ? 2 : 1;
+        var corners = Take(c.Arguments[0]);
         Fun Function(Expression e) { var f = e is NewFunc x ? x : throw new Refused("a Gpu.Draw takes its functions where it is written"); return new Fun(f.Function, f.Keeps.Select(k => { var key = Splitter.Key(k); if (!place.TryGetValue(key, out var q)) place[key] = q = Take(k); return (V)new Once(new LoadLocal(q, Types.Of(k))); }).ToArray()); }
-        var (corner, pixel) = (Function(c.Arguments[n]), Function(c.Arguments[n + 1])); var options = Take(c.Arguments[n + 2]);
-        var (vertex, fragment) = s.Draw(corner, pixel, many); var name = $"{p.Functions[inside].Name}#draw{Reports.Count}";
+        var (corner, pixel) = (Function(c.Arguments[1]), Function(c.Arguments[2])); var options = Take(c.Arguments[3]); var many = Take(c.Arguments[4]);
+        var (vertex, fragment) = s.Draw(corner, pixel); var name = $"{p.Functions[inside].Name}#draw{Reports.Count}";
 
         // The CPU side: lets, the rows of the lists, the words, the draw.
         int Local(TypeId t) { s.HostLocals.Add(new Local("", t)); return s.HostLocals.Count - 1; }
         Expression Get(int l) => new LoadLocal(l, s.HostLocals[l].Type); Expression Int(int k) => new IntLiteral(k); Expression Add(Expression a, Expression b) => new Arithmetic(ArithmeticOperator.Add, NumberKind.Int, a, b);
         var four = TypeNamed("Lub.Vec4"); var ints = TypeNamed("TinySystem.List<Lub.Vec4>"); Exprs Fours(System.Collections.Generic.IEnumerable<Expression> l) => [.. l.Chunk(4).Select(c => (Expression)new NewValue([.. c, .. Enumerable.Repeat((Expression)new FloatLiteral(0), 4 - c.Length)], four))]; var head = (s.Slots.Count + 3) / 4; Stats body = []; void Do(StatementForm f) => body.Add(new Statement(at, f)); Stats Then(params StatementForm[] fs) => [.. fs.Select(f => new Statement(at, f))]; var nothing = new Return(new NewValue([], Types.None));
-        Expression few = new Compare(Relation.LessOrEqual, NumberKind.Int, Get(corners), Int(0)); if (many) few = new Or(few, new Compare(Relation.LessOrEqual, NumberKind.Int, Get(times), Int(0))); Do(new If(few, Then(nothing), []));
+        Expression None(int l) => new Compare(Relation.LessOrEqual, NumberKind.Int, Get(l), Int(0)); Do(new If(new Or(None(corners), None(many)), Then(nothing), []));
         foreach (var (l, e) in s.Lets) Do(new StoreLocal(l, e));
         var rows = Local(ints); if (s.Lists.Count > 0) Do(new StoreLocal(rows, new NewList([], ints)));
         foreach (var list in s.Lists)
@@ -79,7 +79,7 @@ sealed class Pass(Program p, bool lift, bool clamp, int native)
             Do(new If(new Compare(Relation.Equal, NumberKind.Int, new LoadCount(list.E), Int(0)), [.. Fours(list.Columns.Select(_ => (Expression)new FloatLiteral(0))).Select(r => new Statement(at, new AddItem(Get(rows), r)))], []));
         }
         var words = Local(ints); Do(new StoreLocal(words, new NewList(Fours(s.Slots), ints))); if (s.Lists.Count > 0) Do(new AddItems(Get(words), Get(rows)));
-        Do(new Evaluate(new Call(s.FunctionNamed("Lub.Split.Draw"), [new StringLiteral(name), new StringLiteral(vertex), new StringLiteral(fragment), Get(corners), many ? Get(times) : Int(1), Get(words), new NewList([.. s.Textures], TypeNamed("TinySystem.List<Lub.TextureRef>")), Get(options)], Types.None))); Do(nothing);
+        Do(new Evaluate(new Call(s.FunctionNamed("Lub.Split.Draw"), [new StringLiteral(name), new StringLiteral(vertex), new StringLiteral(fragment), Get(corners), Get(many), Get(words), new NewList([.. s.Textures], TypeNamed("TinySystem.List<Lub.TextureRef>")), Get(options)], Types.None))); Do(nothing);
         var host = new Function { Name = name, Locals = [.. s.HostLocals], ParameterCount = given.Count, Result = Types.None, Body = body }; functions.Add(host); homes.Add(p.Homes[inside]);
         Reports.Add(new Report(name, vertex, fragment, s.Slots.Count, string.Join(", ", s.Lists.Select(l => $"{p.Types[Types.Of(l.E).Number].Name}: {l.Columns.Count} words of each item")), host)); return new Call(functions.Count - 1, given, Types.None);
     }

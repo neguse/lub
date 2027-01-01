@@ -12,16 +12,16 @@ rep('''        var (thingPlaces, thingNormals, thingColors, thingOrder) = (thing
         var thingCorners = new GpuList<ThingVertex>(Gfx.UseBuffer("sfb_things", Mesh.Interleave(things, MeshLayout.PositionNormalColor), made), things.Positions.Count, false, []);
         var thingOrder = new GpuList<int>(Gfx.UseIndices("sfb_thing_order", things.Indices, made), things.Indices.Count, false, things.Indices);
 ''')
-rep('''        Gpu.Draw(thingOrder.Count, i => Effects.Cast(Vec4.FromVec3(thingPlaces[thingOrder[i]], 1), toSun), depth => Effects.Packed(depth), Solid);
-''','''        Gpu.Draw(thingOrder.Most, i => Effects.Cast(Vec4.FromVec3(thingCorners.At(i).Position, 1), toSun), depth => Effects.Packed(depth), Solid, thingOrder);
+rep('''        Gpu.Draw(thingOrder.Count, (i, k) => Effects.Cast(Vec4.FromVec3(thingPlaces[thingOrder[i]], 1), toSun), depth => Effects.Packed(depth), Solid);
+''','''        Gpu.Draw(thingOrder.Most, (i, k) => Effects.Cast(Vec4.FromVec3(thingCorners.At(i).Position, 1), toSun), depth => Effects.Packed(depth), Solid, order: thingOrder);
 ''')
 rep('''            thingOrder.Count,
-            Gpu.Corners(i => Effects.ThingCorner(thingPlaces[thingOrder[i]], thingNormals[thingOrder[i]], thingColors[thingOrder[i]], toView, proj, toSun)),
-            Gpu.TargetPixels<SeenThing, Surface>(seen => Effects.ThingSurface(seen, sun, shadow, texel)),
+            Gpu.Corners((i, k) => Effects.ThingCorner(thingPlaces[thingOrder[i]], thingNormals[thingOrder[i]], thingColors[thingOrder[i]], toView, proj, toSun)),
+            Gpu.Pixels<SeenThing, Surface>(seen => Effects.ThingSurface(seen, sun, shadow, texel)),
             Solid);
 ''','''            thingOrder.Most,
-            Gpu.Corners(i => Effects.ThingCorner(thingCorners.At(i).Position, thingCorners.At(i).Normal, thingCorners.At(i).Color, toView, proj, toSun)),
-            Gpu.TargetPixels<SeenThing, Surface>(seen => Effects.ThingSurface(seen, sun, shadow, texel)),
+            Gpu.Corners((i, k) => Effects.ThingCorner(thingCorners.At(i).Position, thingCorners.At(i).Normal, thingCorners.At(i).Color, toView, proj, toSun)),
+            Gpu.Pixels<SeenThing, Surface>(seen => Effects.ThingSurface(seen, sun, shadow, texel)),
             Solid,
             order: thingOrder);
 ''')

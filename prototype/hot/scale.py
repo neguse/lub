@@ -4,7 +4,7 @@ from drive import *
 def kind(k): return ''.join((' + ' if k>>b&1 else ' - ')+t for b,t in enumerate(['box.X','box.Y','box.Z','box.X * box.Y','box.Y * box.Z','box.Z * box.X','box.X * box.X']))  # another sum for each
 def melted(n):
     d=f'{S}/hot/scale/melted{n}'; os.makedirs(d,exist_ok=True); shutil.copy(S+'/hot/melted/Harbor.csproj',d); s=open(S+'/hot/melted/Harbor.cs').read()
-    draw='        Gpu.DrawMany(36, boats.Count, (i, k) => Hull(i, boats[k], camera.ViewProjection()), spot => Shade(spot, 8), new DrawOptions { });\n'; assert draw in s
+    draw='        Gpu.Draw(36, (i, k) => Hull(i, boats[k], camera.ViewProjection()), spot => Shade(spot, 8), new DrawOptions { }, many: boats.Count);\n'; assert draw in s
     a=s.index('    Corner<Spot> Hull('); b=s.index('    /// Sun, lamps and a shine.'); hull=s[a:b]
     s=s.replace(hull, ''.join(hull.replace('Hull(',f'Hull{k}(').replace('pose.Turn(box * scale);',f'pose.Turn(box * scale) + new Vec3(0, (Math.Sin(box.X){kind(k)}) * 0.02f, 0);') for k in range(n))).replace(draw, ''.join(draw.replace('Hull(',f'Hull{k}(') for k in range(n)))
     open(d+'/Harbor.cs','w').write(s); return d

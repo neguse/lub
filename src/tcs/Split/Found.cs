@@ -20,7 +20,7 @@ class Found
     public required TypeId BindingValue;
     public required int TextureCase; // of Lub.BindingValue
     public required int BufferCase;
-    public required TypeId? Deep; // Lub.Pixel, only in a program that uses it
+    public required TypeId? Color; // Lub.Color, only in a program that uses it
     public required int Draw; // what a draw calls in the end
     public required TypeId? Code; // Lub.GpuCode: what a stage is for the CPU, only in a program that draws
     public required int Fill; // what a list of the GPU calls in the end
@@ -70,7 +70,7 @@ class Found
             BindingValue = value,
             TextureCase = CaseOf(program, value, "Lub.TextureRef"),
             BufferCase = CaseOf(program, value, "Lub.BufferRef"),
-            Deep = TypeOrNull(program, "Lub.Pixel"),
+            Color = TypeOrNull(program, "Lub.Color"),
             Draw = draw,
             Code = TypeOrNull(program, "Lub.GpuCode"),
             Fill = fill,

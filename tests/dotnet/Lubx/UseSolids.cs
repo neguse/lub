@@ -162,7 +162,7 @@ class UseSolids
         if (pattern.Ready() && pattern.Texture is { } texture)
         {
             ren.Draw(cube, Mat4.Translate(new Vec3(5, -2.2f, 1)) * Mat4.Scale(Vec3.Splat(0.5f)),
-                new Draw3dOptions { Pixels = Gpu.Pixels<Renderer3dLit>(lit => Glow(lit, texture)) });
+                new Draw3dOptions { Pixels = Gpu.Pixels<Renderer3dLit, Color>(lit => Glow(lit, texture)) });
         }
         Check.That(ren.ViewProj != null, "Begin makes the matrix");
         ren.End();

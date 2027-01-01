@@ -107,8 +107,8 @@ class Harbor : IGame
 
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.10f, 0.14f, 0.22f) });
         Picture.Clear(new Color(0.10f, 0.14f, 0.22f));
-        Gpu.Draw(Side * Side * 6, i => Water(i, camera.ViewProjection()), spot => Shade(spot, 60), new DrawOptions { });
-        Gpu.DrawMany(36, boats.Count, (i, k) => Hull(i, boats[k], camera.ViewProjection()), spot => Shade(spot, 8), new DrawOptions { });
+        Gpu.Draw(Side * Side * 6, (i, k) => Water(i, camera.ViewProjection()), spot => Shade(spot, 60), new DrawOptions { });
+        Gpu.Draw(36, (i, k) => Hull(i, boats[k], camera.ViewProjection()), spot => Shade(spot, 8), new DrawOptions { }, many: boats.Count);
         Picture.Show();
         Gfx.EndPass();
     }

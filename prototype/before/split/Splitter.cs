@@ -410,14 +410,14 @@ sealed class Splitter(Program p, bool lift, bool clamp, int native)
     }
 
     // ---- the whole of a draw
-    public (string Vertex, string Fragment) Draw(Fun corner, Fun pixel, bool many)
+    public (string Vertex, string Fragment) Draw(Fun corner, Fun pixel)
     {
-        b = null!; var numbers = many ? new V[] { new Each("int(corner)", Types.Int), new Each("int(one)", Types.Int) } : [new Each("int(corner)", Types.Int)]; b = new Body { F = p.Functions[corner.Function] };
-        var made = (Parts)Open(CallShader(corner.Function, [.. corner.Keeps, .. numbers], p.Functions[corner.Function].Result)); var body = b.Code.ToString(); var floats = new Texts(); var wholes = new Texts();
+        b = new Body { F = p.Functions[corner.Function] };
+        var made = (Parts)Open(CallShader(corner.Function, [.. corner.Keeps, new Each("int(corner)", Types.Int), new Each("int(one)", Types.Int)], p.Functions[corner.Function].Result)); var body = b.Code.ToString(); var floats = new Texts(); var wholes = new Texts();
         var at = (Parts)Open(made.Of[0]); var passed = Leaves(Open(made.Of[1]), o => { if (o is Once) return o; var t = TypeOf(o); var (l, n, r) = t == Types.Float ? (floats, "i.x", "") : (wholes, "i.y", ""); l.Add(t == Types.Bool ? $"({Text(o)} ? 1 : 0)" : Text(o)); var k = l.Count - 1; return new Each(t == Types.Bool ? $"({n}{k / 4}[{k % 4}] != 0)" : $"{n}{k / 4}[{k % 4}]", t); });
         static string Pack(Texts l, string type) => string.Concat(l.Chunk(4).Select((c, k) => $"  o.{(type == "float" ? "x" : "y")}{k} = {type}4({string.Join(", ", c.Concat(Enumerable.Repeat("0", 4 - c.Length)))});\n"));
         var io = string.Concat(floats.Chunk(4).Select((_, k) => $"  float4 x{k} : TEXCOORD{k};\n")) + string.Concat(wholes.Chunk(4).Select((_, k) => $"  nointerpolation int4 y{k} : TEXCOORD{floats.Chunk(4).Count() + k};\n"));
-        var vertex = $"struct Out {{\n{io}  float4 at : SV_Position;\n}};\n[shader(\"vertex\")] Out vs_main(uint corner : LUB_VERTEX_ID{(many ? ", uint one : LUB_INSTANCE_ID" : "")}) {{\n{body}  Out o;\n{Pack(floats, "float")}{Pack(wholes, "int")}  o.at = float4({string.Join(", ", at.Of.Select(Text))});\n  return o;\n}}\n"; vertex = Take() + vertex;
+        var vertex = $"struct Out {{\n{io}  float4 at : SV_Position;\n}};\n[shader(\"vertex\")] Out vs_main(uint corner : LUB_VERTEX_ID, uint one : LUB_INSTANCE_ID) {{\n{body}  Out o;\n{Pack(floats, "float")}{Pack(wholes, "int")}  o.at = float4({string.Join(", ", at.Of.Select(Text))});\n  return o;\n}}\n"; vertex = Take() + vertex;
         this.made.Clear(); seen.Clear(); b = new Body { F = p.Functions[pixel.Function] }; var color = (OneOf)Open(CallShader(pixel.Function, [.. pixel.Keeps, passed], p.Functions[pixel.Function].Result)); body = b.Code.ToString();
         var none = color.Case is Once { E: IntLiteral { Value: 1 } } ? "" : $"  if ({Text(color.Case)} == 0) discard;\n"; var fragment = $"{(io == "" ? "" : $"struct In {{\n{io}}};\n")}[shader(\"fragment\")] float4 fs_main({(io == "" ? "" : "In i")}) : SV_Target {{\n{body}{none}  return float4({string.Join(", ", ((Parts)Open(color.Of[1]!)).Of.Select(Text))});\n}}\n"; fragment = Take() + fragment;
         return (Close(vertex), Close(fragment));

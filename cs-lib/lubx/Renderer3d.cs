@@ -124,7 +124,7 @@ class Renderer3d
         if (Shadow.Enabled) ShadowPass(shadowMap, toLight);
         var lighting = LightingOf(v);
         // The same for every mesh that does not bring its own
-        var lit = Gpu.Pixels<Renderer3dLit>(passed => Renderer3dPasses.LitPixel(passed, lighting));
+        var lit = Gpu.Pixels<Renderer3dLit, Color>(passed => Renderer3dPasses.LitPixel(passed, lighting));
 
         Gfx.BeginPass(new PassOptions
         {
@@ -152,7 +152,7 @@ class Renderer3d
             var aoW = Math.Max(1, w / 2);
             var aoH = Math.Max(1, h / 2);
             var image = Image("ao", aoW, aoH, GfxPixelFormat.R8);
-            Fill.Paint(image, Gpu.Pixels<Vec2>(uv => Renderer3dPasses.Ssao(depth, uv, fromDepth, Ssao.Radius, Ssao.Strength)));
+            Fill.Paint(image, Gpu.Pixels<Vec2, Color>(uv => Renderer3dPasses.Ssao(depth, uv, fromDepth, Ssao.Radius, Ssao.Strength)));
             ao = image;
         }
         var bloom = Bloom.Enabled ? BloomPass(hdr, w, h) : null;
@@ -161,10 +161,10 @@ class Renderer3d
         var pixel = new Vec2(1f / w, 1f / h);
         Vec4? fog = Fog is { } mist ? LinearWith(mist.Color, mist.Density) : null;
         Vec4? outline = Outline is { } line ? LinearWith(line.Color, line.Threshold) : null;
-        Fill.Paint(post, Gpu.Pixels<Vec2>(uv => Renderer3dPasses.Composite(uv, hdr, ao, bloom, Bloom.Strength, depth, fromDepth, fog, outline, pixel)));
+        Fill.Paint(post, Gpu.Pixels<Vec2, Color>(uv => Renderer3dPasses.Composite(uv, hdr, ao, bloom, Bloom.Strength, depth, fromDepth, fog, outline, pixel)));
 
         var ldr = Image("ldr", w, h, GfxPixelFormat.Rgba8);
-        Fill.Paint(ldr, Gpu.Pixels<Vec2>(uv => Renderer3dPasses.Tonemap(post, uv, Exposure, Vignette, Dither ? 1 : 0, h)));
+        Fill.Paint(ldr, Gpu.Pixels<Vec2, Color>(uv => Renderer3dPasses.Tonemap(post, uv, Exposure, Vignette, Dither ? 1 : 0, h)));
 
         var debug = DebugView switch
         {
@@ -176,7 +176,7 @@ class Renderer3d
         // Without a viewport, the screen is cleared first
         Vec4? area = Viewport == null ? null : AreaOf(v);
         var shown = debug ?? ldr;
-        var last = debug == null && Aa.Enabled ? Gpu.Pixels<Vec2>(uv => Renderer3dPasses.Fxaa(ldr, uv, pixel)) : Gpu.Pixels<Vec2>(uv => Renderer3dPasses.Present(shown, uv));
+        var last = debug == null && Aa.Enabled ? Gpu.Pixels<Vec2, Color>(uv => Renderer3dPasses.Fxaa(ldr, uv, pixel)) : Gpu.Pixels<Vec2, Color>(uv => Renderer3dPasses.Present(shown, uv));
         Fill.Paint(Gfx.MainTex, last, area);
     }
 
@@ -195,7 +195,7 @@ class Renderer3d
     {
         Gfx.BeginPass(new PassOptions { DepthTarget = shadowMap });
         var options = new DrawOptions { Cull = GfxCull.None };
-        var solid = Gpu.DepthOnly<float>(passed => true);
+        var solid = Gpu.Pixels<float, NoColor>(passed => new NoColor());
         foreach (var d in draws)
         {
             if (d.Blend == null) Gpu.DrawWith(d.Count, ShadowCorners(d, toLight), solid, options, order: Order(d));
@@ -210,10 +210,10 @@ class Renderer3d
         if (d.Bones is { } bones)
         {
             var skinned = new GpuList<SkinnedCorner>(d.Vb, d.Vertices, false, []);
-            return Gpu.Corners(i => Renderer3dPasses.ShadowCorner(Renderer3dPasses.SkinnedAt(skinned.At(i), bones), model, toLight));
+            return Gpu.Corners((i, k) => Renderer3dPasses.ShadowCorner(Renderer3dPasses.SkinnedAt(skinned.At(i), bones), model, toLight));
         }
         var corners = new GpuList<MeshCorner>(d.Vb, d.Vertices, false, []);
-        return Gpu.Corners(i => Renderer3dPasses.ShadowCorner(corners.At(i).At, model, toLight));
+        return Gpu.Corners((i, k) => Renderer3dPasses.ShadowCorner(corners.At(i).At, model, toLight));
     }
 
     // Which vertex every corner of the triangles of a mesh is. null when the vertices stand in the order of the corners.
@@ -232,10 +232,10 @@ class Renderer3d
         if (d.Bones is { } bones)
         {
             var skinned = new GpuList<SkinnedCorner>(d.Vb, d.Vertices, false, []);
-            return Gpu.Corners(i => SkinnedLit(skinned.At(i), bones, toScreen, model, toLight, tint));
+            return Gpu.Corners((i, k) => SkinnedLit(skinned.At(i), bones, toScreen, model, toLight, tint));
         }
         var corners = new GpuList<MeshCorner>(d.Vb, d.Vertices, false, []);
-        return Gpu.Corners(i => StaticLit(corners.At(i), toScreen, model, toLight, tint));
+        return Gpu.Corners((i, k) => StaticLit(corners.At(i), toScreen, model, toLight, tint));
     }
 
     static Corner<Renderer3dLit> StaticLit(MeshCorner corner, Mat4 toScreen, Mat4 model, Mat4 toLight, Color tint) =>
@@ -268,16 +268,16 @@ class Renderer3d
             stepH = stepH / 2;
         }
         if (steps.Count == 0) return null;
-        Fill.Paint(steps[0], Gpu.Pixels<Vec2>(uv => Renderer3dPasses.Bright(hdr, uv, Bloom.Threshold, 0.5f)));
+        Fill.Paint(steps[0], Gpu.Pixels<Vec2, Color>(uv => Renderer3dPasses.Bright(hdr, uv, Bloom.Threshold, 0.5f)));
         for (var i = 1; i < steps.Count; i++)
         {
             var (from, size) = (steps[i - 1], pixels[i - 1]);
-            Fill.Paint(steps[i], Gpu.Pixels<Vec2>(uv => Renderer3dPasses.Tent(from, uv, size, 1)));
+            Fill.Paint(steps[i], Gpu.Pixels<Vec2, Color>(uv => Renderer3dPasses.Tent(from, uv, size, 1)));
         }
         for (var i = steps.Count - 1; i > 0; i--)
         {
             var (from, size) = (steps[i], pixels[i]);
-            Fill.Paint(steps[i - 1], Gpu.Pixels<Vec2>(uv => Renderer3dPasses.Tent(from, uv, size, 0.7f)), blend: Blends.Additive);
+            Fill.Paint(steps[i - 1], Gpu.Pixels<Vec2, Color>(uv => Renderer3dPasses.Tent(from, uv, size, 0.7f)), blend: Blends.Additive);
         }
         return steps[0];
     }
@@ -338,7 +338,7 @@ class Draw3dOptions
     /// 骨の行列。`Bones.Pack` の結果を渡す。
     /// null なら動かさない。
     public List<float>? Bones = null;
-    /// いつもの色の代わりに、pixel の色を決める関数。`Gpu.Pixels<Renderer3dLit>(lit => ...)` で作る。
+    /// いつもの色の代わりに、pixel の色を決める関数。`Gpu.Pixels<Renderer3dLit, Color>(lit => ...)` で作る。
     /// 光は `Renderer3d.Lighting` で取り、影は `Renderer3dPasses.Shadow` で計算する。
     public GpuPixels<Renderer3dLit>? Pixels = null;
 }

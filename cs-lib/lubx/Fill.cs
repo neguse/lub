@@ -77,10 +77,10 @@ class Fill
     }
 
     /// target を、ゲームの関数で塗る。pass の外で呼ぶ。
-    /// `pixel` は、uv から色を出す関数を `Gpu.Pixels<Vec2>` で値にしたもの。uv、area、blend は `Draw` と同じ。
+    /// `pixel` は、uv から色を出す関数を `Gpu.Pixels<Vec2, Color>` で値にしたもの。uv、area、blend は `Draw` と同じ。
     ///
     /// ```
-    /// Fill.Paint(Gfx.MainTex, Gpu.Pixels<Vec2>(uv => Gpu.Sample(scene, uv) with { R = 1 }));
+    /// Fill.Paint(Gfx.MainTex, Gpu.Pixels<Vec2, Color>(uv => Gpu.Sample(scene, uv) with { R = 1 }));
     /// ```
     public static void Paint(TextureRef target, GpuPixels<Vec2> pixel, Vec4? area = null, Blend? blend = null)
     {
@@ -90,7 +90,7 @@ class Fill
             Target = target,
             Load = area == null && blend == null ? GfxLoadAction.Clear : GfxLoadAction.Load,
         });
-        Gpu.DrawWith(6, Gpu.Corners(i => Corner(i, painted)), pixel, new DrawOptions
+        Gpu.DrawWith(6, Gpu.Corners((i, k) => Corner(i, painted)), pixel, new DrawOptions
         {
             Cull = GfxCull.None,
             Depth = false,

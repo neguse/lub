@@ -19,7 +19,7 @@ class Back : IGame
         if (frame == 60) App.Restart(app);
         if (!App.Step(app, picture, dt, new StepInput { })) Console.WriteLine($"error: frame {frame} stopped");
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
-        Gpu.Draw(3, i => new Corner<Vec2>(new Vec4(At(i).X, At(i).Y, 0, 1), new Vec2(At(i).X * 0.5f + 0.5f, 0.5f - At(i).Y * 0.5f)), uv => Gpu.Sample(picture, uv), new DrawOptions { Cull = GfxCull.None, Depth = false });
+        Gpu.Draw(3, (i, k) => new Corner<Vec2>(new Vec4(At(i).X, At(i).Y, 0, 1), new Vec2(At(i).X * 0.5f + 0.5f, 0.5f - At(i).Y * 0.5f)), uv => Gpu.Sample(picture, uv), new DrawOptions { Cull = GfxCull.None, Depth = false });
         Gfx.EndPass();
         frame++;
     }

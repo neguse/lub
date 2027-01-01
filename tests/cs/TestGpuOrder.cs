@@ -35,14 +35,14 @@ class TestGpuOrder : IGame
 
         var flat = BindingsTestUtil.Flat();
         Gfx.BeginPass(new PassOptions { Target = targets[0], ClearColor = new Color(0, 0, 0) });
-        Gpu.Draw(6, i => new Corner<float>(places[i], i), number => new Color(number / 3, 0, 1), flat, order);
+        Gpu.Draw(6, (i, k) => new Corner<float>(places[i], i), number => new Color(number / 3, 0, 1), flat, order: order);
         Gfx.EndPass();
         Gfx.BeginPass(new PassOptions { Target = targets[1], ClearColor = new Color(0, 0, 0) });
-        Gpu.DrawWith(6, Gpu.Corners(i => new Corner<float>(places[i], i)), Gpu.Pixels<float>(number => new Color(number / 3, 0, 1)), flat, order: order);
+        Gpu.DrawWith(6, Gpu.Corners((i, k) => new Corner<float>(places[i], i)), Gpu.Pixels<float, Color>(number => new Color(number / 3, 0, 1)), flat, order: order);
         Gfx.EndPass();
         // The second of the two lies over the first, and it is the one with green
         Gfx.BeginPass(new PassOptions { Target = targets[2], ClearColor = new Color(0, 0, 0) });
-        Gpu.DrawMany(6, 2, (i, k) => new Corner<Vec2>(places[i], new Vec2(i, k)), passed => new Color(passed.X / 3, passed.Y, 1), flat, order);
+        Gpu.Draw(6, (i, k) => new Corner<Vec2>(places[i], new Vec2(i, k)), passed => new Color(passed.X / 3, passed.Y, 1), flat, many: 2, order: order);
         Gfx.EndPass();
         BindingsTestUtil.EmptyMainPass();
 
@@ -72,12 +72,12 @@ class TestGpuOrder : IGame
         if (refused == 1)
         {
             Check.Error("more corners than the order has", "draw: count is 9, but 'indices' has 6");
-            Gpu.Draw(9, i => new Corner<float>(places[i], i), number => new Color(number / 3, 0, 1), BindingsTestUtil.Flat(), order);
+            Gpu.Draw(9, (i, k) => new Corner<float>(places[i], i), number => new Color(number / 3, 0, 1), BindingsTestUtil.Flat(), order: order);
         }
         else if (refused == 2)
         {
             Check.Error("an order that is not a list of indices", "must be made by UseIndices");
-            Gpu.Draw(6, i => new Corner<float>(places[i], i), number => new Color(number / 3, 0, 1), BindingsTestUtil.Flat(), numbers);
+            Gpu.Draw(6, (i, k) => new Corner<float>(places[i], i), number => new Color(number / 3, 0, 1), BindingsTestUtil.Flat(), order: numbers);
         }
         else
         {
