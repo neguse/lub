@@ -5,7 +5,7 @@ enum Form { Spirv, Wgsl, Msl, Hlsl }
 
 // The text that a stage is handed over in:
 //
-//   //tcs <1 if it reads the words, else 0> <how many textures> <how many lists>
+//   //tcs <how many rows of four its block of slots has> <1 if it reads the words, else 0> <how many textures> <how many lists>
 //   //spirv
 //   <the module in hexadecimal digits>
 //   //wgsl
@@ -26,7 +26,7 @@ static class StageText
 
     public static string Write(Stage stage, Found found, List<Form> forms)
     {
-        List<string> pieces = [$"//tcs {(stage.HasWords() ? 1 : 0)} {stage.Textures.Count} {stage.Lists.Count}\n"];
+        List<string> pieces = [$"//tcs {stage.Block()} {(stage.HasWords() ? 1 : 0)} {stage.Textures.Count} {stage.Lists.Count}\n"];
         foreach (var form in forms) pieces.Add($"//{NameOf(form)}\n{Written(stage, found, form)}\n");
         return pieces.Join("");
     }
@@ -40,6 +40,15 @@ static class StageText
         var number = -2128831035;
         foreach (var one in text.Utf8()) number = (number ^ one) * 16777619;
         return number | int.MinValue;
+    }
+
+    // The name that the engine knows the shader of a stage by. It comes from the text alone, so the same stage is one shader wherever it is written. With
+    // the version it is two hashes of the text that share nothing: 63 bits together.
+    public static string KeyOf(string text)
+    {
+        var number = 0;
+        foreach (var one in text.Utf8()) number = number * 1000003 + one;
+        return $"{VersionOf(text)} {number}";
     }
 
     static string Written(Stage stage, Found found, Form form) => form switch
