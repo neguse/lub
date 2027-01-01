@@ -430,14 +430,18 @@ class HostWriter
     {
         var words = NewLocal(Found.Floats);
         // Where a list starts stands in a slot
-        Expression start = new IntLiteral(stage.Slots.Count);
+        // The block of the slots is full rows of four
+        var slots = stage.IsForItems() ? stage.Slots.Count : stage.Block() * 4;
+        Expression start = new IntLiteral(slots);
         foreach (var list in stage.Sent)
         {
             Do(new StoreLocal(list.Start, start));
             var items = new CallExternal(Found.Most, [new LoadCount(Cut.Host.Nodes[list.List]), new IntLiteral(1)], Types.Int);
             start = Sum(Get(list.Start), new Arithmetic(ArithmeticOperator.Multiply, NumberKind.Int, items, new IntLiteral(list.Words())));
         }
-        Do(new StoreLocal(words, new NewList(stage.Slots.Select(node => Word(Cut.Host.Nodes[node])), Found.Floats)));
+        var first = stage.Slots.Select(node => Word(Cut.Host.Nodes[node]));
+        while (first.Count < slots) first.Add(new FloatLiteral(0));
+        Do(new StoreLocal(words, new NewList(first, Found.Floats)));
         foreach (var list in stage.Sent) Send(list, words);
         return words;
     }

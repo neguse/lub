@@ -24,6 +24,9 @@ enum StageKind { Corners, Pixels, Items }
 
 // What the GPU runs for each corner, for each pixel, or for each item of a list that it calculates. The first local is the words that the CPU sent: one
 // list of float, in which an int stands as the float of its bits. First come the slots, one word each, and behind them the lists.
+// Corners and pixels read their slots as the parts of the first local, and the lists as its items: the slots are a block of their own that a draw
+// hands over as hand-written shaders get their numbers, four in a row and filled up with zeros, and only a stage with lists has the words as a buffer.
+// Items read the slots as the first items.
 // For corners the number of the corner and the number of the one of many follow, for pixels the numbers that come mixed and those that come as they
 // are, for items the number of the item.
 // A local holds one number, or the four of a Vec4. One that IsOnce gets its value once, before all that read it.
@@ -53,13 +56,17 @@ class Stage
     public Expression? Count = null; // of items: how many there are to calculate
     public Expression? Most = null; // of items that are not all there: how many have room
 
-    // Whether the words are declared, which is so in every form. The place of a list that was sent is among them, and the lists of the GPU stand
-    // behind them.
-    public bool HasWords() => Slots.Count > 0 || Lists.Count > 0;
+    // How many rows of four the block of the slots has.
+    public int Block() => IsForItems() ? 0 : (Slots.Count + 3) / 4;
+
+    // Whether the words are declared as a buffer, which is so in every form. The lists of the GPU stand behind them. Corners and pixels read only the
+    // lists that were sent there.
+    public bool HasWords() => IsForItems() ? Slots.Count > 0 || Lists.Count > 0 : Sent.Count > 0;
 
     // The names of what it reads, in its text and where the CPU binds it. The engine makes the same ones from the first line of the text
     // (reflect_tcs_stage in src/shader.cpp).
     public string WordsName() => $"{Whose()}_words";
+    public string SlotsName() => $"{Whose()}_slots";
     public string TextureName(int number) => $"{Whose()}_texture_{number}";
     public string ListName(int number) => $"{Whose()}_list_{number}";
     string Whose() => Kind switch { StageKind.Corners => "corner", StageKind.Pixels => "pixel", StageKind.Items => "item" };

@@ -80,8 +80,8 @@ static partial class Stages
           int4 whole0 [[user(whole0)]];
         };
         [[vertex]] Given vs_main(
-          const device int* corner_words [[buffer(0)]],
-          const device int* corner_list_0 [[buffer(1)]],
+          const device int* corner_list_0 [[buffer(0)]],
+          const device int4* corner_slots [[buffer(1)]],
           uint corner [[vertex_id]],
           uint which [[instance_id]]) {
 
@@ -100,8 +100,8 @@ static partial class Stages
         [[fragment]] Given fs_main(
           texture2d<float> pixel_texture_0_texture [[texture(0)]],
           sampler pixel_texture_0_sampler [[sampler(0)]],
-          const device int* pixel_words [[buffer(0)]],
-          const device int* pixel_list_0 [[buffer(1)]],
+          const device int* pixel_list_0 [[buffer(0)]],
+          const device int4* pixel_slots [[buffer(1)]],
           Passed passed [[stage_in]]) {
 
         """,
@@ -126,8 +126,8 @@ static partial class Stages
 
         """,
         """
-        StructuredBuffer<int> corner_words : register(t0);
-        StructuredBuffer<int> corner_list_0 : register(t1);
+        StructuredBuffer<int> corner_list_0 : register(t0);
+        cbuffer corner_slots_block : register(b0) { int4 corner_slots[1]; };
         struct Given {
           float4 mixed0 : mixed0;
           nointerpolation int4 whole0 : whole0;
@@ -141,8 +141,8 @@ static partial class Stages
         """
         Texture2D<float4> pixel_texture_0_texture : register(t12);
         SamplerState pixel_texture_0_sampler : register(s8);
-        StructuredBuffer<int> pixel_words : register(t13);
-        StructuredBuffer<int> pixel_list_0 : register(t14);
+        StructuredBuffer<int> pixel_list_0 : register(t13);
+        cbuffer pixel_slots_block : register(b1) { int4 pixel_slots[1]; };
         struct Passed {
           float4 mixed0 : mixed0;
           nointerpolation int4 whole0 : whole0;
@@ -409,12 +409,44 @@ static partial class Stages
     [GeneratedRegex("\"([^\"]*)\", \"(//tcs [^\"]*)\"")]
     private static partial Regex NameAndText();
 
+    // Five numbers of the game that the corners read: they are a block of two rows of four, as a hand-written shader has its numbers, and no buffer.
+    // The CPU fills the rows up with zeros.
+    static string? Unblocked(Tcs tcs)
+    {
+        const string Numbers = """
+            using Lub;
+            class Game : IGame
+            {
+                float a = 1;
+                float b = 2;
+                float c = 3;
+                float d = 4;
+                float e = 5;
+                public void Init() { }
+                public void Frame(float dt) => Gpu.Draw(3, k => new Corner<int>(new Vec4(a, b, c, d * k + e), k), k => new Color(0, 0, 0), new DrawOptions { });
+            }
+            """;
+        (Form Form, string Block, string Read)[] wanted =
+        [
+            (Form.Wgsl, "var<uniform> corner_slots : array<vec4<i32>, 2>;", "bitcast<f32>(corner_slots[1i].x)"),
+            (Form.Msl, "const device int4* corner_slots [[buffer(0)]]", "as_type<float>(corner_slots[1].x)"),
+            (Form.Hlsl, "cbuffer corner_slots_block : register(b0) { int4 corner_slots[2]; };", "asfloat(corner_slots[1].x)"),
+        ];
+        foreach (var one in wanted)
+        {
+            var text = Of(tcs, [one.Form], Numbers).First(stage => stage.Contains("vs_main"));
+            if (!text.StartsWith("//tcs 2 0 0 0\n") || !text.Contains(one.Block) || !text.Contains(one.Read) || text.Contains("corner_words")) return text;
+        }
+        var host = Lines(tcs, [Form.Wgsl], Numbers).First(function => function.Contains("vs_main"));
+        return Regex.IsMatch(host, @"new TinySystem\.List<float> \[[^\]]*, 0f, 0f, 0f\]") && !Regex.IsMatch(host, @"new TinySystem\.List<float> \[[^\]]*, 0f, 0f, 0f, 0f\]") ? null : host;
+    }
+
     // An item of a list, with the names of `spelled`.
     static string Item(Tcs tcs, Form form, string code, string beside = "", string types = "") => Named(Of(tcs, [form], Filling(code, beside, types))[0]);
 
     static string Named(string text)
     {
-        foreach (Match sent in Regex.Matches(text, @"(v\d+) = [\w<>(]*\w+_words\[\d+i?\]\)?;")) text = Regex.Replace(text, $@"\b{sent.Groups[1].Value}\b", "b");
+        foreach (Match sent in Regex.Matches(text, @"(v\d+) = [\w<>(]*\w+_(?:words\[\d+i?\]|slots\[\d+i?\]\.[xyzw])\)?;")) text = Regex.Replace(text, $@"\b{sent.Groups[1].Value}\b", "b");
         return Regex.Replace(text, @"\bv1\b", "a");
     }
 
@@ -480,7 +512,7 @@ static partial class Stages
     // What is wrong with how the CPU sends the lists to each stage of the game.
     static string? Sent(Tcs tcs, string game, int stages, (int Copies, int Loops) wanted)
     {
-        var hosts = Lines(tcs, [Form.Wgsl], game).Where(function => function.Contains("//tcs 1")).ToArray();
+        var hosts = Lines(tcs, [Form.Wgsl], game).Where(function => Regex.IsMatch(function, @"//tcs \d+ 1 ")).ToArray();
         if (hosts.Length != stages) return $"{hosts.Length} stages with words, and not {stages}";
         return First(hosts.Select(host => (Regex.Count(host, "add the memory of"), Regex.Count(host, @"\bloop\b")) is var got && got == wanted ? null : $"{got} copies and loops, and not {wanted}, in\n{host}"));
     }
@@ -489,7 +521,7 @@ static partial class Stages
     // src/shader.cpp).
     static string? Unbound(string host)
     {
-        var said = Regex.Match(host, @"""//tcs \d (\d) (\d)").Groups;
+        var said = Regex.Match(host, @"""//tcs \d+ \d (\d) (\d)").Groups;
         var whose = host.Contains("[[vertex]]") ? "corner" : host.Contains("[[fragment]]") ? "pixel" : "item";
         string[] wanted =
         [
@@ -525,19 +557,20 @@ static partial class Stages
     static string? Unlike(string text, params Form[] forms)
     {
         var sections = forms.Select(form => form == Form.Spirv ? @"//spirv\n07230203([0-9a-f]{8})+\n" : $@"//{StageText.NameOf(form)}\n(?!//)([^\n]+\n(?!//(?!wgsl|spirv|msl|hlsl)))+");
-        return Regex.IsMatch(text, $@"\A//tcs [01] \d \d\n{string.Join("", sections)}\z") ? null : text;
+        return Regex.IsMatch(text, $@"\A//tcs \d+ [01] \d \d\n{string.Join("", sections)}\z") ? null : text;
     }
 
     // Whether the WGSL declares what the first line says, and nothing else, on lines as lub changes them (wgsl_place_resources in src/shader.cpp).
     static string? Undeclared(string text)
     {
-        var said = Regex.Match(text, @"^//tcs (\d) (\d) (\d)").Groups;
+        var said = Regex.Match(text, @"^//tcs (\d+) (\d) (\d) (\d)").Groups;
         var whose = text.Contains("@vertex") ? "corner" : text.Contains("@fragment") ? "pixel" : "item";
         List<string> wanted = [];
-        for (var i = 0; i < int.Parse(said[2].Value); i++) wanted.AddRange([$"var {whose}_texture_{i}_texture : texture_2d<f32>;", $"var {whose}_texture_{i}_sampler : sampler;"]);
-        if (said[1].Value == "1") wanted.Add($"var<storage, read> {whose}_words : array<i32>;");
-        for (var i = 0; i < int.Parse(said[3].Value); i++) wanted.Add($"var<storage, read> {whose}_list_{i} : array<i32>;");
+        for (var i = 0; i < int.Parse(said[3].Value); i++) wanted.AddRange([$"var {whose}_texture_{i}_texture : texture_2d<f32>;", $"var {whose}_texture_{i}_sampler : sampler;"]);
+        if (said[2].Value == "1") wanted.Add($"var<storage, read> {whose}_words : array<i32>;");
+        for (var i = 0; i < int.Parse(said[4].Value); i++) wanted.Add($"var<storage, read> {whose}_list_{i} : array<i32>;");
         if (whose == "item") wanted.Add($"var<storage, read_write> items : array<{(text.Contains("atomicAdd") ? "atomic<i32>" : "i32")}>;");
+        if (said[1].Value != "0") wanted.Add($"var<uniform> {whose}_slots : array<vec4<i32>, {said[1].Value}>;");
         return Differs(text.Split('\n').Where(line => line.Contains("@binding")), wanted.Select((line, i) => $"@binding({i}) @group(0) {line}"));
     }
 
@@ -561,9 +594,10 @@ static partial class Stages
     [
         ("the first line says what a stage reads", tcs => Differs(
             Of(tcs, [Form.Spirv], Game).Select(text => text.Split('\n')[0]).Order(),
-            ["//tcs 0 0 0", "//tcs 0 1 0", "//tcs 1 0 0", "//tcs 1 0 0", "//tcs 1 0 1", "//tcs 1 0 1"])),
+            ["//tcs 0 0 0 0", "//tcs 0 0 1 0", "//tcs 0 1 0 0", "//tcs 0 1 0 1", "//tcs 1 0 0 0", "//tcs 1 0 0 1"])),
         ("the version of a stage is that of its text", Misnumbered),
         ("the name of a stage is that of its text", Misnamed),
+        ("the numbers of a draw are a block of their own", Unblocked),
         ("a section for each form, in their order", tcs => First(
         [
             .. Of(tcs, [Form.Spirv], Game).Select(text => Unlike(text, Form.Spirv)),

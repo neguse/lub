@@ -300,6 +300,7 @@ class Cutter
     };
 
     Expression WordAt(Expression at) => new LoadItem(new LoadLocal(0, Found.Floats), at, Types.Float);
+    Expression SlotOf(Stage of, int slot) => of.IsForItems() ? WordAt(new IntLiteral(slot)) : new LoadPart(new LoadLocal(0, Found.Floats), slot, Types.Float);
 
     // What a word means for a type.
     Expression FromFloat(Expression word, TypeId type) => type == Types.Float ? word
@@ -1226,7 +1227,7 @@ class Cutter
         for (var i = 0; i < done.Slots.Count; i++)
         {
             var local = slots[done.Slots[i]];
-            first.Add(new Statement(new Span(0, 0), new StoreLocal(local, FromFloat(WordAt(new IntLiteral(i)), done.Locals[local].Type))));
+            first.Add(new Statement(new Span(0, 0), new StoreLocal(local, FromFloat(SlotOf(done, i), done.Locals[local].Type))));
         }
         done.Body = [.. first, .. code];
         stage = done;

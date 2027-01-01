@@ -21,7 +21,8 @@
 //     (SV_Position must be last in VS output) and b/t/s/u registers are unique
 //     across the program. The stages that tcs writes are compiled apart
 //     (dxc.h): both sides of a varying declare the same, and the t and s
-//     registers of the pixels lie behind those of the corners (TCS_PIXEL_T).
+//     registers of the pixels lie behind those of the corners (TCS_PIXEL_T),
+//     as their block of slots (b1) lies behind that of the corners (b0).
 //     Reflection slots are HLSL register indices as-is.
 //   * Frame model: single direct queue, kFramesInFlight = 2. The main pass
 //     draws into the process's main image; with a window, end_frame copies it
