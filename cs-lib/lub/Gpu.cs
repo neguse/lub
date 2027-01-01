@@ -15,7 +15,8 @@ record struct Pixel(Color Color, float Depth);
 /// 色を書かない pixel。色の target が無い pass (shadow map) で、`Gpu.Pixels` に渡す関数が答える。
 record struct NoColor();
 
-/// compiler が GPU の関数から作ったもの。shader の text と、shader が読む値。Version は text から決まる負の番号で、text が違えば違う。
+/// compiler が GPU の関数から作ったもの。shader の text と、shader が読む値。Key と Version は text から決まり、text が違えば違う。Version は負の番号。
+/// 同じ text の関数は、どこに書いても 1 つの shader になる。
 /// Words は数、Bindings は texture と、GPU の list の buffer。
 record struct GpuCode(string Key, string Text, int Version, List<float> Words, List<Binding> Bindings);
 

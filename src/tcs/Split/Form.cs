@@ -42,6 +42,15 @@ static class StageText
         return number | int.MinValue;
     }
 
+    // The name that the engine knows the shader of a stage by. It comes from the text alone, so the same stage is one shader wherever it is written. With
+    // the version it is two hashes of the text that share nothing: 63 bits together.
+    public static string KeyOf(string text)
+    {
+        var number = 0;
+        foreach (var one in text.Utf8()) number = number * 1000003 + one;
+        return $"{VersionOf(text)} {number}";
+    }
+
     static string Written(Stage stage, Found found, Form form) => form switch
     {
         Form.Spirv => new SpirvWriter { Stage = stage, Found = found }.Write(),
