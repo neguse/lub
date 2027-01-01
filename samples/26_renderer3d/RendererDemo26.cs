@@ -91,7 +91,7 @@ class RendererDemo26 : IGame
         renderer.Draw(mesh, Mat4.Translate(position) * Mat4.Scale(size), new Draw3dOptions { Tint = color });
     }
 
-    // 19_sdf shows how such a shape is made
+    // A shape that the CPU makes a mesh of once. Bones turn its parts, see Pose(). In 19_sdf the GPU makes one in each frame
     static SdfShape Snowman()
     {
         var body = Sdf.Sphere(0.5f).Move(new Vec3(0, 0.5f, 0)).Bone("body", new Vec3(0, 0.3f, 0));
