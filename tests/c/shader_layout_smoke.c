@@ -8,10 +8,27 @@
 // can't bind fail the compile instead of reaching the GPU. The WGSL target
 // (what the web player runs) checks the pairing and the bind groups the
 // webgpu backend expects. Shaders that share a stage come out as they do
-// without the other.
-#include "../../src/shader.h"
+// without the other. A stage that tcs wrote is taken in the form of the target.
+#include "../../src/dxc.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+
+#ifndef _WIN32
+// Only the lub of Windows has dxcompiler. What lub does with a stage besides is
+// the same everywhere, so elsewhere this is what comes out for any HLSL.
+bool dxc_compile(const char *hlsl, SglShaderStage stage, ShaderBlob *out,
+                 char *err_buf, size_t err_buf_size) {
+  (void)hlsl;
+  (void)stage;
+  (void)err_buf;
+  (void)err_buf_size;
+  out->bytes = 4;
+  out->spirv = malloc(out->bytes);
+  memcpy(out->spirv, "DXBC", out->bytes);
+  return true;
+}
+#endif
 
 static int g_failures = 0;
 
@@ -894,6 +911,393 @@ static void run_shared_stage(ShaderTargetBackend target) {
   }
 }
 
+// Stages that tcs wrote. The module is only the head of one, which is enough
+// for what lub does with it.
+#define TCS_SPIRV "//spirv\n0723020300010300000000000000000100000000\n"
+
+static void expect_tcs(const char *label, const char *vs, const char *fs,
+                       ShaderTargetBackend target, const char *err_needle) {
+  ShaderBlob vsb = {0}, fsb = {0};
+  ShaderReflection refl;
+  char err[1024] = {0};
+  bool ok = shader_compile(vs, fs, target, &vsb, &fsb, &refl, err, sizeof err);
+  if (err_needle)
+    CHECK(!ok && strstr(err, err_needle), "%s: error lacks '%s': %s", label,
+          err_needle, err);
+  else
+    CHECK(ok, "%s: %s", label, err);
+  shader_blob_free(&vsb);
+  shader_blob_free(&fsb);
+}
+
+// The places of all that a shader of tcs binds: "<name> <slot>" for a buffer,
+// "<name> <image>/<sampler>" for a texture. Every buffer is one of ints.
+static void expect_places(const char *label, const ShaderReflection *refl,
+                          const char *want) {
+  char places[512] = {0};
+  size_t at = 0;
+  for (int i = 0; i < refl->tex_count; i++)
+    at += (size_t)snprintf(places + at, sizeof places - at, "%s %d/%d, ",
+                           refl->texs[i].name, refl->texs[i].img_slot,
+                           refl->texs[i].smp_slot);
+  for (int i = 0; i < refl->storage_buf_count; i++)
+    at += (size_t)snprintf(places + at, sizeof places - at, "%s %d, ",
+                           refl->storage_bufs[i].name,
+                           refl->storage_bufs[i].slot);
+  CHECK(!strcmp(places, want), "%s: the places are %s", label, places);
+  for (int i = 0; i < refl->storage_buf_count; i++)
+    CHECK(refl->storage_bufs[i].elem_stride == 4, "%s: stride %d of %s", label,
+          refl->storage_bufs[i].elem_stride, refl->storage_bufs[i].name);
+}
+
+// The blocks of slots that a shader of tcs binds: "<name> <slot> <floats>".
+// Each is one field with the name of the block, which takes all of it.
+static void expect_blocks(const char *label, const ShaderReflection *refl,
+                          const char *want) {
+  char blocks[256] = {0};
+  size_t at = 0;
+  for (int i = 0; i < refl->ub_count; i++) {
+    const ShaderUniformBlock *u = &refl->ubs[i];
+    at += (size_t)snprintf(blocks + at, sizeof blocks - at, "%s %d %d, ",
+                           u->name, u->slot, u->size_floats);
+    const ShaderUniformMember *m = &u->members[0];
+    CHECK(u->member_count == 1 && !strcmp(m->name, u->name) &&
+              m->offset_floats == 0 && m->comp_count == u->size_floats &&
+              m->run_floats == u->size_floats &&
+              m->stride_floats == u->size_floats,
+          "%s: %s is not one field of %d floats", label, u->name,
+          u->size_floats);
+  }
+  CHECK(!strcmp(blocks, want), "%s: the blocks are %s", label, blocks);
+}
+
+// The front of what tcs writes for Metal: textures, samplers and buffers are
+// counted apart, and by each stage for itself. The block of the slots is the
+// last of the buffers.
+static void run_tcs_stages_metal(void) {
+  static const char kVs[] = "//tcs 2 1 0 1\n" TCS_SPIRV "//msl\n"
+                            "[[vertex]] Given vs_main(\n"
+                            "  const device int* corner_words [[buffer(0)]],\n"
+                            "  const device int* corner_list_0 [[buffer(1)]],\n"
+                            "  const device int4* corner_slots [[buffer(2)]],\n"
+                            "  uint corner [[vertex_id]]) {\n";
+  static const char kPixels[] =
+      "//tcs 1 1 2 0\n//msl\n"
+      "[[fragment]] Given fs_main(\n"
+      "  texture2d<float> pixel_texture_0_texture [[texture(0)]],\n"
+      "  sampler pixel_texture_0_sampler [[sampler(0)]],\n"
+      "  texture2d<float> pixel_texture_1_texture [[texture(1)]],\n"
+      "  sampler pixel_texture_1_sampler [[sampler(1)]],\n"
+      "  const device int* pixel_words [[buffer(0)]],\n"
+      "  const device int4* pixel_slots [[buffer(1)]]) {\n" TCS_SPIRV;
+  static const char kItems[] =
+      "//tcs 0 1 0 1\n//msl\n"
+      "[[kernel]] void cs_main(\n"
+      "  const device int* item_words [[buffer(0)]],\n"
+      "  const device int* item_list_0 [[buffer(1)]],\n"
+      "  device int* items [[buffer(2)]]) {\n";
+  ShaderBlob vsb = {0}, fsb = {0};
+  ShaderReflection refl;
+  char err[1024] = {0};
+  bool ok = shader_compile(kVs, kPixels, SHADER_TARGET_METAL, &vsb, &fsb, &refl,
+                           err, sizeof err);
+  CHECK(ok, "tcs stages in MSL: %s", err);
+  if (ok) {
+    expect_places("tcs stages in MSL", &refl,
+                  "pixel_texture_0 0/0, pixel_texture_1 1/1, corner_words 0, "
+                  "corner_list_0 1, pixel_words 0, ");
+    expect_blocks("tcs stages in MSL", &refl,
+                  "corner_slots 2 8, pixel_slots 1 4, ");
+    CHECK(!strcmp((const char *)vsb.spirv,
+                  "[[vertex]] Given vs_main(\n"
+                  "  const device int* corner_words [[buffer(0)]],\n"
+                  "  const device int* corner_list_0 [[buffer(1)]],\n"
+                  "  const device int4* corner_slots [[buffer(2)]],\n"
+                  "  uint corner [[vertex_id]]) {\n"),
+          "tcs stages in MSL: the corners are\n%s", (const char *)vsb.spirv);
+  }
+  shader_blob_free(&vsb);
+  shader_blob_free(&fsb);
+  ok = shader_compile_compute(kItems, SHADER_TARGET_METAL, &vsb, &refl, err,
+                              sizeof err);
+  CHECK(ok, "tcs compute stage in MSL: %s", err);
+  if (ok)
+    expect_places("tcs compute stage in MSL", &refl,
+                  "item_words 0, item_list_0 1, items 2, ");
+  shader_blob_free(&vsb);
+
+  expect_tcs("a tcs stage in MSL with a stage of Slang", kVs, kFs,
+             SHADER_TARGET_METAL, NULL);
+  expect_tcs("a tcs stage in MSL that takes what its first line does not say",
+             kVs,
+             "//tcs 0 0 1 0\n//msl\n[[fragment]] void fs_main(\n"
+             "  const device int* pixel_words [[buffer(0)]]) {\n",
+             SHADER_TARGET_METAL, "pixel_words");
+  expect_tcs("a tcs stage in MSL that takes a block its first line does not "
+             "say",
+             kVs,
+             "//tcs 0 0 0 0\n//msl\n[[fragment]] void fs_main(\n"
+             "  const device int4* pixel_slots [[buffer(0)]]) {\n",
+             SHADER_TARGET_METAL, "pixel_slots");
+  expect_tcs("too many lists in MSL", "//tcs 0 1 0 4\n//msl\nx\n", kPixels,
+             SHADER_TARGET_METAL, "corner_list_3");
+  expect_tcs("too many buffers in MSL in two stages",
+             "//tcs 0 1 0 2\n//msl\nx\n", "//tcs 0 1 0 1\n//msl\nx\n",
+             SHADER_TARGET_METAL, "pixel_list_0");
+  expect_tcs("too many textures in MSL", kVs, "//tcs 0 0 9 0\n//msl\nx\n",
+             SHADER_TARGET_METAL, "pixel_texture_8");
+}
+
+// What tcs writes for D3D12. Both stages of a draw see the same registers, so
+// the pixels have theirs behind all that corners may take. Of the blocks it is
+// the corners that have theirs behind.
+#define HLSL_CORNERS                                                           \
+  "struct Given { float4 at : SV_Position; };\n"                               \
+  "Given vs_main(uint corner : SV_VertexID) {\n"                               \
+  "  Given given;\n"                                                           \
+  "  given.at = float4(corner, 0.0f, 0.0f, 1.0f);\n"                           \
+  "  return given;\n"                                                          \
+  "}\n"
+#define HLSL_PIXELS "void fs_main() {\n}\n"
+
+static void run_tcs_stages_d3d12(void) {
+  static const char kVs[] =
+      "//tcs 2 1 0 1\n" TCS_SPIRV "//hlsl\n"
+      "StructuredBuffer<int> corner_words : register(t0);\n"
+      "StructuredBuffer<int> corner_list_0 : register(t1);\n"
+      "cbuffer corner_slots_block : register(b1) { int4 corner_slots[2]; };\n"
+      "struct Given { float4 at : SV_Position; };\n"
+      "Given vs_main(uint corner : SV_VertexID) {\n"
+      "  Given given;\n"
+      "  given.at = float4(asfloat(corner_words[corner_list_0[corner]]), "
+      "asfloat(corner_slots[1].x), 0.0f, 1.0f);\n"
+      "  return given;\n"
+      "}\n";
+  static const char kPixels[] =
+      "//tcs 1 1 2 0\n//hlsl\n"
+      "Texture2D<float4> pixel_texture_0_texture : register(t12);\n"
+      "SamplerState pixel_texture_0_sampler : register(s8);\n"
+      "Texture2D<float4> pixel_texture_1_texture : register(t13);\n"
+      "SamplerState pixel_texture_1_sampler : register(s9);\n"
+      "StructuredBuffer<int> pixel_words : register(t14);\n"
+      "cbuffer pixel_slots_block : register(b0) { int4 pixel_slots[1]; };\n"
+      "float4 fs_main() : SV_Target0 {\n"
+      "  float2 at = float2(asfloat(pixel_words[0]), "
+      "asfloat(pixel_slots[0].y));\n"
+      "  return pixel_texture_0_texture.SampleLevel(pixel_texture_0_sampler, "
+      "at, 0.0f) + pixel_texture_1_texture.SampleLevel("
+      "pixel_texture_1_sampler, at, 0.0f);\n"
+      "}\n" TCS_SPIRV;
+  static const char kItems[] =
+      "//tcs 0 1 0 1\n//hlsl\n"
+      "StructuredBuffer<int> item_words : register(t0);\n"
+      "StructuredBuffer<int> item_list_0 : register(t1);\n"
+      "RWStructuredBuffer<int> items : register(u0);\n"
+      "[numthreads(64, 1, 1)] void cs_main(uint3 item : SV_DispatchThreadID) "
+      "{\n"
+      "  items[item.x] = item_list_0[item.x] + item_words[0];\n"
+      "}\n";
+  ShaderBlob vsb = {0}, fsb = {0};
+  ShaderReflection refl;
+  char err[1024] = {0};
+  bool ok = shader_compile(kVs, kPixels, SHADER_TARGET_D3D12, &vsb, &fsb, &refl,
+                           err, sizeof err);
+  CHECK(ok, "tcs stages in HLSL: %s", err);
+  if (ok) {
+    expect_places("tcs stages in HLSL", &refl,
+                  "pixel_texture_0 12/8, pixel_texture_1 13/9, corner_words 0, "
+                  "corner_list_0 1, pixel_words 14, ");
+    expect_blocks("tcs stages in HLSL", &refl,
+                  "corner_slots 1 8, pixel_slots 0 4, ");
+    CHECK(!memcmp(vsb.spirv, "DXBC", 4) && !memcmp(fsb.spirv, "DXBC", 4),
+          "tcs stages in HLSL: the backend does not get DXIL");
+  }
+  shader_blob_free(&vsb);
+  shader_blob_free(&fsb);
+  ok = shader_compile_compute(kItems, SHADER_TARGET_D3D12, &vsb, &refl, err,
+                              sizeof err);
+  CHECK(ok, "tcs compute stage in HLSL: %s", err);
+  if (ok)
+    expect_places("tcs compute stage in HLSL", &refl,
+                  "item_words 0, item_list_0 1, items 0, ");
+  shader_blob_free(&vsb);
+
+  // The most that a draw binds, with all of it in one stage
+  ok = shader_compile("//tcs 0 1 8 3\n//hlsl\n" HLSL_CORNERS,
+                      "//tcs 0 0 0 0\n//hlsl\n" HLSL_PIXELS,
+                      SHADER_TARGET_D3D12, &vsb, &fsb, &refl, err, sizeof err);
+  CHECK(ok, "the most of the corners in HLSL: %s", err);
+  for (int i = 0; ok && i < refl.tex_count; i++)
+    CHECK(refl.texs[i].img_slot < 12 && refl.texs[i].smp_slot < 8,
+          "the most of the corners in HLSL: %s is among the pixels' registers",
+          refl.texs[i].name);
+  for (int i = 0; ok && i < refl.storage_buf_count; i++)
+    CHECK(refl.storage_bufs[i].slot < 12,
+          "the most of the corners in HLSL: %s is among the pixels' registers",
+          refl.storage_bufs[i].name);
+  shader_blob_free(&vsb);
+  shader_blob_free(&fsb);
+
+  expect_tcs("a tcs stage in HLSL at a register that lub does not bind", kVs,
+             "//tcs 0 1 0 0\n//hlsl\n"
+             "StructuredBuffer<int> pixel_words : register(t0);\n" HLSL_PIXELS,
+             SHADER_TARGET_D3D12, "pixel_words");
+  expect_tcs("a tcs stage in HLSL with its block at the register of the "
+             "corners",
+             kVs,
+             "//tcs 1 0 0 0\n//hlsl\n"
+             "cbuffer pixel_slots_block : register(b1) { int4 pixel_slots[1]; "
+             "};\n" HLSL_PIXELS,
+             SHADER_TARGET_D3D12, "pixel_slots_block");
+  expect_tcs("too many lists in HLSL", "//tcs 0 1 0 4\n//hlsl\n" HLSL_CORNERS,
+             kPixels, SHADER_TARGET_D3D12, "corner_list_3");
+  expect_tcs("too many buffers in HLSL in two stages",
+             "//tcs 0 1 0 2\n//hlsl\n" HLSL_CORNERS,
+             "//tcs 0 1 0 1\n//hlsl\n" HLSL_PIXELS, SHADER_TARGET_D3D12,
+             "pixel_list_0");
+  expect_tcs("too many textures in HLSL", kVs,
+             "//tcs 0 0 9 0\n//hlsl\n" HLSL_PIXELS, SHADER_TARGET_D3D12,
+             "pixel_texture_8");
+}
+
+static void run_tcs_stages(void) {
+  ShaderBlob vsb = {0}, fsb = {0};
+  ShaderReflection refl;
+  char err[1024] = {0};
+  bool ok =
+      shader_compile("//tcs 2 1 0 1\n" TCS_SPIRV, "//tcs 1 1 2 0\n" TCS_SPIRV,
+                     SHADER_TARGET_SDLGPU, &vsb, &fsb, &refl, err, sizeof err);
+  CHECK(ok, "tcs stages: %s", err);
+  if (ok) {
+    // Each stage counts its blocks for itself
+    expect_blocks("tcs stages", &refl, "corner_slots 0 8, pixel_slots 0 4, ");
+    CHECK(vsb.bytes == 20 && vsb.spirv[0] == 0x07230203u &&
+              vsb.spirv[1] == 0x00010300u,
+          "tcs stages: another module came out");
+    CHECK(refl.storage_buf_count == 3 && refl.tex_count == 2 &&
+              !refl.is_compute,
+          "tcs stages: %d buffers and %d textures", refl.storage_buf_count,
+          refl.tex_count);
+    static const struct {
+      const char *name;
+      int slot, stride;
+    } kBufs[] = {
+        {"corner_words", 0, 4}, {"corner_list_0", 1, 4}, {"pixel_words", 0, 4}};
+    for (int i = 0; i < 3; i++) {
+      const ShaderStorageBuf *b = &refl.storage_bufs[i];
+      CHECK(!strcmp(b->name, kBufs[i].name) && b->slot == kBufs[i].slot &&
+                b->elem_stride == kBufs[i].stride && b->readonly,
+            "tcs stages: buffer %d is %s in slot %d with stride %d", i, b->name,
+            b->slot, b->elem_stride);
+    }
+    CHECK(!strcmp(refl.texs[1].name, "pixel_texture_1") &&
+              refl.texs[1].img_slot == 1 && refl.texs[1].smp_slot == 1 &&
+              refl.texs[1].stage == SGL_STAGE_FRAGMENT,
+          "tcs stages: texture 1 is %s", refl.texs[1].name);
+  }
+  shader_blob_free(&vsb);
+  shader_blob_free(&fsb);
+
+  ok = shader_compile_compute("//tcs 0 1 0 1\n" TCS_SPIRV, SHADER_TARGET_SDLGPU,
+                              &vsb, &refl, err, sizeof err);
+  CHECK(ok, "tcs compute stage: %s", err);
+  if (ok)
+    CHECK(refl.is_compute && refl.workgroup[0] == 64 &&
+              refl.storage_buf_count == 3 &&
+              !strcmp(refl.storage_bufs[2].name, "items") &&
+              refl.storage_bufs[2].slot == 0 && !refl.storage_bufs[2].readonly,
+          "tcs compute stage: the items are not what it writes");
+  shader_blob_free(&vsb);
+
+  // As tcs writes them: every number of a binding is taken by both stages
+  static const char kVs[] =
+      "//tcs 2 1 0 1\n" TCS_SPIRV "//wgsl\n"
+      "@binding(0) @group(0) var<storage, read> corner_words : "
+      "array<i32>;\n"
+      "@binding(1) @group(0) var<storage, read> corner_list_0 : array<i32>;\n"
+      "@binding(2) @group(0) var<uniform> corner_slots : "
+      "array<vec4<i32>, 2>;\n"
+      "@vertex\n";
+  static const char kPixels[] =
+      "//tcs 1 1 1 0\n//wgsl\n"
+      "@binding(0) @group(0) var pixel_texture_0_texture : texture_2d<f32>;\n"
+      "@binding(1) @group(0) var pixel_texture_0_sampler : sampler;\n"
+      "@binding(2) @group(0) var<storage, read> pixel_words : "
+      "array<i32>;\n"
+      "@binding(3) @group(0) var<uniform> pixel_slots : "
+      "array<vec4<i32>, 1>;\n"
+      "@fragment\n" TCS_SPIRV;
+  ok = shader_compile(kVs, kPixels, SHADER_TARGET_WGSL, &vsb, &fsb, &refl, err,
+                      sizeof err);
+  CHECK(ok, "tcs stages in WGSL: %s", err);
+  if (ok) {
+    CHECK(!strcmp((const char *)vsb.spirv,
+                  "@binding(0) @group(1) var<storage, read> corner_words : "
+                  "array<i32>;\n"
+                  "@binding(1) @group(1) var<storage, read> corner_list_0 : "
+                  "array<i32>;\n"
+                  "@binding(0) @group(0) var<uniform> corner_slots : "
+                  "array<vec4<i32>, 2>;\n"
+                  "@vertex\n"),
+          "tcs stages in WGSL: the corners are\n%s", (const char *)vsb.spirv);
+    char want[512];
+    snprintf(want, sizeof want,
+             "@binding(%d) @group(1) var pixel_texture_0_texture : "
+             "texture_2d<f32>;\n"
+             "@binding(%d) @group(1) var pixel_texture_0_sampler : sampler;\n"
+             "@binding(%d) @group(1) var<storage, read> pixel_words : "
+             "array<i32>;\n"
+             "@binding(1) @group(0) var<uniform> pixel_slots : "
+             "array<vec4<i32>, 1>;\n"
+             "@fragment",
+             refl.texs[0].img_slot, refl.texs[0].smp_slot,
+             refl.storage_bufs[2].slot);
+    CHECK(!strcmp((const char *)fsb.spirv, want),
+          "tcs stages in WGSL: the pixels are\n%s", (const char *)fsb.spirv);
+    unsigned taken = 0;
+    for (int i = 0; i < refl.storage_buf_count; i++)
+      taken |= 1u << refl.storage_bufs[i].slot;
+    taken |= 1u << refl.texs[0].img_slot | 1u << refl.texs[0].smp_slot;
+    CHECK(refl.storage_buf_count == 3 && refl.tex_count == 1 && taken == 0x1f,
+          "tcs stages in WGSL: two resources share a binding");
+    // The blocks are a group of their own, in which the pixels come behind
+    expect_blocks("tcs stages in WGSL", &refl,
+                  "corner_slots 0 8, pixel_slots 1 4, ");
+  }
+  shader_blob_free(&vsb);
+  shader_blob_free(&fsb);
+
+  static const char kOther[] = "//tcs 0 0 0 0\n//other\nx\n//more\ny\n";
+  static const char kThis[] = "//tcs 0 0 0 0\n//other\nx\n" TCS_SPIRV;
+  expect_tcs("a tcs stage with another form in front", kThis, kThis,
+             SHADER_TARGET_SDLGPU, NULL);
+  expect_tcs("a tcs stage without the form", kOther, kOther,
+             SHADER_TARGET_SDLGPU,
+             "as other and more, and this backend needs spirv");
+  expect_tcs("a tcs stage without WGSL", kThis, kThis, SHADER_TARGET_WGSL,
+             "as other and spirv, and this backend needs wgsl");
+  expect_tcs("a tcs stage that declares what its first line does not say", kVs,
+             "//tcs 0 0 1 0\n//wgsl\n@binding(0) @group(0) "
+             "var<storage, read> pixel_words : array<i32>;\n",
+             SHADER_TARGET_WGSL, "pixel_words");
+  expect_tcs("a tcs stage without MSL", kThis, kThis, SHADER_TARGET_METAL,
+             "as other and spirv, and this backend needs msl");
+  expect_tcs("a tcs stage without HLSL", kThis, kThis, SHADER_TARGET_D3D12,
+             "as other and spirv, and this backend needs hlsl");
+  expect_tcs("a tcs stage with a stage of Slang", kThis, kFs,
+             SHADER_TARGET_SDLGPU, NULL);
+  expect_tcs("too many lists", "//tcs 0 1 0 4\n" TCS_SPIRV, kThis,
+             SHADER_TARGET_SDLGPU, "corner_list_3");
+  expect_tcs("too many textures", kThis, "//tcs 0 0 9 0\n" TCS_SPIRV,
+             SHADER_TARGET_SDLGPU, "pixel_texture_8");
+  expect_tcs("the most numbers", "//tcs 128 0 0 0\n" TCS_SPIRV, kThis,
+             SHADER_TARGET_SDLGPU, NULL);
+  expect_tcs("too many numbers", kThis, "//tcs 129 0 0 0\n" TCS_SPIRV,
+             SHADER_TARGET_SDLGPU,
+             "the pixels of this draw read 516 numbers outside of lists, and "
+             "at most 512 go with a draw");
+}
+
 int main(void) {
   run_uniform_target(SHADER_TARGET_SDLGPU);
   run_uniform_target(SHADER_TARGET_WGSL);
@@ -915,6 +1319,9 @@ int main(void) {
   run_texture_target(SHADER_TARGET_METAL);
   run_ub_limit_target(SHADER_TARGET_METAL);
   run_shared_stage(SHADER_TARGET_METAL);
+  run_tcs_stages();
+  run_tcs_stages_metal();
+  run_tcs_stages_d3d12();
 #ifdef _WIN32
   run_uniform_target(SHADER_TARGET_D3D12);
 #endif

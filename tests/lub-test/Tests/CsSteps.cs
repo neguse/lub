@@ -110,10 +110,10 @@ public static class CsSteps
         }
 
         // `lub export` uses neither the GPU nor a display: it compiles the shaders of the game for the players of the target, puts them in cache/shader/ of the snapshot, and copies the files.
-        // The player started inside the snapshot draws the same picture as the one run from the repository
+        // The player started inside the snapshot draws the same picture as the one run from the repository. The last one draws with functions
         if (!site.Mac)
         {
-            foreach (var entry in new[] { "TestVertexPull", "TestDepthSample" })
+            foreach (var entry in new[] { "TestVertexPull", "TestDepthSample", "TestRenderer3dViewportDraw" })
             {
                 yield return new Test($"cs.export.{entry}", ["cs", "cs-steps", "export"], async run =>
                 {
@@ -127,7 +127,7 @@ public static class CsSteps
                     await CsRuntime.OnVm(run, entry, site.Backend, ["--capture", fromRepo, .. capture]);
                     await CsRuntime.OnVm(run, entry, site.Backend, ["--capture", fromSnapshot, .. capture], cwd: snapshot, module: entry + ".tcsb");
                     run.Check(File.ReadAllBytes(fromRepo).AsSpan().SequenceEqual(File.ReadAllBytes(fromSnapshot)), "the snapshot draws a different picture");
-                    if (site.Windows)
+                    if (site.Windows && entry != "TestRenderer3dViewportDraw")
                     {
                         // Windows compiles every shader for two targets: d3d12 (DXIL) and vulkan / sdlgpu (SPIR-V)
                         int shaders = entry == "TestVertexPull" ? 1 : 2;
@@ -159,7 +159,7 @@ public static class CsSteps
         yield return new Test("cs.shader-cache", ["cs", "export"], async run =>
         {
             await Player(run);
-            foreach (var entry in new[] { "TestVertexPull", "TestDepthSample" })
+            foreach (var entry in new[] { "TestVertexPull", "TestDepthSample", "TestRenderer3dViewportDraw" })
             {
                 var snapshot = await Export(run, entry);
                 var withSlang = Path.Combine(run.Temp, entry + "-slang.png");

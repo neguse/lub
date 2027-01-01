@@ -1,5 +1,6 @@
 // A project that is built once (build_once.h).
 #include "build_once.h"
+#include "api_internal.h"
 #include "files.h"
 #include "log.h"
 #include <SDL3/SDL.h>
@@ -26,7 +27,7 @@ static void print_errors(const char *csproj, const BuildError *errors,
 BuiltOnce build_once(const char *csproj) {
   char path[FILES_PATH_MAX];
   files_from_cwd(csproj, path, sizeof path);
-  BuiltOnce built = {project_new(path), compiler_new(), NULL, 0};
+  BuiltOnce built = {project_new(path), compiler_new(shader_forms()), NULL, 0};
   ProjectChange now = project_change(built.project, true);
   if (now.error_count) {
     print_errors(csproj, now.errors, now.error_count);

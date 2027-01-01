@@ -21,7 +21,7 @@ LUB_NATIVE(Tcs_Format) {
   SourceText file = {"", text->bytes, (size_t)text->count,
                      *(bool *)arguments[1]};
   if (!formatter)
-    formatter = compiler_new();
+    formatter = compiler_new(NULL);
   Build made = compiler_format(formatter, &file);
   log_bug(made.errors, made.error_count);
   *(TcsString **)into = made.bytes ? tcs_string(heap, (const char *)made.bytes,
@@ -80,7 +80,7 @@ static void open_draft(Draft *draft, const char *csproj) {
   project_free(draft->project);
   compiler_free(draft->compiler);
   draft->project = project_new(csproj);
-  draft->compiler = compiler_new();
+  draft->compiler = compiler_new(NULL);
   draft->change = (ProjectChange){0};
 }
 

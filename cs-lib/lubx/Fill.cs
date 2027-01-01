@@ -76,6 +76,36 @@ class Fill
         Gfx.EndPass();
     }
 
+    /// target を、ゲームの関数で塗る。pass の外で呼ぶ。
+    /// `pixel` は、uv から色を出す関数を `Gpu.Pixels<Vec2>` で値にしたもの。uv、area、blend は `Draw` と同じ。
+    ///
+    /// ```
+    /// Fill.Paint(Gfx.MainTex, Gpu.Pixels<Vec2>(uv => Gpu.Sample(scene, uv) with { R = 1 }));
+    /// ```
+    public static void Paint(TextureRef target, GpuPixels<Vec2> pixel, Vec4? area = null, Blend? blend = null)
+    {
+        var painted = area ?? All;
+        Gfx.BeginPass(new PassOptions
+        {
+            Target = target,
+            Load = area == null && blend == null ? GfxLoadAction.Clear : GfxLoadAction.Load,
+        });
+        Gpu.DrawWith(6, Gpu.Corners(i => Corner(i, painted)), pixel, new DrawOptions
+        {
+            Cull = GfxCull.None,
+            Depth = false,
+            Blend = blend,
+        });
+        Gfx.EndPass();
+    }
+
+    // The same corners as Vs
+    static Corner<Vec2> Corner(int i, Vec4 area)
+    {
+        var uv = new Vec2(i == 1 || i == 2 || i == 4 ? 1 : 0, i == 0 || i == 1 || i == 3 ? 1 : 0);
+        return new Corner<Vec2>(new Vec4((area.X + area.Z * uv.X) * 2 - 1, 1 - (area.Y + area.W * uv.Y) * 2, 0, 1), uv);
+    }
+
     ShaderRef? Shader()
     {
         if (Source is { } written) return Gfx.UseShader(Key, Vs, written);

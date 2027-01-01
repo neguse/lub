@@ -8,6 +8,8 @@
 // Generator version folded into the key.
 // The Slang version (passed by CMake) and a revision to bump when the
 // post-processing in shader.cpp or this file format changes.
+// The version of dxc is not in the key: DXIL that another version made still
+// runs, and what a shader binds is not something that dxc says.
 #ifndef LUB_SLANG_VERSION
 #define LUB_SLANG_VERSION "unknown"
 #endif

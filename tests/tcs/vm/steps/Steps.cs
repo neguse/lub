@@ -165,8 +165,9 @@ static class Steps
 
     static int Measure(string root, string folder)
     {
-        string[] layers = ["Contract", "Parse", "Bind", "Emit", "Pack", "Live", "WriteC"];
-        var tcs = layers.SelectMany(layer => Files(Path.Combine(root, "src", "tcs", layer), "*.cs"));
+        string[] layers = ["Contract", "Parse", "Bind", "Split", "Emit", "Pack", "Live", "WriteC"];
+        // The tree of a commit from before a layer came has no folder for it
+        var tcs = layers.Select(layer => Path.Combine(root, "src", "tcs", layer)).Where(Directory.Exists).SelectMany(folder => Files(folder, "*.cs"));
         var system = Library(root);
         Doc[] files = [.. system, .. tcs.Select((path, number) => new Doc(system.Length + number, path, false, File.ReadAllText(path)))];
         var world = new Doc(files.Length, "World.cs", false, File.ReadAllText(Path.Combine(root, "tests", "tcs", "vm", "measure", "World.cs")));

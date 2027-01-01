@@ -54,6 +54,7 @@ class IlText
             case StoreItem x: Line(margin, $"{Text(x.List)}[{Text(x.At)}] = {Text(x.Value)}"); break;
             case AddItem x: Line(margin, $"{Text(x.List)} add {Text(x.Value)}"); break;
             case AddItems x: Line(margin, $"{Text(x.List)} add all {Text(x.From)}"); break;
+            case AddMemory x: Line(margin, $"{Text(x.List)} add the memory of {Text(x.From)}"); break;
             case InsertItem x: Line(margin, $"{Text(x.List)} insert at {Text(x.At)} {Text(x.Value)}"); break;
             case RemoveItem x: Line(margin, $"{Text(x.List)} remove at {Text(x.At)}"); break;
             case ClearList x: Line(margin, $"{Text(x.List)} clear"); break;

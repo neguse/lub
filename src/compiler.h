@@ -71,7 +71,10 @@ typedef struct NameTexts {
   int32_t error_count;
 } NameTexts;
 
-Compiler *compiler_new(void);
+// `forms`: what it writes the functions for the GPU in, by the names that tcs
+// has for its --gpu, NULL behind the last. It has to stay. NULL: as tcs does
+// without being told.
+Compiler *compiler_new(const char *const *forms);
 void compiler_free(Compiler *compiler);
 
 // The next question is given every file, not only those that changed: there was

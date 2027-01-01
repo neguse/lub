@@ -12,8 +12,20 @@ extern "C" {
 #define SGL_MAX_UB_MEMBERS 32
 #define SGL_MAX_TEXTURES 8
 #define SGL_MAX_UNIFORM_BLOCKS 2
+// The most floats of one uniform block
+#define SGL_MAX_UNIFORM_FLOATS 512
 #define SGL_MAX_STORAGE_BUFS 4
 #define SGL_MAX_STORAGE_TEXTURES 4
+
+// The registers of D3D12 are those of a whole draw. tcs writes its corners and
+// its pixels without knowing which go together, so the pixels count theirs from
+// behind the most that corners may have. The HLSL of tcs has the same numbers
+// (FirstT and FirstS in src/tcs/Split/TextWriter.cs). Each has one block of
+// slots: b0 for the pixels and b1 for the corners. Slang puts the block of a
+// fragment shader that it compiles alone in b0, and that of Gfx.Pick goes with
+// the corners of tcs (src/pick.c).
+#define TCS_PIXEL_T (SGL_MAX_TEXTURES + SGL_MAX_STORAGE_BUFS)
+#define TCS_PIXEL_S SGL_MAX_TEXTURES
 
 typedef enum SglShaderStage {
   SGL_STAGE_NONE = 0,
@@ -103,13 +115,14 @@ typedef struct ShaderBlob {
 // Target backend for shader codegen. SDL_GPU expects a per-stage Vulkan
 // descriptor-set layout (vs textures=0/UB=1, fs textures=2/UB=3) so the
 // SPIR-V emitted by Slang has to be rewritten to match. D3D12 emits DXIL
-// instead; no patching, the reflection slots are Slang's HLSL register
-// indices per register class (b/t/s/u). WGSL is what the webgpu backend
+// instead; no patching, the reflection slots are the HLSL register indices per
+// register class (b/t/s/u). WGSL is what the webgpu backend
 // runs: the wasm build compiles it with slang-wasm in the page, native
 // builds with Slang to export a web package; bind groups follow
-// backend_webgpu.c's layout. Metal emits MSL
-// source text (NUL-terminated, like WGSL); the reflection slots are the
-// [[buffer]] / [[texture]] / [[sampler]] indices Slang assigned per stage.
+// backend_webgpu.c's layout. Metal emits MSL source text (NUL-terminated, like
+// WGSL); the reflection slots are the [[buffer]] / [[texture]] / [[sampler]]
+// indices of the text, counted per stage. A stage of tcs comes in the form of
+// the target (shader_form).
 typedef enum ShaderTargetBackend {
   SHADER_TARGET_WGSL = 0,
   SHADER_TARGET_SDLGPU = 1,
@@ -117,6 +130,12 @@ typedef enum ShaderTargetBackend {
   SHADER_TARGET_METAL = 3,
 } ShaderTargetBackend;
 
+// The form in which tcs writes a stage for this target, by the name that tcs
+// has for it (src/tcs/Split/Form.cs). NULL: it writes none for it.
+const char *shader_form(ShaderTargetBackend target);
+
+// A source is Slang, or a stage that tcs wrote (Form.cs says how the text
+// looks).
 bool shader_compile(const char *vs_src, const char *fs_src,
                     ShaderTargetBackend target, ShaderBlob *out_vs,
                     ShaderBlob *out_fs, ShaderReflection *out_refl,

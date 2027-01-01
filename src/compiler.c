@@ -9,6 +9,9 @@
 #include <string.h>
 
 struct Compiler {
+  // What a build asks of tcs in front of the files: vm <out> [--gpu <form>]...
+  const char **build_words;
+  int32_t build_word_count;
   TcsHeap *heap;
   bool asked;           // tcs has got files
   SDL_Thread *clearing; // uses the heap until it has ended
@@ -201,7 +204,27 @@ NATIVE(Machine_Host_SetExitCode) {
 
 // ---- compiler.h
 
-Compiler *compiler_new(void) { return (Compiler *)calloc(1, sizeof(Compiler)); }
+Compiler *compiler_new(const char *const *forms) {
+  Compiler *c = (Compiler *)calloc(1, sizeof(Compiler));
+  if (!c)
+    return NULL;
+  int32_t form_count = 0;
+  while (forms && forms[form_count])
+    form_count++;
+  c->build_words =
+      (const char **)malloc(sizeof(char *) * (size_t)(2 + form_count * 2));
+  if (!c->build_words) {
+    free(c);
+    return NULL;
+  }
+  c->build_words[c->build_word_count++] = "vm";
+  c->build_words[c->build_word_count++] = "memory";
+  for (int32_t i = 0; i < form_count; i++) {
+    c->build_words[c->build_word_count++] = "--gpu";
+    c->build_words[c->build_word_count++] = forms[i];
+  }
+  return c;
+}
 
 static int clear(void *heap) {
   tcs_clear((TcsHeap *)heap);
@@ -230,6 +253,7 @@ void compiler_free(Compiler *c) {
   free(c->names);
   free(c->parameters);
   free(c->bytes);
+  free(c->build_words);
   free(c);
 }
 
@@ -283,8 +307,7 @@ static Build written(const Compiler *c) {
 }
 
 Build compiler_build(Compiler *c, const SourceText *changed, int32_t count) {
-  static const char *const words[] = {"vm", "memory"};
-  run(c, words, 2, changed, count);
+  run(c, c->build_words, c->build_word_count, changed, count);
   return written(c);
 }
 

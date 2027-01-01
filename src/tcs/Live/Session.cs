@@ -5,6 +5,7 @@ using Emit;
 using Il;
 using Layers;
 using Pack;
+using Split;
 
 namespace Live;
 
@@ -12,6 +13,7 @@ namespace Live;
 class Session
 {
     public Binder Binder = new Binder { }; // only the measurement looks into it
+    public Splitter Splitter = new Splitter { };
     public Files Files = new Files { };
     // Each function by its number, as it went through Emit, and what came out.
     List<Function> functions = [];
@@ -25,7 +27,13 @@ class Session
         switch (Bind())
         {
             case Refused refused: return refused;
-            case Program program: return Packer.Pack(Take(program));
+            case Program program:
+                switch (Splitter.Split(program, Files.All))
+                {
+                    case Refused impossible: return impossible;
+                    case Program split: return Packer.Pack(Take(split));
+                }
+                break;
         }
         throw new Exception("neither a program nor refused");
     }

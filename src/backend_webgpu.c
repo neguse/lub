@@ -1551,8 +1551,8 @@ static BackendPipeline wg_make_pipeline(const PipelineDesc *d) {
       .targets = color_targets,
   };
 
-  // Depth-only: WebGPU rejects a fragment output with no matching color
-  // target, so drop the fragment stage entirely (depth still writes).
+  // Depth-only: the fragment stage stays, because it decides which pixels are
+  // there. WebGPU takes a stage that gives a colour no target has asked for.
   //
   // Strip topologies must name the index format up front for indexed draws,
   // and list topologies must leave it undefined. lub indices are always u32,
@@ -1571,7 +1571,7 @@ static BackendPipeline wg_make_pipeline(const PipelineDesc *d) {
               .frontFace = WGPUFrontFace_CW,
               .cullMode = sgl_to_wgpu_cull(d->cull),
           },
-      .fragment = nct > 0 ? &fs : NULL,
+      .fragment = &fs,
   };
 
   // Depth/stencil

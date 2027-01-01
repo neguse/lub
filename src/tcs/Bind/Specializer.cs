@@ -100,6 +100,7 @@ class Specializer
             StoreItem x => new StoreItem(Value(x.List), Value(x.At), Value(x.Value)),
             AddItem x => new AddItem(Value(x.List), Value(x.Value)),
             AddItems x => new AddItems(Value(x.List), Value(x.From)),
+            AddMemory x => new AddMemory(Value(x.List), Value(x.From)),
             InsertItem x => new InsertItem(Value(x.List), Value(x.At), Value(x.Value)),
             RemoveItem x => new RemoveItem(Value(x.List), Value(x.At)),
             ClearList x => new ClearList(Value(x.List)),

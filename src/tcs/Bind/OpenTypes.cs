@@ -40,6 +40,7 @@ class OpenTypes
                 case StoreItem x: Every([x.List, x.At, x.Value]); break;
                 case AddItem x: Every([x.List, x.Value]); break;
                 case AddItems x: Every([x.List, x.From]); break;
+                case AddMemory x: Every([x.List, x.From]); break;
                 case InsertItem x: Every([x.List, x.At, x.Value]); break;
                 case RemoveItem x: Every([x.List, x.At]); break;
                 case ClearList x: Value(x.List); break;

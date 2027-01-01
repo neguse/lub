@@ -11,7 +11,8 @@ namespace VmTests;
 // Some come one after another: then each is a Patch to the last one that the VM took.
 static class Wrong
 {
-    static readonly TypeId None = new((int)Plain.None), Bool = new((int)Plain.Bool), Int = new((int)Plain.Int), Long = new((int)Plain.Long), Text = new((int)Plain.String);
+    static readonly TypeId None = new((int)Plain.None), Bool = new((int)Plain.Bool), Int = new((int)Plain.Int), Long = new((int)Plain.Long), Float = new((int)Plain.Float);
+    static readonly TypeId Text = new((int)Plain.String);
     // The types of the module, which stand behind the plain ones.
     static readonly TypeId First = new((int)Plain.String + 1), Second = new((int)Plain.String + 2), Third = new((int)Plain.String + 3), Fourth = new((int)Plain.String + 4);
 
@@ -92,6 +93,25 @@ static class Wrong
             ("refused: there is no function Nowhere in C", Of([Many], [Runtime("Nowhere", [], None)], Idle)),
             ("it runs", Of([Many], Idle)),
         ]),
+        // The bits of 1.5f are the Level, so the last word of the floats is that number.
+        ("the memory of a list goes behind floats, and nowhere else",
+        [
+            ("it runs", Memory(First, Third, new ValueShape([new("Size", Float, null), new("IsRed", Bool, null), new("Level", Int, null)]),
+                new FloatOp(4, 2.5f), new IntOp(5, 1), new IntOp(6, 0x3FC00000), new NewValueOp(3, [4, 5, 6]), new NewListOp(1, [4]), new NewListOp(2, [3, 3]),
+                new AddMemoryOp(1, 2),
+                new LoadCountOp(7, 1), new IntOp(6, 7), new CompareOp(5, Relation.Equal, NumberKind.Int, 6, 7), new JumpIfOp(5, false, 16),
+                new IntOp(6, 6), new LoadItemOp(8, 1, 6), new FloatOp(4, 1.5f), new CompareOp(5, Relation.Equal, NumberKind.Float, 4, 8), new JumpIfOp(5, true, 18),
+                new StringOp(9, "other floats"), new StopOp(9),
+                new ReturnOp(0))),
+            ("stopped: Main has a List<Item> where a list of floats has to be", Memory(Third, Third, new ValueShape([new("Size", Float, null)]),
+                new NewListOp(1, []), new NewListOp(2, []), new AddMemoryOp(1, 2), new ReturnOp(0))),
+            ("stopped: Main has a List<Item> where a list of whole words has to be", Memory(First, Third, new ValueShape([new("Size", Float, null), new("Name", Text, null)]),
+                new NewListOp(1, []), new NewListOp(2, []), new AddMemoryOp(1, 2), new ReturnOp(0))),
+            ("stopped: Main has a List<Item> where a list of whole words has to be", Memory(First, Third, new ValueShape([new("Size", Long, null)]),
+                new NewListOp(1, []), new NewListOp(2, []), new AddMemoryOp(1, 2), new ReturnOp(0))),
+            ("stopped: Main has a List<Item> where a list of whole words has to be", Memory(First, Third, new ValueShape([new("IsRed", Bool, null), new("IsOpen", Bool, null)]),
+                new NewListOp(1, []), new NewListOp(2, []), new AddMemoryOp(1, 2), new ReturnOp(0))),
+        ]),
         ("a statement stands behind the last byte that a number can count", [("stopped: far away", FarAway(Of(
             [],
             Routine("Main", [], None, [None, Text],
@@ -117,6 +137,13 @@ static class Wrong
         }
         return 0;
     }
+
+    // Main with a list in register 1, another one in register 2 and an Item in register 3.
+    static Module Memory(TypeId list, TypeId from, ValueShape item, params Instruction[] instructions) => Of(
+        [
+            new() { Name = "List<float>", Shape = new ListShape(Float) }, new() { Name = "Item", Shape = item }, new() { Name = "List<Item>", Shape = new ListShape(Second) },
+        ],
+        Routine("Main", [], None, [None, list, from, Second, Float, Bool, Int, Int, Float, Text], instructions));
 
     static External Runtime(string name, TypeId[] parameters, TypeId result) => new() { Name = name, IsRuntime = true, Parameters = [.. parameters], Result = result };
 

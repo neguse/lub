@@ -87,7 +87,7 @@ record struct Sequence(List<Statement> First, Expression Then); // First sets on
 
 record struct Statement(Span At, StatementForm Form);
 union StatementForm(
-    StoreLocal, StoreStatic, StoreField, StoreItem, AddItem, AddItems, InsertItem, RemoveItem, ClearList,
+    StoreLocal, StoreStatic, StoreField, StoreItem, AddItem, AddItems, AddMemory, InsertItem, RemoveItem, ClearList,
     Evaluate, If, Switch, Loop, Break, Continue, Return, Stop);
 record struct StoreLocal(int Local, Expression Value);
 record struct StoreStatic(int Static, Expression Value);
@@ -95,6 +95,9 @@ record struct StoreField(Expression Object, int Field, Expression Value);
 record struct StoreItem(Expression List, Expression At, Expression Value); // stops when At is outside the list
 record struct AddItem(Expression List, Expression Value);
 record struct AddItems(Expression List, Expression From); // all items of another list, as many as it has at the start
+// Behind the items of a list of float the memory of all items of another list, as it lies: a float for each 4 bytes (Memory.WordsOf). What stands in
+// the bytes that belong to no part is not known. No program can write it.
+record struct AddMemory(Expression List, Expression From);
 record struct InsertItem(Expression List, Expression At, Expression Value); // At may be the count; otherwise outside stops
 record struct RemoveItem(Expression List, Expression At);
 record struct ClearList(Expression List);

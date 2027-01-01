@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Throwaway. Runs the tcs that stays (Session) through saves on .NET, so that a stop inside of tcs says where it came from. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <AssemblyName>tcs-live-tests</AssemblyName>
+    <RootNamespace></RootNamespace>
+    <Nullable>enable</Nullable><LangVersion>15</LangVersion><InvariantGlobalization>true</InvariantGlobalization>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <NoWarn>CS0436;CS1701;CS0229</NoWarn>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup><Reference Include="tcs"><HintPath>../../../build-tcs/tcs.dll</HintPath></Reference></ItemGroup>
+</Project>

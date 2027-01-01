@@ -38,8 +38,8 @@ record struct Vec2(float X, float Y)
     /// 長さを 1 にしたもの。長さが 0 なら Zero。
     public Vec2 Normalize()
     {
-        var length = Length();
-        return length > 0 ? new Vec2(X / length, Y / length) : Zero;
+        var squared = LengthSq();
+        return this * (squared > 0 ? 1 / Math.Sqrt(squared) : 0);
     }
 
     public float DistanceSq(Vec2 b) => (this - b).LengthSq();
@@ -104,8 +104,8 @@ record struct Vec3(float X, float Y, float Z)
     /// 長さを 1 にしたもの。長さが 0 なら Zero。
     public Vec3 Normalize()
     {
-        var length = Length();
-        return length > 0 ? new Vec3(X / length, Y / length, Z / length) : Zero;
+        var squared = LengthSq();
+        return this * (squared > 0 ? 1 / Math.Sqrt(squared) : 0);
     }
 
     public float DistanceSq(Vec3 b) => (this - b).LengthSq();
@@ -155,8 +155,8 @@ record struct Vec4(float X, float Y, float Z, float W)
     /// 長さを 1 にしたもの。長さが 0 なら Zero。
     public Vec4 Normalize()
     {
-        var length = Length();
-        return length > 0 ? new Vec4(X / length, Y / length, Z / length, W / length) : Zero;
+        var squared = LengthSq();
+        return this * (squared > 0 ? 1 / Math.Sqrt(squared) : 0);
     }
 
     /// t が 0 なら自分、1 なら b。
@@ -244,8 +244,9 @@ record struct Quat(float X, float Y, float Z, float W)
     /// 長さを 1 にしたもの。長さが 0 なら Identity。
     public Quat Normalize()
     {
-        var length = Length();
-        return length > 0 ? new Quat(X / length, Y / length, Z / length, W / length) : Identity;
+        var squared = LengthSq();
+        var scale = 1 / Math.Sqrt(squared);
+        return squared > 0 ? new Quat(X * scale, Y * scale, Z * scale, W * scale) : Identity;
     }
 
     public Quat Conjugate() => new Quat(-X, -Y, -Z, W);
@@ -498,7 +499,7 @@ static class MathUtil
     public static float Degrees(float radians) => radians * (180 / Math.PI);
 
     /// 0 から 1 に収める。
-    public static float Saturate(float x) => Math.Clamp(x, 0, 1);
+    public static float Saturate(float x) => Math.Min(Math.Max(x, 0), 1);
 
     /// t が 0 なら a、1 なら b。
     public static float Lerp(float a, float b, float t) => a + (b - a) * t;

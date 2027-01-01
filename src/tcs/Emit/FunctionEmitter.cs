@@ -81,6 +81,10 @@ class FunctionEmitter
                 var joined = Value(x.List);
                 Add(new AddItemsOp(joined, Value(x.From)));
                 break;
+            case AddMemory x:
+                var words = Value(x.List);
+                Add(new AddMemoryOp(words, Value(x.From)));
+                break;
             case InsertItem x:
                 var opened = Value(x.List);
                 var openedAt = Value(x.At);

@@ -12,11 +12,23 @@ static class Unsound
     const string Text = """
         enum Kind { A, B }
         union Form(int, string);
+        record struct Level(byte Height, bool IsOpen);
+        record struct Bat(float Size, bool IsRed, Kind Kind, Level Level, Level? Last);
+        record struct Named(int Size, string Name);
         static class Program
         {
             static Kind kind = Kind.A;
             static Form form = 1;
             static int? maybe = null;
+            static List<float> floats = [];
+            static List<int> numbers = [];
+            static List<Bat> bats = [];
+            static List<bool> flags = [];
+            static List<Level> levels = [];
+            static List<long> longs = [];
+            static List<Named> named = [];
+            static List<Form> forms = [];
+            static List<List<int>> rows = [];
             static void Main() { }
         }
         """;
@@ -48,6 +60,17 @@ static class Unsound
         ("a question for a case in front of the first", "a case that its union does not have", its => [Do(new Evaluate(new IsCase(its.Form, -1))), End]),
         ("a question for a case behind the last", "a case that its union does not have", its => [Do(new Evaluate(new IsCase(its.Form, 2))), End]),
 
+        ("the memory of a list of ints behind floats", "", its => [Memory(its, "floats", "numbers"), End]),
+        ("the memory of a list of floats behind itself", "", its => [Memory(its, "floats", "floats"), End]),
+        ("the memory of values with parts of at most 4 bytes", "", its => [Memory(its, "floats", "bats"), End]),
+        ("memory behind ints", "memory behind the items of TinySystem.List<int>", its => [Memory(its, "numbers", "floats"), End]),
+        ("the memory of a list of bools", "the memory of TinySystem.List<bool>", its => [Memory(its, "floats", "flags"), End]),
+        ("the memory of values of two bytes", "the memory of TinySystem.List<Level>", its => [Memory(its, "floats", "levels"), End]),
+        ("the memory of longs", "the memory of TinySystem.List<long>", its => [Memory(its, "floats", "longs"), End]),
+        ("the memory of values with a string", "the memory of TinySystem.List<Named>", its => [Memory(its, "floats", "named"), End]),
+        ("the memory of unions", "the memory of TinySystem.List<Form>", its => [Memory(its, "floats", "forms"), End]),
+        ("the memory of lists", "the memory of TinySystem.List<TinySystem.List<int>>", its => [Memory(its, "floats", "rows"), End]),
+
         ("a loop that stands whole in an expression", "", _ => [Behind([Do(new Loop(1, [Do(new If(Yes, [Do(new Continue(1))], [Do(new Break(1))]))], []))]), End]),
         ("an expression that is left with the loop around it", "leaves loop 1 from inside of an expression", _ => [Do(new Loop(1, [Behind([Do(new Break(1))])], [])), End]),
         ("an expression that goes on with the loop around it", "leaves loop 1 from inside of an expression", _ => [Do(new Loop(1, [Behind([Do(new If(Yes, [Do(new Continue(1))], []))]), Do(new Break(1))], [])), End]),
@@ -66,7 +89,7 @@ static class Unsound
     ];
 
     // What the bodies are about, by the numbers that it has in the program.
-    public sealed record Known(Expression Kind, Expression Form, Expression Maybe);
+    public sealed record Known(Expression Kind, Expression Form, Expression Maybe, Func<string, Expression> Of);
 
     // What is not said as it stands above, or null.
     public static string? Difference(Tcs tcs, string said, Func<Known, Statement[]> body)
@@ -79,7 +102,7 @@ static class Unsound
             Locals = [new("number", Types.Int), new("isSo", Types.Bool)],
             ParameterCount = 0,
             Result = Types.None,
-            Body = [.. body(new(Of("Program.kind"), Of("Program.form"), Of("Program.maybe")))],
+            Body = [.. body(new(Of("Program.kind"), Of("Program.form"), Of("Program.maybe"), name => Of($"Program.{name}")))],
         };
         var all = string.Join(" | ", Sound.Check(program));
         return said == "" ? (all == "" ? null : all) : all.Contains(said) ? null : $"expected {said}\n  got      {all}";
@@ -92,6 +115,7 @@ static class Unsound
     }
 
     static Statement Do(StatementForm form) => new(new Common.Span(0, 0), form);
+    static Statement Memory(Known its, string list, string from) => Do(new AddMemory(its.Of(list), its.Of(from)));
     static Arm Arm(params int[] numbers) => new([.. numbers], []);
     static Statement Count(ArithmeticOperator by, NumberKind number, Expression left, Expression right) => Do(new Evaluate(new Arithmetic(by, number, left, right)));
     static Expression Sum(Expression left, Expression right) => new Arithmetic(ArithmeticOperator.Add, NumberKind.Int, left, right);

@@ -1,0 +1,13 @@
+# What the measurements leave behind
+hot/run/
+hot/out/
+hot/home/
+hot/scale/
+sdf/out/
+sdf/words*/
+sdf/hard*/
+before/run/
+bin/
+obj/
+r3d/run
+r3d/out

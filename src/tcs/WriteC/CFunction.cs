@@ -190,6 +190,10 @@ class CFunction
                 Say($"h->place = {Place()};");
                 Say($"tcs_list_append(h, {R(x.List)}, {R(x.From)});");
                 break;
+            case AddMemoryOp x:
+                Say($"h->place = {Place()};");
+                Say($"tcs_list_append_memory(h, {R(x.List)}, {R(x.From)});");
+                break;
             case InsertItemOp x:
                 Say($"if (TCS_UNLIKELY((uint32_t){R(x.At)} > (uint32_t){R(x.List)}->count)) tcs_stop_outside(h, {Place()}, r{x.At}, r{x.List}->count);");
                 Say($"h->place = {Place()};");

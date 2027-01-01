@@ -16,6 +16,7 @@ using TinySystem;
 /// ```
 ///
 /// 頂点は `MeshLayout.PositionNormalColor`、骨のある mesh では `MeshLayout.PositionNormalColorSkin` の並びになる。
+/// そのうち骨の番号 2 つは、float ではなく `int` として入る。
 class Mesh3d
 {
     /// 資源の key。頂点は `<Key>/vb`、index は `<Key>/ib`。
@@ -26,6 +27,8 @@ class Mesh3d
     public BufferRef? Vb = null;
     public BufferRef? Ib = null;
     public int IndexCount = 0;
+    /// 頂点の数。
+    public int VertexCount = 0;
     /// 骨があるか。
     public bool Skinned = false;
 
@@ -70,10 +73,33 @@ class Mesh3d
         IndexCount = data.Indices.Count;
         source = null;
         verts = Mesh.Interleave(data, Skinned ? MeshLayout.PositionNormalColorSkin : MeshLayout.PositionNormalColor);
+        VertexCount = verts.Count / (Skinned ? 20 : 16);
+        // The number of a bone is an int for the corners (SkinnedCorner), and the layout has it as a float
+        if (Skinned)
+        {
+            for (var at = 16; at < verts.Count; at += 20)
+            {
+                verts[at] = Bits.ToFloat((int)verts[at]);
+                verts[at + 2] = Bits.ToFloat((int)verts[at + 2]);
+            }
+        }
         meshes += 1;
         version = meshes;
         vbKey = $"{Key}/vb";
         ibKey = $"{Key}/ib";
+    }
+
+    /// GPU が計算した頂点を、3 つで三角 1 つとして入れる。
+    /// 列はその frame のものなので、毎 frame 入れる。
+    public void SetList(GpuList<MeshCorner> corners)
+    {
+        Data = null;
+        source = null;
+        Skinned = false;
+        IndexCount = corners.Most;
+        VertexCount = corners.Most;
+        Vb = corners.Buffer;
+        Ib = null;
     }
 
     /// 描く mesh があるか。
@@ -88,6 +114,12 @@ class Mesh3d
         Vb = Gfx.UseBuffer(vbKey, verts, version);
         Ib = Gfx.UseIndices(ibKey, data.Indices, version);
     }
+}
+
+/// GPU が計算する頂点。`MeshLayout.PositionNormalColor` と同じ並び。
+record struct MeshCorner(Vec3 At, float Pad0, Vec3 Normal, float Pad1, Vec3 Color, float Pad2, Vec2 MetalRough, Vec2 Pad3)
+{
+    public static MeshCorner Of(Vec3 at, Vec3 normal, Vec3 color, float metallic, float roughness) => new MeshCorner(at, 0, normal, 0, color, 0, new Vec2(metallic, roughness), Vec2.Zero);
 }
 
 /// `Mesh3d` が、前と同じ形かを比べるために覚えるもの。

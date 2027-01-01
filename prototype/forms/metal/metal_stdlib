@@ -1,0 +1,76 @@
+// Throwaway. What the MSL of tcs uses of Metal, declared for a C++ compiler, so that forms/stages.py can have clang++ read a stage where there is no
+// Metal. That finds what a C++ compiler finds: what is written wrong, a name that nothing declares, a type that does not fit. It knows no attribute
+// ([[buffer(0)]] and the others are skipped), no rule about them, and nothing else that only Metal has. So a stage that passes is not known to be right.
+#pragma once
+// A pointer into a buffer is no other pointer, as in Metal.
+#define device __attribute__((address_space(1)))
+typedef unsigned int uint;
+
+namespace metal {
+template <typename T> struct Two {
+  T x, y;
+  Two(T x, T y);
+};
+template <typename T> struct Three {
+  T x, y, z;
+};
+template <typename T> struct Four {
+  T x, y, z, w;
+  Four() = default;
+  Four(T all);
+  Four(T x, T y, T z, T w);
+  Four(const Four &other);
+  Four(const device Four &other);
+  Four &operator=(const Four &other);
+  Four &operator=(const device Four &other);
+};
+using float2 = Two<float>;
+using float4 = Four<float>;
+using int4 = Four<int>;
+using uint3 = Three<uint>;
+
+struct sampler {};
+struct level {
+  explicit level(float number);
+};
+template <typename T> struct texture2d {
+  Four<T> sample(sampler how, float2 at, level which) const;
+};
+
+struct atomic_int {};
+enum memory_order { memory_order_relaxed };
+int atomic_fetch_add_explicit(device atomic_int *place, int number, memory_order order);
+
+template <typename To, typename From> To as_type(From number) {
+  static_assert(sizeof(To) == sizeof(From), "the bits of a number of the same size");
+  return To();
+}
+
+int select(int otherwise, int then, bool condition);
+float select(float otherwise, float then, bool condition);
+bool select(bool otherwise, bool then, bool condition);
+int abs(int x);
+int min(int x, int y);
+int max(int x, int y);
+float abs(float x);
+float min(float x, float y);
+float max(float x, float y);
+float fmod(float x, float y);
+float rint(float x);
+float floor(float x);
+float ceil(float x);
+float sin(float x);
+float cos(float x);
+float tan(float x);
+float asin(float x);
+float acos(float x);
+float atan(float x);
+float atan2(float y, float x);
+float pow(float x, float y);
+float exp(float x);
+float log(float x);
+float sqrt(float x);
+float dfdx(float x);
+float dfdy(float x);
+void discard_fragment();
+} // namespace metal

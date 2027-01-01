@@ -48,6 +48,7 @@ static class SameIl
         (StoreItem a, StoreItem b) => Is(a.List, b.List) && Is(a.At, b.At) && Is(a.Value, b.Value),
         (AddItem a, AddItem b) => Is(a.List, b.List) && Is(a.Value, b.Value),
         (AddItems a, AddItems b) => Is(a.List, b.List) && Is(a.From, b.From),
+        (AddMemory a, AddMemory b) => Is(a.List, b.List) && Is(a.From, b.From),
         (InsertItem a, InsertItem b) => Is(a.List, b.List) && Is(a.At, b.At) && Is(a.Value, b.Value),
         (RemoveItem a, RemoveItem b) => Is(a.List, b.List) && Is(a.At, b.At),
         (ClearList a, ClearList b) => Is(a.List, b.List),
@@ -67,6 +68,8 @@ static class SameIl
         if (one is not { } a) return other == null;
         return other is { } b && IsStatements(a, b);
     }
+
+    public static bool IsSame(Expression one, Expression other) => Is(one, other);
 
     static bool IsEvery(List<Expression> ones, List<Expression> others) => IsAll(ones, others, (x, y) => Is(x, y));
 

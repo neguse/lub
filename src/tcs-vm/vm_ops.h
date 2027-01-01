@@ -82,6 +82,7 @@
   OP(ADD_ITEM_POINTER, "RpRn", 0)                                              \
   OP(ADD_ITEM_POINTERS, "RpRn", 0)                                             \
   OP(APPEND, "RpRp", 0)                                                        \
+  OP(APPEND_MEMORY, "RpRp", 0)                                                 \
   OP(INSERT, "RpR4Rn", 0)                                                      \
   OP(REMOVE, "RpR4", 0)                                                        \
   OP(CLEAR, "Rp", 0)                                                           \

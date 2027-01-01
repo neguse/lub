@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Throwaway. The name lets it see the inside of tcs -->
+  <PropertyGroup><OutputType>Exe</OutputType><AssemblyName>tcs-tests</AssemblyName><RootNamespace>Splitting</RootNamespace><TargetFramework>net11.0</TargetFramework><LangVersion>15</LangVersion><Nullable>enable</Nullable><ImplicitUsings>disable</ImplicitUsings><InvariantGlobalization>true</InvariantGlobalization><TieredPGO>true</TieredPGO></PropertyGroup>
+  <ItemGroup><ProjectReference Include="$(RC9)/src/tcs/tcs.csproj" /></ItemGroup>
+</Project>

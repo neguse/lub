@@ -40,6 +40,7 @@ namespace TcsTests;
 //   tcs format    leaves the repo as it is, and brings all TinyC# of the above whose white space was damaged to what `dotnet format whitespace` makes of
 //                 it, without another change (Whitespace)
 //   docs/manual   the C# in the pages, as a part of a game, is taken like a file of accept/, but for the lines that say which error they give (Block)
+//   the GPU       what the functions that a game hands to the GPU become, and the forms that the command line asks for (Stages)
 //   the errors    each text of an error in Parse and Bind stands in an error that one of the above expects (Said)
 //
 // A file that ends in .ref.cs is a file of a library.
@@ -280,6 +281,12 @@ static class Program
         all.Add(("the engine", name => Accept(name, engine, [], tcs, csharpOfEngine.Value)));
         var tcsWithEngine = new Tcs([.. library, .. engine], goesOn: true);
         var csharpWithEngine = new Lazy<CSharp>(() => csharpOfEngine.Value.And(engine));
+        foreach (var (title, wrong) in Stages.All)
+            all.Add(($"the GPU: {title}", name =>
+            {
+                if (wrong(tcsWithEngine) is { } difference) Fail(name, difference);
+            }
+            ));
         // The errors that the lines speak of, or else both compilers take the files.
         static void Play(string name, SourceText[] files, IReadOnlyList<Mistake> expected, Tcs tcs, CSharp csharp)
         {

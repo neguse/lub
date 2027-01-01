@@ -6,24 +6,13 @@ namespace UseLubx;
 /// `Mesh3d`、`Shapes`、`Sdf`、`SdfPanel`、`Bones`、`Renderer3d`: 立体。
 class UseSolids
 {
-    const string GlowVs = """
-        struct VSOut { float4 color : COLOR; float4 pos : SV_Position; };
-        struct V { float3 pos; float pad0; float3 normal; float pad1; float3 color; float pad2; float2 mr; float2 pad3; };
-        StructuredBuffer<V> verts;
-        [shader("vertex")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {
-          VSOut o;
-          o.pos = mul(r3d.mvp, float4(verts[vid].pos, 1.0f));
-          o.color = float4(verts[vid].normal * 0.5f + 0.5f, 1.0f) * r3d.tint;
-          return o;
-        }
-        """;
-    const string GlowFs = """
-        LUB_TEXTURE2D(pattern);
-        struct FSIn { float4 color : COLOR; };
-        [shader("fragment")] float4 fs_main(FSIn i) : SV_Target {
-          return i.color * LUB_SAMPLE_LOD(pattern, i.color.xy);
-        }
-        """;
+    // The normal of the surface as a color, through the pattern
+    static Color? Glow(Renderer3dLit lit, TextureRef pattern)
+    {
+        var normal = lit.Normal.Normalize() * 0.5f + Vec3.Splat(0.5f);
+        var patterned = Gpu.Sample(pattern, new Vec2(normal.X, normal.Y));
+        return new Color(normal.X * lit.Albedo.R * patterned.R, normal.Y * lit.Albedo.G * patterned.G, normal.Z * lit.Albedo.B * patterned.B, lit.Albedo.A * patterned.A);
+    }
 
     Renderer3d ren = new Renderer3d
     {
@@ -172,10 +161,8 @@ class UseSolids
             new Draw3dOptions { Tint = new Color(0.4f, 0.7f, 1, 0.5f), Blend = Blends.Alpha });
         if (pattern.Ready() && pattern.Texture is { } texture)
         {
-            var glow = Gfx.UseShader("use_glow", $"{Renderer3d.ShaderUniforms}{GlowVs}", GlowFs);
-            var options = new Draw3dOptions { Shader = glow };
-            options.Textures["pattern"] = texture;
-            ren.Draw(cube, Mat4.Translate(new Vec3(5, -2.2f, 1)) * Mat4.Scale(Vec3.Splat(0.5f)), options);
+            ren.Draw(cube, Mat4.Translate(new Vec3(5, -2.2f, 1)) * Mat4.Scale(Vec3.Splat(0.5f)),
+                new Draw3dOptions { Pixels = Gpu.Pixels<Renderer3dLit>(lit => Glow(lit, texture)) });
         }
         Check.That(ren.ViewProj != null, "Begin makes the matrix");
         ren.End();

@@ -117,67 +117,38 @@ class Game : IGame
 - 細い線や小さい文字が欠けるときは、`renderer.RenderScale = 2` で、縦にも横にも 2 倍の細かさで描いて縮める。GPU の仕事は、およそ 4 倍になる。画素の多い画面で GPU が間に合わないときは、1 より小さくする。`End` の後に重ねる 2D は、どちらでも画面の画素のまま描かれる。
 - `End` の後に 2D を重ねるときは、`Load = GfxLoadAction.Load` で pass を始める。
 
-### 自分のシェーダで塗る
+### 自分の関数で塗る
 
-`Draw3dOptions.Shader` に渡したシェーダは、その物だけに使われる。`Renderer3d` が渡す値の宣言は `Renderer3d.ShaderUniforms` にあり、シェーダのソースの前に付ける。値は `r3d.mvp` のように読む。
+`Draw3dOptions.Pixels` に渡した関数は、その物の pixel の色を決める。関数は C# で書き、`Gpu.Pixels` で値にして渡す。GPU がこれを pixel ごとに動かす。
 
 ```csharp members
-// ファイルが読めるまでは null で、いつものシェーダで描かれる
-ShaderRef? Stripes()
+// 縞模様。lit は Renderer3d が pixel に渡す値、light はこの frame の光
+static Color? Stripes(Renderer3dLit lit, Renderer3dLighting light)
 {
-    if (Io.LoadText("data/stripes.vs.slang").Text is not { } vs || Io.LoadText("data/stripes.fs.slang").Text is not { } fs) return null;
-    return Gfx.UseShader("stripes", $"{Renderer3d.ShaderUniforms}{vs}", $"{Renderer3d.ShaderUniforms}{fs}");
+    var bright = Math.Max(lit.Normal.Normalize().Dot(light.Toward), 0) + 0.2f;
+    var isWhite = lit.At.Y * 4 - Math.Floor(lit.At.Y * 4) >= 0.5f;
+    var color = isWhite ? Vec3.Splat(1) : new Vec3(lit.Albedo.R, lit.Albedo.G, lit.Albedo.B);
+    return new Color(color.X * bright, color.Y * bright, color.Z * bright);
 }
 
-void DrawStriped(Renderer3d renderer, Mesh3d mesh) =>
-    renderer.Draw(mesh, Mat4.Identity, new Draw3dOptions { Tint = new Color(0.2f, 0.5f, 0.9f), Shader = Stripes() });
-```
-
-```slang
-struct Vertex {
-  float3 position;
-  float pad0;
-  float3 normal;
-  float pad1;
-  float3 color;
-  float pad2;
-  float2 metal_rough;
-  float2 pad3;
-};
-StructuredBuffer<Vertex> verts;
-
-struct Output {
-  float3 world : TEXCOORD0;
-  float3 normal : TEXCOORD1;
-  float4 position : SV_Position;
-};
-
-[shader("vertex")] Output vs_main(uint index : LUB_VERTEX_ID) {
-  Vertex v = verts[index];
-  Output o;
-  o.world = mul(r3d.model, float4(v.position, 1.0)).xyz;
-  o.normal = mul(r3d.model, float4(v.normal, 0.0)).xyz;
-  o.position = mul(r3d.mvp, float4(v.position, 1.0));
-  return o;
+void DrawStriped(Renderer3d renderer, Mesh3d mesh)
+{
+    var light = renderer.Lighting();
+    renderer.Draw(mesh, Mat4.Identity, new Draw3dOptions
+    {
+        Tint = new Color(0.2f, 0.5f, 0.9f),
+        Pixels = Gpu.Pixels<Renderer3dLit>(lit => Stripes(lit, light)),
+    });
 }
 ```
 
-```slang
-struct Input {
-  float3 world : TEXCOORD0;
-  float3 normal : TEXCOORD1;
-};
-
-[shader("fragment")] float4 fs_main(Input i) : SV_Target {
-  float light = max(dot(normalize(i.normal), r3d.light_dir.xyz), 0.0) + 0.2;
-  float3 color = frac(i.world.y * 4.0) < 0.5 ? r3d.tint.rgb : float3(1.0, 1.0, 1.0);
-  return float4(pow(color, float3(2.2, 2.2, 2.2)) * light, 1.0);
-}
-```
-
-- 返す色は、明るさに比例する値 (リニア) である。`Tint` と頂点の色は見た目の値 (sRGB) なので、`pow(color, 2.2)` で直してから光を掛ける。
-- 影は `Renderer3d` が自分のシェーダで描くので、頂点を動かしても影は動かない。
-- 骨のある mesh では、`Renderer3d.SkinnedShaderUniforms` を付ける。
+- `Renderer3dLit` には、世界での位置 `At` と法線 `Normal`、mesh の中での位置 `Local`、色 `Albedo`、`MetalRough` がある。
+- 返す色は、明るさに比例する値 (リニア) である。`Albedo` は、頂点の色に `Tint` を掛けてリニアに直してある。
+- `renderer.Lighting()` は、`Begin` の後で、その frame の光を返す。関数が周りから読む値 (上の `light`) は、`Gpu.Pixels` を呼んだときの値が GPU に渡る。
+- 影は `Renderer3dPasses.Shadow(lit.ToLight, light)` で読む。影の中が 0、外が 1。
+- texture は `Gpu.Sample(texture, uv)` で読む。
+- 関数のあるファイルを保存すると、次の frame から新しい関数で描かれる。
+- 関数の中では、GPU にできることだけが書ける。できないこと (`double`、ファイルを読む、自分の field を書き換える) は、保存したときに error になる。
 
 ## `key` の付け方
 

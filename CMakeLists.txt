@@ -190,19 +190,22 @@ if(LUB_HAS_SLANG)
 
   # --- DXC (dxcompiler.dll) -------------------------------------------------
   # The d3d12 backend compiles Slang -> DXIL, and Slang delegates DXIL emission
-  # to dxcompiler.dll, which the Slang prebuilt does not bundle. Fetch it from
-  # the DirectXShaderCompiler release into ${SLANG_ROOT}/bin, which is
-  # already copied next to lub.exe post-build. DXC >= 1.8.2502 signs DXIL with
+  # to dxcompiler.dll, which the Slang prebuilt does not bundle. src/dxc.cpp has
+  # it compile the HLSL that tcs writes, with the header of the same release.
+  # Fetch it from the DirectXShaderCompiler release into ${SLANG_ROOT}/bin, which
+  # is already copied next to lub.exe post-build. DXC >= 1.8.2502 signs DXIL with
   # the open-source validator hash, so dxil.dll is not needed.
   # License: University of Illinois/NCSA (LLVM Release License).
   if(WIN32)
     set(_dxc_marker "${SLANG_ROOT}/bin/dxcompiler.dll")
     # DXC license bundled for distribution (copied next to lub.exe as dxc-LICENSE-*.txt)
     set(_dxc_license_marker "${SLANG_ROOT}/bin/dxc-LICENSE-MS.txt")
+    # In lib/, whose files are not copied next to lub.exe
+    set(LUB_DXC_INCLUDE "${SLANG_ROOT}/lib/dxc")
     set(_dxc_archive_url
       "https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2602.24/dxc_2026_05_27.zip")
-    if(NOT EXISTS "${_dxc_marker}" OR NOT EXISTS "${_dxc_license_marker}")
-      message(STATUS "dxcompiler.dll or its license missing; downloading ${_dxc_archive_url}")
+    if(NOT EXISTS "${_dxc_marker}" OR NOT EXISTS "${_dxc_license_marker}" OR NOT EXISTS "${LUB_DXC_INCLUDE}/dxcapi.h")
+      message(STATUS "dxcompiler.dll, its license or its header missing; downloading ${_dxc_archive_url}")
       set(_dxc_archive "${CMAKE_CURRENT_BINARY_DIR}/_dxc_prebuilt.archive")
       set(_dxc_extract "${CMAKE_CURRENT_BINARY_DIR}/_dxc_prebuilt")
       file(DOWNLOAD "${_dxc_archive_url}" "${_dxc_archive}" SHOW_PROGRESS STATUS _dxc_dl_status)
@@ -213,6 +216,7 @@ if(LUB_HAS_SLANG)
       file(REMOVE_RECURSE "${_dxc_extract}")
       file(ARCHIVE_EXTRACT INPUT "${_dxc_archive}" DESTINATION "${_dxc_extract}")
       file(COPY "${_dxc_extract}/bin/${LUB_WIN_ARCH}/dxcompiler.dll" DESTINATION "${SLANG_ROOT}/bin")
+      file(COPY "${_dxc_extract}/inc/dxcapi.h" DESTINATION "${LUB_DXC_INCLUDE}")
       foreach(_dxc_license LLVM MIT MS)
         file(COPY_FILE "${_dxc_extract}/LICENSE-${_dxc_license}.txt" "${SLANG_ROOT}/bin/dxc-LICENSE-${_dxc_license}.txt")
       endforeach()
@@ -363,6 +367,10 @@ if(NOT LUB_WASM)
   if(WIN32)
     # D3D12 backend ("d3d12", Windows default).
     list(APPEND LUB_SOURCES src/backend_d3d12.cpp)
+    if(LUB_HAS_SLANG)
+      # The HLSL of tcs to DXIL, with the dxcompiler.dll that comes with Slang
+      list(APPEND LUB_SOURCES src/dxc.cpp)
+    endif()
   endif()
   if(LUB_HAS_VULKAN)
     # Vulkan backend ("vulkan", Linux default; on Windows only when the SDK is detected).
@@ -658,6 +666,10 @@ target_compile_definitions(lub_objs PRIVATE
 if(LUB_NO_SLANG)
   target_compile_definitions(lub_objs PUBLIC LUB_NO_SLANG)
 endif()
+if(WIN32 AND LUB_HAS_SLANG)
+  target_compile_definitions(lub_objs PRIVATE LUB_HAS_DXC)
+  target_include_directories(lub_objs PRIVATE "${LUB_DXC_INCLUDE}")
+endif()
 
 target_link_libraries(lub_objs PUBLIC
   SDL3::SDL3
@@ -933,28 +945,35 @@ if(LUB_HAS_SLANG)
   )
   target_link_directories(lub_shader_layout_smoke PRIVATE "${SLANG_ROOT}/lib")
   target_link_libraries(lub_shader_layout_smoke PRIVATE slang SDL3::SDL3)
+  # Where dxcompiler does not ship, the test has a stand-in for src/dxc.cpp
+  target_compile_definitions(lub_shader_layout_smoke PRIVATE LUB_HAS_DXC)
   if(UNIX AND NOT APPLE)
     set_target_properties(lub_shader_layout_smoke PROPERTIES
       BUILD_RPATH "${SLANG_ROOT}/lib")
   endif()
   if(WIN32)
+    target_sources(lub_shader_layout_smoke PRIVATE src/dxc.cpp)
+    target_include_directories(lub_shader_layout_smoke PRIVATE "${LUB_DXC_INCLUDE}")
     add_dependencies(lub_shader_layout_smoke ${LUB_MAIN}) # slang DLLs land via its post-build copy
   endif()
 
-  # Slang -> DXIL compile smoke (Windows only; needs dxcompiler.dll from the
+  # DXIL compile smoke (Windows only; needs dxcompiler.dll from the
   # DXC fetch above, resolved from the build dir where the slang DLLs are
   # copied post-build of lub).
   if(WIN32)
     add_executable(lub_shader_d3d12_smoke
       tests/c/shader_d3d12_smoke.c
       src/shader.cpp
+      src/dxc.cpp
       src/spirv_layout.c
       src/shader_cache.c
     )
     target_include_directories(lub_shader_d3d12_smoke PRIVATE
       src
       third_party/slang/include
+      "${LUB_DXC_INCLUDE}"
     )
+    target_compile_definitions(lub_shader_d3d12_smoke PRIVATE LUB_HAS_DXC)
     target_link_directories(lub_shader_d3d12_smoke PRIVATE "${SLANG_ROOT}/lib")
     target_link_libraries(lub_shader_d3d12_smoke PRIVATE slang SDL3::SDL3)
     add_dependencies(lub_shader_d3d12_smoke ${LUB_MAIN}) # slang DLLs land via its post-build copy

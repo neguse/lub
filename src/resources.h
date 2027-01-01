@@ -18,7 +18,7 @@ typedef struct ResEntry {
   // entry is removed by sweep. A 1-based serial number; when it reaches the
   // int32 maximum, it wraps back to 1, skipping live values.
   int32_t handle;
-  Version version; // none of a shader: its text says what it is
+  Version version; // VERSION_NONE of a shader that is declared by its text
   int64_t last_seen_frame;
   // The App.declare_epoch of the last declaration, and the number that it was
   // given, for a second one in the same frame.

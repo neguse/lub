@@ -425,6 +425,12 @@ union BindingValue(float, Vec2, Vec3, Vec4, Color, Mat4, List<float>, TextureRef
 /// `indices` という名前の buffer は、index の列になる。
 record struct Binding(string Name, BindingValue Value);
 
+/// compiler が GPU の関数から作った stage。shader の text と、shader が読む値。
+/// Key と Version は text から決まり、text が違えば違う。Version は負の番号。
+/// 同じ text の関数は、どこに書いても 1 つの shader になる。
+/// Words は数、Bindings は texture と、GPU の list の buffer。
+record struct GpuCode(string Key, string Text, int Version, List<float> Words, List<Binding> Bindings);
+
 /// 読み戻した画素。
 /// Id は `Gfx.RequestRead` に渡した番号。
 /// Pixels は上の行から並び、1 行は Stride byte。
@@ -448,9 +454,9 @@ record struct PickHit(int Draw, List<PickCaller> Callers);
 /// ゲームが数える version は、0 から上にする。
 /// どの番号がどの中身を指すかは、変数と一緒に戻る。`App.Restart` の後はどの番号も新しい中身を指し、`App.Load` の後は控えを書いたときの中身を指す。その中身が残っていなければ、次の宣言で data を読む。
 /// `Io` と `Png` の Version は中身から決まる負の番号で、いつも同じ中身を指す。
-/// shader に番号は無く、ソースが前と違えば作り直す。
+/// shader は、ソースが前と違えば作り直す。`UseShaderMade` と `UseComputeShaderMade` で宣言するものには version がある。
 /// data を作るのが重いときは、`KeepBuffer` と `KeepTexture` で前のものが残っているかを先に見る。
-/// 同じ key の buffer を同じ frame に違う version で、または shader を違うソースで宣言すると error。
+/// 同じ key の buffer か shader を同じ frame に違う version で、または shader を違うソースで宣言すると error。
 static partial class Gfx
 {
     /// 画面。
@@ -468,9 +474,19 @@ static partial class Gfx
     /// 作り直しで compile できなければ、ログに出して前の shader のまま描く。
     public static partial ShaderRef UseShader(string key, string vertex, string fragment);
 
+    /// ソースの番号がわかっている shader を宣言する。
+    /// version は vertex と fragment の 2 つを合わせた番号で、前と同じ version なら 2 つを読まない。
+    /// ほかは `UseShader` と同じ。
+    public static partial ShaderRef UseShaderMade(string key, string vertex, string fragment, int version);
+
     /// compute shader を宣言する。
     /// source は `cs_main` を持つ。
     public static partial ShaderRef UseComputeShader(string key, string source);
+
+    /// ソースの番号がわかっている compute shader を宣言する。
+    /// 前と同じ version なら source を読まない。
+    /// ほかは `UseComputeShader` と同じ。
+    public static partial ShaderRef UseComputeShaderMade(string key, string source, int version);
 
     /// shader が読む buffer を宣言する。
     /// T は数だけでできた型 (`float`、`int`、`Vec4`、自分の `record struct`) で、`bool`、tuple、`T?`、union を含むものは使えない。
@@ -487,6 +503,10 @@ static partial class Gfx
     /// compute shader が書く buffer を宣言する。
     /// 作ったときの中身は全部 0 で、大きさが変わると作り直す。
     public static partial BufferRef UseBufferEmpty(string key, int bytes);
+
+    /// 計算で中身が決まる buffer を宣言する。version は中身の番号で、`KeepBuffer` で残っているかを見られる。
+    /// 番号が前と違えば、呼んだ後にゲームが中身を全部書く。
+    public static partial BufferRef UseBufferMade(string key, int bytes, int version);
 
     /// key の buffer が version のまま残っていれば、宣言したことにして返す。
     /// 残っていなければ null で、データを作って `UseBuffer` か `UseIndices` で宣言する。
@@ -526,6 +546,15 @@ static partial class Gfx
     /// 値はこの呼び出しの時点のものが使われる。
     public static partial void Draw(ShaderRef shader, int count, List<Binding> bindings, DrawOptions options,
         int instances = 1);
+
+    /// compiler が作った角の stage と pixel の stage で描く。`Gpu.Draw` が呼ぶ。
+    /// 2 つの stage の組が 1 つの shader で、同じ組の text は読まない。
+    /// Words の始めの数は、stage の uniform block として渡る。list を送る stage には、Words の全体が、この frame だけのデータとしても渡る。
+    /// Bindings の中の無い texture (Id が 0) の所には、空の texture が入る。
+    /// more は、ほかに渡す値 (`indices`)。
+    /// ほかは `Draw` と同じ。
+    public static partial void DrawMade(GpuCode corner, GpuCode pixel, int count, List<Binding> more, DrawOptions options,
+        int instances);
 
     /// compute shader を x × y × z 組動かす。
     /// どれも 0 から 65535 で、0 があれば動かさない。

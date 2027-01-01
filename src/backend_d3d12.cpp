@@ -19,7 +19,12 @@
 //     program as DXIL (sm_6_0 via dxcompiler.dll; DXC 1.8.2502+ signs DXIL
 //     without dxil.dll) so inter-stage varyings match by register position
 //     (SV_Position must be last in VS output) and b/t/s/u registers are unique
-//     across the program. Reflection slots are HLSL register indices as-is.
+//     across the program. The stages that tcs writes are compiled apart
+//     (dxc.h): both sides of a varying declare the same, and the t and s
+//     registers of the pixels lie behind those of the corners (TCS_PIXEL_T),
+//     and the block of slots of the corners (b1) behind that of the pixels
+//     (b0).
+//     Reflection slots are HLSL register indices as-is.
 //   * Frame model: single direct queue, kFramesInFlight = 2. The main pass
 //     draws into the process's main image; with a window, end_frame copies it
 //     into a DXGI flip-discard swapchain (3 buffers, R8G8B8A8_UNORM) of the
@@ -111,6 +116,10 @@ constexpr UINT kSamplerCount = 4;
 constexpr int kMaxRootParams = SGL_MAX_UNIFORM_BLOCKS + 2 + kMaxSamplerRegs;
 // Upper limit on the number of t registers in an SRV table (t0..t127 in D3D).
 constexpr int kMaxSrvSlots = D3D12_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT;
+// The last registers that the pixels of tcs can take
+static_assert(TCS_PIXEL_S + SGL_MAX_TEXTURES <= kMaxSamplerRegs);
+static_assert(TCS_PIXEL_T + SGL_MAX_TEXTURES + SGL_MAX_STORAGE_BUFS <=
+              kMaxSrvSlots);
 constexpr size_t kTableCacheMin = 256; // Power of 2
 
 // --- upload arena -----------------------------------------------------------
@@ -1454,10 +1463,11 @@ void dx_destroy_image(BackendImage h) {
 // --- shaders / root signatures
 // ------------------------------------------------
 
-// Register usage derived from reflection. Slots are Slang's HLSL register
-// indices; the D3D12 shader-compile path links all stages into one program,
-// so registers are program-unique and one table per register class (one
-// per register for samplers) suffices (bound with SHADER_VISIBILITY_ALL).
+// Register usage derived from reflection. Slots are HLSL register indices, and
+// no two stages of a shader share one (Slang links them into one program, tcs
+// counts the pixels' from a place of their own), so one table per register
+// class (one per register for samplers) suffices (bound with
+// SHADER_VISIBILITY_ALL).
 struct StageTables {
   int ub_root[SGL_MAX_UNIFORM_BLOCKS]; // root param index per b register
   int srv_root = -1;                   // descriptor table over t0..srv_count-1
@@ -2133,10 +2143,9 @@ bool dx_srv_table(const SrvSlotKey *keys, int n, bool *fresh,
   return true;
 }
 
-// Bind the graphics texture/sampler tables from a BindingsDesc. Registers
-// are program-unique (VS+FS linked as one program) so one SRV table + the
-// sampler tables cover both stages. Returns false when no SRV table could be
-// allocated.
+// Bind the graphics texture/sampler tables from a BindingsDesc. The stages
+// share no register (see StageTables) so one SRV table + the sampler tables
+// cover both stages. Returns false when no SRV table could be allocated.
 bool dx_bind_textures(const BindingsDesc *b, const StageTables *t) {
   const ShaderReflection *refl = b->refl;
   int n = t->srv_count;

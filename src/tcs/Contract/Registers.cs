@@ -38,7 +38,7 @@ static class Registers
         CallExternalOp x => x.Into,
         CallInterfaceOp x => x.Into,
         CallFuncOp x => x.Into,
-        StoreStaticOp or StoreFieldOp or StoreItemOp or AddItemOp or AddItemsOp or InsertItemOp or RemoveItemOp or ClearListOp => null,
+        StoreStaticOp or StoreFieldOp or StoreItemOp or AddItemOp or AddItemsOp or AddMemoryOp or InsertItemOp or RemoveItemOp or ClearListOp => null,
         JumpOp or JumpIfOp or SwitchOp or ReturnOp or StopOp => null,
     };
 
@@ -56,6 +56,7 @@ static class Registers
         LoadCaseOp x => [x.Union],
         AddItemOp x => [x.List, x.From],
         AddItemsOp x => [x.List, x.From],
+        AddMemoryOp x => [x.List, x.From],
         InsertItemOp x => [x.List, x.At, x.From],
         RemoveItemOp x => [x.List, x.At],
         ClearListOp x => [x.List],
@@ -136,6 +137,7 @@ static class Registers
         LoadCaseOp x => x with { Into = registers[x.Into], Union = registers[x.Union] },
         AddItemOp x => new AddItemOp(registers[x.List], registers[x.From]),
         AddItemsOp x => new AddItemsOp(registers[x.List], registers[x.From]),
+        AddMemoryOp x => new AddMemoryOp(registers[x.List], registers[x.From]),
         InsertItemOp x => new InsertItemOp(registers[x.List], registers[x.At], registers[x.From]),
         RemoveItemOp x => new RemoveItemOp(registers[x.List], registers[x.At]),
         ClearListOp x => new ClearListOp(registers[x.List]),

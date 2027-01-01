@@ -536,6 +536,14 @@ typedef struct LubDrawOptions {
   bool depth_write;
 } LubDrawOptions;
 
+typedef struct LubGpuCode {
+  LubStr key;
+  LubStr text;
+  int32_t version;
+  const float *words; int32_t words_count;
+  const LubBinding *bindings; int32_t bindings_count;
+} LubGpuCode;
+
 typedef struct LubTextureRead {
   int32_t id;
   int32_t width;
@@ -1839,10 +1847,13 @@ LUB_API LubStatus lub_xr_input(LubContext *ctx, LubXrHand hand, LubXrInput *out)
 LUB_API LubStatus lub_gfx_begin_pass(LubContext *ctx, const LubPassOptions *options);
 LUB_API LubStatus lub_gfx_end_pass(LubContext *ctx);
 LUB_API LubStatus lub_gfx_use_shader(LubContext *ctx, LubStr key, LubStr vertex, LubStr fragment, LubShaderRef *out);
+LUB_API LubStatus lub_gfx_use_shader_made(LubContext *ctx, LubStr key, LubStr vertex, LubStr fragment, int32_t version, LubShaderRef *out);
 LUB_API LubStatus lub_gfx_use_compute_shader(LubContext *ctx, LubStr key, LubStr source, LubShaderRef *out);
+LUB_API LubStatus lub_gfx_use_compute_shader_made(LubContext *ctx, LubStr key, LubStr source, int32_t version, LubShaderRef *out);
 LUB_API LubStatus lub_gfx_use_buffer(LubContext *ctx, LubStr key, const void *data, int32_t data_count, int32_t data_size, int32_t version, LubBufferRef *out);
 LUB_API LubStatus lub_gfx_use_indices(LubContext *ctx, LubStr key, const int32_t *indices, int32_t indices_count, int32_t version, LubBufferRef *out);
 LUB_API LubStatus lub_gfx_use_buffer_empty(LubContext *ctx, LubStr key, int32_t bytes, LubBufferRef *out);
+LUB_API LubStatus lub_gfx_use_buffer_made(LubContext *ctx, LubStr key, int32_t bytes, int32_t version, LubBufferRef *out);
 LUB_API LubStatus lub_gfx_keep_buffer(LubContext *ctx, LubStr key, int32_t version, LubBufferRef *out);
 LUB_API LubStatus lub_gfx_frame_data(LubContext *ctx, const void *data, int32_t data_count, int32_t data_size, LubFrameRange *out);
 LUB_API LubStatus lub_gfx_frame_indices(LubContext *ctx, const int32_t *indices, int32_t indices_count, LubFrameRange *out);
@@ -1850,6 +1861,7 @@ LUB_API LubStatus lub_gfx_use_texture(LubContext *ctx, LubStr key, int32_t width
 LUB_API LubStatus lub_gfx_use_texture_empty(LubContext *ctx, LubStr key, int32_t width, int32_t height, LubGfxPixelFormat format, const LubTextureOptions *options, LubTextureRef *out);
 LUB_API LubStatus lub_gfx_keep_texture(LubContext *ctx, LubStr key, int32_t version, LubTextureRef *out);
 LUB_API LubStatus lub_gfx_draw(LubContext *ctx, LubShaderRef shader, int32_t count, const LubBinding *bindings, int32_t bindings_count, const LubDrawOptions *options, int32_t instances);
+LUB_API LubStatus lub_gfx_draw_made(LubContext *ctx, const LubGpuCode *corner, const LubGpuCode *pixel, int32_t count, const LubBinding *more, int32_t more_count, const LubDrawOptions *options, int32_t instances);
 LUB_API LubStatus lub_gfx_dispatch(LubContext *ctx, LubShaderRef shader, int32_t x, int32_t y, int32_t z, const LubBinding *bindings, int32_t bindings_count);
 LUB_API LubStatus lub_gfx_size(LubContext *ctx, int32_t *out_width, int32_t *out_height);
 LUB_API LubStatus lub_gfx_request_read(LubContext *ctx, LubStr key, LubTextureRef texture, int32_t id);
