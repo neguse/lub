@@ -225,6 +225,7 @@ jobs:
           export LUB="$PWD/build-release-linux/lub" BACKEND=vulkan:lavapipe
           python3 prototype/hot/today_hot.py
           python3 prototype/hot/melted_hot.py
+          python3 prototype/hot/hidden_hot.py
 
       # Throwaway, of the prototype (prototype/README.md): whether each sample runs on this backend. The tests of this job run only a few of them.
       # It only prints, and what it finds fails nothing.
@@ -440,6 +441,7 @@ jobs:
           export LUB="$PWD/build-release/lub.exe" BACKEND=d3d12:warp
           python prototype/hot/today_hot.py
           python prototype/hot/melted_hot.py
+          python prototype/hot/hidden_hot.py
 
       # Throwaway, of the prototype (prototype/README.md): whether each sample runs on this backend. The tests of this job run only a few of them.
       # It only prints, and what it finds fails nothing.
@@ -573,6 +575,7 @@ jobs:
           export LUB="$PWD/build-mac/lub" BACKEND=metal
           python3 prototype/hot/today_hot.py
           python3 prototype/hot/melted_hot.py
+          python3 prototype/hot/hidden_hot.py
 
       # Throwaway, of the prototype (prototype/README.md): whether each sample runs on this backend. The tests of this job run only a few of them.
       # It only prints, and what it finds fails nothing.

@@ -244,9 +244,9 @@ class PanelView
         return sank;
     }
 
-    // Declares the board textures, and the shader and glyph atlas used for redrawing.
+    // Declares the board textures, and the glyph atlas used for redrawing.
     // lub discards resources whose declaration lapsed, so call this in every frame that draws (even when only drawing without redrawing, as for a panel in its closing animation).
-    // The shader and atlas too: if nothing is typed for a while, they would be compiled or uploaded again on the next keystroke
+    // The atlas too: if nothing is typed for a while, it would be uploaded again on the next keystroke
     public void Declare(MonoText text)
     {
         if (sizedW != PxW || sizedH != PxH)
@@ -276,10 +276,7 @@ class PanelView
             drawnLook = "";
             drawnText = -1;
         }
-        Batch.Ensure();
-        OldBatch.Ensure();
         text.Glyphs.Ensure();
-        DeclareShaders();
         scratch = Assets.RenderTarget($"lider_panel_scratch_{pw}x{ph}", pw, ph, GfxPixelFormat.Rgba8);
     }
 
@@ -1164,33 +1161,6 @@ class PanelView
         End();
     }
 
-    // Shader that copies a texture shifted up by dy px (transparent outside the source).
-    // shift is (dy / PxH, fraction of the source height used). It samples pixel centers, so with integer px the pixels stay the same
-    const string CopyVs = """
-        struct Uniforms { float4 shift; };
-        ConstantBuffer<Uniforms> u;
-        struct VSOut { float2 uv : TEXCOORD0; float limit : TEXCOORD1; float4 pos : SV_Position; };
-        [shader("vertex")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {
-          float2 c = float2(float(vid & 1), float(vid >> 1));
-          VSOut o;
-          o.pos = float4(c.x * 2.0 - 1.0, 1.0 - c.y * 2.0, 0.0, 1.0);
-          o.uv = float2(c.x, c.y + u.shift.x);
-          o.limit = u.shift.y;
-          return o;
-        }
-
-        """;
-    const string CopyFs = """
-        LUB_TEXTURE2D(src);
-        struct FSIn { float2 uv : TEXCOORD0; float limit : TEXCOORD1; };
-        [shader("fragment")] float4 fs_main(FSIn i) : SV_Target {
-          float4 c = LUB_SAMPLE(src, i.uv);
-          if (i.uv.y < 0.0 || i.uv.y >= i.limit) return float4(0, 0, 0, 0);
-          return c;
-        }
-
-        """;
-    static ShaderRef? copy = null;
     // Copy target for shifting (one per board, reused)
     TextureRef? scratch = null;
 
@@ -1198,55 +1168,32 @@ class PanelView
     // What is below the text is old, and out of sight. It does not come up with the rest
     void Shift(TextureRef target, int dy)
     {
-        if (copy is not { } shader || scratch is not { } between)
+        if (scratch is not { } between)
             return;
-        Copy(shader, target, between, dy * 1.0f / PxH, textH * 1.0f / PxH);
-        Copy(shader, between, target, 0, 1);
+        Copy(target, between, dy * 1.0f / PxH, textH * 1.0f / PxH);
+        Copy(between, target, 0, 1);
     }
 
-    void Copy(ShaderRef shader, TextureRef src, TextureRef dst, float shift, float limit)
-    {
-        Gfx.BeginPass(new PassOptions { Target = dst, ClearColor = new Color(0, 0, 0, 0) });
-        Gfx.Draw(shader, 4, [new Binding("src", src), new Binding("shift", new Vec4(shift, limit, 0, 0))],
-            new DrawOptions { Cull = GfxCull.None, Primitive = GfxPrimitive.TriangleStrip, Depth = false });
-        Gfx.EndPass();
-    }
+    // Copies a picture moved up by that part of its height. Transparent where nothing of it comes, and where that is from below limit.
+    // With whole px the middle of a pixel is read, so the pixels stay the same
+    public static void Copy(TextureRef from, TextureRef to, float up, float limit) =>
+        Fill.Paint(to, Gpu.Pixels<Vec2, Color>(uv => ReadAbove(limit, from, uv with { Y = uv.Y + up })));
 
-    // Shader that paints bands transparent (SpriteBatch discards transparent parts, so it cannot be used for clearing).
-    // rect is the clip coordinates of the band's top left and bottom right
-    const string ClearVs = """
-        struct Uniforms { float4 rect; };
-        ConstantBuffer<Uniforms> u;
-        [shader("vertex")] float4 vs_main(uint vid : LUB_VERTEX_ID) : SV_Position {
-          float2 c = float2(float(vid & 1), float(vid >> 1));
-          return float4(lerp(u.rect.x, u.rect.z, c.x), lerp(u.rect.y, u.rect.w, c.y), 0.0, 1.0);
-        }
+    static Color ReadAbove(float limit, TextureRef from, Vec2 uv) => uv.Y < 0 || uv.Y >= limit ? Color.Clear : Gpu.Sample(from, uv);
 
-        """;
-    const string ClearFs = "[shader(\"fragment\")] float4 fs_main() : SV_Target { return float4(0, 0, 0, 0); }\n";
-    static ShaderRef? clear = null;
+    static readonly DrawOptions Replacing = new DrawOptions { Cull = GfxCull.None, Depth = false };
 
-    // Declares the panel shaders. lider calls it every frame, even in frames without panels, so they are not created in the frame where a file is first opened
-    public static void DeclareShaders()
-    {
-        clear = Gfx.UseShader("lider_panel_clear", ClearVs, ClearFs);
-        copy = Gfx.UseShader("lider_panel_copy", CopyVs, CopyFs);
-    }
+    // Makes bands of the target transparent (SpriteBatch leaves out what is transparent, so it cannot be used for clearing).
+    // tops are their top edges, each band is bandH high, and the target is h high
+    public static void ClearBands(List<float> tops, float bandH, float h) =>
+        Gpu.Draw(Corners.Count, (i, k) => Corners.In(i, new Vec4(-1, 1 - tops[k] / h * 2, 1, 1 - (tops[k] + bandH) / h * 2)), uv => Color.Clear, Replacing, many: tops.Count);
 
     // Makes target transparent, or, if bands are given, only these (top edge y of each, as high as a line), then starts drawing
     void Begin(TextureRef target, List<float>? bands = null)
     {
         Gfx.BeginPass(new PassOptions { Target = target, Load = bands != null ? GfxLoadAction.Load : GfxLoadAction.Clear, ClearColor = new Color(0, 0, 0, 0) });
-        var lh = Doc.View.LineHeight();
-        if (clear is { } c && bands is { } within)
-            foreach (var y in within)
-            {
-                Gfx.Draw(c, 4,
-                    [
-                        new Binding("rect", new Vec4(-1, 1 - y / PxH * 2, 1, 1 - (y + lh) / PxH * 2)),
-                    ],
-                    new DrawOptions { Cull = GfxCull.None, Primitive = GfxPrimitive.TriangleStrip, Depth = false });
-            }
+        if (bands is { } within)
+            ClearBands(within, Doc.View.LineHeight(), PxH);
         Batch.Begin();
     }
 

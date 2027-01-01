@@ -12,25 +12,6 @@ class Counter : IGame
 
     static readonly Color Background = new Color(0.08f, 0.1f, 0.16f);
 
-    const string BoardVs = """
-        struct Uniforms { float4x4 mvp; };
-        ConstantBuffer<Uniforms> u;
-        struct VSOut { float2 uv : TEXCOORD0; float4 pos : SV_Position; };
-        [shader("vertex")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {
-          float2 c = float2(float(vid & 1), float(vid >> 1));
-          VSOut o;
-          o.pos = mul(u.mvp, float4(c.x - 0.5, 0.5 - c.y, 0.0, 1.0));
-          o.uv = c;
-          return o;
-        }
-        """;
-
-    const string BoardFs = """
-        LUB_TEXTURE2D(screen);
-        struct FSIn { float2 uv : TEXCOORD0; };
-        [shader("fragment")] float4 fs_main(FSIn i) : SV_Target { return LUB_SAMPLE(screen, i.uv); }
-        """;
-
     int frames = 0;
     float time = 0;
     SpriteBatch batch = new SpriteBatch { Key = "counter", LogicalW = Width, LogicalH = Height };
@@ -72,7 +53,6 @@ class Counter : IGame
 
     void DrawBoard(TextureRef screen)
     {
-        var shader = Gfx.UseShader("counter_screen_quad", BoardVs, BoardFs);
         if (Xr.View(XrEye.Left, 0.05f, 100) is not { } left || Xr.View(XrEye.Right, 0.05f, 100) is not { } right) return;
         if (!anchor.IsSet()) anchor.Recenter(left, right);
 
@@ -82,9 +62,15 @@ class Counter : IGame
         foreach (var eye in eyes)
         {
             Gfx.BeginPass(new PassOptions { Target = eye.Target, ClearColor = Background });
-            Gfx.Draw(shader, 4, [new Binding("screen", screen), new Binding("mvp", anchor.ViewProjection(eye) * board)],
-                new DrawOptions { Primitive = GfxPrimitive.TriangleStrip, Cull = GfxCull.None, Depth = false });
+            Gpu.Draw(6, (i, k) => BoardCorner(i, anchor.ViewProjection(eye) * board), uv => Gpu.Sample(screen, uv),
+                new DrawOptions { Cull = GfxCull.None, Depth = false });
             Gfx.EndPass();
         }
+    }
+    // The board has sides of 1, and the picture is on all of it
+    static Corner<Vec2> BoardCorner(int i, Mat4 toScreen)
+    {
+        var uv = new Vec2(i == 1 || i == 3 || i == 4 ? 1 : 0, i == 2 || i == 4 || i == 5 ? 1 : 0);
+        return new Corner<Vec2>(toScreen * new Vec4(uv.X - 0.5f, 0.5f - uv.Y, 0, 1), uv);
     }
 }
