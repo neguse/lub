@@ -147,6 +147,7 @@ void DrawStriped(Renderer3d renderer, Mesh3d mesh)
 - `renderer.Lighting()` は、`Begin` の後で、その frame の光を返す。関数が周りから読む値 (上の `light`) は、`Gpu.Pixels` を呼んだときの値が GPU に渡る。
 - 影は `Renderer3dPasses.Shadow(lit.ToLight, light)` で読む。影の中が 0、外が 1。
 - texture は `Gpu.Sample(texture, uv)` で読む。
+- 奥行きも決めるときは、`Gpu.Pixels<Renderer3dLit, Pixel>` で作り、色と奥行きを `Pixel` で返す。`samples/19_sdf` は、箱の pixel ごとに光線を進めて、箱の中の形を描く。落とす影は、mesh の形 (この場合は箱) のままである。
 - 関数のあるファイルを保存すると、次の frame から新しい関数で描かれる。
 - 関数の中では、GPU にできることだけが書ける。できないこと (`double`、ファイルを読む、自分の field を書き換える) は、保存したときに error になる。
 
