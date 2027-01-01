@@ -3,7 +3,7 @@ using Shapes;
 
 namespace Split;
 
-enum Known { Void, Bool, Int, Float, Two, Four, Image, Sampled, Pointer, Array, Struct, Function, IntValue, FloatValue, True, False, Uint, Word, Picture, Three, Ints, Numbers, List, Made }
+enum Known { Void, Bool, Int, Float, Two, Four, Image, Sampled, Pointer, Array, Struct, Function, IntValue, FloatValue, True, False, Uint, Word, Picture, Three, Ints, Numbers, List, Made, Slots }
 record struct KnownKey(Known Kind, int A, int B);
 
 // Where a Break and a Continue go. A construct can only be left for the one around it, so one that goes further sets a flag and leaves the inner
@@ -22,6 +22,7 @@ class SpirvWriter
 {
     const int Uniform = 0;
     const int Input = 1;
+    const int Block = 2;
     const int Output = 3;
     const int InFunction = 7;
     const int Storage = 12;
@@ -173,6 +174,14 @@ class SpirvWriter
             // They stand behind the words, which are always there then
             case Known.List: return Keep(key, Resource($"list_{a}", Storage, Of(Known.Numbers), Stage.Textures.Count + 1 + a));
             case Known.Made: return Keep(key, Resource("items", Storage, Of(Known.Numbers), 0, true));
+            // The slots that the CPU sent: rows of four, as a hand-written shader has its numbers
+            case Known.Slots:
+                var rows = Global(28, [Of(Known.Four), Int(Stage.Block())]);
+                Put(decorations, 71, [rows, 6, 16]);
+                var block = Global(30, [rows]);
+                Put(decorations, 71, [block, 2]);
+                Put(decorations, 72, [block, 0, 35, 0]);
+                return Keep(key, Resource("slots", Block, block, 0));
         }
         throw new Exception("not known");
     }
@@ -207,13 +216,13 @@ class SpirvWriter
         return id;
     }
 
-    // The set and the binding are those of a stage of SDL_GPU: first the textures, then the buffers.
+    // The set and the binding are those of a stage of SDL_GPU: first the textures, then the buffers. The block of the slots has the set behind that.
     int Resource(string name, int storage, int type, int binding, bool isWritten = false)
     {
         var id = Variable(storage, type);
         var (whose, set) = Stage.Kind switch { StageKind.Corners => ("corner_", 0), StageKind.Pixels => ("pixel_", 2), StageKind.Items => (isWritten ? "" : "item_", isWritten ? 1 : 0) };
         Put(names, 5, [id, .. Text($"{whose}{name}")]);
-        Put(decorations, 71, [id, 34, set]);
+        Put(decorations, 71, [id, 34, storage == Block ? set + 1 : set]);
         Put(decorations, 71, [id, 33, binding]);
         if (storage == Storage && !isWritten) Put(decorations, 71, [id, 24]);
         return id;
@@ -246,7 +255,7 @@ class SpirvWriter
             case LoadLocal x:
                 var at = values[x.Local];
                 return Stage.Locals[x.Local].IsOnce ? at : Make1(TypeOf(x.Type), 61, at);
-            case LoadPart x: return Make2(Of(Known.Float), 81, Id(x.Value), x.Part);
+            case LoadPart x: return x.Value is LoadLocal of && of.Local == 0 ? Make1(Of(Known.Float), 61, SlotAt(x.Part)) : Make2(Of(Known.Float), 81, Id(x.Value), x.Part);
             case LoadItem x: return Make1(Of(Known.Float), 61, WordAt(Of(Known.Word), Id(x.At)));
             case Arithmetic x: return Calculated(x);
             case Negate x: return x.Number == NumberKind.Float ? Make1(Of(Known.Float), 127, Id(x.Of)) : Make1(Of(Known.Int), 126, Id(x.Of));
@@ -280,6 +289,9 @@ class SpirvWriter
 
     // The pointer to one of the words.
     int WordAt(int words, int at) => Make(Of(Known.Pointer, Storage, Of(Known.Float)), 65, [words, Int(0), at]);
+
+    // The pointer to a slot in its row of the block.
+    int SlotAt(int slot) => Make(Of(Known.Pointer, Block, Of(Known.Float)), 65, [Of(Known.Slots), Int(0), Int(slot / 4), Int(slot % 4)]);
 
     static int WhichOf(Call form) => form.Arguments[0] is IntLiteral x ? x.Value : 0;
 
@@ -548,6 +560,7 @@ class SpirvWriter
     {
         var inputs = Stage.Kind switch { StageKind.Corners => 3, StageKind.Pixels => 1 + Stage.Mixed.Count + Stage.Whole.Count, StageKind.Items => 2 };
         for (var i = 0; i < Stage.Locals.Count; i++) values.Add(0);
+        if (Stage.Block() > 0) _ = Of(Known.Slots);
         if (Stage.HasWords()) _ = Of(Known.Word);
         for (var i = 0; i < Stage.Lists.Count; i++) _ = Of(Known.List, i);
         if (Stage.IsForItems())
