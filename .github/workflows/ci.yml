@@ -227,6 +227,16 @@ jobs:
           python3 prototype/hot/melted_hot.py
           python3 prototype/hot/hidden_hot.py
 
+      # Throwaway, of the prototype (prototype/README.md): whether each sample runs on this backend. The tests of this job run only a few of them.
+      # It only prints, and what it finds fails nothing.
+      - name: "prototype: the samples on this backend"
+        if: always() && matrix.part == 'runtime'
+        continue-on-error: true
+        shell: bash
+        run: |
+          export LUB="$PWD/build-release-linux/lub" BACKEND=vulkan:lavapipe
+          python3 prototype/forms/samples.py
+
       - name: ccache stats
         if: always()
         run: ccache -s
@@ -433,6 +443,16 @@ jobs:
           python prototype/hot/melted_hot.py
           python prototype/hot/hidden_hot.py
 
+      # Throwaway, of the prototype (prototype/README.md): whether each sample runs on this backend. The tests of this job run only a few of them.
+      # It only prints, and what it finds fails nothing.
+      - name: "prototype: the samples on this backend"
+        if: always() && matrix.part == 'runtime'
+        continue-on-error: true
+        shell: bash
+        run: |
+          export LUB="$PWD/build-release/lub.exe" BACKEND=d3d12:warp
+          python prototype/forms/samples.py
+
       # Log which D3D12 runtime (Agility SDK or inbox) and WARP were loaded, and the feature flags the backend sees.
       # WARP uses the runner's inbox version (the goldens were captured with its output; the NuGet version differs in the LSB).
       - name: d3d12 runtime info
@@ -556,6 +576,16 @@ jobs:
           python3 prototype/hot/today_hot.py
           python3 prototype/hot/melted_hot.py
           python3 prototype/hot/hidden_hot.py
+
+      # Throwaway, of the prototype (prototype/README.md): whether each sample runs on this backend. The tests of this job run only a few of them.
+      # It only prints, and what it finds fails nothing.
+      - name: "prototype: the samples on this backend"
+        if: always() && matrix.shard == '1/3'
+        continue-on-error: true
+        shell: bash
+        run: |
+          export LUB="$PWD/build-mac/lub" BACKEND=metal
+          python3 prototype/forms/samples.py
 
       - name: ccache stats
         if: always()

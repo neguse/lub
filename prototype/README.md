@@ -57,7 +57,7 @@
 | driver (RADV) が shader ごとに作った命令の数と cost の見積もり | `RADV_DEBUG=nir,shaderstats MESA_SHADER_CACHE_DISABLE=true` を付けて lub を動かし、標準エラーを file に取る。`python3 r3d/shaderstats.py <file>...` |
 | その中で、どの演算が増えたか | `python3 r3d/nirops.py <Slang の file> <C# の file> 6:6`。数は、それぞれの file で何番目の shader か |
 | その中で、GPU の機械語のどの命令が増えたか | `RADV_DEBUG=asm,shaderstats` で取った file で `python3 r3d/asmops.py <Slang の file> <C# の file> 3:3` |
-| 1 フレームに CPU が動かす命令の数 (lub と、その process の中の driver) | `python3 r3d/cpu.py [名前...]`。perf で、短い run と長い run の差を数える。`GAMES` は `passes.py` と同じ、`BASE=<checkout>` で Slang の版を変える |
+| 1 フレームに CPU が動かす命令の数 (lub と、その process の中の driver) | `python3 r3d/cpu.py [名前...]`。perf で、短い run と長い run の差を数える。`/` の入った名前 (`samples/13_sprites`) は、その program を測る。`GAMES` は `passes.py` と同じ、`BASE=<checkout>` で Slang の版を変える |
 | `12_sfb` の動く物を、C# の list の代わりに buffer 1 つと `order` で GPU に送る写し | `python3 r3d/sfb_buffers.py` が写しを作り、その root を出す。`GAMES=slang=base,cs=,buffers=<root>=<checkout の cs-lib> python3 r3d/cpu.py 12_sfb` |
 | lub が 1024 byte 以上の列を比べた回数と byte 数 (シェーダの本文の比較) | `gcc -O2 -shared -fPIC -o bigcmp.so r3d/bigcmp.c` で作り、`LD_PRELOAD=bigcmp.so` を付けて lub を動かす。終わるときに標準エラーに出る。フレームの数を変えた 2 回の差が、その間のフレームの分 |
 | pass ごとに、頂点と pixel の shader が動いた回数 | `python3 r3d/count-patch.py <checkout>` で backend に数える code を足して build し、`LUB_COUNT=60` を付けて動かす。足した code は commit しない |
@@ -100,4 +100,5 @@
 | 描く関数を使うゲーム全部の stage が、SPIR-V と WGSL で仕様に合い、HLSL が DXIL になり、MSL が C++ として読める | `python3 forms/stages.py --checker '<.wgsl を 1 つ受け取って調べる命令>' --dxc <dxc>`。同じ stage は 1 度だけ数える。`--out <dir>` を付けると、stage ごとの `.spv` と `.wgsl` と `.metal` と `.hlsl`、`dxc` が書いた DXIL の一覧 `.dxil.txt` がそこに残る。Linux に Metal の compiler は無いので、MSL は `forms/metal/metal_stdlib` の宣言を使って `clang++` に読ませる。書き間違い、宣言の無い名前、合わない型は見つかるが、Metal の属性と規則は見ない。通っても、正しい MSL だとは言えない。`forms/probe` は、stage に書ける物を 1 つずつ持つゲームである |
 | Windows の lub が HLSL を DXIL にする `src/dxc.cpp` が、全部の stage を通し、間違った HLSL には `dxc` の言葉を返す | `forms/dxil.sh <DirectXShaderCompiler の Linux の release> <dir>/*.hlsl`。`<dir>` は `stages.py --out` が残した所。間違いは、`.hlsl` を 1 つ書き換えて渡すと見られる |
 | 書き出した page が、browser の WebGPU で動く | web の player を build し (`web/README.md`)、`lub export web <.csproj> -o <dir>` の後、`python3 forms/page.py <dir> <絵.png> 12`。headless の chromium (swiftshader の WebGPU) で開き、12 秒後の絵と、console に出た行と error の数を出す |
+| sample、雛形、lider の見本が、その backend で error 無く数 frame 動く | `python3 forms/samples.py`。環境変数 `BACKEND` に backend、`LUB` に動かす lub、`FRAMES` に frame の数を入れる。CI の `linux (runtime)`、`windows (runtime)`、`macos (1/3)` が、test の後にこれを動かして結果を log に書く |
 | #1363 の不具合 | `python3 hot/settle2.py`、`hot/settle3.py`、`hot/settle4.py`。直っていない lub を `LUB` に入れると、止まる所が見える |
