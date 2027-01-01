@@ -1,39 +1,26 @@
-// A shader, written in Slang inside of the game. Nothing is drawn with it yet: 01_triangle does that.
+// A shader: a function of the game that the GPU runs. This one runs for every pixel of the screen and answers its color.
+// 00b_clear asks the same Wave once in a frame. Here every pixel asks it, with its own place.
 // Run: lub samples/00d_shader/Shader00d.csproj
 using Lub;
+using Lubx;
 
 class Shader00d : IGame
 {
-    const string Vertex = """
-        struct V { float3 pos; float pad0; };
-        StructuredBuffer<V> verts;
-        struct VSOut { float4 pos : SV_Position; };
-        [shader("vertex")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {
-          VSOut o;
-          o.pos = float4(verts[vid].pos, 1.0);
-          return o;
-        }
-        """;
-
-    const string Fragment = """
-        [shader("fragment")] float4 fs_main() : SV_Target { return float4(1.0, 0.5, 0.0, 1.0); }
-        """;
-
-    bool compiled = false;
+    float time = 0;
 
     public void Init() { }
 
     public void Frame(float dt)
     {
-        // Compiled in the first frame, and again when its text changes
-        _ = Gfx.UseShader("test", Vertex, Fragment);
-        if (!compiled)
-        {
-            Console.WriteLine("shader compiled: test");
-            compiled = true;
-        }
-
-        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.1f, 0.1f, 0.2f) });
-        Gfx.EndPass();
+        time += dt;
+        // Gpu.Pixels makes a value of the function, and Fill.Paint gives it to the GPU with the numbers that it reads, like `time`.
+        // The function gets a Vec2 and answers a Color.
+        Fill.Paint(Gfx.MainTex, Gpu.Pixels<Vec2, Color>(uv => Shine(uv)));
     }
+
+    // uv is where the pixel is: (0, 0) is the upper left corner of the screen, (1, 1) the lower right
+    Color Shine(Vec2 uv) => new Color(Wave(time + uv.X * 3), Wave(time + 2 + uv.Y * 3), Wave(time + 4));
+
+    // Goes up and down between 0 and 1
+    static float Wave(float t) => 0.5f + 0.5f * Math.Sin(t);
 }
