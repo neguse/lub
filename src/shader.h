@@ -18,7 +18,8 @@ extern "C" {
 // The registers of D3D12 are those of a whole draw. tcs writes its corners and
 // its pixels without knowing which go together, so the pixels count theirs from
 // behind the most that corners may have. The HLSL of tcs has the same numbers
-// (FirstT and FirstS in src/tcs/Split/TextWriter.cs).
+// (FirstT and FirstS in src/tcs/Split/TextWriter.cs). Each has one block of
+// slots: b0 for the corners and b1 for the pixels.
 #define TCS_PIXEL_T (SGL_MAX_TEXTURES + SGL_MAX_STORAGE_BUFS)
 #define TCS_PIXEL_S SGL_MAX_TEXTURES
 

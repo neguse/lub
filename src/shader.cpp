@@ -506,11 +506,12 @@ static bool is_tcs_stage(const char *src) {
 
 // What the shader binds for a stage of tcs. The names are those of Stage
 // (src/tcs/Split/Values.cs), and Gpu.cs has those of the words. The slots are
-// those of the text (TextureAt and BufferAt in src/tcs/Split/TextWriter.cs).
-// For SPIR-V and WGSL, join_stages gives others, and what comes in must only
-// differ.
+// those of the text (TextureAt, BufferAt and BlockAt in
+// src/tcs/Split/TextWriter.cs). For SPIR-V and WGSL, join_stages gives others,
+// and what comes in must only differ. `block` is how many rows of four numbers
+// the stage reads as a uniform block, which is one field with its name.
 static bool reflect_tcs_stage(ShaderTargetBackend target, SglShaderStage stage,
-                              bool words, int textures, int lists,
+                              int block, bool words, int textures, int lists,
                               ShaderReflection *refl, char *err_buf,
                               size_t err_buf_size) {
   const char *whose = stage == SGL_STAGE_VERTEX     ? "corner"
@@ -555,6 +556,20 @@ static bool reflect_tcs_stage(ShaderTargetBackend target, SglShaderStage stage,
     snprintf(name, sizeof(name), "%s_list_%d", whose, i);
     if (!add(4, true))
       return false;
+  }
+  if (block > 0) {
+    ShaderUniformBlock *u = &refl->ubs[refl->ub_count++];
+    snprintf(u->name, sizeof(u->name), "%s_slots", whose);
+    // Metal has it among the buffers, and in HLSL the pixels see the register
+    // of the corners
+    u->slot = is_metal ? next_buffer++ : is_behind ? 1 : 0;
+    u->stage = stage;
+    u->size_floats = block * 4;
+    u->member_count = 1;
+    ShaderUniformMember *m = &u->members[0];
+    memcpy(m->name, u->name, sizeof(u->name));
+    m->offset_floats = 0;
+    m->comp_count = m->run_floats = m->stride_floats = block * 4;
   }
   if (stage != SGL_STAGE_COMPUTE)
     return true;
@@ -663,8 +678,9 @@ static bool check_hlsl_layout(const std::string &hlsl, SglShaderStage stage,
     char kind = hlsl[at + kPlace.size()];
     int index = atoi(hlsl.c_str() + at + kPlace.size() + 1);
     bool is_there =
-        kind == 's'
-            ? refl_smp_exists(refl, stage, index)
+        kind == 's' ? refl_smp_exists(refl, stage, index)
+        : kind == 'b'
+            ? refl_ub_exists(refl, stage, index, nullptr)
             : kind == 't' && refl_tex_exists(refl, stage, index, nullptr);
     for (int i = 0; i < refl->storage_buf_count; ++i) {
       const ShaderStorageBuf *b = &refl->storage_bufs[i];
@@ -714,8 +730,8 @@ static std::string spirv_of_digits(const std::string &digits) {
 static bool take_tcs_stage(ShaderTargetBackend target, SglShaderStage stage,
                            const char *src, CompiledStage *out, char *err_buf,
                            size_t err_buf_size) {
-  int words = 0, textures = 0, lists = 0;
-  sscanf(src, "//tcs %d %d %d", &words, &textures, &lists);
+  int block = 0, words = 0, textures = 0, lists = 0;
+  sscanf(src, "//tcs %d %d %d %d", &block, &words, &textures, &lists);
   // The sections, each behind a line of its own with the name of its form
   const char *form = shader_form(target);
   std::string text = src, forms;
@@ -743,8 +759,8 @@ static bool take_tcs_stage(ShaderTargetBackend target, SglShaderStage stage,
   }
   if (target == SHADER_TARGET_SDLGPU)
     out->code = spirv_of_digits(out->code);
-  if (!reflect_tcs_stage(target, stage, words != 0, textures, lists, &out->refl,
-                         err_buf, err_buf_size))
+  if (!reflect_tcs_stage(target, stage, block, words != 0, textures, lists,
+                         &out->refl, err_buf, err_buf_size))
     return false;
   if (target == SHADER_TARGET_METAL)
     return check_msl_layout(out->code, stage, &out->refl, err_buf,

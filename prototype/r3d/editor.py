@@ -1,6 +1,6 @@
 # Throwaway. editor.py [rounds]: how many instructions the CPU runs for a frame of the editor (lub edit) while a code panel is open, for the checkout in
 # BASE (its editor and its game draw with Slang) and for this checkout, or the one that CS names. Each editor opens its own lider/samples/flappy, and
-# GAME names another game for the second. perf counts a short run and a long one, and the difference is what the frames between them take. One editor is counted at a time.
+# GAME names another game for the second. FILE names the file that the panel shows (Bird). perf counts a short run and a long one, and the difference is what the frames between them take. One editor is counted at a time.
 # COUNT=<build dir> in the place of perf: both checkouts have a lub in that directory, built with vmcount.patch and -DCMAKE_C_FLAGS=-DVM_COUNT, and the
 # counts come for every function of TinyC# and every function of lub that TinyC# calls. 0: is the editor, 1: is the game. MOST=<rows>.
 import collections, json, os, shutil, subprocess, sys
@@ -9,7 +9,7 @@ BASE=os.environ.get('BASE', RUN+'/base-67bb8ddd'); CS=os.environ.get('CS', REPO)
 SHORT,LONG=[int(n) for n in os.environ.get('FRAMES','200,700').split(',')]
 KEY=lambda key, down: {'cmd':'key','key':key,'down':down}
 OPEN=[{'cmd':'run','frames':30}, KEY('left ctrl',True), KEY('p',True), {'cmd':'run','frames':1}, KEY('p',False), KEY('left ctrl',False), {'cmd':'run','frames':3},
-      {'cmd':'text','text':'Bird'}, {'cmd':'run','frames':4}, {'cmd':'text','text':'.cs\n'}, {'cmd':'run','frames':20}]
+      {'cmd':'text','text':os.environ.get('FILE','Bird')}, {'cmd':'run','frames':4}, {'cmd':'text','text':'.cs\n'}, {'cmd':'run','frames':20}]
 
 def ran(root, game, frames):
     home=RUN+'/home'; os.makedirs(home, exist_ok=True); copy=RUN+'/editor-game'; out=RUN+'/editor-count.txt'
