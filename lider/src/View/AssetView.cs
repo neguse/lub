@@ -68,7 +68,6 @@ class AssetView
             LoadImage();
         else
             LoadSound();
-        batch.Ensure();
         text.Glyphs.Ensure();
         board = Assets.RenderTarget("lider_asset", PxW * text.Density, PxH * text.Density, GfxPixelFormat.Rgba8);
         var key = $"{path}\n{Info}\n{text.Version}\n{text.Density}\n{peaks != null}";

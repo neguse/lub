@@ -276,8 +276,6 @@ class PanelView
             drawnLook = "";
             drawnText = -1;
         }
-        Batch.Ensure();
-        OldBatch.Ensure();
         text.Glyphs.Ensure();
         DeclareShaders();
         scratch = Assets.RenderTarget($"lider_panel_scratch_{pw}x{ph}", pw, ph, GfxPixelFormat.Rgba8);
