@@ -45,12 +45,6 @@ class SpriteBatch
     // The layer of the last sprite, which mostly takes the next one too
     SpriteLayer? last = null;
 
-    /// 描かない frame が続くときに呼ぶ。
-    /// 何もしない。絵を描く関数は、描く frame に GPU へ渡る。
-    public void Ensure()
-    {
-    }
-
     /// 絵を集め始める。前に集めたものは捨てる。
     public void Begin()
     {

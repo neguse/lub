@@ -46,7 +46,6 @@ class HintCard
         texH = Math.Max(texH, (pxH + Grain - 1) / Grain * Grain);
         batch.LogicalW = texW;
         batch.LogicalH = texH;
-        batch.Ensure();
         Texture = Assets.RenderTarget("lider_hints", texW, texH, GfxPixelFormat.Rgba8);
         // Growing the image recreates the texture, so redraw
         var key = $"{texW}x{texH}\n";

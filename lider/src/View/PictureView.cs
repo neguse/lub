@@ -138,7 +138,6 @@ class PictureView
     {
         if (ink.W == 0)
             ink.SetPixels(1, 1, Lists.Repeat((byte)255, 4));
-        behind.Ensure();
         behind.LogicalW = (int)w;
         behind.LogicalH = (int)h;
     }

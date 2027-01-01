@@ -25,7 +25,6 @@ class SearchView
     // Declares the texture and redraws if the content changed (call outside the pass to the display)
     public void Prepare(Search search, MonoText text)
     {
-        batch.Ensure();
         text.Glyphs.Ensure();
         texture = Assets.RenderTarget("lider_search", PxW * text.Density, PxH * text.Density, GfxPixelFormat.Rgba8);
         rows = search.Results.Count + 1;
