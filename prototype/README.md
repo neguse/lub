@@ -46,6 +46,7 @@
 
 | 確かめること | 命令 |
 | --- | --- |
+| Slang が、どこにいくつ残っているか (`.slang` の file と、C# の文字列の中の stage) | `python3 slang_left.py` |
 | Slang で書いた版と絵が同じ | `python3 r3d/compare.py`。30 フレーム目を、2 つの device で比べる。名前を足すと、その program だけを比べる |
 | `12_sfb` の絵が、どの pass から違うか | `python3 r3d/compare.py 30 12_sfb` の後、`python3 r3d/stops.py`。`FOLDED=1` を付けると、下の 2 つ目の違いを消して比べる |
 | SSAO の乱数の式の、途中の値 | `r3d/stops.py` の後、`python3 r3d/probe.py '<Slang の 1 行>' '<C# の 1 行>'` |
