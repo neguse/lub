@@ -299,8 +299,9 @@ static void test_buffer_layout(void) {
 // The HLSL of a stage of tcs goes to dxc without Slang
 static void test_tcs_stages(void) {
   static const char kVs[] =
-      "//tcs 1 0 0\n//hlsl\n"
+      "//tcs 1 1 0 0\n//hlsl\n"
       "StructuredBuffer<int> corner_words : register(t0);\n"
+      "cbuffer corner_slots_block : register(b0) { int4 corner_slots[1]; };\n"
       "struct Given {\n"
       "  float4 mixed0 : mixed0;\n"
       "  nointerpolation int4 whole0 : whole0;\n"
@@ -308,24 +309,25 @@ static void test_tcs_stages(void) {
       "};\n"
       "Given vs_main(uint corner : SV_VertexID) {\n"
       "  Given given;\n"
-      "  given.mixed0 = float4(asfloat(corner_words[0]), 0.0f, 0.0f, 0.0f);\n"
-      "  given.whole0 = int4(corner_words[1], 0, 0, 0);\n"
-      "  given.at = float4(asfloat(corner_words[2 + corner]), 0.0f, 0.0f, "
+      "  given.mixed0 = float4(asfloat(corner_slots[0].x), 0.0f, 0.0f, 0.0f);\n"
+      "  given.whole0 = int4(corner_slots[0].y, 0, 0, 0);\n"
+      "  given.at = float4(asfloat(corner_words[4 + corner]), 0.0f, 0.0f, "
       "1.0f);\n"
       "  return given;\n"
       "}\n";
   static const char kPixels[] =
-      "//tcs 1 0 0\n//hlsl\n"
+      "//tcs 1 1 0 0\n//hlsl\n"
       "StructuredBuffer<int> pixel_words : register(t12);\n"
+      "cbuffer pixel_slots_block : register(b1) { int4 pixel_slots[1]; };\n"
       "struct Passed {\n"
       "  float4 mixed0 : mixed0;\n"
       "  nointerpolation int4 whole0 : whole0;\n"
       "};\n"
       "float4 fs_main(Passed passed) : SV_Target0 {\n"
       "  return passed.mixed0 + float4(passed.whole0) + "
-      "asfloat(pixel_words[0]);\n"
+      "asfloat(pixel_slots[0].x) + asfloat(pixel_words[4]);\n"
       "}\n";
-  static const char kWrong[] = "//tcs 0 0 0\n//hlsl\n"
+  static const char kWrong[] = "//tcs 0 0 0 0\n//hlsl\n"
                                "float4 fs_main() : SV_Target0 {\n"
                                "  return nothing;\n"
                                "}\n";

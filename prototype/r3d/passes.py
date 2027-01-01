@@ -79,7 +79,8 @@ class Game:
     def end(self): self.ask(cmd='quit'); self.p.wait()
 def main():
     args=sys.argv[1:]; rounds=int(args.pop(0)) if args and args[0].isdigit() else 5
-    for program in [p for p in PROGRAMS if not args or any(a in p for a in args)]:
+    # A name with a / in it is a program itself (samples/14_sponza), and other names choose among PROGRAMS
+    for program in [a for a in args if '/' in a] or [p for p in PROGRAMS if not args or any(a in p for a in args)]:
         games={}
         for one in os.environ.get('GAMES', 'slang=base,cs=').split(','):
             name, root, lib, lub=(one.split('=')+['','',''])[:4]
