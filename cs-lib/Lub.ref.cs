@@ -549,7 +549,7 @@ static partial class Gfx
 
     /// compiler が作った角の stage と pixel の stage で描く。`Gpu.Draw` が呼ぶ。
     /// 2 つの stage の組が 1 つの shader で、同じ組の text は読まない。
-    /// Words は、この frame だけのデータとして stage に渡る。
+    /// Words の始めの数は、stage の uniform block として渡る。list を送る stage には、Words の全体が、この frame だけのデータとしても渡る。
     /// Bindings の中の無い texture (Id が 0) の所には、空の texture が入る。
     /// more は、ほかに渡す値 (`indices`)。
     /// ほかは `Draw` と同じ。
