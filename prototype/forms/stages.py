@@ -28,7 +28,7 @@ forms = {
     "msl": (".metal", r" \[\[(texture|sampler|buffer)\(", cxx),
     "hlsl": (".hlsl", r": register\(", [options.dxc, "-WX", "-Wno-parentheses-equality"] if options.dxc else []),
 }
-text = re.compile(r'"//tcs ([01]) (\d+) (\d+)\n' + "".join(rf'//{form}\n([^"]*?)\n' for form in forms) + '"')
+text = re.compile(r'"//tcs (\d+) ([01]) (\d+) (\d+)\n' + "".join(rf'//{form}\n([^"]*?)\n' for form in forms) + '"')
 
 
 def passes(command, file):
@@ -64,7 +64,7 @@ for game in options.games:
     if done.returncode or len(stages) != done.stdout.count('"//tcs '):
         print(f"{game}: exit {done.returncode}, {done.stdout.count('//tcs ')} texts and {len(stages)} of them with every form\n{done.stderr[-1500:]}")
         wrong += 1
-    for reads, textures, lists, *modules in stages:
+    for block, reads, textures, lists, *modules in stages:
         modules = dict(zip(forms, modules))
         name = hashlib.sha1(modules["spirv"].encode()).hexdigest()[:10]
         if name in seen: continue
@@ -72,7 +72,7 @@ for game in options.games:
         fresh += 1
         kind = kinds[re.search(r"^@(vertex|fragment|compute)", modules["wgsl"], re.M)[0]]
         counts[kind] += 1
-        asked = int(reads) + 2 * int(textures) + int(lists) + (kind == "items")
+        asked = (block != "0") + int(reads) + 2 * int(textures) + int(lists) + (kind == "items")
         for form, (end, place, command) in forms.items():
             file, module = out / f"{name}{end}", modules[form]
             file.write_bytes(packed(module) if form == "spirv" else f"{module}\n".encode())
