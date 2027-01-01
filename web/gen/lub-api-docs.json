@@ -1544,7 +1544,7 @@
                   "name": "DrawMade",
                   "kind": "method",
                   "signature": "static void DrawMade(GpuCode corner, GpuCode pixel, int count, List<Binding> more, DrawOptions options, int instances)",
-                  "doc": "compiler が作った角の stage と pixel の stage で描く。`Gpu.Draw` が呼ぶ。\n2 つの stage の組が 1 つの shader で、同じ組の text は読まない。\nWords は、この frame だけのデータとして stage に渡る。\nBindings の中の無い texture (Id が 0) の所には、空の texture が入る。\nmore は、ほかに渡す値 (`indices`)。\nほかは `Draw` と同じ。"
+                  "doc": "compiler が作った角の stage と pixel の stage で描く。`Gpu.Draw` が呼ぶ。\n2 つの stage の組が 1 つの shader で、同じ組の text は読まない。\nWords の始めの数は、stage の uniform block として渡る。list を送る stage には、Words の全体が、この frame だけのデータとしても渡る。\nBindings の中の無い texture (Id が 0) の所には、空の texture が入る。\nmore は、ほかに渡す値 (`indices`)。\nほかは `Draw` と同じ。"
                 },
                 {
                   "name": "Dispatch",
