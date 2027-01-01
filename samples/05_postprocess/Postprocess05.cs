@@ -1,34 +1,39 @@
-// Two passes: a triangle is drawn into a texture, and a second shader puts that texture over the whole screen.
+// Two passes: a triangle is drawn into a texture, and the whole screen is painted with a function that reads that texture.
 // Run: lub samples/05_postprocess/Postprocess05.csproj
 using Lub;
 using Lubx;
 
-// The same as V in data/05_offscreen.vs.slang
-record struct Vertex(Vec3 Position, float Pad, Color Color);
+record struct Vertex(Vec3 Position, Color Color);
 
 class Postprocess05 : IGame
 {
     static readonly List<Vertex> Triangle = [
-        new Vertex(new Vec3(0, 0.7f, 0), 0, new Color(1, 0, 0)),
-        new Vertex(new Vec3(-0.7f, -0.7f, 0), 0, new Color(0, 1, 0)),
-        new Vertex(new Vec3(0.7f, -0.7f, 0), 0, new Color(0, 0, 1)),
+        new Vertex(new Vec3(0, 0.7f, 0), new Color(1, 0, 0)),
+        new Vertex(new Vec3(-0.7f, -0.7f, 0), new Color(0, 1, 0)),
+        new Vertex(new Vec3(0.7f, -0.7f, 0), new Color(0, 0, 1)),
     ];
-
-    // Runs a shader for every pixel of a target
-    Fill post = new Fill { Key = "post_shader", Path = "data/05_post.fs.slang" };
 
     public void Init() { }
 
     public void Frame(float dt)
     {
-        // Assets.Shader does what 01 to 04 did by hand: it reads both files and compiles them again when one is saved
         var scene = Assets.RenderTarget("rt_scene", 256, 256, GfxPixelFormat.Rgba8);
-        if (Assets.Shader("off_shader", "data/05_offscreen.vs.slang", "data/05_offscreen.fs.slang") is not { } draw) return;
-        var triangle = Gfx.UseBuffer("off_verts", Triangle, 1);
         Gfx.BeginPass(new PassOptions { Target = scene, ClearColor = new Color(0.1f, 0.1f, 0.2f) });
-        Gfx.Draw(draw, 3, [new Binding("verts", triangle)], new DrawOptions { Depth = false, Cull = GfxCull.None });
+        Gpu.Draw(3, (i, k) => Corner(Triangle[i]), color => color, new DrawOptions { Depth = false, Cull = GfxCull.None });
         Gfx.EndPass();
 
-        post.Draw(Gfx.MainTex, [new Binding("scene", scene)]);
+        // A pass of its own. The function runs for every pixel of the screen, and Gpu.Pixels makes a value of it that Fill.Paint can take.
+        Fill.Paint(Gfx.MainTex, Gpu.Pixels<Vec2, Color>(uv => Post(scene, uv)));
+    }
+
+    static Corner<Color> Corner(Vertex vertex) => new Corner<Color>(Vec4.FromVec3(vertex.Position, 1), vertex.Color);
+
+    // The colors inverted, and darker toward the edges. uv is the place on the screen: (0, 0) is its upper left corner, (1, 1) the lower right.
+    static Color Post(TextureRef scene, Vec2 uv)
+    {
+        var color = Gpu.Sample(scene, uv);
+        var fromMiddle = uv - Vec2.Splat(0.5f);
+        var light = 1 - MathUtil.Saturate(fromMiddle.Dot(fromMiddle) * 1.8f);
+        return new Color((1 - color.R) * light, (1 - color.G) * light, (1 - color.B) * light);
     }
 }
