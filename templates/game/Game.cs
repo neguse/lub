@@ -1,13 +1,11 @@
 // A game to begin with: Flappy Bird with a cube. Space or a click makes it jump.
-//   lub Game.csproj                      runs it. Save this file or one in data/, and the running game changes.
+//   lub Game.csproj                      runs it. Save this file, and the running game changes.
 //   lub export web Game.csproj -o dist   makes a web page of it. lub --help has the other targets.
-//   dotnet run                           runs it on .NET, with the debugger of an IDE.
 // The paths of files are as seen from this directory.
 using Lub;
 using Lubx;
 
-// The same as V in data/cube.vs.slang. A shader begins a float4 at a multiple of 16 bytes: Pad fills the gap.
-record struct Vertex(Vec3 Position, float Pad, Color Color);
+record struct Vertex(Vec3 Position, Color Color);
 
 // A pair of pipes, one above and one below the gap
 record struct Pipe(float X, float GapY);
@@ -47,11 +45,6 @@ class Game : IGame
     {
         time += dt;
 
-        // What stands on the GPU is declared in every frame, by a name.
-        // The shader is null when one of its files can not be read.
-        if (Assets.Shader("cube_shader", "data/cube.vs.slang", "data/cube.fs.slang") is not { } shader) return;
-        var vertices = Gfx.UseBuffer("cube_verts", cube, 1);
-
         // A finger on a touch screen is the left mouse button
         var flap = Input.KeyPressed(Key.Space) || Input.MousePressed();
         if (!dead) Fly(dt, flap);
@@ -59,6 +52,7 @@ class Game : IGame
 
         var camera = Camera3d.Vp(new Camera3dOptions { Eye = new Vec3(0, 0, -8), Target = Vec3.Zero });
         var pipeSize = Mat4.Scale(new Vec3(0.8f, 5, 0.8f));
+        // From the corners of the cube to the screen, for each of the three that are drawn
         List<Mat4> places = [
             camera * Mat4.Translate(new Vec3(-2, playerY, 0)) * Mat4.RotateY(-time * 3) * Mat4.Scale(Vec3.Splat(0.4f)),
             camera * Mat4.Translate(new Vec3(pipe.X, pipe.GapY + 3.5f, 0)) * pipeSize,
@@ -66,11 +60,14 @@ class Game : IGame
         ];
 
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.05f, 0.05f, 0.15f) });
-        foreach (var place in places)
-            Gfx.Draw(shader, cube.Count, [new Binding("verts", vertices), new Binding("mvp", place)],
-                new DrawOptions { Cull = GfxCull.None });
+        // The GPU runs two functions: one for corner i of cube k, and one for each pixel, which gets the color that the corners pass
+        Gpu.Draw(cube.Count, (i, k) => Corner(cube[i], places[k]), color => color,
+            new DrawOptions { Cull = GfxCull.None }, many: places.Count);
         Gfx.EndPass();
     }
+
+    static Corner<Color> Corner(Vertex vertex, Mat4 place) =>
+        new Corner<Color>(place * Vec4.FromVec3(vertex.Position, 1), vertex.Color);
 
     // One frame of a cube that is alive
     void Fly(float dt, bool flap)
@@ -122,6 +119,6 @@ class Game : IGame
         var c = outward + right + up;
         var d = outward - right + up;
         List<Vec3> corners = [a, b, c, a, c, d];
-        foreach (var corner in corners) cube.Add(new Vertex(corner * 0.5f, 0, color));
+        foreach (var corner in corners) cube.Add(new Vertex(corner * 0.5f, color));
     }
 }
