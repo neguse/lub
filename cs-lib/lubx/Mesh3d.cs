@@ -16,6 +16,7 @@ using TinySystem;
 /// ```
 ///
 /// 頂点は `MeshLayout.PositionNormalColor`、骨のある mesh では `MeshLayout.PositionNormalColorSkin` の並びになる。
+/// そのうち骨の番号 2 つは、float ではなく `int` として入る。
 class Mesh3d
 {
     /// 資源の key。頂点は `<Key>/vb`、index は `<Key>/ib`。
@@ -73,6 +74,15 @@ class Mesh3d
         source = null;
         verts = Mesh.Interleave(data, Skinned ? MeshLayout.PositionNormalColorSkin : MeshLayout.PositionNormalColor);
         VertexCount = verts.Count / (Skinned ? 20 : 16);
+        // The number of a bone is an int for the corners (SkinnedCorner), and the layout has it as a float
+        if (Skinned)
+        {
+            for (var at = 16; at < verts.Count; at += 20)
+            {
+                verts[at] = Bits.ToFloat((int)verts[at]);
+                verts[at + 2] = Bits.ToFloat((int)verts[at + 2]);
+            }
+        }
         meshes += 1;
         version = meshes;
         vbKey = $"{Key}/vb";
