@@ -90,12 +90,14 @@ class TestSdfPoint : IGame
 
     void Look(Renderer3d renderer, Mat4 toScreen)
     {
-        var picture = Assets.RenderTarget($"{renderer.Key}/ldr", Size, Size, GfxPixelFormat.Rgba8);
+        // A page shows the game at a size of its own
+        var (w, h) = Gfx.Size();
+        var picture = Assets.RenderTarget($"{renderer.Key}/ldr", w, h, GfxPixelFormat.Rgba8);
         if (frame == 3) Gfx.RequestRead(renderer.Key, picture, 1);
         if (Gfx.TakeRead(renderer.Key) is not { } read) return;
         foreach (var one in seen)
         {
-            if (Camera3d.Project(toScreen, new Vec3(one.X, 0, 0), Size, Size) is not { } at) continue;
+            if (Camera3d.Project(toScreen, new Vec3(one.X, 0, 0), w, h) is not { } at) continue;
             var from = (int)at.Y * read.Stride + (int)at.X * 4;
             var (red, green) = (read.Pixels.At(from), read.Pixels.At(from + 1));
             var isThere = one.What == "ball" ? red > green + 20 : green > red + 20;
