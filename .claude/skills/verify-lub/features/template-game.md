@@ -30,5 +30,5 @@ Preconditions:
 
 - 羽ばたきは `Input.KeyPressed` と `Input.MousePressed` (押した frame だけ true) で読む。down と up を `run` を挟まずに送っても、次の frame で 1 回羽ばたく。押したままにしても 2 回目は羽ばたかないので、もう一度羽ばたかせるときは離してから押す。
 - 上の値は `--virtual` の dt (1/60) のもの。`--fixed-dt` を別の値にすると変わる。
-- どの directory から起動しても同じ値になる。`velocityY` と `playerY` が 0 のまま進まなければ、shader (`data/*.slang`) が読めていない (error は出ない)。
+- どの directory から起動しても同じ値になる。
 - 長く動かすときは、`inspect` の `dead` も読む。`dead` の間の羽ばたきは、羽ばたきではなくやり直し (`playerY` と `velocityY` が 0 に戻る) になる。

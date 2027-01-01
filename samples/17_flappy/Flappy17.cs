@@ -3,8 +3,7 @@
 using Lub;
 using Lubx;
 
-// The same as V in data/cube.vs.slang. A shader begins a float4 at a multiple of 16 bytes: Pad fills the gap.
-record struct Vertex(Vec3 Position, float Pad, Color Color);
+record struct Vertex(Vec3 Position, Color Color);
 
 class Flappy17 : IGame
 {
@@ -43,10 +42,6 @@ class Flappy17 : IGame
     {
         time += dt;
 
-        // null when one of the files can not be read
-        if (Assets.Shader("cube_shader", "data/cube.vs.slang", "data/cube.fs.slang") is not { } shader) return;
-        var vertices = Gfx.UseBuffer("cube_verts", cube, 1);
-
         // A finger on a touch screen is the left mouse button
         var flap = Input.KeyPressed(Key.Space) || Input.MousePressed();
         if (!dead) Fly(dt, flap);
@@ -56,16 +51,22 @@ class Flappy17 : IGame
         var player = Mat4.Translate(new Vec3(PlayerX, playerY, 0)) * Mat4.RotateY(-time * 3) * Mat4.Scale(Vec3.Splat(PlayerSize));
         var pipe = Mat4.Scale(new Vec3(PipeWidth, PipeLength, PipeWidth));
         var fromGap = (Gap + PipeLength) / 2;
-        var pipeAbove = Mat4.Translate(new Vec3(pipeX, gapY + fromGap, 0)) * pipe;
-        var pipeBelow = Mat4.Translate(new Vec3(pipeX, gapY - fromGap, 0)) * pipe;
+        // From the corners of the cube to the screen, for each of the three that are drawn
+        List<Mat4> places = [
+            camera * player,
+            camera * (Mat4.Translate(new Vec3(pipeX, gapY + fromGap, 0)) * pipe),
+            camera * (Mat4.Translate(new Vec3(pipeX, gapY - fromGap, 0)) * pipe),
+        ];
 
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.05f, 0.05f, 0.15f) });
-        List<Mat4> models = [player, pipeAbove, pipeBelow];
-        foreach (var model in models)
-            Gfx.Draw(shader, cube.Count, [new Binding("verts", vertices), new Binding("mvp", camera * model)],
-                new DrawOptions { Cull = GfxCull.None });
+        // k is the number of the cube that is drawn
+        Gpu.Draw(cube.Count, (i, k) => Corner(cube[i], places[k]), color => color,
+            new DrawOptions { Cull = GfxCull.None }, many: places.Count);
         Gfx.EndPass();
     }
+
+    static Corner<Color> Corner(Vertex vertex, Mat4 place) =>
+        new Corner<Color>(place * Vec4.FromVec3(vertex.Position, 1), vertex.Color);
 
     // One frame of a cube that is alive
     void Fly(float dt, bool flap)
@@ -130,6 +131,6 @@ class Flappy17 : IGame
         var c = outward + right + up;
         var d = outward - right + up;
         List<Vec3> corners = [a, b, c, a, c, d];
-        foreach (var corner in corners) cube.Add(new Vertex(corner * 0.5f, 0, color));
+        foreach (var corner in corners) cube.Add(new Vertex(corner * 0.5f, color));
     }
 }
