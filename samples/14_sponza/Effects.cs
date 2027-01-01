@@ -1,8 +1,20 @@
-// What runs on the GPU: how each pass makes a picture from the ones before it.
+// What runs on the GPU: where the corners of the scene are, what its pixels become, and how each pass makes a picture from the ones before it.
 // These are functions of the game like any other. Save this file while the game runs, and the next frame is drawn with what it says now.
 
 using Lub;
 using Lubx;
+
+// The fourth number of Tangent is 1 or -1, for the side on which the texture goes up, and 0 when the file has no tangents.
+record struct SceneVertex(Vec3 Place, Vec3 Normal, Vec2 Uv, Vec4 Tangent);
+
+// What a corner passes on to its pixels: in the shadow map, and in the scene.
+// At, Normal and Tangent are those of the view: the camera is at 0 and looks along +Z.
+record struct Cast(float Depth, Vec2 Uv);
+record struct Seen(Vec3 At, Vec3 Normal, Vec2 Uv, Vec4 Tangent);
+
+// What a pixel of the scene becomes: a color for each of the three targets of the pass. At is 0 where nothing was drawn.
+// Normal has 0 to 1 for -1 to 1. The fourth number of Color is how rough the surface is, and that of Normal how metallic.
+record struct Surface(Vec4 Color, Vec4 Normal, Vec4 At);
 
 // A place that light falls on. ToEye is the direction to the camera.
 record struct LitPlace(Vec3 Color, float Roughness, float Metallic, Vec3 Normal, Vec3 ToEye);
@@ -70,6 +82,10 @@ static class Effects
     // A direction in the colors of a texture, where 0.5 stands for 0
     static Vec3 Direction(TextureRef texture, Vec2 uv) => Read(texture, uv) * 2 - Vec3.Splat(1);
 
+    static Vec3 Ddx(Vec3 v) => new Vec3(Gpu.Ddx(v.X), Gpu.Ddx(v.Y), Gpu.Ddx(v.Z));
+
+    static Vec3 Ddy(Vec3 v) => new Vec3(Gpu.Ddy(v.X), Gpu.Ddy(v.Y), Gpu.Ddy(v.Z));
+
     // A number from 0 to 1 that looks like chance, and is the same for the same place.
     static float Chance(Vec2 at)
     {
@@ -83,8 +99,79 @@ static class Effects
 
     static bool IsInside(Vec2 uv) => uv.X >= 0 && uv.X <= 1 && uv.Y >= 0 && uv.Y <= 1;
 
+    // ---- The scene
+
+    static Color Painted(GltfMaterial material, TextureRef colors, Vec2 uv)
+    {
+        var color = Gpu.Sample(colors, uv);
+        var by = material.BaseColor;
+        return new Color(color.R * by.R, color.G * by.G, color.B * by.B, color.A * by.A);
+    }
+
+    // Leaves are pictures with holes: where the alpha is below the cutoff, there is nothing.
+    static bool IsHole(GltfMaterial material, float alpha) => material.AlphaMode != GltfAlphaMode.Opaque && alpha < material.AlphaCutoff;
+
+    // Where the sun sees a corner, and how far away that is for it.
+    public static Corner<Cast> CastCorner(SceneVertex vertex, Mat4 model, Mat4 toSun)
+    {
+        var at = toSun * (model * Vec4.FromVec3(vertex.Place, 1));
+        return new Corner<Cast>(at, new Cast(at.Z / at.W, vertex.Uv));
+    }
+
     // The shadow map is a texture of colors, which keeps 8 bits of each number. So the depth is spread over three of them.
+    public static Color? Packed(Cast cast, GltfMaterial material, TextureRef colors)
+    {
+        if (IsHole(material, Painted(material, colors, cast.Uv).A)) return null;
+        var v = MathUtil.Saturate(cast.Depth);
+        var (high, middle, low) = (Frac(v), Frac(v * 255), Frac(v * 65025));
+        return new Color(high - middle / 255, middle - low / 255, low);
+    }
+
     static float Unpacked(Color packed) => packed.R + packed.G / 255 + packed.B / 65025;
+
+    public static Corner<Seen> SceneCorner(SceneVertex vertex, Mat4 model, Mat4 toView, Mat4 proj)
+    {
+        var at = toView * (model * Vec4.FromVec3(vertex.Place, 1));
+        var tangent = toView.MulDir(model.MulDir(vertex.Tangent.Xyz()));
+        return new Corner<Seen>(proj * at, new Seen(at.Xyz(), toView.MulDir(model.MulDir(vertex.Normal)), vertex.Uv, Vec4.FromVec3(tangent, vertex.Tangent.W)));
+    }
+
+    // The normal, leaned as the normal map says. Its first two numbers go along the texture, and the third out of the surface.
+    static Vec3 Bumped(Seen seen, float scale, TextureRef bumps)
+    {
+        var n = seen.Normal.Normalize();
+        var map = Direction(bumps, seen.Uv);
+        var bump = new Vec3(map.X * scale, map.Y * scale, map.Z);
+        // How the place and the uv change to the pixel on the right, and to the one above. Every pixel asks for them, before some go another way
+        // than the ones next to them.
+        var (right, up) = (Ddx(seen.At), -Ddy(seen.At));
+        var (uvRight, uvUp) = (new Vec2(Gpu.Ddx(seen.Uv.X), Gpu.Ddx(seen.Uv.Y)), new Vec2(-Gpu.Ddy(seen.Uv.X), -Gpu.Ddy(seen.Uv.Y)));
+        if (Math.Abs(seen.Tangent.W) > 0.5f)
+        {
+            var given = seen.Tangent.Xyz();
+            var tangent = (given - n * n.Dot(given)).Normalize();
+            return Leaned(bump, tangent, n.Cross(tangent) * seen.Tangent.W, n);
+        }
+        var (acrossUp, acrossRight) = (up.Cross(n), n.Cross(right));
+        var alongU = acrossUp * uvRight.X + acrossRight * uvUp.X;
+        var alongV = acrossUp * uvRight.Y + acrossRight * uvUp.Y;
+        var longest = Math.Sqrt(Math.Max(Math.Max(alongU.Dot(alongU), alongV.Dot(alongV)), 1e-8f));
+        return Leaned(bump, alongU / longest, alongV / longest, n);
+    }
+
+    static Vec3 Leaned(Vec3 bump, Vec3 alongU, Vec3 alongV, Vec3 n) => (alongU * bump.X + alongV * bump.Y + n * bump.Z).Normalize();
+
+    public static Surface? SurfaceOf(Seen seen, GltfMaterial material, TextureRef colors, TextureRef metallicRoughness, TextureRef bumps)
+    {
+        var color = Painted(material, colors, seen.Uv);
+        var normal = Bumped(seen, material.NormalScale, bumps);
+        if (IsHole(material, color.A)) return null;
+        var matter = Gpu.Sample(metallicRoughness, seen.Uv);
+        return new Surface(
+            Vec4.FromVec3(Rgb(color), MathUtil.Saturate(matter.G * material.Roughness)),
+            Vec4.FromVec3(normal * 0.5f + Vec3.Splat(0.5f), MathUtil.Saturate(matter.B * material.Metallic)),
+            Vec4.FromVec3(seen.At, 1));
+    }
 
     // ---- From pictures to pictures. uv is the place in the picture that is made, (0, 0) at its top left.
 

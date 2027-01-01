@@ -13,8 +13,8 @@ using Lubx;
 // What the screen shows: the finished picture, or one of the textures that it is made from.
 enum View { Beauty, Albedo, Normal, Depth, Roughness, Metallic, Ao, Shadow }
 
-// A piece of the scene that has one material
-record struct Part(List<Binding> Buffers, int Count, GltfMaterial Material);
+// A piece of the scene that has one material. The GPU keeps its vertices, and Order tells which of them the corners of the triangles are.
+record struct Part(GpuList<SceneVertex> Vertices, GpuList<int> Order, GltfMaterial Material);
 
 class Sponza14 : IGame
 {
@@ -111,8 +111,6 @@ class Sponza14 : IGame
     public void Frame(float dt)
     {
         time += dt;
-        if (Assets.Shader("sponza_gbuffer", "data/14_sponza_gbuffer.vs.slang", "data/14_sponza_gbuffer.fs.slang") is not { } drawParts) return;
-        if (Assets.Shader("sponza_shadow", "data/14_sponza_shadow.vs.slang", "data/14_sponza_shadow.fs.slang") is not { } castParts) return;
         LoadScene();
         var parts = DeclareParts();
 
@@ -140,8 +138,8 @@ class Sponza14 : IGame
         var sunTarget = new Vec3(0, 1.1f, 0);
         var toSun = Mat4.OrthoLh(8, 8, 0.1f, 15) * Mat4.LookAtLh(sunTarget + Sun * 7, sunTarget, Vec3.Up);
 
-        DrawShadows(castParts, parts, shadow, shadowDepth, model, toSun);
-        DrawGeometry(drawParts, parts, new PassOptions
+        DrawShadows(parts, shadow, shadowDepth, model, toSun);
+        DrawGeometry(parts, new PassOptions
         {
             Target = albedo,
             ClearColor = Color.Black,
@@ -152,7 +150,7 @@ class Sponza14 : IGame
             ],
             DepthTarget = depth,
             ClearDepth = 1,
-        }, proj, toView, model, toSun);
+        }, model, toView, proj);
 
         var lens = new Vec2(proj.M00, proj.M11);
         var pixel = new Vec2(1f / width, 1f / height);
@@ -251,14 +249,26 @@ class Sponza14 : IGame
             var mesh = scene[i].Mesh;
             // KeepBuffer is null when the buffer is not there: only then the vertices are put together
             var vertices = Gfx.KeepBuffer($"sponza_vb_{i}", sceneVersion)
-                ?? Gfx.UseBuffer($"sponza_vb_{i}", Mesh.Interleave(mesh, MeshLayout.PositionNormalUvTangent), sceneVersion);
+                ?? Gfx.UseBuffer($"sponza_vb_{i}", VerticesOf(mesh), sceneVersion);
             var indices = Gfx.KeepBuffer($"sponza_ib_{i}", sceneVersion)
                 ?? Gfx.UseIndices($"sponza_ib_{i}", mesh.Indices, sceneVersion);
             // In this scene every primitive has one
             if (scene[i].Material is not { } material) continue;
-            parts.Add(new Part([new Binding("verts", vertices), new Binding("indices", indices)], mesh.Indices.Count, material));
+            parts.Add(new Part(
+                new GpuList<SceneVertex>(vertices, mesh.Positions.Count, false, []), new GpuList<int>(indices, mesh.Indices.Count, false, []), material));
         }
         return parts;
+    }
+
+    static List<SceneVertex> VerticesOf(MeshData mesh)
+    {
+        List<SceneVertex> vertices = [];
+        for (var i = 0; i < mesh.Positions.Count; i++)
+        {
+            var tangent = mesh.Tangents.Count > 0 ? mesh.Tangents[i] : Vec4.Zero;
+            vertices.Add(new SceneVertex(mesh.Positions[i], mesh.Normals[i], mesh.Uvs[i], tangent));
+        }
+        return vertices;
     }
 
     // Without a path, or while the file is not read yet, it has one pixel: fallback.
@@ -279,56 +289,36 @@ class Sponza14 : IGame
     // --- Passes ---
 
     // The shadow map: how far from the sun the nearest surface is.
-    void DrawShadows(ShaderRef shader, List<Part> parts, TextureRef target, TextureRef depth, Mat4 model, Mat4 toSun)
+    static void DrawShadows(List<Part> parts, TextureRef target, TextureRef depth, Mat4 model, Mat4 toSun)
     {
         Gfx.BeginPass(new PassOptions { Target = target, DepthTarget = depth, ClearColor = Color.White, ClearDepth = 1 });
         foreach (var part in parts)
         {
-            List<Binding> bindings =
-            [
-                .. part.Buffers,
-                // Where the texture is transparent, no shadow falls
-                new Binding("base_color", MaterialTexture("bc", part.Material.BaseColorPath, White)),
-                new Binding("light_mvp", toSun),
-                new Binding("model", model),
-                .. MaterialBindings(part.Material),
-            ];
-            Gfx.Draw(shader, part.Count, bindings, Solid);
+            var (vertices, material) = (part.Vertices, part.Material);
+            // Where the texture is transparent, no shadow falls
+            var colors = MaterialTexture("bc", material.BaseColorPath, White);
+            Gpu.Draw(part.Order.Most, (i, k) => Effects.CastCorner(vertices.At(i), model, toSun), cast => Effects.Packed(cast, material, colors), Solid, order: part.Order);
         }
         Gfx.EndPass();
     }
 
-    void DrawGeometry(ShaderRef shader, List<Part> parts, PassOptions targets, Mat4 proj, Mat4 toView, Mat4 model, Mat4 toSun)
+    // The scene, into three textures at once: a pixel becomes a Surface.
+    static void DrawGeometry(List<Part> parts, PassOptions targets, Mat4 model, Mat4 toView, Mat4 proj)
     {
         Gfx.BeginPass(targets);
         foreach (var part in parts)
         {
-            List<Binding> bindings =
-            [
-                .. part.Buffers,
-                new Binding("base_color", MaterialTexture("bc", part.Material.BaseColorPath, White)),
-                new Binding("metallic_roughness", MaterialTexture("mr", part.Material.MetallicRoughnessPath, White)),
-                new Binding("normal_map", MaterialTexture("n", part.Material.NormalPath, Straight)),
-                new Binding("proj", proj),
-                new Binding("view", toView),
-                new Binding("model", model),
-                new Binding("light_mvp", toSun),
-                .. MaterialBindings(part.Material),
-                new Binding("normal_params", new Vec4(part.Material.NormalScale, 0, 0, 0)),
-            ];
-            Gfx.Draw(shader, part.Count, bindings, Solid);
+            var (vertices, material) = (part.Vertices, part.Material);
+            var colors = MaterialTexture("bc", material.BaseColorPath, White);
+            var metallicRoughness = MaterialTexture("mr", material.MetallicRoughnessPath, White);
+            var bumps = MaterialTexture("n", material.NormalPath, Straight);
+            Gpu.DrawWith(
+                part.Order.Most,
+                Gpu.Corners((i, k) => Effects.SceneCorner(vertices.At(i), model, toView, proj)),
+                Gpu.Pixels<Seen, Surface>(seen => Effects.SurfaceOf(seen, material, colors, metallicRoughness, bumps)),
+                Solid,
+                order: part.Order);
         }
         Gfx.EndPass();
-    }
-
-    static List<Binding> MaterialBindings(GltfMaterial material)
-    {
-        // Leaves are pictures with holes: where the alpha is below the cutoff, there is nothing
-        var hasHoles = material.AlphaMode == GltfAlphaMode.Opaque ? 0 : 1;
-        return
-        [
-            new Binding("base_color_factor", material.BaseColor),
-            new Binding("material", new Vec4(material.Metallic, material.Roughness, material.AlphaCutoff, hasHoles)),
-        ];
     }
 }
