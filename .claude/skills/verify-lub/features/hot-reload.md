@@ -23,7 +23,7 @@ Preconditions:
 - **直す前.** `cd $R/game && $S/scripts/drive.py $S/features/hot-reload.cmds $R -- $LUB Game.csproj --virtual > $R/transcript.txt 2> $R/stderr.txt`。`$R/reload-before.png` の背景は濃い紺 (左上の画素が `(13, 13, 38)`)。
 - **直して当てる.** `$ sed` の行で背景色を赤にし、毎 frame `time=` を書く行を足す。`{"cmd":"wait","for":"reload"}` の答えが `"reload":"applied"` で、`frame` は進まない。
 - **新しいコードで動く.** 次の `run` 2 frame で `{"event":"log","frame":11,"text":"time=0.18333334"}` と frame 12 の行 (`time=0.2`) が出る。`time` は reload の前から続いている (値が残った)。`$R/reload-after.png` の左上の画素が `(255, 0, 0)`。
-- **通らない source.** `this is not C#` を足して `wait reload` すると `"reload":"build_failed"` と、`errors` に `Game.cs(48,34): error: …`。次の `run` でも `time=` の行が出て、古いコードが動いている。
+- **通らない source.** `this is not C#` を足して `wait reload` すると `"reload":"build_failed"` と、`errors` に `Game.cs(46,34): error: …`。次の `run` でも `time=` の行が出て、古いコードが動いている。
 - **始めからやり直す変更.** class `Door` と、それを持つ field を足すと `applied`。その `Door` に `required` の field をもう 1 つ足すと `"reload":"restarted"` で、`$R/stderr.txt` に `Door.Height is new, and there is no initial value for it` と理由が出る。次の frame の `time` は `0.016666668` (始めから)。
 
 ## Gotchas

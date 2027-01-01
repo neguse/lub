@@ -27,17 +27,24 @@ public static class Files
         if (site.Linux) yield return new Test("files.export-saves", ["tools", "files", "export"], ExportSaves);
     }
 
-    /// <summary>The template copied to run.Temp/game, and an empty directory to start lub in.</summary>
+    /// <summary>The template copied to run.Temp/game, and an empty directory to start lub in. Its cube does not move until the copy has read data/start.txt of its project.</summary>
     private static (string Game, string Elsewhere) Template(Run run)
     {
         var game = Path.Combine(run.Temp, "game");
         Control.CopyTree(run.Site.Path_("templates", "game"), game);
+        Directory.CreateDirectory(Path.Combine(game, "data"));
+        File.WriteAllText(Path.Combine(game, "data", "start.txt"), "go");
+        var source = Path.Combine(game, "Game.cs");
+        var text = File.ReadAllText(source);
+        const string Step = "time += dt;";
+        run.Check(text.Contains(Step, StringComparison.Ordinal), "templates/game/Game.cs has no step of the time to wait before");
+        File.WriteAllText(source, text.Replace(Step, "if (Io.LoadText(\"data/start.txt\").Text == null) return;\n        " + Step, StringComparison.Ordinal));
         var elsewhere = Path.Combine(run.Temp, "elsewhere");
         Directory.CreateDirectory(elsewhere);
         return (game, elsewhere);
     }
 
-    /// <summary>velocityY of the game after the frames run so far. The template returns from Frame before moving the cube until its shaders load (data/*.slang).</summary>
+    /// <summary>velocityY of the game after the frames run so far.</summary>
     private static async Task<float> Velocity(Run run, Controlled lub)
     {
         var inspect = await lub.Must("""{"cmd":"inspect","path":"game(Game)"}""");
@@ -192,7 +199,7 @@ public static class Files
                 {
                     // Every method takes a type of Game.cs, so all of them are compiled again when it is empty
                     var big = new System.Text.StringBuilder("static class Big\n{\n");
-                    for (var i = 0; i < 20000; i++) big.Append($"    public static float Step{i}(Vertex v, float dt) => dt * {i}f + v.Pad;\n");
+                    for (var i = 0; i < 20000; i++) big.Append($"    public static float Step{i}(Vertex v, float dt) => dt * {i}f + v.Color.R;\n");
                     File.WriteAllText(Path.Combine(game, "Big.cs"), big.Append("}\n").ToString());
                     await lub.Must("""{"cmd":"wait","for":"reload","timeout":120}""", TimeSpan.FromMinutes(3));
                 }
@@ -244,7 +251,7 @@ public static class Files
         {
             await lub.Must("""{"cmd":"run","frames":30}""", TimeSpan.FromMinutes(5));
             var falling = await Velocity(run, lub);
-            run.Check(falling < 0, $"the cube does not fall (velocityY {falling}): the game did not read its shaders");
+            run.Check(falling < 0, $"the cube does not fall (velocityY {falling}): the game did not read its file");
 
             File.WriteAllText(source, original.Replace("Gravity * dt", "1.0f * dt"));
             var applied = await lub.Must("""{"cmd":"wait","for":"reload","timeout":120}""", TimeSpan.FromMinutes(3));
@@ -542,7 +549,7 @@ public static class Files
         {
             await lub.Must("""{"cmd":"run","frames":30}""", TimeSpan.FromMinutes(5));
             var velocity = await Velocity(run, lub);
-            run.Check(velocity < 0, $"the cube does not fall (velocityY {velocity}): the snapshot did not read its shaders");
+            run.Check(velocity < 0, $"the cube does not fall (velocityY {velocity}): the snapshot did not read its file");
             await Quit(run, lub);
         }
         finally
