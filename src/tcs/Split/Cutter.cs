@@ -474,7 +474,7 @@ class Cutter
                 if (value is not OneOf one) break;
                 PutEach(x.Case, one.Case);
                 for (var i = 0; i < x.Of.Count; i++)
-                    if (x.Of[i] is { } to && one.Of[i] is { } from) PutEach(to, from);
+                    if (x.Of[i] is { } to && one.Of[i] is { } from && !IsNever(one, i)) PutEach(to, from);
                 break;
             default: break;
         }
@@ -503,13 +503,16 @@ class Cutter
             List<Held?> of = [];
             for (var i = 0; i < m.Of.Count; i++)
             {
-                if (m.Of[i] is { } p && n.Of[i] is { } q) of.Add(Select(kept, p, q));
+                // What a case holds is read only where the value is that case, so a side that is known to be another one has nothing to choose
+                if (m.Of[i] is { } p && n.Of[i] is { } q) of.Add(IsNever(m, i) ? q : IsNever(n, i) ? p : Select(kept, p, q));
                 else of.Add(null);
             }
             return new OneOf(Select(kept, m.Case, n.Case), of, type);
         }
         return Refuse("the two sides do not give the same kind of value");
     }
+
+    bool IsNever(OneOf value, int number) => KnownBool(IsCaseOf(value, number)) == false;
 
     // ---- Two ways
 
