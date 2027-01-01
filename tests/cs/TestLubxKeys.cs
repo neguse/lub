@@ -78,7 +78,7 @@ class TestLubxKeysGame
     {
         List<string> buffers = ["/mesh/vb", "/mesh/ib", "/mesh_text/v:65", "/batch/quad"];
         foreach (var name in buffers) _ = Gfx.KeepTexture($"{Root}{name}", 0);
-        List<string> others = ["/atlas", "/text", "/rt", "/ren/hdr", "/mesh_text/shader", "/ren/lit_s"];
+        List<string> others = ["/atlas", "/text", "/rt", "/ren/hdr", "/ren/lit_s"];
         foreach (var name in others) _ = Gfx.KeepBuffer($"{Root}{name}", 0);
     }
 }
