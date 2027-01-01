@@ -536,6 +536,14 @@ typedef struct LubDrawOptions {
   bool depth_write;
 } LubDrawOptions;
 
+typedef struct LubGpuCode {
+  LubStr key;
+  LubStr text;
+  int32_t version;
+  const float *words; int32_t words_count;
+  const LubBinding *bindings; int32_t bindings_count;
+} LubGpuCode;
+
 typedef struct LubTextureRead {
   int32_t id;
   int32_t width;
@@ -1853,6 +1861,7 @@ LUB_API LubStatus lub_gfx_use_texture(LubContext *ctx, LubStr key, int32_t width
 LUB_API LubStatus lub_gfx_use_texture_empty(LubContext *ctx, LubStr key, int32_t width, int32_t height, LubGfxPixelFormat format, const LubTextureOptions *options, LubTextureRef *out);
 LUB_API LubStatus lub_gfx_keep_texture(LubContext *ctx, LubStr key, int32_t version, LubTextureRef *out);
 LUB_API LubStatus lub_gfx_draw(LubContext *ctx, LubShaderRef shader, int32_t count, const LubBinding *bindings, int32_t bindings_count, const LubDrawOptions *options, int32_t instances);
+LUB_API LubStatus lub_gfx_draw_made(LubContext *ctx, const LubGpuCode *corner, const LubGpuCode *pixel, int32_t count, const LubBinding *more, int32_t more_count, const LubDrawOptions *options, int32_t instances);
 LUB_API LubStatus lub_gfx_dispatch(LubContext *ctx, LubShaderRef shader, int32_t x, int32_t y, int32_t z, const LubBinding *bindings, int32_t bindings_count);
 LUB_API LubStatus lub_gfx_size(LubContext *ctx, int32_t *out_width, int32_t *out_height);
 LUB_API LubStatus lub_gfx_request_read(LubContext *ctx, LubStr key, LubTextureRef texture, int32_t id);
