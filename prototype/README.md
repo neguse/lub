@@ -52,7 +52,7 @@
 | `12_sfb` の絵が、どの pass から違うか | `python3 r3d/compare.py 30 12_sfb` の後、`python3 r3d/stops.py`。`FOLDED=1` を付けると、下の 2 つ目の違いを消して比べる |
 | SSAO の乱数の式の、途中の値 | `r3d/stops.py` の後、`python3 r3d/probe.py '<Slang の 1 行>' '<C# の 1 行>'` |
 | hot reload。Slang の版と C# の版を、1 回ずつ交互に保存する | `python3 r3d/hot.py 6` |
-| フレームの時間。Slang の版と C# の版を、100 フレームずつ交互に動かす | `python3 r3d/frame.py 5` |
+| フレームの時間。Slang の版と C# の版を、100 フレームずつ交互に動かす | `python3 r3d/frame.py 5 [名前...]`。`BASE=<checkout>` で Slang の版を変える。`/` の入った名前 (`samples/13_sprites`) は、その program を測る |
 | pass ごとの GPU の時間。同じく交互に動かす | `python3 r3d/passes.py 5`。`ROUND=20` で 1 回の番を 20 フレームに、`SIZE=240x180` でゲームの大きさを変える。`GAMES=slang=base,cs=,sat==<cs-lib の写し>` で、library の写しや別の lub も同じ番で動かす |
 | driver (RADV) が shader ごとに作った命令の数と cost の見積もり | `RADV_DEBUG=nir,shaderstats MESA_SHADER_CACHE_DISABLE=true` を付けて lub を動かし、標準エラーを file に取る。`python3 r3d/shaderstats.py <file>...` |
 | その中で、どの演算が増えたか | `python3 r3d/nirops.py <Slang の file> <C# の file> 6:6`。数は、それぞれの file で何番目の shader か |

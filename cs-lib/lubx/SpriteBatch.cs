@@ -96,29 +96,30 @@ class SpriteBatch
     public void Flush()
     {
         var options = new DrawOptions { Depth = false, Cull = GfxCull.None, Blend = Blend };
-        var screen = new Vec2(LogicalW, LogicalH);
+        // What a logical pixel is of the screen, which runs from -1 to 1
+        var scale = new Vec2(2f / LogicalW, 2f / LogicalH);
         var triangles = new GpuList<int>(Gfx.UseIndices($"{Key}/quad", Triangles, 1), Triangles.Count, false, Triangles);
         foreach (var layer in order)
         {
             if (TextureOf(layer) is not { } texture) continue;
             var (sprites, vertices) = (layer.Sprites, layer.Vertices);
-            if (Instanced) Gpu.Draw(Triangles.Count, (i, k) => CornerOf(sprites[k], i, screen), spot => ColorOf(spot, texture), options, many: sprites.Count, order: triangles);
-            else Gpu.Draw(vertices.Count, (i, k) => Placed(vertices[i], screen), spot => ColorOf(spot, texture), options);
+            if (Instanced) Gpu.Draw(Triangles.Count, (i, k) => CornerOf(sprites[k], i, scale), spot => ColorOf(spot, texture), options, many: sprites.Count, order: triangles);
+            else Gpu.Draw(vertices.Count, (i, k) => Placed(vertices[i], scale), spot => ColorOf(spot, texture), options);
         }
     }
 
     // Corner i of a sprite, in the order that Triangles counts them in.
-    static Corner<SpriteSpot> CornerOf(SpriteInstance sprite, int i, Vec2 screen)
+    static Corner<SpriteSpot> CornerOf(SpriteInstance sprite, int i, Vec2 scale)
     {
         var (isRight, isBottom) = (i == 1 || i == 3, i >= 2);
         var (x, y) = ((isRight ? 0.5f : -0.5f) * sprite.Size.X, (isBottom ? 0.5f : -0.5f) * sprite.Size.Y);
         var (cos, sin) = (sprite.Rot.X, sprite.Rot.Y);
         var uv = new Vec2(isRight ? sprite.Uv.Z : sprite.Uv.X, isBottom ? sprite.Uv.W : sprite.Uv.Y);
-        return Placed(new SpriteVertex(sprite.Center + new Vec2(x * cos - y * sin, x * sin + y * cos), uv, sprite.Tint), screen);
+        return Placed(new SpriteVertex(sprite.Center + new Vec2(x * cos - y * sin, x * sin + y * cos), uv, sprite.Tint), scale);
     }
 
-    static Corner<SpriteSpot> Placed(SpriteVertex vertex, Vec2 screen) => new Corner<SpriteSpot>(
-        new Vec4(vertex.Position.X / screen.X * 2 - 1, 1 - vertex.Position.Y / screen.Y * 2, 0, 1), new SpriteSpot(vertex.Uv, vertex.Tint));
+    static Corner<SpriteSpot> Placed(SpriteVertex vertex, Vec2 scale) => new Corner<SpriteSpot>(
+        new Vec4(vertex.Position.X * scale.X - 1, 1 - vertex.Position.Y * scale.Y, 0, 1), new SpriteSpot(vertex.Uv, vertex.Tint));
 
     // null where there is next to nothing to see.
     static Color? ColorOf(SpriteSpot spot, TextureRef texture)

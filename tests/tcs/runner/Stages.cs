@@ -488,6 +488,26 @@ static partial class Stages
         {{types}}
         """;
 
+    // A pixel that is there where the code says so.
+    static string Holed(string code) => $$"""
+        using Lub;
+        class Game : IGame
+        {
+            public void Init() { }
+            public void Frame(float dt) =>
+                Gpu.Draw(3, (a, k) => new Corner<float>(new Vec4(a, 0, 0, 1), a), x => {{code}}, new DrawOptions { });
+            static Color? Later(float x, float dt)
+            {
+                if (x < dt) return null;
+                return new Color(x, dt, x * dt);
+            }
+        }
+        """;
+
+    // The pixel of such a game gives no number to a pixel that is not there: no 0 stands in for its color.
+    static string? Zeroed(Tcs tcs, string code) =>
+        Of(tcs, [Form.Wgsl], Holed(code)).First(text => text.Contains("@fragment")) is var text && !text.Contains("0.0f") ? null : $"{code} has a 0 in\n{text}";
+
     // A game that draws. The code gives something of each corner and of each pixel.
     static string Drawing(string code, string beside, string types) => $$"""
         using Lub;
@@ -621,6 +641,7 @@ static partial class Stages
         ("a loop in MSL", tcs => Item(tcs, Form.Msl, "Search(a)", Loops) is var text && text.Contains(LoopsLikeC("as_type<int>", "as_type<uint>")) ? null : text),
         ("a loop in HLSL", tcs => Item(tcs, Form.Hlsl, "Search(a)", Loops) is var text && text.Contains(LoopsLikeC("asint", "asuint")) ? null : text),
         ("a byte that may be missing", tcs => Item(tcs, Form.Wgsl, "lamps[a].Level ?? 7", "List<Lamp> lamps = [];", "class Lamp { public byte? Level = null; }") is var text && text.Contains("select(") ? null : text),
+        ("a pixel that is not there has no color", tcs => First(new[] { "x < dt ? null : new Color(x, dt, x * dt)", "x < dt ? null : x > 2 ? null : new Color(x, dt, x * dt)", "Later(x, dt)" }.Select(code => Zeroed(tcs, code)))),
         ("an item as it lies in memory", tcs => First(lying.Select(one => First(OfLists(tcs, one.Code).Select(text => text.Contains(one.Wgsl) ? null : $"{one.Code} is not {one.Wgsl} in\n{text}"))))),
         ("how the lists of a draw go over", tcs => First(sent.Select(one => Sent(tcs, Drawing(one.Code, Lists, ListTypes), 2, one.Drawn)))),
         ("how the lists of a list go over", tcs => First(sent.Select(one => Sent(tcs, Filling(one.Code, Lists, ListTypes), 1, one.Calculated)))),
