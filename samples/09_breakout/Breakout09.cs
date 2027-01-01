@@ -3,10 +3,9 @@
 using Lub;
 using Lubx;
 
-// The same as V in data/09_breakout.vs.slang
-record struct Vertex(Vec2 Position, Vec2 Pad, Color Color);
+record struct Vertex(Vec2 Position, Color Color);
 
-// Everything stands where the shader draws it: (-1, -1) is the lower left of the screen and (1, 1) the upper right
+// Everything stands where it is drawn: (-1, -1) is the lower left of the screen and (1, 1) the upper right
 record struct Box(float Left, float Bottom, float Right, float Top);
 
 record struct Brick(Box Box, Color Color);
@@ -73,21 +72,21 @@ class Breakout09 : IGame
         step.Add(dt);
         while (step.Next()) Tick();
 
-        if (Assets.Shader("breakout_shader", "data/09_breakout.vs.slang", "data/09_breakout.fs.slang") is not { } shader) return;
-
         List<Vertex> vertices = [];
         AddWalls(vertices);
         AddBricks(vertices);
         AddBox(vertices, Paddle(), new Color(0.95f, 0.96f, 0.88f));
         AddCircle(vertices, ballX, ballY, BallRadius, new Color(1, 0.98f, 0.78f));
         AddLivesAndScore(vertices);
-        var all = Gfx.FrameData(vertices);
 
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.035f, 0.045f, 0.065f) });
-        Gfx.Draw(shader, vertices.Count, [new Binding("verts", all)],
+        Gpu.Draw(vertices.Count, (i, k) => Corner(vertices[i]), color => color,
             new DrawOptions { Depth = false, Cull = GfxCull.None, Blend = Blends.Alpha });
         Gfx.EndPass();
     }
+
+    static Corner<Color> Corner(Vertex vertex) =>
+        new Corner<Color>(new Vec4(vertex.Position.X, vertex.Position.Y, 0, 1), vertex.Color);
 
     void Restart()
     {
@@ -300,8 +299,8 @@ class Breakout09 : IGame
 
     static void AddTriangle(List<Vertex> vertices, Vec2 a, Vec2 b, Vec2 c, Color color)
     {
-        vertices.Add(new Vertex(a, Vec2.Zero, color));
-        vertices.Add(new Vertex(b, Vec2.Zero, color));
-        vertices.Add(new Vertex(c, Vec2.Zero, color));
+        vertices.Add(new Vertex(a, color));
+        vertices.Add(new Vertex(b, color));
+        vertices.Add(new Vertex(c, color));
     }
 }
