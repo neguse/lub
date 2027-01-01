@@ -56,6 +56,8 @@
 | その中で、どの演算が増えたか | `python3 r3d/nirops.py <Slang の file> <C# の file> 6:6`。数は、それぞれの file で何番目の shader か |
 | その中で、GPU の機械語のどの命令が増えたか | `RADV_DEBUG=asm,shaderstats` で取った file で `python3 r3d/asmops.py <Slang の file> <C# の file> 3:3` |
 | 1 フレームに CPU が動かす命令の数 (lub と、その process の中の driver) | `python3 r3d/cpu.py [名前...]`。perf で、短い run と長い run の差を数える。`/` の入った名前 (`samples/13_sprites`) は、その program を測る。`GAMES` は `passes.py` と同じ、`BASE=<checkout>` で Slang の版を変える |
+| code の panel を開いた editor (`lub edit`) の、1 フレームの CPU の命令の数 | `BASE=<Slang の版の checkout> python3 r3d/editor.py 3`。それぞれの editor が、自分の `lider/samples/flappy` を開く。`CS=<checkout>` で関数の版の checkout を、`GAME=<directory>` でその側のゲームを変える |
+| その命令を、TinyC# の関数ごとと、TinyC# が呼ぶ lub の関数ごとに数える | 2 つの checkout で `git apply r3d/vmcount.patch` の後、`scripts/build-release.sh --build-dir build-count --target lub -DCMAKE_C_FLAGS=-DVM_COUNT`。足した code は commit しない。`COUNT=build-count BASE=<checkout> python3 r3d/editor.py`。`0:` は editor、`1:` はゲームの関数である。ほかの program は、その lub を `VM_COUNT_OUT=<file>` を付けて動かすと、終わるときに関数ごとの数を書く |
 | `12_sfb` の動く物を、C# の list の代わりに buffer 1 つと `order` で GPU に送る写し | `python3 r3d/sfb_buffers.py` が写しを作り、その root を出す。`GAMES=slang=base,cs=,buffers=<root>=<checkout の cs-lib> python3 r3d/cpu.py 12_sfb` |
 | lub が 1024 byte 以上の列を比べた回数と byte 数 (シェーダの本文の比較) | `gcc -O2 -shared -fPIC -o bigcmp.so r3d/bigcmp.c` で作り、`LD_PRELOAD=bigcmp.so` を付けて lub を動かす。終わるときに標準エラーに出る。フレームの数を変えた 2 回の差が、その間のフレームの分 |
 | pass ごとに、頂点と pixel の shader が動いた回数 | `python3 r3d/count-patch.py <checkout>` で backend に数える code を足して build し、`LUB_COUNT=60` を付けて動かす。足した code は commit しない |
