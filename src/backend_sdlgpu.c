@@ -154,6 +154,8 @@ static BackendBuffer sg_make_buffer(SglBufferType type, const void *data,
                                     size_t bytes);
 static void sg_destroy_image(BackendImage h);
 static void sg_destroy_buffer(BackendBuffer h);
+static bool sg_upload_to_buffer(SDL_GPUBuffer *dst, const void *data,
+                                size_t bytes, bool cycle);
 
 // --- backend lifecycle ----------------------------------------------------
 
@@ -236,32 +238,79 @@ static void sg_shutdown(Process *proc) {
   }
 }
 
-// SDL_GPU binds only whole buffers, so each range is its own buffer.
-// The release waits for the GPU, so the next frame can release them.
-static BackendBuffer *g_frame_bufs;
-static int g_frame_buf_count, g_frame_buf_cap;
+// SDL_GPU binds only whole buffers, so each range is its own buffer. Those of
+// a frame are kept for the next one, which takes the ones of the sizes that it
+// asks for again and releases the rest. The release waits for the GPU.
+typedef struct SgFrameBufs {
+  BackendBuffer *at;
+  int count, cap;
+} SgFrameBufs;
+
+// What the ranges of this frame are in, and what is left of the frame before
+static SgFrameBufs g_frame_bufs, g_kept_bufs;
+// A frame mostly asks for the sizes of the one before, in the same order, so
+// a range looks among the kept ones from where the last one was found
+static int g_kept_next;
+enum { SG_KEPT_LOOK = 8 };
+
+static void sg_release_bufs(SgFrameBufs *bufs) {
+  for (int i = 0; i < bufs->count; ++i)
+    sg_destroy_buffer(bufs->at[i]);
+  bufs->count = 0;
+}
 
 static void sg_release_frame_bufs(void) {
-  for (int i = 0; i < g_frame_buf_count; ++i)
-    sg_destroy_buffer(g_frame_bufs[i]);
-  g_frame_buf_count = 0;
+  sg_release_bufs(&g_frame_bufs);
+  sg_release_bufs(&g_kept_bufs);
+}
+
+// The next frame begins: what no range took is released, and what the ranges
+// of the last frame were in is kept.
+static void sg_turn_frame_bufs(void) {
+  sg_release_bufs(&g_kept_bufs);
+  SgFrameBufs empty = g_kept_bufs;
+  g_kept_bufs = g_frame_bufs;
+  g_frame_bufs = empty;
+  g_kept_next = 0;
+}
+
+// A kept buffer of this type and size, with data in it. 0 when there is none
+// near, or when the upload fails (logged).
+static BackendBuffer sg_take_kept_buf(SglBufferType type, const void *data,
+                                      size_t bytes) {
+  for (int n = 0; n < SG_KEPT_LOOK && g_kept_next + n < g_kept_bufs.count;
+       ++n) {
+    SgBuffer *b = (SgBuffer *)g_kept_bufs.at[g_kept_next + n];
+    if (!b || b->bytes != bytes || b->type != type)
+      continue;
+    // What the last frame drew may still read the buffer, so SDL gives it
+    // another backing then.
+    if (!sg_upload_to_buffer(b->gpu, data, bytes, /*cycle=*/true))
+      return 0;
+    g_kept_bufs.at[g_kept_next + n] = 0;
+    g_kept_next += n + 1;
+    return (BackendBuffer)b;
+  }
+  return 0;
 }
 
 static bool sg_frame_buffer(SglBufferType type, const void *data, size_t bytes,
                             BackendFrameRange *out) {
-  if (g_frame_buf_count == g_frame_buf_cap) {
-    int cap = g_frame_buf_cap ? g_frame_buf_cap * 2 : 64;
+  if (g_frame_bufs.count == g_frame_bufs.cap) {
+    int cap = g_frame_bufs.cap ? g_frame_bufs.cap * 2 : 64;
     BackendBuffer *grown =
-        (BackendBuffer *)realloc(g_frame_bufs, (size_t)cap * sizeof(*grown));
+        (BackendBuffer *)realloc(g_frame_bufs.at, (size_t)cap * sizeof(*grown));
     if (!grown)
       return false;
-    g_frame_bufs = grown;
-    g_frame_buf_cap = cap;
+    g_frame_bufs.at = grown;
+    g_frame_bufs.cap = cap;
   }
-  BackendBuffer buf = sg_make_buffer(type, data, bytes);
+  BackendBuffer buf = data ? sg_take_kept_buf(type, data, bytes) : 0;
+  if (!buf)
+    buf = sg_make_buffer(type, data, bytes);
   if (!buf)
     return false;
-  g_frame_bufs[g_frame_buf_count++] = buf;
+  g_frame_bufs.at[g_frame_bufs.count++] = buf;
   out->buf = buf;
   out->offset = 0;
   out->bytes = bytes;
@@ -272,7 +321,7 @@ static void sg_wait_frames_in_flight(void);
 
 static void sg_begin_frame(Process *proc, int *out_w, int *out_h) {
   sg_wait_frames_in_flight();
-  sg_release_frame_bufs();
+  sg_turn_frame_bufs();
   (void)sg_acquire_command_buffer("sg_begin_frame");
   // SDL sizes the swapchain to the window's pixels
   if (proc->window)
