@@ -1,0 +1,221 @@
+diff --git a/src/tcs-vm/vm_run.c b/src/tcs-vm/vm_run.c
+index 9b8fe679..206179fa 100644
+--- a/src/tcs-vm/vm_run.c
++++ b/src/tcs-vm/vm_run.c
+@@ -5,6 +5,10 @@
+ 
+ #include <stdio.h>
+ #include <stdlib.h>
++#ifdef VM_COUNT
++#include <pthread.h>
++#include <string.h>
++#endif
+ 
+ enum {
+   STACK = 4 * 1024 * 1024,
+@@ -107,6 +111,100 @@ TCS_STOPS static void pause_here(Vm *vm) {
+   longjmp(vm->heap->entry->back, 1);
+ }
+ 
++#ifdef VM_COUNT
++#include <linux/perf_event.h>
++#include <sys/mman.h>
++#include <sys/syscall.h>
++#include <unistd.h>
++#include <x86intrin.h>
++enum { SOME = 65536, EACH = 2 * SOME, VMS = 8, OUTSIDE = VMS * EACH, DEEPEST = 4096 }; // a program that another one starts counts apart
++static struct perf_event_mmap_page *counter_page;
++static uint64_t count_since, count_clean, own_of[OUTSIDE + 1], whole_of[OUTSIDE + 1], calls_of[OUTSIDE + 1], kids_of[OUTSIDE + 1];
++static double count_each, count_kid; // what the counting itself adds to who is called, and to who calls
++static char *names_of[OUTSIDE + 1]; // the program is gone at the end
++static struct { int32_t was; uint64_t clean; } count_stack[DEEPEST];
++static int32_t count_deep, count_now = OUTSIDE;
++static const Vm *count_vms[VMS]; static int32_t count_vm_count;
++static char count_small[VMS][SOME]; // 1: a small function of the system, which counts as a part of who calls it; 2: it does not
++static pthread_t count_thread;
++static inline int32_t count_slot(const Vm *vm) {
++  for (int32_t i = 0; i < count_vm_count; i++) if (count_vms[i] == vm) return i;
++  if (count_vm_count == VMS) abort();
++  count_vms[count_vm_count] = vm; return count_vm_count++;
++}
++static inline uint64_t read_counter(void) {
++  uint32_t seq; uint64_t value;
++  do {
++    seq = counter_page->lock; __asm__ volatile("" ::: "memory");
++    uint32_t index = counter_page->index; value = (uint64_t)counter_page->offset;
++    if (index) { _mm_lfence(); int64_t raw = (int64_t)__rdpmc((int)index - 1); raw <<= 64 - counter_page->pmc_width; raw >>= 64 - counter_page->pmc_width; value += (uint64_t)raw; }
++    __asm__ volatile("" ::: "memory");
++  } while (counter_page->lock != seq);
++  return value;
++}
++static void count_write(void) {
++  FILE *to = getenv("VM_COUNT_OUT") ? fopen(getenv("VM_COUNT_OUT"), "w") : NULL;
++  if (!to) return;
++  for (int32_t i = 0; i <= OUTSIDE; i++)
++    if (own_of[i])
++      fprintf(to, "%s\t%d:%s\t%llu\t%llu\t%llu\n", i == OUTSIDE ? "outside" : i % EACH >= SOME ? "C" : "C#", i / EACH,
++              i == OUTSIDE ? "-" : names_of[i],
++              (unsigned long long)calls_of[i], (unsigned long long)own_of[i], (unsigned long long)whole_of[i]);
++  fprintf(to, "counting\t%.2f %.2f\t0\t0\t0\n", count_each, count_kid);
++  fclose(to);
++}
++static void count_begin(const Vm *vm) {
++  struct perf_event_attr a; memset(&a, 0, sizeof a);
++  a.size = sizeof a; a.type = PERF_TYPE_HARDWARE; a.config = PERF_COUNT_HW_INSTRUCTIONS; a.exclude_kernel = 1; a.exclude_hv = 1; a.pinned = 1;
++  int fd = (int)syscall(SYS_perf_event_open, &a, 0, -1, -1, 0);
++  counter_page = mmap(0, 4096, PROT_READ, MAP_SHARED, fd, 0);
++  if (counter_page == MAP_FAILED) abort();
++  (void)vm; count_thread = pthread_self(); atexit(count_write); count_since = read_counter();
++}
++static __attribute__((noinline)) void count_in(const Vm *vm, int32_t which);
++static __attribute__((noinline)) void count_out(void);
++static __attribute__((noinline)) void count_first(const Vm *vm);
++static __attribute__((noinline)) void count_first(const Vm *vm) {
++  count_begin(vm);
++  names_of[SOME - 1] = "calibration";
++  for (int i = 0; i < 10000; i++) { count_in(vm, SOME - 1); count_out(); }
++  count_each = (double)own_of[SOME - 1] / 10000; count_kid = (double)own_of[OUTSIDE] / 10000; count_clean = 0;
++  own_of[SOME - 1] = own_of[OUTSIDE] = whole_of[SOME - 1] = calls_of[SOME - 1] = kids_of[OUTSIDE] = 0;
++  count_since = read_counter();
++}
++static __attribute__((noinline)) void count_in(const Vm *vm, int32_t which) {
++  if (!counter_page) count_first(vm);
++  if (!pthread_equal(pthread_self(), count_thread)) abort();
++  int32_t at = count_slot(vm) * EACH + which;
++  uint64_t took = read_counter() - count_since;
++  took -= count_kid < (double)took ? (uint64_t)(count_kid + 0.5) : took;
++  own_of[count_now] += took; count_clean += took;
++  count_stack[count_deep].was = count_now; count_stack[count_deep++].clean = count_clean;
++  if (!names_of[at]) names_of[at] = strdup(which >= SOME ? vm->program->externals[which - SOME]->name : vm->program->routines[which]->name);
++  kids_of[count_now]++; count_now = at; calls_of[at]++; count_since = read_counter();
++}
++static __attribute__((noinline)) void count_out(void) {
++  uint64_t took = read_counter() - count_since;
++  took -= count_each < (double)took ? (uint64_t)(count_each + 0.5) : took;
++  own_of[count_now] += took; count_clean += took;
++  count_deep--;
++  whole_of[count_now] += count_clean - count_stack[count_deep].clean;
++  count_now = count_stack[count_deep].was; count_since = read_counter();
++}
++#define COUNT_IN(which) count_in(vm, which)
++#define COUNT_OUT count_out()
++#define COUNT_IN_C do { \
++    char *small = &count_small[count_slot(vm)][pc->d]; \
++    if (!*small) *small = strncmp(vm->program->externals[pc->d]->name, "TinySystem_", 11) ? 2 : 1; \
++    if (*small == 2) count_in(vm, SOME + (int32_t)pc->d); } while (0)
++#define COUNT_OUT_C do { if (count_small[count_slot(vm)][pc->d] == 2) count_out(); } while (0)
++#else
++#define COUNT_IN(which) (void)0
++#define COUNT_OUT (void)0
++#define COUNT_IN_C (void)0
++#define COUNT_OUT_C (void)0
++#endif
++
+ // ---- The loop
+ 
+ // Values of the usual sizes, whatever they are made of. One that is made of
+@@ -147,7 +245,45 @@ static inline void copy_bytes(void *to, const void *from, uint32_t size) {
+ #ifdef VM_THREADED
+ #define CASE(name)                                                             \
+   name:
++#ifdef VM_STEPS
++#include <stdio.h>
++#include <string.h>
++enum { MOST_STEPS = 4096 };
++static const Function *steps_of; static uint64_t steps_at[MOST_STEPS]; static const void *steps_op[MOST_STEPS]; static const void *const *steps_labels; static int steps_known; static const Vm *steps_vm;
++static const char *const steps_names[] = {
++#define OP(name, form, traits) #name,
++    VM_OPS(OP)
++#undef OP
++};
++static void steps_write(void) {
++  FILE *to = getenv("VM_STEPS_OUT") ? fopen(getenv("VM_STEPS_OUT"), "w") : NULL;
++  if (!to) return;
++  for (int i = 0; i < MOST_STEPS; i++) if (steps_at[i]) {
++    const char *name = "?";
++    for (int k = 0; k < steps_known; k++) if (steps_labels[k] == steps_op[i]) name = steps_names[k];
++    fprintf(to, "%d\t%s\t%llu\n", i, name, (unsigned long long)steps_at[i]);
++  }
++  fclose(to);
++}
++static inline void step(const Vm *vm, const Code *pc) {
++  if (!steps_of) {
++    static int asked;
++    const char *want = getenv("VM_STEPS_OF");
++    if (!want || (++asked & 1023) != 1) return;
++    for (int32_t i = 0; i < vm->program->routine_count; i++)
++      if (vm->program->routines[i]->name && !strcmp(vm->program->routines[i]->name, want) && vm->functions[i / FUNCTIONS] && function_at(vm, i)->written) { steps_of = function_at(vm, i); atexit(steps_write); }
++    if (!steps_of) return;
++  }
++  if (!steps_of->written) return; // it is being written again
++  uintptr_t from = (uintptr_t)steps_of->written->code;
++  if ((uintptr_t)pc < from || (uintptr_t)pc >= from + (size_t)steps_of->written->code_count * sizeof *pc) return;
++  size_t at = ((uintptr_t)pc - from) / sizeof *pc;
++  if (at < MOST_STEPS) { steps_at[at]++; steps_op[at] = pc->op; }
++}
++#define GO do { step(vm, pc); goto * pc->op; } while (0)
++#else
+ #define GO goto * pc->op
++#endif
+ #else
+ #define CASE(name) case name##_OPERATION:
+ #define GO goto next
+@@ -265,6 +401,9 @@ static const void *run(Vm *vm, const Code *pc, char *frame, Operation which) {
+   const TcsType *types = vm->program->base.types;
+ 
+ #ifdef VM_THREADED
++#ifdef VM_STEPS
++  steps_labels = labels; steps_known = (int)(sizeof labels / sizeof *labels);
++#endif
+   GO;
+ #else
+ next:
+@@ -329,6 +468,7 @@ next:
+     NEXT;                                                                      \
+   }                                                                            \
+   CASE(RETURN_##n) {                                                           \
++    COUNT_OUT;                                                                 \
+     const Frame *here = (const Frame *)(void *)frame;                          \
+     type value = A(type);                                                      \
+     pc = here->back;                                                           \
+@@ -662,6 +802,7 @@ next:
+     head->back = pc + 1;                                                       \
+     head->caller = frame;                                                      \
+     frame = new_frame;                                                         \
++    COUNT_IN(function->number);                                                \
+     pc = function->code;                                                       \
+     GO;                                                                        \
+   } while (0)
+@@ -696,7 +837,9 @@ next:
+     SAVE;
+     char *top = vm->top;
+     vm->top = (char *)(arguments + count);
++    COUNT_IN_C;
+     called->call(heap, pc->a ? frame + pc->a : NULL, arguments, &called->types);
++    COUNT_OUT_C;
+     vm->top = top;
+     if (TCS_UNLIKELY(heap->stopping))
+       tcs_stop_on(heap);
+@@ -717,12 +860,14 @@ next:
+     JUMP_BY(pc->a);
+   }
+   CASE(RETURN_NONE) {
++    COUNT_OUT;
+     const Frame *here = (const Frame *)(void *)frame;
+     pc = here->back;
+     frame = here->caller;
+     GO;
+   }
+   CASE(RETURN_N) {
++    COUNT_OUT;
+     const Frame *here = (const Frame *)(void *)frame;
+     const char *from = frame + pc->a;
+     uint32_t size = pc->d;
+@@ -850,6 +995,7 @@ static void run_from_c(Vm *vm, const Function *function, char *frame,
+                        void *into) {
+   char *outer = ((Frame *)(void *)frame)->caller;
+   vm->depth++;
++  COUNT_IN(function->number);
+   run(vm, function->code, frame, LEAVE_OPERATION);
+   vm->depth--;
+   if (into && function->result_size)

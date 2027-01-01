@@ -425,6 +425,12 @@ union BindingValue(float, Vec2, Vec3, Vec4, Color, Mat4, List<float>, TextureRef
 /// `indices` という名前の buffer は、index の列になる。
 record struct Binding(string Name, BindingValue Value);
 
+/// compiler が GPU の関数から作った stage。shader の text と、shader が読む値。
+/// Key と Version は text から決まり、text が違えば違う。Version は負の番号。
+/// 同じ text の関数は、どこに書いても 1 つの shader になる。
+/// Words は数、Bindings は texture と、GPU の list の buffer。
+record struct GpuCode(string Key, string Text, int Version, List<float> Words, List<Binding> Bindings);
+
 /// 読み戻した画素。
 /// Id は `Gfx.RequestRead` に渡した番号。
 /// Pixels は上の行から並び、1 行は Stride byte。
@@ -540,6 +546,15 @@ static partial class Gfx
     /// 値はこの呼び出しの時点のものが使われる。
     public static partial void Draw(ShaderRef shader, int count, List<Binding> bindings, DrawOptions options,
         int instances = 1);
+
+    /// compiler が作った角の stage と pixel の stage で描く。`Gpu.Draw` が呼ぶ。
+    /// 2 つの stage の組が 1 つの shader で、同じ組の text は読まない。
+    /// Words は、この frame だけのデータとして stage に渡る。
+    /// Bindings の中の無い texture (Id が 0) の所には、空の texture が入る。
+    /// more は、ほかに渡す値 (`indices`)。
+    /// ほかは `Draw` と同じ。
+    public static partial void DrawMade(GpuCode corner, GpuCode pixel, int count, List<Binding> more, DrawOptions options,
+        int instances);
 
     /// compute shader を x × y × z 組動かす。
     /// どれも 0 から 65535 で、0 があれば動かさない。
