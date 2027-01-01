@@ -385,6 +385,30 @@ static partial class Stages
         return all.All(one => one.Version < 0) ? null : "a version that is not below 0";
     }
 
+    // The same corners and pixels at two places and other ones at a third: the name that the engine knows a stage by comes from its text alone.
+    static string? Misnamed(Tcs tcs)
+    {
+        const string Twice = """
+            using Lub;
+            class Game : IGame
+            {
+                public void Init() { }
+                public void Frame(float dt) { Here(dt); There(dt); Other(dt); }
+                void Here(float dt) => Gpu.Draw(3, a => new Corner<int>(new Vec4(dt, 0, 0, 1), a), a => new Color(dt, 0, 0), new DrawOptions { });
+                void There(float dt) => Gpu.Draw(3, a => new Corner<int>(new Vec4(dt, 0, 0, 1), a), a => new Color(dt, 0, 0), new DrawOptions { });
+                void Other(float dt) => Gpu.Draw(3, a => new Corner<int>(new Vec4(0, dt, 0, 1), a), a => new Color(0, dt, 0), new DrawOptions { });
+            }
+            """;
+        var named = Lines(tcs, [Form.Wgsl], Twice).SelectMany(line => NameAndText().Matches(line)).Select(match => (Name: match.Groups[1].Value, Text: match.Groups[2].Value)).ToList();
+        if (named.Count != 6) return $"{named.Count} stages with a name, and not 6";
+        if (named.Select(one => one.Text).Distinct().Count() != 4) return "the texts are not the 4 that were written";
+        if (named.Distinct().Count() != 4 || named.Select(one => one.Name).Distinct().Count() != 4) return $"the names {string.Join(", ", named.Select(one => one.Name))}";
+        return null;
+    }
+
+    [GeneratedRegex("\"([^\"]*)\", \"(//tcs [^\"]*)\"")]
+    private static partial Regex NameAndText();
+
     // An item of a list, with the names of `spelled`.
     static string Item(Tcs tcs, Form form, string code, string beside = "", string types = "") => Named(Of(tcs, [form], Filling(code, beside, types))[0]);
 
@@ -539,6 +563,7 @@ static partial class Stages
             Of(tcs, [Form.Spirv], Game).Select(text => text.Split('\n')[0]).Order(),
             ["//tcs 0 0 0", "//tcs 0 1 0", "//tcs 1 0 0", "//tcs 1 0 0", "//tcs 1 0 1", "//tcs 1 0 1"])),
         ("the version of a stage is that of its text", Misnumbered),
+        ("the name of a stage is that of its text", Misnamed),
         ("a section for each form, in their order", tcs => First(
         [
             .. Of(tcs, [Form.Spirv], Game).Select(text => Unlike(text, Form.Spirv)),

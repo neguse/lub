@@ -12,7 +12,8 @@ record struct Corner<V>(Vec4 At, V Passed);
 /// 三角形の面の上に無い pixel。Depth は 0 (手前) から 1 (奥) で、画面の上の位置の Z / W。
 record struct Pixel(Color Color, float Depth);
 
-/// compiler が GPU の関数から作ったもの。shader の text と、shader が読む値。Version は text から決まる負の番号で、text が違えば違う。
+/// compiler が GPU の関数から作ったもの。shader の text と、shader が読む値。Key と Version は text から決まり、text が違えば違う。Version は負の番号。
+/// 同じ text の関数は、どこに書いても 1 つの shader になる。
 /// Words は数、Bindings は texture と、GPU の list の buffer。
 record struct GpuCode(string Key, string Text, int Version, List<float> Words, List<Binding> Bindings);
 

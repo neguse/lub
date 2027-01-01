@@ -15,6 +15,7 @@ class Taken
     public required Cutter Cut;
     public required string Text; // the shader
     public required int Version; // of the text
+    public required string Name; // of the shader, from the text
     public Span At = new Span(-1, -1);
     public List<float> Values = []; // the numbers that Host has
     public Function? Host = null;
@@ -261,7 +262,7 @@ class DrawWriter
         if (taken.Host is not { } host || taken.At != at || !IsSame(taken.Values, values))
         {
             var stage = (taking == Taking.Corners || taking == Taking.ManyCorners) ? taken.Cut.Corners : taken.Cut.Pixels;
-            host = new HostWriter { Program = Program, Found = Found, Cut = taken.Cut, Values = values, At = at }.WriteStage(Program.Functions[made.Function].Name, $"{Program.Functions[Number].Name}#{key.Number}", given.Count, stage, taken.Text, taken.Version, code);
+            host = new HostWriter { Program = Program, Found = Found, Cut = taken.Cut, Values = values, At = at }.WriteStage(Program.Functions[made.Function].Name, taken.Name, given.Count, stage, taken.Text, taken.Version, code);
             taken.At = at;
             taken.Values = values;
             taken.Host = host;
@@ -280,7 +281,7 @@ class DrawWriter
         if (isCorners) cut.CutCorners(Number, at, new Fun(function.Function, keeps), taking == Taking.ManyCorners);
         else cut.CutPixels(Number, at, new Fun(function.Function, keeps), taking);
         var text = cut.Wrong == null ? StageText.Write(isCorners ? cut.Corners : cut.Pixels, Found, Forms) : "";
-        var made = new Taken { Signature = signature, Cut = cut, Text = text, Version = StageText.VersionOf(text) };
+        var made = new Taken { Signature = signature, Cut = cut, Text = text, Version = StageText.VersionOf(text), Name = StageText.KeyOf(text) };
         Taken[key] = made;
         return made;
     }
@@ -315,7 +316,7 @@ class DrawWriter
         var values = ValuesOf(made.Cut);
         if (made.Host is not { } host || made.At != at || !IsSame(made.Values, values))
         {
-            host = new HostWriter { Program = Program, Found = Found, Cut = made.Cut, Values = values, At = at }.WriteItems(Program.Functions[item.Function].Name, $"{Program.Functions[Number].Name}#{key.Number}", given.Count, made.Text, made.Version, call.Type, isSome);
+            host = new HostWriter { Program = Program, Found = Found, Cut = made.Cut, Values = values, At = at }.WriteItems(Program.Functions[item.Function].Name, made.Name, given.Count, made.Text, made.Version, call.Type, isSome);
             made.At = at;
             made.Values = values;
             made.Host = host;
@@ -332,7 +333,7 @@ class DrawWriter
         for (var i = 0; i < item.Keeps.Count; i++) keeps.Add(Given(cut, signature[2 + i], item.Keeps[i]));
         cut.CutItems(Number, at, new Fun(item.Function, keeps), 1, isSome ? 2 : null);
         var text = cut.Wrong == null ? StageText.Write(cut.Items, Found, Forms) : "";
-        var made = new Taken { Signature = signature, Cut = cut, Text = text, Version = StageText.VersionOf(text) };
+        var made = new Taken { Signature = signature, Cut = cut, Text = text, Version = StageText.VersionOf(text), Name = StageText.KeyOf(text) };
         Taken[key] = made;
         return made;
     }
