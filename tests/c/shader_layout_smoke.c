@@ -1049,7 +1049,8 @@ static void run_tcs_stages_metal(void) {
 }
 
 // What tcs writes for D3D12. Both stages of a draw see the same registers, so
-// the pixels have theirs behind all that corners may take.
+// the pixels have theirs behind all that corners may take. Of the blocks it is
+// the corners that have theirs behind.
 #define HLSL_CORNERS                                                           \
   "struct Given { float4 at : SV_Position; };\n"                               \
   "Given vs_main(uint corner : SV_VertexID) {\n"                               \
@@ -1064,7 +1065,7 @@ static void run_tcs_stages_d3d12(void) {
       "//tcs 2 1 0 1\n" TCS_SPIRV "//hlsl\n"
       "StructuredBuffer<int> corner_words : register(t0);\n"
       "StructuredBuffer<int> corner_list_0 : register(t1);\n"
-      "cbuffer corner_slots_block : register(b0) { int4 corner_slots[2]; };\n"
+      "cbuffer corner_slots_block : register(b1) { int4 corner_slots[2]; };\n"
       "struct Given { float4 at : SV_Position; };\n"
       "Given vs_main(uint corner : SV_VertexID) {\n"
       "  Given given;\n"
@@ -1079,7 +1080,7 @@ static void run_tcs_stages_d3d12(void) {
       "Texture2D<float4> pixel_texture_1_texture : register(t13);\n"
       "SamplerState pixel_texture_1_sampler : register(s9);\n"
       "StructuredBuffer<int> pixel_words : register(t14);\n"
-      "cbuffer pixel_slots_block : register(b1) { int4 pixel_slots[1]; };\n"
+      "cbuffer pixel_slots_block : register(b0) { int4 pixel_slots[1]; };\n"
       "float4 fs_main() : SV_Target0 {\n"
       "  float2 at = float2(asfloat(pixel_words[0]), "
       "asfloat(pixel_slots[0].y));\n"
@@ -1107,7 +1108,7 @@ static void run_tcs_stages_d3d12(void) {
                   "pixel_texture_0 12/8, pixel_texture_1 13/9, corner_words 0, "
                   "corner_list_0 1, pixel_words 14, ");
     expect_blocks("tcs stages in HLSL", &refl,
-                  "corner_slots 0 8, pixel_slots 1 4, ");
+                  "corner_slots 1 8, pixel_slots 0 4, ");
     CHECK(!memcmp(vsb.spirv, "DXBC", 4) && !memcmp(fsb.spirv, "DXBC", 4),
           "tcs stages in HLSL: the backend does not get DXIL");
   }
@@ -1145,7 +1146,7 @@ static void run_tcs_stages_d3d12(void) {
              "corners",
              kVs,
              "//tcs 1 0 0 0\n//hlsl\n"
-             "cbuffer pixel_slots_block : register(b0) { int4 pixel_slots[1]; "
+             "cbuffer pixel_slots_block : register(b1) { int4 pixel_slots[1]; "
              "};\n" HLSL_PIXELS,
              SHADER_TARGET_D3D12, "pixel_slots_block");
   expect_tcs("too many lists in HLSL", "//tcs 0 1 0 4\n//hlsl\n" HLSL_CORNERS,

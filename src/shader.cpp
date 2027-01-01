@@ -568,9 +568,9 @@ static bool reflect_tcs_stage(ShaderTargetBackend target, SglShaderStage stage,
   if (block > 0) {
     ShaderUniformBlock *u = &refl->ubs[refl->ub_count++];
     snprintf(u->name, sizeof(u->name), "%s_slots", whose);
-    // Metal has it among the buffers, and in HLSL the pixels see the register
-    // of the corners
-    u->slot = is_metal ? next_buffer++ : is_behind ? 1 : 0;
+    // Metal has it among the buffers, and in HLSL the corners see the register
+    // of the pixels
+    u->slot = is_metal ? next_buffer++ : is_hlsl && !is_behind ? 1 : 0;
     u->stage = stage;
     u->size_floats = block * 4;
     u->member_count = 1;

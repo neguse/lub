@@ -21,7 +21,9 @@ extern "C" {
 // its pixels without knowing which go together, so the pixels count theirs from
 // behind the most that corners may have. The HLSL of tcs has the same numbers
 // (FirstT and FirstS in src/tcs/Split/TextWriter.cs). Each has one block of
-// slots: b0 for the corners and b1 for the pixels.
+// slots: b0 for the pixels and b1 for the corners. Slang puts the block of a
+// fragment shader that it compiles alone in b0, and that of Gfx.Pick goes with
+// the corners of tcs (src/pick.c).
 #define TCS_PIXEL_T (SGL_MAX_TEXTURES + SGL_MAX_STORAGE_BUFS)
 #define TCS_PIXEL_S SGL_MAX_TEXTURES
 
