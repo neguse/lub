@@ -1594,13 +1594,33 @@ LubStatus lub_gfx_draw(LubContext *ctx, LubShaderRef shader, int32_t count,
   return LUB_OK;
 }
 
-// The words of a stage, as what it reads in this frame.
-static LubStatus made_words(LubContext *ctx, const LubGpuCode *code,
-                            const char *name, LubBinding *all, int32_t *n) {
-  if (code->words_count <= 0)
+// The numbers of a stage. The first of them are its slots, which go as the
+// uniform block that the stage declares, as the numbers of any shader do. A
+// stage that reads lists among them declares the words too, and reads all the
+// numbers there in this frame.
+static LubStatus made_numbers(LubContext *ctx, const ShaderReflection *refl,
+                              const LubGpuCode *code, const char *slots,
+                              const char *words, LubBinding *all, int32_t *n) {
+  for (int i = 0; i < refl->ub_count; ++i) {
+    const ShaderUniformBlock *ub = &refl->ubs[i];
+    if (strcmp(ub->name, slots) != 0)
+      continue;
+    if (code->words_count < ub->size_floats)
+      return lub_api_fail(lub_api_app(ctx),
+                          "draw_made: '%s' reads %d numbers, and %d came",
+                          slots, ub->size_floats, (int)code->words_count);
+    LubBinding *to = &all[(*n)++];
+    to->name = (LubStr){slots, (int32_t)strlen(slots)};
+    to->value.which = LUB_BINDING_VALUE_FLOAT_LIST;
+    to->value.of.float_list.items = code->words;
+    to->value.of.float_list.count = ub->size_floats;
+  }
+  int at = 0;
+  LubStr name = {words, (int32_t)strlen(words)};
+  if (code->words_count <= 0 || !refl_storage_buf_index(refl, name, &at))
     return LUB_OK;
   LubBinding *to = &all[(*n)++];
-  to->name = (LubStr){name, (int32_t)strlen(name)};
+  to->name = name;
   to->value.which = LUB_BINDING_VALUE_FRAME_RANGE;
   return lub_gfx_frame_data(ctx, code->words, code->words_count,
                             (int32_t)sizeof(float), &to->value.of.frame_range);
@@ -1637,10 +1657,10 @@ LubStatus lub_gfx_draw_made(LubContext *ctx, const LubGpuCode *corner,
   App *app = lub_api_app(ctx);
   if (count <= 0 || instances <= 0)
     return LUB_OK;
-  if (corner->bindings_count + pixel->bindings_count + more_count + 2 >
+  if (corner->bindings_count + pixel->bindings_count + more_count + 4 >
       MADE_BINDINGS_MAX)
     return lub_api_fail(app, "draw_made: more than %d bindings",
-                        MADE_BINDINGS_MAX - 2);
+                        MADE_BINDINGS_MAX - 4);
   // Any corners go with any pixels, so the two together name the shader, and
   // its version comes from both
   static const char between[] = " + ";
@@ -1666,12 +1686,19 @@ LubStatus lub_gfx_draw_made(LubContext *ctx, const LubGpuCode *corner,
     return LUB_ERROR;
   for (int32_t i = 0; i < more_count; i++)
     all[n++] = more[i];
-  if (made_words(ctx, corner, "corner_words", all, &n) != LUB_OK ||
-      made_words(ctx, pixel, "pixel_words", all, &n) != LUB_OK)
-    return LUB_ERROR;
   LubShaderRef shader;
   if (use_shader(app, "draw_made", (LubStr){key, size}, corner->text,
                  pixel->text, false, version, &shader) != LUB_OK)
+    return LUB_ERROR;
+  const ResEntry *sh =
+      entry_from_handle(app, shader.id, RES_SHADER, "draw_made", "shader");
+  if (!sh)
+    return LUB_ERROR;
+  const ShaderReflection *refl = &sh->u.sh.refl;
+  if (made_numbers(ctx, refl, corner, "corner_slots", "corner_words", all,
+                   &n) != LUB_OK ||
+      made_numbers(ctx, refl, pixel, "pixel_slots", "pixel_words", all, &n) !=
+          LUB_OK)
     return LUB_ERROR;
   return lub_gfx_draw(ctx, shader, count, all, n, options, instances);
 }
