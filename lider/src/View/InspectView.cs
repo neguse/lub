@@ -70,7 +70,6 @@ class InspectView
             batchH = PxH;
             batch = new SpriteBatch { Key = $"lider_inspect_{PxW}x{PxH}", LogicalW = PxW, LogicalH = PxH };
         }
-        batch.Ensure();
         Texture = Assets.RenderTarget($"lider_inspect_{PxW}x{PxH}", PxW * text.Density, PxH * text.Density, GfxPixelFormat.Rgba8);
         if (!Shown || Texture == null)
             return;
