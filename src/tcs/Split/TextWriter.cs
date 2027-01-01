@@ -74,7 +74,7 @@ class TextWriter
             case FloatLiteral x: return Float(x.Value);
             case BoolLiteral x: return x.Value ? "true" : "false";
             case LoadLocal x: return NameOf(x.Local);
-            case LoadPart x: return $"{Spell(x.Value)}{Part(x.Part)}";
+            case LoadPart x: return IsSlot(x) ? FloatOfBits(SlotAt(x.Part)) : $"{Spell(x.Value)}{Part(x.Part)}";
             case LoadItem x: return FloatOfBits(WordAt(x));
             case Arithmetic x: return Calculated(x);
             case Negate x: return x.Number == NumberKind.Float ? $"(-{Operands([x.Of])[0]})" : Opposite(x.Of);
@@ -154,6 +154,10 @@ class TextWriter
     // that is so small that a GPU may take it for 0.
     string WordAt(LoadItem form) => $"{Stage.WordsName()}[{Spell(form.At)}]";
 
+    // A slot is a part of what the CPU sent, the first local: an int in a row of four.
+    static bool IsSlot(LoadPart form) => form.Value is LoadLocal of && of.Local == 0;
+    string SlotAt(int slot) => $"{Stage.SlotsName()}[{Int(slot / 4)}]{Part(slot % 4)}";
+
     string Calculated(Arithmetic form)
     {
         var isFloat = form.Number == NumberKind.Float;
@@ -206,6 +210,7 @@ class TextWriter
     {
         var operation = Found.Operations[form.External];
         if (operation.Native == Native.Bits && form.Arguments[0] is LoadItem x) return WordAt(x);
+        if (operation.Native == Native.Bits && form.Arguments[0] is LoadPart part && IsSlot(part)) return SlotAt(part.Part);
         var arguments = Operands(form.Arguments);
         return operation.Native switch
         {
@@ -512,7 +517,7 @@ class TextWriter
         return IsWgsl() && grows ? ["diagnostic(off, derivative_uniformity);\n", .. resources] : resources;
     }
 
-    // What the stage reads and writes: textures with their samplers, then the words, the lists, and the items.
+    // What the stage reads and writes: textures with their samplers, then the words, the lists, and the items or the slots.
     List<string> Resources()
     {
         List<string> all = [];
@@ -521,12 +526,13 @@ class TextWriter
         if (Stage.HasWords()) all.Add(BufferAt(0, Stage.WordsName(), TypeOf(Types.Int), false));
         for (var i = 0; i < Stage.Lists.Count; i++) all.Add(BufferAt(lists + i, Stage.ListName(i), TypeOf(Types.Int), false));
         if (Stage.IsForItems()) all.Add(BufferAt(lists + Stage.Lists.Count, "items", IsWgsl() && Stage.Most != null ? "atomic<i32>" : TypeOf(Types.Int), true));
+        if (Stage.Block() > 0) all.Add(BlockAt(lists + Stage.Lists.Count));
         return all;
     }
 
     // lub gives each of WGSL its place by its name (wgsl_place_resources in src/shader.cpp), so there the numbers only have to differ. In MSL each is an
     // argument of the function, and textures, samplers and buffers are counted apart. In HLSL t counts the textures and the buffers that are read, s the
-    // samplers and u what is written. reflect_tcs_stage in src/shader.cpp has the same numbers for MSL and HLSL.
+    // samplers, u what is written and b the block of the slots. reflect_tcs_stage in src/shader.cpp has the same numbers for MSL and HLSL.
     List<string> TextureAt(int number)
     {
         var name = Stage.TextureName(number);
@@ -537,6 +543,15 @@ class TextWriter
             _ => [$"@binding({number * 2}) @group(0) var {name}_texture : texture_2d<f32>", $"@binding({number * 2 + 1}) @group(0) var {name}_sampler : sampler"],
         };
     }
+
+    // The slots: rows of four ints, behind the buffers. In HLSL the pixels have b0 and the corners b1, as they see the same registers: b0 is where a
+    // fragment shader that is compiled alone has its block, and Gfx.Pick draws the corners with one (src/pick.c).
+    string BlockAt(int number) => Form switch
+    {
+        Form.Msl => $"const device {FourOf(Types.Int)}* {Stage.SlotsName()} [[buffer({number})]]",
+        Form.Hlsl => $"cbuffer {Stage.SlotsName()}_block : register(b{(Stage.Kind == StageKind.Pixels ? 0 : 1)}) {{ {FourOf(Types.Int)} {Stage.SlotsName()}[{Stage.Block()}]; }}",
+        _ => $"@binding({Stage.Textures.Count * 2 + number}) @group(0) var<uniform> {Stage.SlotsName()} : array<{FourOf(Types.Int)}, {Stage.Block()}>",
+    };
 
     string BufferAt(int number, string name, string type, bool isWritten) => Form switch
     {
