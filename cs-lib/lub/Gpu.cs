@@ -15,11 +15,6 @@ record struct Pixel(Color Color, float Depth);
 /// 色を書かない pixel。色の target が無い pass (shadow map) で、`Gpu.Pixels` に渡す関数が答える。
 record struct NoColor();
 
-/// compiler が GPU の関数から作ったもの。shader の text と、shader が読む値。Key と Version は text から決まり、text が違えば違う。Version は負の番号。
-/// 同じ text の関数は、どこに書いても 1 つの shader になる。
-/// Words は数、Bindings は texture と、GPU の list の buffer。
-record struct GpuCode(string Key, string Text, int Version, List<float> Words, List<Binding> Bindings);
-
 /// 角の関数を値にしたもの。関数そのものと違って、変数や field に入れて渡せる。`Gpu.Corners` が作る。
 /// 関数が周りから読む値は、この値を作ったときのものが GPU に渡る。
 record struct GpuCorners<V>(GpuCode Code);
@@ -211,18 +206,11 @@ static class Picture
 // What the compiler calls in the place of the functions of Gpu that take a function.
 static class Split
 {
-    public static void Draw(int corners, GpuCode corner, GpuCode pixel, DrawOptions options, int many, GpuList<int>? order)
-    {
-        if (corners <= 0 || many <= 0) return;
-        var bindings = Bound(corner.Bindings, pixel.Bindings);
-        // What makes Gfx.Draw give the numbers of the list to the shader, in the place of those of the corners
-        if (order is { } listed) bindings.Add(new Binding("indices", listed.Buffer));
-        if (corner.Words.Count > 0) bindings.Add(new Binding("corner_words", Gfx.FrameData(corner.Words)));
-        if (pixel.Words.Count > 0) bindings.Add(new Binding("pixel_words", Gfx.FrameData(pixel.Words)));
-        // Any corners go with any pixels, so the two together name the shader, and its version comes from both
-        var version = With(corner.Version, pixel.Version) | int.MinValue;
-        Gfx.Draw(Gfx.UseShaderMade($"{corner.Key} + {pixel.Key}", corner.Text, pixel.Text, version), corners, bindings, options, many);
-    }
+    // The list gives its numbers to the shader in the place of those of the corners.
+    public static void Draw(int corners, GpuCode corner, GpuCode pixel, DrawOptions options, int many, GpuList<int>? order) =>
+        Gfx.DrawMade(corner, pixel, corners, order is { } listed ? [new Binding("indices", listed.Buffer)] : none, options, many);
+
+    static readonly List<Binding> none = [];
 
     // A texture that the game does not have (a `TextureRef?` that is null) is not read, but the shader names it, so something has to stand there.
     // It is declared in the frame that draws, because a stage as a value can be older than that.
