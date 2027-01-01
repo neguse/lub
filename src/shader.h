@@ -12,13 +12,18 @@ extern "C" {
 #define SGL_MAX_UB_MEMBERS 32
 #define SGL_MAX_TEXTURES 8
 #define SGL_MAX_UNIFORM_BLOCKS 2
+// The most floats of one uniform block
+#define SGL_MAX_UNIFORM_FLOATS 512
 #define SGL_MAX_STORAGE_BUFS 4
 #define SGL_MAX_STORAGE_TEXTURES 4
 
 // The registers of D3D12 are those of a whole draw. tcs writes its corners and
 // its pixels without knowing which go together, so the pixels count theirs from
 // behind the most that corners may have. The HLSL of tcs has the same numbers
-// (FirstT and FirstS in src/tcs/Split/TextWriter.cs).
+// (FirstT and FirstS in src/tcs/Split/TextWriter.cs). Each has one block of
+// slots: b0 for the pixels and b1 for the corners. Slang puts the block of a
+// fragment shader that it compiles alone in b0, and that of Gfx.Pick goes with
+// the corners of tcs (src/pick.c).
 #define TCS_PIXEL_T (SGL_MAX_TEXTURES + SGL_MAX_STORAGE_BUFS)
 #define TCS_PIXEL_S SGL_MAX_TEXTURES
 

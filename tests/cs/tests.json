@@ -65,6 +65,7 @@
     "TestInstanceCountZero",
     "TestDrawCounts",
     "TestGpuOrder",
+    "TestGpuPick",
     "TestGpuAnswers",
     "TestGpuLists",
     "TestGpuTargets",
@@ -168,6 +169,7 @@
   },
   "dotnetSkip": {
     "TestGpuOrder": "on .NET a function for the GPU draws into the picture of the CPU, not into the target of the pass",
+    "TestGpuPick": "on .NET a function for the GPU draws into the picture of the CPU, not into the target of the pass",
     "TestGpuAnswers": "on .NET a function for the GPU draws into the picture of the CPU, not into the target of the pass",
     "TestGpuLists": "on .NET a function for the GPU draws into the picture of the CPU, not into the target of the pass",
     "TestGpuTargets": "on .NET a function for the GPU draws into the picture of the CPU, not into the target of the pass",
