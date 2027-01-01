@@ -3,8 +3,9 @@ namespace Lubx;
 using Lub;
 using TinySystem;
 
-// A corner of a mesh with bones. `MeshLayout.PositionNormalColorSkin`: Skin is a bone and its weight, twice.
-record struct SkinnedCorner(MeshCorner Corner, Vec4 Skin);
+// A corner of a mesh with bones: two bones and how much each one moves it. `MeshLayout.PositionNormalColorSkin`, with the numbers of the bones as ints
+// (Mesh3d.SetData).
+record struct SkinnedCorner(MeshCorner Corner, int First, float FirstWeight, int Second, float SecondWeight);
 
 /// `Renderer3d` の mesh の角が、その pixel に渡すもの。`Draw3dOptions.Pixels` の関数が受け取る。
 /// Normal と At は world の向きと位置、Local は mesh の中の位置 (骨で動かす前)、ToLight は光から見た位置で、`Renderer3dPasses.Shadow` に渡す。
@@ -24,11 +25,11 @@ static class Renderer3dPasses
     public static Vec3 SkinnedAt(SkinnedCorner corner, List<Mat4> bones)
     {
         var p = Vec4.FromVec3(corner.Corner.At, 1);
-        return (bones[(int)corner.Skin.X] * p * corner.Skin.Y + bones[(int)corner.Skin.Z] * p * corner.Skin.W).Xyz();
+        return (bones[corner.First] * p * corner.FirstWeight + bones[corner.Second] * p * corner.SecondWeight).Xyz();
     }
 
     public static Vec3 SkinnedNormal(SkinnedCorner corner, List<Mat4> bones) =>
-        bones[(int)corner.Skin.X].MulDir(corner.Corner.Normal) * corner.Skin.Y + bones[(int)corner.Skin.Z].MulDir(corner.Corner.Normal) * corner.Skin.W;
+        bones[corner.First].MulDir(corner.Corner.Normal) * corner.FirstWeight + bones[corner.Second].MulDir(corner.Corner.Normal) * corner.SecondWeight;
 
     // For the shadow map, which is only depth.
     public static Corner<float> ShadowCorner(Vec3 at, Mat4 model, Mat4 toLight) => new Corner<float>(toLight * (model * Vec4.FromVec3(at, 1)), 0);
