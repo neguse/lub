@@ -1,5 +1,5 @@
 // Checks that clicking a game object opens the code line that drew it beside the object.
-// The game (game/Game.cs) draws one board in the center of the screen (Gfx.Draw on the DrawLine line).
+// The game (game/Game.cs) draws one board in the center of the screen (Gpu.Draw on the DrawLine line).
 // Clicks are fed to Lider.TakeEvent, the same as events that come from lub.
 // Hide lider and click the center, and check that the click belongs to the game and lider opens nothing.
 // Show lider, left-click the center, and wait until the enlarged file is at the DrawLine line of game/Game.cs.

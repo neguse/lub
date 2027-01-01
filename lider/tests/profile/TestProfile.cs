@@ -10,7 +10,7 @@ class TestProfile : IGame
     // Lines of game/Game.cs
     const int WorkLine = 17;
     const int KeepLine = 18;
-    const int PassLine = 20;
+    const int PassLine = 19;
 
     LiderTest lider = new LiderTest { };
     int frames = 0;

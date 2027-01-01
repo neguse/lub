@@ -26,9 +26,9 @@ class Pipe
     {
         var size = Mat4.Scale(new Vec3(Width, Length, Width));
         var above = Mat4.Translate(new Vec3(X, GapY + (Gap + Length) * 0.5f, 0)) * size;
-        Gfx.Draw(view.Shader, Render.CubeVertices, view.Cube(above, Green), Render.Options);
+        Gpu.Draw(Render.CubeVertices, (i, k) => Render.Cube(i, view.Camera * above, Green), color => color, Render.Options);
         var below = Mat4.Translate(new Vec3(X, GapY - (Gap + Length) * 0.5f, 0)) * size;
-        Gfx.Draw(view.Shader, Render.CubeVertices, view.Cube(below, Green), Render.Options);
+        Gpu.Draw(Render.CubeVertices, (i, k) => Render.Cube(i, view.Camera * below, Green), color => color, Render.Options);
     }
 }
 

@@ -40,7 +40,6 @@ class UseSprites
     public bool Prepare(float dt)
     {
         time += dt;
-        batch.Ensure();
         text.Ensure();
         board.Ensure();
         Check.That(!board.Changed(), "the board is on the GPU");

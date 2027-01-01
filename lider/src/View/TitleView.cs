@@ -83,7 +83,6 @@ class TitleView
         var density = text.Density;
         Batch.LogicalW = PxW;
         Texture = Assets.RenderTarget($"{Key}_tex", PxW * density, PanelView.TitlePx * density, GfxPixelFormat.Rgba8);
-        Batch.Ensure();
         text.Glyphs.Ensure();
         var state = $"{Label}\n{Tabs.Join("\n")}\n{Marks.Join("\n")}\n{Tab} {Focused} {Lit} {PxW}x{density} {text.Version}";
         if (Texture == null || (state == drawn && Texture == drawnOn))

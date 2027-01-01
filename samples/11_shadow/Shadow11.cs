@@ -1,12 +1,25 @@
 // Shadows: the first pass draws how far away everything is from the light.
 // The second asks for each pixel whether something else is nearer to the light.
+// The functions at the end run on the GPU: save a change in one of them, and the next frame is drawn with it.
 // Run: lub samples/11_shadow/Shadow11.csproj
 using Lub;
 using Lubx;
 
+// What a corner passes on to its pixels. ToLight is where the light sees the place.
+record struct Seen(Vec3 Normal, Vec3 Color, Vec4 ToLight);
+
 class Shadow11 : IGame
 {
     const int ShadowSize = 1024;
+    // How much nearer to the light something else has to be to throw a shadow. Without this, a surface would throw one on itself.
+    const float Bias = 0.0045f;
+    // How much of the light is left in the shadow
+    const float InShadow = 0.48f;
+
+    // The direction toward the light
+    static readonly Vec3 Sun = new Vec3(-0.48f, 1, -0.32f).Normalize();
+
+    static readonly DrawOptions BothSides = new DrawOptions { Cull = GfxCull.None };
 
     float time = 0;
 
@@ -15,11 +28,6 @@ class Shadow11 : IGame
     public void Frame(float dt)
     {
         time += dt;
-
-        if (Assets.Shader("shadow_depth_shader", "data/11_shadow_depth.vs.slang", "data/11_shadow_depth.fs.slang")
-            is not { } depth) return;
-        if (Assets.Shader("shadow_scene_shader", "data/11_shadow_scene.vs.slang", "data/11_shadow_scene.fs.slang")
-            is not { } lit) return;
 
         // The distance is packed into the color. The depth texture only sorts what is in front.
         var shadowMap = Assets.RenderTarget("shadow_map", ShadowSize, ShadowSize, GfxPixelFormat.Rgba8, GfxFilter.Nearest);
@@ -30,31 +38,17 @@ class Shadow11 : IGame
         var casters = Mesh.PartsMesh(things);
         var everything = Mesh.PartsMesh([.. Floor(), .. things]);
 
-        var light = LightView();
+        var toLight = LightView();
+        var toScreen = CameraView(time);
 
         Gfx.BeginPass(new PassOptions { Target = shadowMap, DepthTarget = shadowDepth, ClearColor = Color.White });
-        Gfx.Draw(depth, casters.Indices.Count, [.. Buffers(casters), new Binding("light_mvp", light)],
-            new DrawOptions { Cull = GfxCull.None });
+        Gpu.Draw(casters.Indices.Count, (i, k) => Cast(casters, i, toLight), depth => Packed(depth), BothSides);
         Gfx.EndPass();
 
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.09f, 0.12f, 0.15f) });
-        Gfx.Draw(lit, everything.Indices.Count,
-            [
-                .. Buffers(everything),
-                new Binding("shadow_map", shadowMap),
-                new Binding("mvp", CameraView(time)),
-                new Binding("light_mvp", light),
-            ],
-            new DrawOptions { Cull = GfxCull.None });
+        Gpu.Draw(everything.Indices.Count, (i, k) => Show(everything, i, toScreen, toLight), seen => Lit(seen, shadowMap), BothSides);
         Gfx.EndPass();
     }
-
-    // Sends a mesh for this frame only: its corners, and which three of them make each triangle
-    static List<Binding> Buffers(MeshData mesh) =>
-    [
-        new Binding("verts", Gfx.FrameData(Mesh.Interleave(mesh, MeshLayout.PositionNormalColor))),
-        new Binding("indices", Gfx.FrameIndices(mesh.Indices)),
-    ];
 
     // The camera sways a little
     static Mat4 CameraView(float time)
@@ -96,4 +90,61 @@ class Shadow11 : IGame
         Shapes.Quad(
             new Vec3(left, y, front), new Vec3(right, y, front), new Vec3(right, y, back), new Vec3(left, y, back),
             Vec3.Up, color);
+
+    // --- What the GPU runs: for each corner of the triangles, and for each pixel between them ---
+
+    // Where the light sees a corner, and how far away that is for it.
+    static Corner<float> Cast(MeshData mesh, int corner, Mat4 toLight)
+    {
+        var at = toLight * Vec4.FromVec3(mesh.Positions[mesh.Indices[corner]], 1);
+        return new Corner<float>(at, at.Z / at.W);
+    }
+
+    // The colors of the shadow map keep 8 bits of each number, so the depth is spread over three of them.
+    static Color? Packed(float depth)
+    {
+        var v = MathUtil.Saturate(depth);
+        var (high, middle, low) = (Fraction(v), Fraction(v * 255), Fraction(v * 65025));
+        return new Color(high - middle / 255, middle - low / 255, low);
+    }
+
+    static float Unpacked(Color packed) => packed.R + packed.G / 255 + packed.B / 65025;
+
+    static float Fraction(float x) => x - Math.Floor(x);
+
+    static Corner<Seen> Show(MeshData mesh, int corner, Mat4 toScreen, Mat4 toLight)
+    {
+        var vertex = mesh.Indices[corner];
+        var at = Vec4.FromVec3(mesh.Positions[vertex], 1);
+        return new Corner<Seen>(toScreen * at, new Seen(mesh.Normals[vertex], mesh.Colors[vertex], toLight * at));
+    }
+
+    static Color? Lit(Seen seen, TextureRef shadowMap)
+    {
+        var normal = seen.Normal.Normalize();
+        var direct = MathUtil.Saturate(normal.Dot(Sun)) * 0.88f;
+        // What faces up gets a little more of the light from around
+        var around = 0.22f + 0.18f * MathUtil.Saturate(normal.Y);
+        var color = seen.Color * (around + direct) * Sunlit(seen.ToLight, shadowMap);
+        return new Color(color.X, color.Y, color.Z);
+    }
+
+    // How much of the light arrives: the place in the shadow map and the eight around it, each of them in the light or not.
+    static float Sunlit(Vec4 toLight, TextureRef shadowMap)
+    {
+        var at = toLight.Xyz() / toLight.W;
+        // y goes up in what the light sees and down in the texture
+        var uv = new Vec2(at.X, -at.Y) * 0.5f + Vec2.Splat(0.5f);
+        if (uv.X < 0 || uv.X > 1 || uv.Y < 0 || uv.Y > 1 || at.Z < 0 || at.Z > 1) return 1;
+        var light = 0f;
+        for (var y = -1; y <= 1; y++)
+        {
+            for (var x = -1; x <= 1; x++)
+            {
+                var nearest = Unpacked(Gpu.Sample(shadowMap, uv + new Vec2(x, y) / ShadowSize));
+                light += at.Z - Bias <= nearest ? 1 : InShadow;
+            }
+        }
+        return light / 9;
+    }
 }

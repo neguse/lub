@@ -1,7 +1,6 @@
 // lubx components take the key as their first argument and declare resources under that key or key + "/name".
 // Checks that using the same component under 2 paths in one app does not conflict, and that the same path refers to the same resource.
-// The shaders of SpriteBatch (lubx/sprite/instanced) and of the passes in which Renderer3d makes a picture from pictures (lubx/renderer3d/...) are always
-// the same, so all paths share them.
+// The functions that they draw with are not declared under a path: all paths share them (tests/vm/sprite-shader counts the shaders).
 using Lub;
 using Lubx;
 
@@ -79,7 +78,7 @@ class TestLubxKeysGame
     {
         List<string> buffers = ["/mesh/vb", "/mesh/ib", "/mesh_text/v:65", "/batch/quad"];
         foreach (var name in buffers) _ = Gfx.KeepTexture($"{Root}{name}", 0);
-        List<string> others = ["/atlas", "/text", "/rt", "/ren/hdr", "/mesh_text/shader", "/ren/lit_s"];
+        List<string> others = ["/atlas", "/text", "/rt", "/ren/hdr", "/ren/lit_s"];
         foreach (var name in others) _ = Gfx.KeepBuffer($"{Root}{name}", 0);
     }
 }
@@ -132,9 +131,6 @@ class TestLubxKeys : IGame
             otherMesh = bNow.Mesh.Vb;
             otherAtlas = bNow.Atlas.Texture;
             Check.That(aNow.Target != bNow.Target, "two paths must not share a render target");
-            Check.That(Gfx.KeepBuffer("game_a/batch/instanced", 0) == null, "a sprite batch must not have a shader of its own");
-            Check.Error("the sprite batches of both paths must share one shader", "is a shader");
-            _ = Gfx.KeepBuffer("lubx/sprite/instanced", 0);
         }
         else if (frame == 2)
         {

@@ -1,4 +1,4 @@
-// A buffer on the GPU, declared in every frame. Nothing draws it yet: 01_triangle does.
+// A buffer on the GPU, declared in every frame. Nothing draws it here: 12_sfb keeps the vertices of its sphere in one.
 // Run: lub samples/00c_buffer/Buffer00c.csproj
 using Lub;
 

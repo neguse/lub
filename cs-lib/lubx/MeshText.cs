@@ -15,47 +15,6 @@ using TinySystem;
 /// pass の中で描く。
 class MeshText
 {
-    const string Vs = """
-        struct Uniforms {
-          float4 psr;      // position (px), scale (px per em), rotation (radians)
-          float4 tint;
-          float4 viewport; // size of the screen (px)
-          float4 center;   // the point of the glyph that is put on the position (em)
-        };
-        ConstantBuffer<Uniforms> u;
-
-        struct VSIn {
-          float2 pos; // em, y up, from the baseline
-        };
-        StructuredBuffer<VSIn> verts;
-
-        struct VSOut {
-          float4 color : COLOR;
-          float4 pos : SV_Position;
-        };
-
-        [shader("vertex")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {
-          float c = cos(u.psr.w);
-          float s = sin(u.psr.w);
-          float2 l = (verts[vid].pos - u.center.xy) * u.psr.z;
-          float2 r = float2(l.x * c + l.y * s, l.y * c - l.x * s);
-          float2 p = float2(u.psr.x + r.x, u.psr.y - r.y);
-          VSOut o;
-          o.pos = float4(p.x / u.viewport.x * 2.0 - 1.0, 1.0 - p.y / u.viewport.y * 2.0,
-                         0.0, 1.0);
-          o.color = u.tint;
-          return o;
-        }
-        """;
-
-    const string Fs = """
-        struct FSIn {
-          float4 color : COLOR;
-        };
-
-        [shader("fragment")] float4 fs_main(FSIn i) : SV_Target { return i.color; }
-        """;
-
     /// 資源の key の始まり。
     public required string Key;
     /// font の file。
@@ -77,19 +36,23 @@ class MeshText
     public void Glyph(
         int cp, float x, float y, float size, float angle = 0, Color? tint = null, bool centered = false)
     {
-        var shader = Gfx.UseShader($"{Key}/shader", Vs, Fs);
         if (Load() is not { } font || Find(font, cp) is not { } glyph || glyph.Verts is not { } verts || glyph.Indices is not { } indices) return;
+        var outline = new GpuList<Vec2>(verts, glyph.Outline.Count, false, glyph.Outline);
+        var triangles = new GpuList<int>(indices, glyph.IndexCount, false, glyph.Triangles);
         var center = centered ? glyph.Center : Vec2.Zero;
-        Gfx.Draw(shader, glyph.IndexCount,
-            [
-                new Binding("verts", verts),
-                new Binding("indices", indices),
-                new Binding("psr", new Vec4(x, y, size, angle)),
-                new Binding("tint", tint ?? Color.White),
-                new Binding("viewport", new Vec4(LogicalW, LogicalH, 0, 0)),
-                new Binding("center", new Vec4(center.X, center.Y, 0, 0)),
-            ],
-            new DrawOptions { Depth = false, Cull = GfxCull.None, Blend = Blends.Alpha });
+        var (at, screen, color) = (new Vec2(x, y), new Vec2(LogicalW, LogicalH), tint ?? Color.White);
+        var options = new DrawOptions { Depth = false, Cull = GfxCull.None, Blend = Blends.Alpha };
+        // The color goes by way of the corners, so that a glyph sends only one row of numbers to the GPU and not one for the pixels too
+        Gpu.Draw(glyph.IndexCount, (i, k) => CornerOf(outline.At(i) - center, at, size, angle, screen, color), passed => passed, options, order: triangles);
+    }
+
+    // point is in em from the point that goes to `at`, with y up.
+    static Corner<Color> CornerOf(Vec2 point, Vec2 at, float size, float angle, Vec2 screen, Color color)
+    {
+        var local = point * size;
+        var (cos, sin) = (Math.Cos(angle), Math.Sin(angle));
+        var (x, y) = (at.X + (local.X * cos + local.Y * sin), at.Y - (local.Y * cos - local.X * sin));
+        return new Corner<Color>(new Vec4(x / screen.X * 2 - 1, 1 - y / screen.Y * 2, 0, 1), color);
     }
 
     /// s の最初の文字を描く。引数は `Glyph` と同じ。

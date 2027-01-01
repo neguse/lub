@@ -1,6 +1,6 @@
 // A glTF scene with deferred lighting: the scene is drawn once into textures that hold the color, the normal and the position of what each pixel shows,
 // and every pass after that fills a texture from the ones before it. Frame lists the passes: shadows, geometry, ambient occlusion (SSAO), lighting,
-// fog, bloom, outlines, depth of field and motion blur.
+// fog, bloom, outlines, depth of field and motion blur. What the GPU does in each of them is a function in Effects.cs.
 //
 // Run: lub samples/14_sponza/Sponza14.csproj
 // Drag to look around, W A S D to move, E and Q to go up and down.
@@ -13,14 +13,13 @@ using Lubx;
 // What the screen shows: the finished picture, or one of the textures that it is made from.
 enum View { Beauty, Albedo, Normal, Depth, Roughness, Metallic, Ao, Shadow }
 
-// A piece of the scene that has one material
-record struct Part(List<Binding> Buffers, int Count, GltfMaterial Material);
+// A piece of the scene that has one material. The GPU keeps its vertices, and Order tells which of them the corners of the triangles are.
+record struct Part(GpuList<SceneVertex> Vertices, GpuList<int> Order, GltfMaterial Material);
 
 class Sponza14 : IGame
 {
     const string ScenePath = "data/Sponza/Sponza.gltf";
     const float SceneScale = 0.002f;
-    const int ShadowSize = 2048;
 
     static readonly DrawOptions Solid = new DrawOptions { Depth = true, DepthWrite = true, Cull = GfxCull.None };
 
@@ -46,20 +45,6 @@ class Sponza14 : IGame
     // From the world to the screen, in the frame before. The motion blur needs it.
     Mat4? lastViewProj = null;
 
-    // Each of these fills a texture from others, with a shader that runs for every pixel
-    Fill ssao = new Fill { Key = "sponza_ssao", Path = "data/14_sponza_ssao.fs.slang" };
-    Fill lighting = new Fill { Key = "sponza_lighting", Path = "data/14_sponza_light.fs.slang" };
-    Fill fog = new Fill { Key = "sponza_fog", Path = "data/14_sponza_fog.fs.slang" };
-    Fill bright = new Fill { Key = "sponza_bright", Path = "data/14_sponza_bright.fs.slang" };
-    Fill blurX = new Fill { Key = "sponza_blurh", Path = "data/14_sponza_blur_h.fs.slang" };
-    Fill blurY = new Fill { Key = "sponza_blurv", Path = "data/14_sponza_blur_v.fs.slang" };
-    Fill combine = new Fill { Key = "sponza_combine", Path = "data/14_sponza_combine.fs.slang" };
-    Fill outline = new Fill { Key = "sponza_outline", Path = "data/14_sponza_outline.fs.slang" };
-    Fill dof = new Fill { Key = "sponza_dof", Path = "data/14_sponza_dof.fs.slang" };
-    Fill motion = new Fill { Key = "sponza_motion", Path = "data/14_sponza_motion.fs.slang" };
-    Fill choose = new Fill { Key = "sponza_screen", Path = "data/14_sponza_screen.fs.slang" };
-    Fill present = new Fill { Key = "sponza_present", Path = "data/14_sponza_present.fs.slang" };
-    Fill copy = new Fill { Key = "sponza_copy", Path = "data/14_sponza_copy.fs.slang" };
     List<GltfPrimitive> scene = [];
     // The version of the file that scene was read from
     int sceneVersion = 0;
@@ -126,8 +111,6 @@ class Sponza14 : IGame
     public void Frame(float dt)
     {
         time += dt;
-        if (Assets.Shader("sponza_gbuffer", "data/14_sponza_gbuffer.vs.slang", "data/14_sponza_gbuffer.fs.slang") is not { } drawParts) return;
-        if (Assets.Shader("sponza_shadow", "data/14_sponza_shadow.vs.slang", "data/14_sponza_shadow.fs.slang") is not { } castParts) return;
         LoadScene();
         var parts = DeclareParts();
 
@@ -137,8 +120,8 @@ class Sponza14 : IGame
         var position = Assets.RenderTarget("sponza_g_position", width, height, GfxPixelFormat.Rgba16f, GfxFilter.Nearest);
         var depth = Assets.RenderTarget("sponza_g_depth", width, height, GfxPixelFormat.Depth32f, GfxFilter.Nearest);
         var ao = Assets.RenderTarget("sponza_ao", width, height, GfxPixelFormat.Rgba8);
-        var shadow = Assets.RenderTarget("sponza_shadow_map", ShadowSize, ShadowSize, GfxPixelFormat.Rgba8, GfxFilter.Nearest);
-        var shadowDepth = Assets.RenderTarget("sponza_shadow_depth", ShadowSize, ShadowSize, GfxPixelFormat.Depth32f, GfxFilter.Nearest);
+        var shadow = Assets.RenderTarget("sponza_shadow_map", Effects.ShadowSize, Effects.ShadowSize, GfxPixelFormat.Rgba8, GfxFilter.Nearest);
+        var shadowDepth = Assets.RenderTarget("sponza_shadow_depth", Effects.ShadowSize, Effects.ShadowSize, GfxPixelFormat.Depth32f, GfxFilter.Nearest);
         // A pass cannot read the texture that it fills, so the picture goes back and forth between a and b.
         // They hold numbers above 1, and so do the ones for the blur.
         var a = Assets.RenderTarget("sponza_texA", width, height, GfxPixelFormat.Rgba16f);
@@ -155,8 +138,8 @@ class Sponza14 : IGame
         var sunTarget = new Vec3(0, 1.1f, 0);
         var toSun = Mat4.OrthoLh(8, 8, 0.1f, 15) * Mat4.LookAtLh(sunTarget + Sun * 7, sunTarget, Vec3.Up);
 
-        DrawShadows(castParts, parts, shadow, shadowDepth, model, toSun);
-        DrawGeometry(drawParts, parts, new PassOptions
+        DrawShadows(parts, shadow, shadowDepth, model, toSun);
+        DrawGeometry(parts, new PassOptions
         {
             Target = albedo,
             ClearColor = Color.Black,
@@ -167,68 +150,58 @@ class Sponza14 : IGame
             ],
             DepthTarget = depth,
             ClearDepth = 1,
-        }, proj, toView, model, toSun);
-        var scenePosition = new Binding("gpos", position);
-        ssao.Draw(ao,
-            [new Binding("gnormal", normal), scenePosition, new Binding("params", new Vec4(proj.M00, proj.M11, 0, 0))]);
+        }, model, toView, proj);
 
-        lighting.Draw(a,
-        [
-            new Binding("g_albedo", albedo),
-            new Binding("g_normal", normal),
-            new Binding("g_position", position),
-            new Binding("shadow_map", shadow),
-            new Binding("ao_map", ao),
-            LightBinding("light0", toView, Sun, 5.6f),
-            LightBinding("light1", toView, Skylight, 0.7f),
-            // The brightness of all lights, the light that comes from everywhere, and how dark the shadows and the occlusion are
-            new Binding("params", new Vec4(1, 0.05f, 0.82f, 0.85f)),
-            .. RowBindings("vl", toSun * toWorld),
-        ]);
-        fog.Draw(b, [new Binding("scene", a), scenePosition]);
+        var lens = new Vec2(proj.M00, proj.M11);
+        var pixel = new Vec2(1f / width, 1f / height);
+        var (across, down) = (new Vec2(pixel.X, 0), new Vec2(0, pixel.Y));
+        Fill.Paint(ao, Gpu.Pixels<Vec2, Color>(uv => Effects.Ssao(normal, position, lens, uv)));
+
+        var (sun, skylight) = (toView.MulDir(Sun).Normalize(), toView.MulDir(Skylight).Normalize());
+        var viewToSun = toSun * toWorld;
+        Fill.Paint(a, Gpu.Pixels<Vec2, Color>(uv => Effects.Lighted(albedo, normal, position, shadow, ao, sun, skylight, viewToSun, uv)));
+        Fill.Paint(b, Gpu.Pixels<Vec2, Color>(uv => Effects.Fog(a, position, uv)));
 
         // Bloom: what is bright is blurred and added again
-        bright.Draw(blurred, [new Binding("scene", b)]);
-        blurX.Draw(halfBlurred, [new Binding("scene", blurred)]);
-        blurY.Draw(blurred, [new Binding("scene", halfBlurred)]);
-        combine.Draw(a, [new Binding("scene", b), new Binding("bloom", blurred)]);
+        Fill.Paint(blurred, Gpu.Pixels<Vec2, Color>(uv => Effects.Bright(b, uv)));
+        Fill.Paint(halfBlurred, Gpu.Pixels<Vec2, Color>(uv => Effects.Blur(blurred, across, uv)));
+        Fill.Paint(blurred, Gpu.Pixels<Vec2, Color>(uv => Effects.Blur(halfBlurred, down, uv)));
+        Fill.Paint(a, Gpu.Pixels<Vec2, Color>(uv => Effects.WithBloom(b, blurred, uv)));
 
-        if (hasOutline) outline.Draw(b, [new Binding("scene", a), new Binding("gnormal", normal), scenePosition]);
-        else copy.Draw(b, [new Binding("scene", a)]);
+        if (hasOutline) Fill.Paint(b, Gpu.Pixels<Vec2, Color>(uv => Effects.Outline(a, normal, position, pixel, uv)));
+        else Fill.Paint(b, Gpu.Pixels<Vec2, Color>(uv => Effects.Copy(a, uv)));
 
         // Depth of field: the farther something is from the distance in focus, the more of the blurred picture it gets
         if (hasDof)
         {
-            blurX.Draw(halfBlurred, [new Binding("scene", b)]);
-            blurY.Draw(blurred, [new Binding("scene", halfBlurred)]);
-            dof.Draw(a, [new Binding("scene", b), new Binding("blurred", blurred), scenePosition]);
+            Fill.Paint(halfBlurred, Gpu.Pixels<Vec2, Color>(uv => Effects.Blur(b, across, uv)));
+            Fill.Paint(blurred, Gpu.Pixels<Vec2, Color>(uv => Effects.Blur(halfBlurred, down, uv)));
+            Fill.Paint(a, Gpu.Pixels<Vec2, Color>(uv => Effects.Focused(b, blurred, position, uv)));
         }
-        else copy.Draw(a, [new Binding("scene", b)]);
+        else Fill.Paint(a, Gpu.Pixels<Vec2, Color>(uv => Effects.Copy(b, uv)));
 
         var picture = a;
         var free = b;
         if (hasMotion && lastViewProj is { } last && last != viewProj)
         {
-            motion.Draw(b, [new Binding("scene", a), scenePosition, .. RowBindings("r", last * toWorld)]);
+            var toBefore = last * toWorld;
+            Fill.Paint(b, Gpu.Pixels<Vec2, Color>(uv => Effects.Smeared(a, position, toBefore, uv)));
             picture = b;
             free = a;
         }
         lastViewProj = viewProj;
 
-        // The number says which channels hold it (data/14_sponza_screen.fs.slang)
-        var (shown, number) = view switch
+        var shown = view switch
         {
-            View.Beauty => (picture, 0),
-            View.Albedo => (albedo, 1),
-            View.Normal => (normal, 2),
-            View.Depth => (position, 3),
-            View.Roughness => (albedo, 4),
-            View.Metallic => (normal, 5),
-            View.Ao => (ao, 6),
-            View.Shadow => (shadow, 7),
+            View.Beauty => picture,
+            View.Albedo or View.Roughness => albedo,
+            View.Normal or View.Metallic => normal,
+            View.Depth => position,
+            View.Ao => ao,
+            View.Shadow => shadow,
         };
-        choose.Draw(free, [new Binding("scene", shown), new Binding("params", new Vec4(number, 0, 0, 0))]);
-        present.Draw(Gfx.MainTex, [new Binding("scene", free)]);
+        Fill.Paint(free, Gpu.Pixels<Vec2, Color>(uv => Effects.Shown(shown, view, uv)));
+        Fill.Paint(Gfx.MainTex, Gpu.Pixels<Vec2, Color>(uv => Effects.Presented(free, view, uv)));
     }
 
     // --- Camera ---
@@ -276,14 +249,26 @@ class Sponza14 : IGame
             var mesh = scene[i].Mesh;
             // KeepBuffer is null when the buffer is not there: only then the vertices are put together
             var vertices = Gfx.KeepBuffer($"sponza_vb_{i}", sceneVersion)
-                ?? Gfx.UseBuffer($"sponza_vb_{i}", Mesh.Interleave(mesh, MeshLayout.PositionNormalUvTangent), sceneVersion);
+                ?? Gfx.UseBuffer($"sponza_vb_{i}", VerticesOf(mesh), sceneVersion);
             var indices = Gfx.KeepBuffer($"sponza_ib_{i}", sceneVersion)
                 ?? Gfx.UseIndices($"sponza_ib_{i}", mesh.Indices, sceneVersion);
             // In this scene every primitive has one
             if (scene[i].Material is not { } material) continue;
-            parts.Add(new Part([new Binding("verts", vertices), new Binding("indices", indices)], mesh.Indices.Count, material));
+            parts.Add(new Part(
+                new GpuList<SceneVertex>(vertices, mesh.Positions.Count, false, []), new GpuList<int>(indices, mesh.Indices.Count, false, []), material));
         }
         return parts;
+    }
+
+    static List<SceneVertex> VerticesOf(MeshData mesh)
+    {
+        List<SceneVertex> vertices = [];
+        for (var i = 0; i < mesh.Positions.Count; i++)
+        {
+            var tangent = mesh.Tangents.Count > 0 ? mesh.Tangents[i] : Vec4.Zero;
+            vertices.Add(new SceneVertex(mesh.Positions[i], mesh.Normals[i], mesh.Uvs[i], tangent));
+        }
+        return vertices;
     }
 
     // Without a path, or while the file is not read yet, it has one pixel: fallback.
@@ -304,72 +289,36 @@ class Sponza14 : IGame
     // --- Passes ---
 
     // The shadow map: how far from the sun the nearest surface is.
-    void DrawShadows(ShaderRef shader, List<Part> parts, TextureRef target, TextureRef depth, Mat4 model, Mat4 toSun)
+    static void DrawShadows(List<Part> parts, TextureRef target, TextureRef depth, Mat4 model, Mat4 toSun)
     {
         Gfx.BeginPass(new PassOptions { Target = target, DepthTarget = depth, ClearColor = Color.White, ClearDepth = 1 });
         foreach (var part in parts)
         {
-            List<Binding> bindings =
-            [
-                .. part.Buffers,
-                // Where the texture is transparent, no shadow falls
-                new Binding("base_color", MaterialTexture("bc", part.Material.BaseColorPath, White)),
-                new Binding("light_mvp", toSun),
-                new Binding("model", model),
-                .. MaterialBindings(part.Material),
-            ];
-            Gfx.Draw(shader, part.Count, bindings, Solid);
+            var (vertices, material) = (part.Vertices, part.Material);
+            // Where the texture is transparent, no shadow falls
+            var colors = MaterialTexture("bc", material.BaseColorPath, White);
+            Gpu.Draw(part.Order.Most, (i, k) => Effects.CastCorner(vertices.At(i), model, toSun), cast => Effects.Packed(cast, material, colors), Solid, order: part.Order);
         }
         Gfx.EndPass();
     }
 
-    void DrawGeometry(ShaderRef shader, List<Part> parts, PassOptions targets, Mat4 proj, Mat4 toView, Mat4 model, Mat4 toSun)
+    // The scene, into three textures at once: a pixel becomes a Surface.
+    static void DrawGeometry(List<Part> parts, PassOptions targets, Mat4 model, Mat4 toView, Mat4 proj)
     {
         Gfx.BeginPass(targets);
         foreach (var part in parts)
         {
-            List<Binding> bindings =
-            [
-                .. part.Buffers,
-                new Binding("base_color", MaterialTexture("bc", part.Material.BaseColorPath, White)),
-                new Binding("metallic_roughness", MaterialTexture("mr", part.Material.MetallicRoughnessPath, White)),
-                new Binding("normal_map", MaterialTexture("n", part.Material.NormalPath, Straight)),
-                new Binding("proj", proj),
-                new Binding("view", toView),
-                new Binding("model", model),
-                new Binding("light_mvp", toSun),
-                .. MaterialBindings(part.Material),
-                new Binding("normal_params", new Vec4(part.Material.NormalScale, 0, 0, 0)),
-            ];
-            Gfx.Draw(shader, part.Count, bindings, Solid);
+            var (vertices, material) = (part.Vertices, part.Material);
+            var colors = MaterialTexture("bc", material.BaseColorPath, White);
+            var metallicRoughness = MaterialTexture("mr", material.MetallicRoughnessPath, White);
+            var bumps = MaterialTexture("n", material.NormalPath, Straight);
+            Gpu.DrawWith(
+                part.Order.Most,
+                Gpu.Corners((i, k) => Effects.SceneCorner(vertices.At(i), model, toView, proj)),
+                Gpu.Pixels<Seen, Surface>(seen => Effects.SurfaceOf(seen, material, colors, metallicRoughness, bumps)),
+                Solid,
+                order: part.Order);
         }
         Gfx.EndPass();
     }
-
-    static List<Binding> MaterialBindings(GltfMaterial material)
-    {
-        // Leaves are pictures with holes: where the alpha is below the cutoff, there is nothing
-        var hasHoles = material.AlphaMode == GltfAlphaMode.Opaque ? 0 : 1;
-        return
-        [
-            new Binding("base_color_factor", material.BaseColor),
-            new Binding("material", new Vec4(material.Metallic, material.Roughness, material.AlphaCutoff, hasHoles)),
-        ];
-    }
-
-    // The shader wants the direction as the camera sees it, and the strength in w.
-    static Binding LightBinding(string name, Mat4 toView, Vec3 direction, float strength)
-    {
-        var seen = toView.MulDir(direction).Normalize();
-        return new Binding(name, Vec4.FromVec3(seen, strength));
-    }
-
-    // The rows of m as four values, name0 to name3.
-    static List<Binding> RowBindings(string name, Mat4 m) =>
-    [
-        new Binding($"{name}0", new Vec4(m.M00, m.M01, m.M02, m.M03)),
-        new Binding($"{name}1", new Vec4(m.M10, m.M11, m.M12, m.M13)),
-        new Binding($"{name}2", new Vec4(m.M20, m.M21, m.M22, m.M23)),
-        new Binding($"{name}3", new Vec4(m.M30, m.M31, m.M32, m.M33)),
-    ];
 }

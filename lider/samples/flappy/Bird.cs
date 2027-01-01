@@ -43,6 +43,6 @@ class Bird
     public void Draw(View view, bool dead)
     {
         var model = Mat4.Translate(new Vec3(X, Y, 0)) * Mat4.RotateY(-spin) * Mat4.Scale(Vec3.Splat(Size));
-        Gfx.Draw(view.Shader, Render.CubeVertices, view.Cube(model, dead ? Dead : Alive), Render.Options);
+        Gpu.Draw(Render.CubeVertices, (i, k) => Render.Cube(i, view.Camera * model, dead ? Dead : Alive), color => color, Render.Options);
     }
 }

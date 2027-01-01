@@ -554,10 +554,20 @@ if(LUB_HAS_COMPILER AND NOT LUB_GAME_C)
   file(GLOB_RECURSE LIDER_SOURCES CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "lider/src/*.cs")
   list(FILTER LIDER_SOURCES EXCLUDE REGEX "/(bin|obj)/")
   list(TRANSFORM CS_LIB_SOURCES PREPEND "--lib;" OUTPUT_VARIABLE LIDER_LIBRARY)
+  # What lider gives the GPU is written for every backend that this lub may draw with (shader_targets in src/api_gfx.c)
+  if(LUB_WASM)
+    set(LIDER_FORMS --gpu wgsl)
+  elseif(APPLE)
+    set(LIDER_FORMS --gpu msl --gpu spirv)
+  elseif(WIN32)
+    set(LIDER_FORMS --gpu hlsl --gpu spirv)
+  else()
+    set(LIDER_FORMS --gpu spirv)
+  endif()
   set(LIDER_PACK_DIR "${CMAKE_CURRENT_BINARY_DIR}/lider-pack")
   set(LIDER_PACKED "${LIDER_PACK_DIR}/Lider.tcsb" "${LIDER_PACK_DIR}/Lider.csproj" "${LIDER_PACK_DIR}/data/UDEVGothic-Regular.ttf")
   add_custom_command(OUTPUT "${LIDER_PACK_DIR}/Lider.tcsb"
-    COMMAND "${BASH}" scripts/tcs.sh vm "${LIDER_PACK_DIR}/Lider.tcsb" ${TCS_SYSTEM_LIBRARY} ${LIDER_LIBRARY} ${LIDER_SOURCES}
+    COMMAND "${BASH}" scripts/tcs.sh vm "${LIDER_PACK_DIR}/Lider.tcsb" ${LIDER_FORMS} ${TCS_SYSTEM_LIBRARY} ${LIDER_LIBRARY} ${LIDER_SOURCES}
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     # After the C of tcs, which is made anew whenever tcs changes: scripts/tcs.sh then builds tcs on .NET, and two of it must not do that at once
     DEPENDS ${LIDER_SOURCES} ${CS_LIB_SOURCES} ${TCS_SYSTEM_SOURCES} "${TCS_C}"
