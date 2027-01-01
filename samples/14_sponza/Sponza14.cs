@@ -1,6 +1,6 @@
 // A glTF scene with deferred lighting: the scene is drawn once into textures that hold the color, the normal and the position of what each pixel shows,
 // and every pass after that fills a texture from the ones before it. Frame lists the passes: shadows, geometry, ambient occlusion (SSAO), lighting,
-// fog, bloom, outlines, depth of field and motion blur. What the GPU does for the occlusion and the light is in Effects.cs.
+// fog, bloom, outlines, depth of field and motion blur. What the GPU does in each of them is a function in Effects.cs.
 //
 // Run: lub samples/14_sponza/Sponza14.csproj
 // Drag to look around, W A S D to move, E and Q to go up and down.
@@ -45,18 +45,6 @@ class Sponza14 : IGame
     // From the world to the screen, in the frame before. The motion blur needs it.
     Mat4? lastViewProj = null;
 
-    // Each of these fills a texture from others, with a shader that runs for every pixel
-    Fill fog = new Fill { Key = "sponza_fog", Path = "data/14_sponza_fog.fs.slang" };
-    Fill bright = new Fill { Key = "sponza_bright", Path = "data/14_sponza_bright.fs.slang" };
-    Fill blurX = new Fill { Key = "sponza_blurh", Path = "data/14_sponza_blur_h.fs.slang" };
-    Fill blurY = new Fill { Key = "sponza_blurv", Path = "data/14_sponza_blur_v.fs.slang" };
-    Fill combine = new Fill { Key = "sponza_combine", Path = "data/14_sponza_combine.fs.slang" };
-    Fill outline = new Fill { Key = "sponza_outline", Path = "data/14_sponza_outline.fs.slang" };
-    Fill dof = new Fill { Key = "sponza_dof", Path = "data/14_sponza_dof.fs.slang" };
-    Fill motion = new Fill { Key = "sponza_motion", Path = "data/14_sponza_motion.fs.slang" };
-    Fill choose = new Fill { Key = "sponza_screen", Path = "data/14_sponza_screen.fs.slang" };
-    Fill present = new Fill { Key = "sponza_present", Path = "data/14_sponza_present.fs.slang" };
-    Fill copy = new Fill { Key = "sponza_copy", Path = "data/14_sponza_copy.fs.slang" };
     List<GltfPrimitive> scene = [];
     // The version of the file that scene was read from
     int sceneVersion = 0;
@@ -165,57 +153,57 @@ class Sponza14 : IGame
             DepthTarget = depth,
             ClearDepth = 1,
         }, proj, toView, model, toSun);
-        var scenePosition = new Binding("gpos", position);
+
         var lens = new Vec2(proj.M00, proj.M11);
+        var pixel = new Vec2(1f / width, 1f / height);
+        var (across, down) = (new Vec2(pixel.X, 0), new Vec2(0, pixel.Y));
         Fill.Paint(ao, Gpu.Pixels<Vec2, Color>(uv => Effects.Ssao(normal, position, lens, uv)));
 
         var (sun, skylight) = (toView.MulDir(Sun).Normalize(), toView.MulDir(Skylight).Normalize());
         var viewToSun = toSun * toWorld;
         Fill.Paint(a, Gpu.Pixels<Vec2, Color>(uv => Effects.Lighted(albedo, normal, position, shadow, ao, sun, skylight, viewToSun, uv)));
-        fog.Draw(b, [new Binding("scene", a), scenePosition]);
+        Fill.Paint(b, Gpu.Pixels<Vec2, Color>(uv => Effects.Fog(a, position, uv)));
 
         // Bloom: what is bright is blurred and added again
-        bright.Draw(blurred, [new Binding("scene", b)]);
-        blurX.Draw(halfBlurred, [new Binding("scene", blurred)]);
-        blurY.Draw(blurred, [new Binding("scene", halfBlurred)]);
-        combine.Draw(a, [new Binding("scene", b), new Binding("bloom", blurred)]);
+        Fill.Paint(blurred, Gpu.Pixels<Vec2, Color>(uv => Effects.Bright(b, uv)));
+        Fill.Paint(halfBlurred, Gpu.Pixels<Vec2, Color>(uv => Effects.Blur(blurred, across, uv)));
+        Fill.Paint(blurred, Gpu.Pixels<Vec2, Color>(uv => Effects.Blur(halfBlurred, down, uv)));
+        Fill.Paint(a, Gpu.Pixels<Vec2, Color>(uv => Effects.WithBloom(b, blurred, uv)));
 
-        if (hasOutline) outline.Draw(b, [new Binding("scene", a), new Binding("gnormal", normal), scenePosition]);
-        else copy.Draw(b, [new Binding("scene", a)]);
+        if (hasOutline) Fill.Paint(b, Gpu.Pixels<Vec2, Color>(uv => Effects.Outline(a, normal, position, pixel, uv)));
+        else Fill.Paint(b, Gpu.Pixels<Vec2, Color>(uv => Effects.Copy(a, uv)));
 
         // Depth of field: the farther something is from the distance in focus, the more of the blurred picture it gets
         if (hasDof)
         {
-            blurX.Draw(halfBlurred, [new Binding("scene", b)]);
-            blurY.Draw(blurred, [new Binding("scene", halfBlurred)]);
-            dof.Draw(a, [new Binding("scene", b), new Binding("blurred", blurred), scenePosition]);
+            Fill.Paint(halfBlurred, Gpu.Pixels<Vec2, Color>(uv => Effects.Blur(b, across, uv)));
+            Fill.Paint(blurred, Gpu.Pixels<Vec2, Color>(uv => Effects.Blur(halfBlurred, down, uv)));
+            Fill.Paint(a, Gpu.Pixels<Vec2, Color>(uv => Effects.Focused(b, blurred, position, uv)));
         }
-        else copy.Draw(a, [new Binding("scene", b)]);
+        else Fill.Paint(a, Gpu.Pixels<Vec2, Color>(uv => Effects.Copy(b, uv)));
 
         var picture = a;
         var free = b;
         if (hasMotion && lastViewProj is { } last && last != viewProj)
         {
-            motion.Draw(b, [new Binding("scene", a), scenePosition, .. RowBindings("r", last * toWorld)]);
+            var toBefore = last * toWorld;
+            Fill.Paint(b, Gpu.Pixels<Vec2, Color>(uv => Effects.Smeared(a, position, toBefore, uv)));
             picture = b;
             free = a;
         }
         lastViewProj = viewProj;
 
-        // The number says which channels hold it (data/14_sponza_screen.fs.slang)
-        var (shown, number) = view switch
+        var shown = view switch
         {
-            View.Beauty => (picture, 0),
-            View.Albedo => (albedo, 1),
-            View.Normal => (normal, 2),
-            View.Depth => (position, 3),
-            View.Roughness => (albedo, 4),
-            View.Metallic => (normal, 5),
-            View.Ao => (ao, 6),
-            View.Shadow => (shadow, 7),
+            View.Beauty => picture,
+            View.Albedo or View.Roughness => albedo,
+            View.Normal or View.Metallic => normal,
+            View.Depth => position,
+            View.Ao => ao,
+            View.Shadow => shadow,
         };
-        choose.Draw(free, [new Binding("scene", shown), new Binding("params", new Vec4(number, 0, 0, 0))]);
-        present.Draw(Gfx.MainTex, [new Binding("scene", free)]);
+        Fill.Paint(free, Gpu.Pixels<Vec2, Color>(uv => Effects.Shown(shown, view, uv)));
+        Fill.Paint(Gfx.MainTex, Gpu.Pixels<Vec2, Color>(uv => Effects.Presented(free, view, uv)));
     }
 
     // --- Camera ---
@@ -343,13 +331,4 @@ class Sponza14 : IGame
             new Binding("material", new Vec4(material.Metallic, material.Roughness, material.AlphaCutoff, hasHoles)),
         ];
     }
-
-    // The rows of m as four values, name0 to name3.
-    static List<Binding> RowBindings(string name, Mat4 m) =>
-    [
-        new Binding($"{name}0", new Vec4(m.M00, m.M01, m.M02, m.M03)),
-        new Binding($"{name}1", new Vec4(m.M10, m.M11, m.M12, m.M13)),
-        new Binding($"{name}2", new Vec4(m.M20, m.M21, m.M22, m.M23)),
-        new Binding($"{name}3", new Vec4(m.M30, m.M31, m.M32, m.M33)),
-    ];
 }

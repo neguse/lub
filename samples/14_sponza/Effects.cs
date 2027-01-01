@@ -24,6 +24,32 @@ static class Effects
     const float SsaoStrength = 0.95f;
     const int SsaoSamples = 24;
 
+    const float FogStart = 7;
+    const float FogEnd = 36;
+    static readonly Vec3 FogColor = new Vec3(0.030f, 0.036f, 0.046f);
+
+    const float BloomThreshold = 0.90f;
+    const float BloomStrength = 0.4675f;
+
+    // Of the four pixels on each side of the one in the middle
+    static readonly List<float> BlurWeights = [0.1945946f, 0.1216216f, 0.054054f, 0.016216f];
+
+    const float OutlineOfDepth = 2.3f;
+    const float OutlineOfNormal = 0.18f;
+    static readonly Vec3 Ink = new Vec3(0.004f, 0.004f, 0.006f);
+    // From a pixel to the four next to it
+    static readonly List<Vec2> Sides = [new Vec2(1, 0), new Vec2(-1, 0), new Vec2(0, 1), new Vec2(0, -1)];
+
+    // The distance that is sharp, the distance over which things get blurred, and how much of the blurred picture there is at most
+    const float Focus = 9;
+    const float FocusRange = 18;
+    const float MostBlur = 0.45f;
+
+    // How much of the way of one frame is smeared, and the longest smear in uv
+    const int MotionSamples = 9;
+    const float MotionStrength = 0.45f;
+    const float MotionMost = 0.04f;
+
     // ---- Small things
 
     static float Frac(float x) => x - Math.Floor(x);
@@ -155,5 +181,109 @@ static class Effects
         var sunlit = MathUtil.Lerp(1, Sunlit(shadow, viewToSun * Vec4.FromVec3(at, 1)), ShadowDarkness);
         var open = MathUtil.Lerp(1, Gpu.Sample(ao, uv).R, SsaoDarkness);
         return Opaque(place.Color * (Ambient * open) + Sent(place, sun, SunStrength) * sunlit + Sent(place, skylight, SkylightStrength));
+    }
+
+    // What is far away fades into the color of the air.
+    public static Color? Fog(TextureRef scene, TextureRef places, Vec2 uv)
+    {
+        var color = Read(scene, uv);
+        var depth = Gpu.Sample(places, uv).B;
+        if (depth <= 0.0001f) return Opaque(color);
+        return Opaque(color.Lerp(FogColor, MathUtil.Saturate((depth - FogStart) / (FogEnd - FogStart))));
+    }
+
+    // Only what is bright stays, for the bloom.
+    public static Color? Bright(TextureRef scene, Vec2 uv)
+    {
+        var color = Read(scene, uv);
+        var light = color.Dot(new Vec3(0.2126f, 0.7152f, 0.0722f));
+        return Opaque(color * (Math.Max(light - BloomThreshold, 0) / Math.Max(light, 1e-4f)));
+    }
+
+    // Nine pixels in a row, the middle ones counting most. `step` goes from one of them to the next.
+    public static Color? Blur(TextureRef scene, Vec2 step, Vec2 uv)
+    {
+        var sum = Read(scene, uv) * 0.227027f;
+        for (var i = 0; i < 4; i++) sum += (Read(scene, uv + step * (i + 1)) + Read(scene, uv - step * (i + 1))) * BlurWeights[i];
+        return Opaque(sum);
+    }
+
+    public static Color? WithBloom(TextureRef scene, TextureRef bloom, Vec2 uv) => Opaque(Read(scene, uv) + Read(bloom, uv) * BloomStrength);
+
+    // Lines of ink where the depth or the normal changes from a pixel to the next one. `pixel` is the size of a pixel in uv.
+    public static Color? Outline(TextureRef scene, TextureRef normals, TextureRef places, Vec2 pixel, Vec2 uv)
+    {
+        var color = Read(scene, uv);
+        var depth = Gpu.Sample(places, uv).B;
+        if (depth <= 0.0001f) return Opaque(color);
+        var n = Direction(normals, uv).Normalize();
+
+        var ofDepth = 0f;
+        var ofNormal = 0f;
+        foreach (var side in Sides)
+        {
+            var next = uv + side * pixel;
+            var there = Gpu.Sample(places, next).B;
+            if (there > 0.0001f) ofDepth += Math.Abs(there - depth);
+            ofNormal += 1 - MathUtil.Saturate(Direction(normals, next).Normalize().Dot(n));
+        }
+        return Opaque(color.Lerp(Ink, MathUtil.Saturate(ofDepth * OutlineOfDepth + ofNormal * OutlineOfNormal)));
+    }
+
+    public static Color? Copy(TextureRef scene, Vec2 uv) => Opaque(Read(scene, uv));
+
+    // Depth of field: the farther something is from the distance in focus, the more of the blurred picture it gets.
+    public static Color? Focused(TextureRef scene, TextureRef blurred, TextureRef places, Vec2 uv)
+    {
+        var sharp = Read(scene, uv);
+        var depth = Gpu.Sample(places, uv).B;
+        if (depth <= 0.0001f) return Opaque(sharp);
+        return Opaque(sharp.Lerp(Read(blurred, uv), Math.Min(Math.Abs(depth - Focus) / FocusRange, MostBlur)));
+    }
+
+    // Motion blur: `toBefore` tells where a place of the view was on the screen one frame ago, and the pixel is smeared along the way from there.
+    public static Color? Smeared(TextureRef scene, TextureRef places, Mat4 toBefore, Vec2 uv)
+    {
+        var color = Read(scene, uv);
+        var at = Read(places, uv);
+        if (at.Z <= 0.0001f) return Opaque(color);
+
+        var before = toBefore * Vec4.FromVec3(at, 1);
+        if (Math.Abs(before.W) < 1e-5f) return Opaque(color);
+        var way = (uv - UvOf(before.X / before.W, before.Y / before.W)) * MotionStrength;
+        var length = way.Length();
+        if (length > MotionMost) way *= MotionMost / length;
+        if (length < 1e-5f) return Opaque(color);
+
+        var sum = Vec3.Zero;
+        for (var i = 0; i < MotionSamples; i++) sum += Read(scene, uv + way * ((float)i / (MotionSamples - 1) - 0.5f));
+        return Opaque(sum / MotionSamples);
+    }
+
+    // What the screen shows of `texture`, which holds what `view` asks for.
+    public static Color? Shown(TextureRef texture, View view, Vec2 uv)
+    {
+        var here = Gpu.Sample(texture, uv);
+        return Opaque(view switch
+        {
+            View.Albedo => Linear(Rgb(here)),
+            View.Depth => Gray(here.B / 34),
+            View.Roughness or View.Metallic => Gray(here.A),
+            View.Ao => Gray(here.R),
+            View.Shadow => Gray(Unpacked(here)),
+            _ => Rgb(here),
+        });
+    }
+
+    // The last step: from light to what a screen takes. Light has no end, so the finished picture is brought below 1.
+    public static Color? Presented(TextureRef picture, View view, Vec2 uv)
+    {
+        var light = Read(picture, uv).Max(Vec3.Zero);
+        if (view == View.Beauty)
+        {
+            light *= 1.08f;
+            light /= light + Vec3.Splat(1);
+        }
+        return Opaque(Pow(light, 1 / 2.2f));
     }
 }
