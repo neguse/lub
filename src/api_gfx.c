@@ -794,19 +794,17 @@ static BackendShader make_shader(const App *app, const ResEntry *e,
 // The text of the last declaration has the same answer as then, also when it
 // did not compile. Another text is compiled. If that fails, an older shader
 // stays in use and the log says why; without one it is an error.
-static LubStatus use_shader(App *app, const char *fn, LubStr key, LubStr first,
-                            LubStr fs, bool compute, int64_t version,
-                            LubShaderRef *out) {
+// Declares the shader of an entry, which declared_entry gave for its key.
+static LubStatus use_shader_entry(App *app, const char *fn, ResEntry *e,
+                                  LubStr first, LubStr fs, bool compute,
+                                  int64_t version, LubShaderRef *out) {
+  const char *kbuf = e->key;
   // Without the version, which is another one where tcs wrote the same shader
   // in other forms (a game of `tcs c`)
   if (app->digest.enabled) {
     digest_tag(app, compute ? "use_shader_compute" : "use_shader");
-    digest_str(app, key);
+    digest_str(app, lub_str_c(kbuf));
   }
-  char kbuf[LUB_KEY_MAX];
-  ResEntry *e = declared_entry(app, fn, key, RES_SHADER, kbuf);
-  if (!e)
-    return LUB_ERROR;
   bool by_text = version == VERSION_NONE;
   bool same = by_text ? same_text(e, first, fs, compute)
                       : version_is(&app->versions, &e->version, version);
@@ -856,6 +854,16 @@ static LubStatus use_shader(App *app, const char *fn, LubStr key, LubStr first,
   e->u.sh.h = made;
   e->u.sh.refl = refl;
   return LUB_OK;
+}
+
+static LubStatus use_shader(App *app, const char *fn, LubStr key, LubStr first,
+                            LubStr fs, bool compute, int64_t version,
+                            LubShaderRef *out) {
+  char kbuf[LUB_KEY_MAX];
+  ResEntry *e = declared_entry(app, fn, key, RES_SHADER, kbuf);
+  if (!e)
+    return LUB_ERROR;
+  return use_shader_entry(app, fn, e, first, fs, compute, version, out);
 }
 
 LubStatus lub_gfx_use_shader(LubContext *ctx, LubStr key, LubStr vertex,
@@ -1063,8 +1071,6 @@ LubStatus lub_gfx_end_pass(LubContext *ctx) {
 
 // ----------------------------------------------------------------- draw
 
-enum { UB_MAX_FLOATS = 512 };
-
 typedef struct BoundBuffer {
   LubStr name;
   BackendBuffer buf;
@@ -1205,7 +1211,8 @@ static LubStatus split_bindings(App *app, const char *fn,
 // Fill the reflected uniform block from the list of named values.
 // check_uniforms has already validated the mapping of fields to values, so only
 // the padding between fields stays 0. Only the size passed to the backend is
-// zero-filled, and the caller has checked that size is at most UB_MAX_FLOATS.
+// zero-filled, and the caller has checked that size is at most
+// SGL_MAX_UNIFORM_FLOATS.
 static void pack_uniform_block(const ShaderUniformBlock *ub,
                                const Uniform *uniforms, int32_t n, float *dst,
                                int size) {
@@ -1458,9 +1465,19 @@ static void digest_blend(App *app, const LubDrawOptions *d) {
   digest_i32(app, b->op_alpha);
 }
 
-LubStatus lub_gfx_draw(LubContext *ctx, LubShaderRef shader, int32_t count,
-                       const LubBinding *bindings, int32_t bindings_count,
-                       const LubDrawOptions *d, int32_t instances) {
+// The stages of a made draw. Their numbers go to the shader without names: a
+// uniform block of the corners is the first of their words, and one of the
+// pixels the first of theirs.
+typedef struct MadeStages {
+  const LubGpuCode *corner, *pixel;
+} MadeStages;
+
+// A draw. With `made`, the uniform blocks are those of its stages, and no
+// binding is a number.
+static LubStatus draw(LubContext *ctx, LubShaderRef shader, int32_t count,
+                      const LubBinding *bindings, int32_t bindings_count,
+                      const LubDrawOptions *d, int32_t instances,
+                      const MadeStages *made) {
   App *app = lub_api_app(ctx);
   if (app->digest.enabled) {
     digest_tag(app, "draw");
@@ -1483,7 +1500,12 @@ LubStatus lub_gfx_draw(LubContext *ctx, LubShaderRef shader, int32_t count,
   Bindings bs;
   if (split_bindings(app, "draw", bindings, bindings_count, &bs) != LUB_OK)
     return LUB_ERROR;
-  if (check_uniforms(app, "draw", sh, &bs, true) != LUB_OK)
+  if (made && bs.n_uniforms > 0)
+    return lub_api_fail(app,
+                        "draw_made: '%.*s' is a number, and the stages have "
+                        "theirs in their words",
+                        (int)bs.uniforms[0].name.len, bs.uniforms[0].name.ptr);
+  if (!made && check_uniforms(app, "draw", sh, &bs, true) != LUB_OK)
     return LUB_ERROR;
   if (count < 0)
     return lub_api_fail(app, "draw: count is %d", (int)count);
@@ -1567,23 +1589,34 @@ LubStatus lub_gfx_draw(LubContext *ctx, LubShaderRef shader, int32_t count,
                      instances);
   }
 
-  if (bs.n_uniforms > 0 && sh->u.sh.refl.ub_count > 0) {
-    float buf[UB_MAX_FLOATS];
+  if ((made || bs.n_uniforms > 0) && sh->u.sh.refl.ub_count > 0) {
+    float buf[SGL_MAX_UNIFORM_FLOATS];
     for (int i = 0; i < sh->u.sh.refl.ub_count; ++i) {
       const ShaderUniformBlock *ub = &sh->u.sh.refl.ubs[i];
       if (ub->stage == SGL_STAGE_COMPUTE)
         continue;
       int size = ub->size_floats < 0 ? 0 : ub->size_floats;
-      if (size > UB_MAX_FLOATS)
+      if (size > SGL_MAX_UNIFORM_FLOATS)
         return lub_api_fail(app,
                             "draw: uniform block too large (%d floats > %d)",
-                            size, UB_MAX_FLOATS);
+                            size, SGL_MAX_UNIFORM_FLOATS);
+      const float *numbers = buf;
+      if (made) {
+        const LubGpuCode *code =
+            ub->stage == SGL_STAGE_VERTEX ? made->corner : made->pixel;
+        if (code->words_count < size)
+          return lub_api_fail(app,
+                              "draw_made: '%s' reads %d numbers, and %d came",
+                              ub->name, size, (int)code->words_count);
+        numbers = code->words;
+      }
       if (skip_draw)
         continue;
-      pack_uniform_block(ub, bs.uniforms, bs.n_uniforms, buf, size);
-      g_backend->apply_uniforms(ub->stage, ub->slot, buf,
+      if (!made)
+        pack_uniform_block(ub, bs.uniforms, bs.n_uniforms, buf, size);
+      g_backend->apply_uniforms(ub->stage, ub->slot, numbers,
                                 (size_t)size * sizeof(float));
-      pick_record_uniform(app, ub->stage, ub->slot, buf,
+      pick_record_uniform(app, ub->stage, ub->slot, numbers,
                           (size_t)size * sizeof(float));
     }
   }
@@ -1594,16 +1627,75 @@ LubStatus lub_gfx_draw(LubContext *ctx, LubShaderRef shader, int32_t count,
   return LUB_OK;
 }
 
-// The words of a stage, as what it reads in this frame.
-static LubStatus made_words(LubContext *ctx, const LubGpuCode *code,
-                            const char *name, LubBinding *all, int32_t *n) {
-  if (code->words_count <= 0)
+LubStatus lub_gfx_draw(LubContext *ctx, LubShaderRef shader, int32_t count,
+                       const LubBinding *bindings, int32_t bindings_count,
+                       const LubDrawOptions *d, int32_t instances) {
+  return draw(ctx, shader, count, bindings, bindings_count, d, instances, NULL);
+}
+
+// A stage that reads lists among its numbers declares the words, and reads all
+// the numbers there in this frame. The first of them go as its uniform block
+// too (draw).
+static LubStatus made_words(LubContext *ctx, const ShaderReflection *refl,
+                            const LubGpuCode *code, LubStr name,
+                            LubBinding *all, int32_t *n) {
+  int at = 0;
+  if (code->words_count <= 0 || !refl_storage_buf_index(refl, name, &at))
     return LUB_OK;
   LubBinding *to = &all[(*n)++];
-  to->name = (LubStr){name, (int32_t)strlen(name)};
+  to->name = name;
   to->value.which = LUB_BINDING_VALUE_FRAME_RANGE;
   return lub_gfx_frame_data(ctx, code->words, code->words_count,
                             (int32_t)sizeof(float), &to->value.of.frame_range);
+}
+
+// Any corners go with any pixels, so the two together name the shader: the key
+// of the corners, kMadeBetween, and the key of the pixels.
+static const char kMadeBetween[] = " + ";
+
+static bool made_key_is(const char *key, LubStr corner, LubStr pixel) {
+  size_t c = (size_t)corner.len, b = sizeof(kMadeBetween) - 1,
+         p = (size_t)pixel.len;
+  return strlen(key) == c + b + p && memcmp(key, corner.ptr, c) == 0 &&
+         memcmp(key + c, kMadeBetween, b) == 0 &&
+         memcmp(key + c + b, pixel.ptr, p) == 0;
+}
+
+// The entry of the shader of two made stages, declared for this frame. NULL
+// after lub_api_fail. The keys of the stages are constants of the game's code,
+// so a draw comes with the same two addresses again, and finds the entry by
+// them (App.made_shaders) while its key is still what lies there.
+static ResEntry *made_shader(App *app, const LubGpuCode *corner,
+                             const LubGpuCode *pixel) {
+  static const char fn[] = "draw_made";
+  uint64_t mixed =
+      (uint64_t)(uintptr_t)corner->key.ptr * 0x9E3779B97F4A7C15ull ^
+      (uint64_t)(uintptr_t)pixel->key.ptr * 0xC2B2AE3D27D4EB4Full;
+  MadeShader *at = &app->made_shaders[(mixed >> 40) & (MADE_SHADERS - 1)];
+  if (at->corner == corner->key.ptr && at->pixel == pixel->key.ptr &&
+      corner->key.len > 0 && pixel->key.len > 0 && require_backend(app, fn)) {
+    ResEntry *e = res_table_get_by_handle(&app->res, at->handle);
+    if (e && e->kind == RES_SHADER &&
+        made_key_is(e->key, corner->key, pixel->key)) {
+      res_table_touch(e, app->resource_frame);
+      return e;
+    }
+  }
+  char key[LUB_KEY_MAX], kbuf[LUB_KEY_MAX];
+  int32_t size =
+      corner->key.len + pixel->key.len + (int32_t)sizeof(kMadeBetween) - 1;
+  if (corner->key.len <= 0 || pixel->key.len <= 0 || size >= LUB_KEY_MAX) {
+    lub_api_fail(app, "%s: the keys have %d and %d bytes", fn,
+                 (int)corner->key.len, (int)pixel->key.len);
+    return NULL;
+  }
+  memcpy(key, corner->key.ptr, (size_t)corner->key.len);
+  memcpy(key + corner->key.len, kMadeBetween, sizeof(kMadeBetween) - 1);
+  memcpy(key + size - pixel->key.len, pixel->key.ptr, (size_t)pixel->key.len);
+  ResEntry *e = declared_entry(app, fn, (LubStr){key, size}, RES_SHADER, kbuf);
+  if (e)
+    *at = (MadeShader){corner->key.ptr, pixel->key.ptr, e->handle};
+  return e;
 }
 
 // A texture that the game does not have is not read, but the stage names it,
@@ -1641,21 +1733,17 @@ LubStatus lub_gfx_draw_made(LubContext *ctx, const LubGpuCode *corner,
       MADE_BINDINGS_MAX)
     return lub_api_fail(app, "draw_made: more than %d bindings",
                         MADE_BINDINGS_MAX - 2);
-  // Any corners go with any pixels, so the two together name the shader, and
-  // its version comes from both
-  static const char between[] = " + ";
-  char key[LUB_KEY_MAX];
-  int32_t size =
-      corner->key.len + pixel->key.len + (int32_t)sizeof(between) - 1;
-  if (corner->key.len <= 0 || pixel->key.len <= 0 || size >= LUB_KEY_MAX)
-    return lub_api_fail(app, "draw_made: the keys have %d and %d bytes",
-                        (int)corner->key.len, (int)pixel->key.len);
-  memcpy(key, corner->key.ptr, (size_t)corner->key.len);
-  memcpy(key + corner->key.len, between, sizeof(between) - 1);
-  memcpy(key + size - pixel->key.len, pixel->key.ptr, (size_t)pixel->key.len);
+  ResEntry *sh = made_shader(app, corner, pixel);
+  if (!sh)
+    return LUB_ERROR;
+  // The version of the shader comes from both of its stages
   uint32_t mixed =
       ((uint32_t)corner->version ^ (uint32_t)pixel->version) * 2654435769u;
   int32_t version = (int32_t)((mixed ^ mixed >> 15) | 0x80000000u);
+  LubShaderRef shader;
+  if (use_shader_entry(app, "draw_made", sh, corner->text, pixel->text, false,
+                       version, &shader) != LUB_OK)
+    return LUB_ERROR;
 
   LubBinding all[MADE_BINDINGS_MAX];
   int32_t n = 0;
@@ -1666,14 +1754,18 @@ LubStatus lub_gfx_draw_made(LubContext *ctx, const LubGpuCode *corner,
     return LUB_ERROR;
   for (int32_t i = 0; i < more_count; i++)
     all[n++] = more[i];
-  if (made_words(ctx, corner, "corner_words", all, &n) != LUB_OK ||
-      made_words(ctx, pixel, "pixel_words", all, &n) != LUB_OK)
+  static const char kCornerWords[] = "corner_words",
+                    kPixelWords[] = "pixel_words";
+  const ShaderReflection *refl = &sh->u.sh.refl;
+  if (made_words(ctx, refl, corner,
+                 (LubStr){kCornerWords, sizeof(kCornerWords) - 1}, all,
+                 &n) != LUB_OK ||
+      made_words(ctx, refl, pixel,
+                 (LubStr){kPixelWords, sizeof(kPixelWords) - 1}, all,
+                 &n) != LUB_OK)
     return LUB_ERROR;
-  LubShaderRef shader;
-  if (use_shader(app, "draw_made", (LubStr){key, size}, corner->text,
-                 pixel->text, false, version, &shader) != LUB_OK)
-    return LUB_ERROR;
-  return lub_gfx_draw(ctx, shader, count, all, n, options, instances);
+  MadeStages made = {corner, pixel};
+  return draw(ctx, shader, count, all, n, options, instances, &made);
 }
 
 LubStatus lub_gfx_pick(LubContext *ctx, LubAppRef of, LubTextureRef target,
@@ -1834,16 +1926,16 @@ LubStatus lub_gfx_dispatch(LubContext *ctx, LubShaderRef shader, int32_t x,
         return lub_api_fail(app, "dispatch: same texture cannot be read and "
                                  "written in one dispatch");
 
-  float ubufs[SGL_MAX_UNIFORM_BLOCKS][UB_MAX_FLOATS];
+  float ubufs[SGL_MAX_UNIFORM_BLOCKS][SGL_MAX_UNIFORM_FLOATS];
   if (bs.n_uniforms > 0 && refl->ub_count > 0) {
     for (int i = 0;
          i < refl->ub_count && dd.uniform_count < SGL_MAX_UNIFORM_BLOCKS; ++i) {
       const ShaderUniformBlock *ub = &refl->ubs[i];
       int size = ub->size_floats < 0 ? 0 : ub->size_floats;
-      if (size > UB_MAX_FLOATS)
+      if (size > SGL_MAX_UNIFORM_FLOATS)
         return lub_api_fail(
             app, "dispatch: uniform block too large (%d floats > %d)", size,
-            UB_MAX_FLOATS);
+            SGL_MAX_UNIFORM_FLOATS);
       pack_uniform_block(ub, bs.uniforms, bs.n_uniforms,
                          ubufs[dd.uniform_count], size);
       dd.uniforms[dd.uniform_count].stage = ub->stage;
