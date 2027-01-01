@@ -301,7 +301,7 @@ static void test_tcs_stages(void) {
   static const char kVs[] =
       "//tcs 1 1 0 0\n//hlsl\n"
       "StructuredBuffer<int> corner_words : register(t0);\n"
-      "cbuffer corner_slots_block : register(b0) { int4 corner_slots[1]; };\n"
+      "cbuffer corner_slots_block : register(b1) { int4 corner_slots[1]; };\n"
       "struct Given {\n"
       "  float4 mixed0 : mixed0;\n"
       "  nointerpolation int4 whole0 : whole0;\n"
@@ -318,7 +318,7 @@ static void test_tcs_stages(void) {
   static const char kPixels[] =
       "//tcs 1 1 0 0\n//hlsl\n"
       "StructuredBuffer<int> pixel_words : register(t12);\n"
-      "cbuffer pixel_slots_block : register(b1) { int4 pixel_slots[1]; };\n"
+      "cbuffer pixel_slots_block : register(b0) { int4 pixel_slots[1]; };\n"
       "struct Passed {\n"
       "  float4 mixed0 : mixed0;\n"
       "  nointerpolation int4 whole0 : whole0;\n"
@@ -355,9 +355,11 @@ static void test_tcs_stages(void) {
   if (ok) {
     CHECK(is_dxil_container(&fsb), "tcs and pick: fs blob is not a DXIL "
                                    "container");
-    CHECK(refl.ub_count == 1 && refl.ubs[0].slot == 0 &&
-              refl.ubs[0].stage == SGL_STAGE_FRAGMENT,
-          "tcs and pick: the index of the draw is not in b0");
+    CHECK(refl.ub_count == 2 && refl.ubs[0].slot == 1 &&
+              refl.ubs[0].stage == SGL_STAGE_VERTEX && refl.ubs[1].slot == 0 &&
+              refl.ubs[1].stage == SGL_STAGE_FRAGMENT,
+          "tcs and pick: the slots of the corners are not in b1, with the "
+          "index of the draw in b0");
     CHECK(refl.storage_buf_count == 1 && refl.storage_bufs[0].slot == 0,
           "tcs and pick: the words of the corners are not in t0");
   }

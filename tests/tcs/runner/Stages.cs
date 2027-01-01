@@ -127,7 +127,7 @@ static partial class Stages
         """,
         """
         StructuredBuffer<int> corner_list_0 : register(t0);
-        cbuffer corner_slots_block : register(b0) { int4 corner_slots[1]; };
+        cbuffer corner_slots_block : register(b1) { int4 corner_slots[1]; };
         struct Given {
           float4 mixed0 : mixed0;
           nointerpolation int4 whole0 : whole0;
@@ -142,7 +142,7 @@ static partial class Stages
         Texture2D<float4> pixel_texture_0_texture : register(t12);
         SamplerState pixel_texture_0_sampler : register(s8);
         StructuredBuffer<int> pixel_list_0 : register(t13);
-        cbuffer pixel_slots_block : register(b1) { int4 pixel_slots[1]; };
+        cbuffer pixel_slots_block : register(b0) { int4 pixel_slots[1]; };
         struct Passed {
           float4 mixed0 : mixed0;
           nointerpolation int4 whole0 : whole0;
@@ -430,7 +430,7 @@ static partial class Stages
         [
             (Form.Wgsl, "var<uniform> corner_slots : array<vec4<i32>, 2>;", "bitcast<f32>(corner_slots[1i].x)"),
             (Form.Msl, "const device int4* corner_slots [[buffer(0)]]", "as_type<float>(corner_slots[1].x)"),
-            (Form.Hlsl, "cbuffer corner_slots_block : register(b0) { int4 corner_slots[2]; };", "asfloat(corner_slots[1].x)"),
+            (Form.Hlsl, "cbuffer corner_slots_block : register(b1) { int4 corner_slots[2]; };", "asfloat(corner_slots[1].x)"),
         ];
         foreach (var one in wanted)
         {
