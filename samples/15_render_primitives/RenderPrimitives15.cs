@@ -1,15 +1,10 @@
 // Textures that are not made of ordinary colors: with one or two channels of floats, with a depth texture beside them,
 // and written by a compute shader.
 // Five panels on the screen show what is in them.
+// The compute shader is a file of Slang (data/15_storage.cs.slang). Everything else is drawn with functions.
 // Run: lub samples/15_render_primitives/RenderPrimitives15.csproj
 using Lub;
 using Lubx;
-
-// The same as V in data/15_quad.vs.slang and data/15_present.vs.slang
-record struct PanelVertex(Vec2 Position, Vec2 Uv);
-
-// The same as V in data/15_depth_scene.vs.slang
-record struct DepthVertex(Vec2 Position, float Depth, float Pad);
 
 class RenderPrimitives15 : IGame
 {
@@ -18,21 +13,11 @@ class RenderPrimitives15 : IGame
 
     static readonly DrawOptions Flat = new DrawOptions { Depth = false, Cull = GfxCull.None };
 
-    // Two triangles that cover everything. The first row of a texture is at the top.
-    static readonly List<PanelVertex> Quad = [
-        new PanelVertex(new Vec2(-1, -1), new Vec2(0, 1)),
-        new PanelVertex(new Vec2(1, -1), new Vec2(1, 1)),
-        new PanelVertex(new Vec2(1, 1), new Vec2(1, 0)),
-        new PanelVertex(new Vec2(-1, -1), new Vec2(0, 1)),
-        new PanelVertex(new Vec2(1, 1), new Vec2(1, 0)),
-        new PanelVertex(new Vec2(-1, 1), new Vec2(0, 0)),
-    ];
+    // x and y on the screen, and the depth
+    static readonly List<Vec3> Triangle = [new Vec3(-0.75f, -0.70f, 0.25f), new Vec3(0.85f, -0.65f, 0.75f), new Vec3(-0.10f, 0.82f, 0.55f)];
 
-    static readonly List<DepthVertex> Triangle = [
-        new DepthVertex(new Vec2(-0.75f, -0.70f), 0.25f, 0),
-        new DepthVertex(new Vec2(0.85f, -0.65f), 0.75f, 0),
-        new DepthVertex(new Vec2(-0.10f, 0.82f), 0.55f, 0),
-    ];
+    // The corners of the two triangles of a panel
+    static readonly List<Vec2> Square = [new Vec2(-1, -1), new Vec2(1, -1), new Vec2(1, 1), new Vec2(-1, -1), new Vec2(1, 1), new Vec2(-1, 1)];
 
     float time = 0;
 
@@ -45,14 +30,7 @@ class RenderPrimitives15 : IGame
     {
         time += dt;
 
-        if (Assets.Shader("rp15_fill", "data/15_quad.vs.slang", "data/15_fill.fs.slang") is not { } fill) return;
-        if (Assets.Shader("rp15_depth_scene", "data/15_depth_scene.vs.slang", "data/15_depth_scene.fs.slang")
-            is not { } depthScene) return;
-        if (Assets.Shader("rp15_present", "data/15_present.vs.slang", "data/15_present.fs.slang") is not { } present) return;
         if (Assets.ComputeShader("rp15_compute_tex", "data/15_storage.cs.slang") is not { } paint) return;
-
-        var quad = Gfx.UseBuffer("rp15_quad", Quad, 1);
-        var triangle = Gfx.UseBuffer("rp15_tri", Triangle, 1);
 
         var red = Target("rp15_r16f", GfxPixelFormat.R16f);
         var redGreen = Target("rp15_rg16f", GfxPixelFormat.Rg16f);
@@ -64,13 +42,13 @@ class RenderPrimitives15 : IGame
             new TextureOptions { Target = true, Storage = true, Wrap = GfxWrap.Clamp });
 
         // The channels that a format does not have are dropped
-        Fill(red, fill, quad, new Color(0.25f, 0, 0));
-        Fill(redGreen, fill, quad, new Color(0.1f, 0.85f, 0));
-        Fill(redFull, fill, quad, new Color(0.85f, 0, 0));
+        Fill.Paint(red, Gpu.Pixels<Vec2, Color>(uv => new Color(0.25f, 0, 0)));
+        Fill.Paint(redGreen, Gpu.Pixels<Vec2, Color>(uv => new Color(0.1f, 0.85f, 0)));
+        Fill.Paint(redFull, Gpu.Pixels<Vec2, Color>(uv => new Color(0.85f, 0, 0)));
 
-        // The shader draws the depth as a gray
+        // The corners pass on their depth, and the pixels show it as a gray
         Gfx.BeginPass(new PassOptions { Target = depthColor, DepthTarget = depth, ClearColor = new Color(0.02f, 0.02f, 0.04f) });
-        Gfx.Draw(depthScene, 3, [new Binding("verts", triangle)], new DrawOptions { Cull = GfxCull.None });
+        Gpu.Draw(3, (i, k) => new Corner<float>(Vec4.FromVec3(Triangle[i], 1), Triangle[i].Z), gray => new Color(gray, gray, gray), new DrawOptions { Cull = GfxCull.None });
         Gfx.EndPass();
 
         // The shader works on tiles of 8 x 8 pixels, so this is rounded up
@@ -78,36 +56,27 @@ class RenderPrimitives15 : IGame
             [new Binding("dst", painted), new Binding("params", new Vec4(PanelWidth, PanelHeight, time * 0.6f, 0))]);
 
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.025f, 0.03f, 0.04f) });
-        DrawPanel(present, quad, red, new Vec2(-0.66f, 0.47f), new Color(1, 0.35f, 0.25f));
-        DrawPanel(present, quad, redGreen, new Vec2(0, 0.47f), new Color(0.35f, 1, 0.55f));
-        DrawPanel(present, quad, redFull, new Vec2(0.66f, 0.47f), new Color(0.55f, 0.72f, 1));
-        DrawPanel(present, quad, depthColor, new Vec2(-0.34f, -0.48f), new Color(0.8f, 0.9f, 1));
-        DrawPanel(present, quad, painted, new Vec2(0.34f, -0.48f), Color.White);
+        DrawPanel(red, new Vec2(-0.66f, 0.47f), new Color(1, 0.35f, 0.25f));
+        DrawPanel(redGreen, new Vec2(0, 0.47f), new Color(0.35f, 1, 0.55f));
+        DrawPanel(redFull, new Vec2(0.66f, 0.47f), new Color(0.55f, 0.72f, 1));
+        DrawPanel(depthColor, new Vec2(-0.34f, -0.48f), new Color(0.8f, 0.9f, 1));
+        DrawPanel(painted, new Vec2(0.34f, -0.48f), Color.White);
         Gfx.EndPass();
     }
 
     static TextureRef Target(string key, GfxPixelFormat format) =>
         Assets.RenderTarget(key, PanelWidth, PanelHeight, format, GfxFilter.Nearest);
 
-    static void Fill(TextureRef target, ShaderRef shader, BufferRef quad, Color color)
+    // Draws a texture around a point of the screen, with its colors multiplied by the tint
+    static void DrawPanel(TextureRef texture, Vec2 center, Color tint) =>
+        Gpu.Draw(Square.Count, (i, k) => PanelCorner(Square[i], center), uv => Tinted(Gpu.Sample(texture, uv), tint), Flat);
+
+    // The first row of a texture is at the top
+    static Corner<Vec2> PanelCorner(Vec2 corner, Vec2 center)
     {
-        Gfx.BeginPass(new PassOptions { Target = target });
-        Gfx.Draw(shader, 6, [new Binding("verts", quad), new Binding("fill", color)], Flat);
-        Gfx.EndPass();
+        var at = center + corner * new Vec2(0.29f, 0.42f);
+        return new Corner<Vec2>(new Vec4(at.X, at.Y, 0, 1), new Vec2(corner.X + 1, 1 - corner.Y) * 0.5f);
     }
 
-    // Draws a texture around a point of the screen, with its colors multiplied by the tint
-    static void DrawPanel(ShaderRef shader, BufferRef quad, TextureRef texture, Vec2 center, Color tint)
-    {
-        Gfx.Draw(shader, 6,
-            [
-                new Binding("verts", quad),
-                new Binding("scene", texture),
-                new Binding("transform", new Vec4(0.29f, 0.42f, center.X, center.Y)),
-                new Binding("tint", tint),
-                // x = 1 would show only the first channel, as a gray
-                new Binding("mode", Vec4.Zero),
-            ],
-            Flat);
-    }
+    static Color Tinted(Color color, Color tint) => new Color(color.R * tint.R, color.G * tint.G, color.B * tint.B);
 }
