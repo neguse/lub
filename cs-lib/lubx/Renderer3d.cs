@@ -340,6 +340,7 @@ class Draw3dOptions
     public List<float>? Bones = null;
     /// いつもの色の代わりに、pixel の色を決める関数。`Gpu.Pixels<Renderer3dLit, Color>(lit => ...)` で作る。
     /// 光は `Renderer3d.Lighting` で取り、影は `Renderer3dPasses.Shadow` で計算する。
+    /// `Gpu.Pixels<Renderer3dLit, Pixel>` で作ると、奥行きも決まる。落とす影は mesh の形のままである。
     public GpuPixels<Renderer3dLit>? Pixels = null;
 }
 
