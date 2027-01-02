@@ -146,6 +146,8 @@ class Cutter
         OneOf x => x.Type,
         Row x => x.Type,
         Stored x => x.Type,
+        Own x => x.Type,
+        Inner x => x.Type,
         Fun => Types.None,
     };
 
@@ -359,9 +361,9 @@ class Cutter
         return value.Type == Types.Byte ? one : new Compare(Relation.Unequal, NumberKind.Int, one, new IntLiteral(0));
     }
 
-    int NewLocal(TypeId type, bool isOnce)
+    int NewLocal(TypeId type, bool isOnce, int? places = null)
     {
-        stage.Locals.Add(new StageLocal(type, isOnce));
+        stage.Locals.Add(new StageLocal(type, isOnce, places));
         return stage.Locals.Count - 1;
     }
 
@@ -388,7 +390,7 @@ class Cutter
             case OneOf x: return new OneOf(Keep(x.Case), x.Of.Select(one => KeepOrNull(one)), x.Type);
             case Row x: return IsNumber(x.Type) ? new Later(KeptNumber(Column(x))) : x with { At = KeptNumber(x.At) };
             case Stored x: return IsNumber(x.Type) ? new Later(KeptNumber(Number(x))) : x with { At = KeptNumber(x.At) };
-            case Once or Fun: return value;
+            case Once or Own or Inner or Fun: return value;
         }
         return value;
     }
@@ -399,21 +401,21 @@ class Cutter
         return Keep(there);
     }
 
-    // Locals that can be set again and again, for all numbers of a type.
-    Held NewPlace(TypeId type)
+    // Locals that can be set again and again, for all numbers of a type. With `places` each of them has so many, for the items of a list.
+    Held NewPlace(TypeId type, int? places = null)
     {
-        if (IsNumber(type)) return new Later(new LoadLocal(NewLocal(type, false), type));
+        if (IsNumber(type)) return new Later(new LoadLocal(NewLocal(type, false, places), type));
         if (type == Types.None) return Plain(Host.Nothing());
-        if (ShapeOf(type) is ValueShape shape) return new Parts(shape.Parts.Select(part => NewPlace(part.Type)), type);
+        if (ShapeOf(type) is ValueShape shape) return new Parts(shape.Parts.Select(part => NewPlace(part.Type, places)), type);
         var cases = CasesOf(type);
         if (cases.Count == 0) return Refuse($"a {NameOf(type)} can not change there");
-        return new OneOf(NewPlace(Types.Int), cases.Select(one => NewPlaceOrNull(one)), type);
+        return new OneOf(NewPlace(Types.Int, places), cases.Select(one => NewPlaceOrNull(one, places)), type);
     }
 
-    Held? NewPlaceOrNull(TypeId type)
+    Held? NewPlaceOrNull(TypeId type, int? places)
     {
         if (type == Types.None) return null;
-        return NewPlace(type);
+        return NewPlace(type, places);
     }
 
     // A place for what several ways give: known where all of them know the same.
@@ -450,7 +452,7 @@ class Cutter
         switch (place)
         {
             case Later x:
-                if (x.Of is LoadLocal local) Write(new StoreLocal(local.Local, Number(value)));
+                PutNumber(x.Of, Number(value));
                 break;
             case Parts or OneOf:
                 // All numbers are read before the first is set
@@ -460,12 +462,18 @@ class Cutter
         }
     }
 
+    void PutNumber(Expression place, Expression number)
+    {
+        if (place is LoadLocal local) Write(new StoreLocal(local.Local, number));
+        if (place is LoadItem item) Write(new StoreItem(item.List, item.At, number));
+    }
+
     void PutEach(Held place, Held value)
     {
         switch (place)
         {
             case Later x:
-                if (x.Of is LoadLocal local) Write(new StoreLocal(local.Local, Number(value)));
+                PutNumber(x.Of, Number(value));
                 break;
             case Parts x:
                 if (value is not Parts parts) break;
@@ -568,7 +576,7 @@ class Cutter
         var frame = Now();
         switch (form)
         {
-            case StoreLocal x: Store(frame, x.Local, Eval(x.Value)); break;
+            case StoreLocal x: Store(frame, x.Local, frame.Facts.Changed.Contains(x.Local) ? Owned(Eval(x.Value)) : Eval(x.Value)); break;
             case If x:
                 var condition = Eval(x.Condition);
                 if (KnownBool(condition) is { } known)
@@ -602,9 +610,15 @@ class Cutter
                 if (Types.Of(x.Value) == Types.None && !(x.Value is NewValue)) _ = Refuse("this gives nothing, so it is there to change something");
                 else _ = Eval(x.Value);
                 break;
+            case StoreItem x:
+                var into = Eval(x.List);
+                var at = Eval(x.At);
+                if (into is Own own) Put(OwnItem(own, at), Eval(x.Value));
+                else _ = Refuse("this changes a list");
+                break;
             case StoreField: _ = Refuse("this changes a field"); break;
             case StoreStatic: _ = Refuse("this changes a static field"); break;
-            default: _ = Refuse("this changes a list"); break;
+            default: _ = Refuse($"this changes how many items a list has. {WithRoom}"); break;
         }
     }
 
@@ -740,6 +754,11 @@ class Cutter
         if (IsGrowth(number)) return Growth(number, arguments[0]);
         if (Found.Items.Contains(number)) return ItemOnGpu(arguments[0], arguments[1], type);
         if (Found.Counts.Contains(number)) return CountOnGpu(arguments[0], Program.Functions[number]);
+        if (Found.Repeats.Contains(number))
+        {
+            if (CountOf(arguments[1]) is { } count) return Repeated(arguments[0], count, type);
+            if (!arguments.All(argument => argument is Once)) return Refuse(Unsized);
+        }
         if (IsChanging(number)) return Refuse($"{Program.Functions[number].Name} changes something");
         if (arguments.All(argument => argument is Once) && !IsStaying(number))
         {
@@ -860,16 +879,23 @@ class Cutter
 
     static Expression Calculate(ArithmeticOperator operation, Expression a, Expression b) => new Arithmetic(operation, NumberKind.Int, a, b);
 
+    // The place, or the nearest one that is in the list.
+    Expression Inside(Held at, Expression last) =>
+        new CallExternal(Found.Most, [new CallExternal(Found.Least, [Number(at), last], Types.Int), new IntLiteral(0)], Types.Int);
+
     // Reads only what is in the list, whatever the place is.
     Held ItemOnGpu(Held list, Held at, TypeId type)
     {
         var buffer = BufferOf(list);
         if (Wrong != null) return Plain(Host.Nothing());
-        var last = Calculate(ArithmeticOperator.Subtract, Number(PartOf(list, 1, Types.Int)), new IntLiteral(1));
-        var place = new CallExternal(Found.Most, [new CallExternal(Found.Least, [Number(at), last], Types.Int), new IntLiteral(0)], Types.Int);
-        var start = KeptNumber(Calculate(ArithmeticOperator.Multiply, place, new IntLiteral(SizeOf(type))));
-        return NumbersAt(type, buffer, start, 0);
+        var place = Inside(at, Calculate(ArithmeticOperator.Subtract, Number(PartOf(list, 1, Types.Int)), new IntLiteral(1)));
+        var start = KeptNumber(Calculate(ArithmeticOperator.Multiply, place, StrideOf(list, type)));
+        return ShapeOf(type) is ListShape ? new Inner(buffer, start, PartOf(list, 4, Types.Int), type) : NumbersAt(type, buffer, start, 0);
     }
+
+    // How many numbers an item has. The type of a list does not say how many items it has, so the list of the GPU around it says so.
+    Expression StrideOf(Held list, TypeId item) =>
+        ShapeOf(item) is ListShape inner ? Calculate(ArithmeticOperator.Multiply, Number(PartOf(list, 4, Types.Int)), new IntLiteral(SizeOf(inner.Item))) : new IntLiteral(SizeOf(item));
 
     // The number stands behind the last item that has room. It has counted on when there was no room left.
     Held CountOnGpu(Held list, Function count)
@@ -877,7 +903,7 @@ class Cutter
         var buffer = BufferOf(list);
         if (Wrong != null || ShapeOf(count.Locals[0].Type) is not ValueShape shape || ShapeOf(shape.Parts[3].Type) is not ListShape items) return Plain(Host.Nothing());
         var most = PartOf(list, 1, Types.Int);
-        var there = new Later(new CallExternal(Found.Least, [new Call(Found.ReadNumber, [new IntLiteral(buffer), Calculate(ArithmeticOperator.Multiply, Number(most), new IntLiteral(SizeOf(items.Item)))], Types.Int), Number(most)], Types.Int));
+        var there = new Later(new CallExternal(Found.Least, [new Call(Found.ReadNumber, [new IntLiteral(buffer), Calculate(ArithmeticOperator.Multiply, Number(most), StrideOf(list, items.Item))], Types.Int), Number(most)], Types.Int));
         return Select(PartOf(list, 2, Types.Bool), there, most);
     }
 
@@ -934,6 +960,9 @@ class Cutter
     {
         switch (value)
         {
+            case Own x:
+                for (var i = 0; i < x.Count; i++) AddNumbers(ItemAt(x.Item, new IntLiteral(i)), all);
+                return;
             case Parts x:
                 foreach (var part in x.Of) AddNumbers(part, all);
                 return;
@@ -978,8 +1007,13 @@ class Cutter
                 var list = Eval(x.List);
                 return ItemOf(list, Eval(x.At), x.Type);
             case LoadCount x:
-                if (Eval(x.List) is Once counted) return new Once(Host.Count(counted.Node), counted.When);
-                return Refuse("a list inside of a list can not go there");
+                return Eval(x.List) switch
+                {
+                    Once counted => new Once(Host.Count(counted.Node), counted.When),
+                    Own counted => Plain(Host.Int(counted.Count)),
+                    Inner counted => counted.Count,
+                    _ => Refuse("a list inside of a list can not go there"),
+                };
             case LoadCase x: return CaseOf(Eval(x.Union), x.Case, x.Type);
             case IsCase x: return IsCaseOf(Eval(x.Union), x.Case);
             case EnumNumber x:
@@ -1010,7 +1044,7 @@ class Cutter
             case NewCase x: return Cased(x, Eval(x.Of));
             case NewList x:
                 var items = Every(x.Items);
-                return items.All(item => IsPlain(item)) ? Plain(Host.List(NodesOf(items), x.Type)) : Refuse("this makes a list");
+                return items.All(item => IsPlain(item)) ? Plain(Host.List(NodesOf(items), x.Type)) : Listing(items, x.Type);
             case NewFunc x: return new Fun(x.Function, Every(x.Keeps));
             case CallFunc x:
                 if (Eval(x.Func) is not Fun fun) return Refuse("this function is not known");
@@ -1053,6 +1087,12 @@ class Cutter
 
     Held ItemOf(Held list, Held at, TypeId type)
     {
+        if (list is Own own) return OwnItem(own, at);
+        if (list is Inner inner)
+        {
+            var nearest = Inside(at, Calculate(ArithmeticOperator.Subtract, Number(inner.Count), new IntLiteral(1)));
+            return NumbersAt(type, inner.Buffer, KeptNumber(Calculate(ArithmeticOperator.Add, inner.Start, Calculate(ArithmeticOperator.Multiply, nearest, new IntLiteral(SizeOf(type))))), 0);
+        }
         if (list is not Once from) return Refuse("a list inside of a list can not go there");
         if (at is Once x)
         {
@@ -1062,8 +1102,7 @@ class Cutter
         if (from.When != HostCode.None) return Refuse("this list is not always there");
         var number = ListOf(from.Node, type);
         var known = stage.Sent[number];
-        var last = new Arithmetic(ArithmeticOperator.Subtract, NumberKind.Int, Number(Plain(Host.Count(known.List))), new IntLiteral(1));
-        var row = new CallExternal(Found.Most, [new CallExternal(Found.Least, [Number(at), last], Types.Int), new IntLiteral(0)], Types.Int);
+        var row = Inside(at, Calculate(ArithmeticOperator.Subtract, Number(Plain(Host.Count(known.List))), new IntLiteral(1)));
         var start = Number(Plain(Host.Local(known.Start, Types.Int)));
         if (known.Memory is { } words) return new Stored(Calculate(ArithmeticOperator.Add, start, Calculate(ArithmeticOperator.Multiply, row, new IntLiteral(words))), 0, type);
         // How many columns there are is known at the end
@@ -1082,6 +1121,81 @@ class Cutter
         stage.Sent.Add(new Listed { List = kept, Start = NewHostLocal(Types.Int), Memory = memory, Item = memory == null ? NewHostLocal(item) : -1 });
         lists[node] = stage.Sent.Count - 1;
         return stage.Sent.Count - 1;
+    }
+
+    // ---- Lists that the function makes itself. One whose items are all known before the draw, and that nobody changes, is made by the CPU and sent like any
+    // other. Otherwise the stage holds it, so how many items it has is a part of the shader.
+
+    const string WithRoom = "Lists.Repeat(0, 30) makes a list of 30 at once, and its items can be set";
+    const string Unsized = $"how many items this list has is not known when the shader is made. {WithRoom}";
+
+    int? CountOf(Held count) => count is Once x && Host.KnownInt(x.Node) is { } known && known >= 0 ? known : null;
+
+    // A list with room for so many items, which nobody has set yet.
+    Held NewOwn(int count, TypeId type)
+    {
+        if (ShapeOf(type) is not ListShape shape) return Refuse("this is no list");
+        if (count < 1) return Refuse($"this list has no room for an item. {WithRoom}");
+        return new Own(NewPlace(shape.Item, count), count, type);
+    }
+
+    Held Listing(List<Held> items, TypeId type)
+    {
+        var made = NewOwn(items.Count, type);
+        if (made is not Own own) return made;
+        for (var i = 0; i < items.Count; i++) Put(OwnItem(own, Plain(Host.Int(i))), items[i]);
+        return own;
+    }
+
+    Held Repeated(Held item, int count, TypeId type)
+    {
+        if (item is Once x && IsPlain(item)) return Plain(Host.Filled(x.Node, Host.Int(count), type));
+        return Repeating(Keep(Opened(item)), count, type);
+    }
+
+    Held Repeating(Held item, int count, TypeId type)
+    {
+        var made = NewOwn(count, type);
+        if (made is not Own own) return made;
+        loops++;
+        var loop = loops;
+        var at = new LoadLocal(NewLocal(Types.Int, false), Types.Int);
+        Write(new StoreLocal(at.Local, new IntLiteral(0)));
+        var outer = code;
+        code = [];
+        Write(new If(new Compare(Relation.Equal, NumberKind.Int, at, new IntLiteral(count)), [new Statement(new Span(0, 0), new Break(loop))], []));
+        Put(ItemAt(own.Item, at), item);
+        var body = code;
+        code = outer;
+        Write(new Loop(loop, body, [new Statement(new Span(0, 0), new StoreLocal(at.Local, Calculate(ArithmeticOperator.Add, at, new IntLiteral(1))))]));
+        return own;
+    }
+
+    // A list that the CPU would make, held by the stage.
+    Held Owned(Held list)
+    {
+        if (list is not Once x) return list;
+        var type = Host.TypeOf(x.Node);
+        if (Host.KnownItems(x.Node) is { } items) return Listing(items.Select(item => Plain(item)), type);
+        return Host.KnownRepeated(x.Node) is { } same ? Repeating(Plain(same.Item), same.Count, type) : Refuse(Unsized);
+    }
+
+    // One item, to be read or to be set. C# stops where there is none. Here it is the nearest one that there is.
+    Held OwnItem(Own list, Held at) =>
+        ItemAt(list.Item, KeptNumber(CountOf(at) is { } known && known < list.Count ? new IntLiteral(known) : Inside(at, new IntLiteral(list.Count - 1))));
+
+    static Held ItemAt(Held item, Expression at) => item switch
+    {
+        Later x => x.Of is LoadLocal local ? new Later(new LoadItem(local, at, local.Type)) : item,
+        Parts x => x with { Of = x.Of.Select(part => ItemAt(part, at)) },
+        OneOf x => new OneOf(ItemAt(x.Case, at), x.Of.Select(one => ItemAtOrNull(one, at)), x.Type),
+        _ => item,
+    };
+
+    static Held? ItemAtOrNull(Held? item, Expression at)
+    {
+        if (item is not { } there) return null;
+        return ItemAt(there, at);
     }
 
     static bool IsLong(NumberKind number) => number == NumberKind.Long || number == NumberKind.Double;
@@ -1315,8 +1429,11 @@ class Cutter
         var number = NewLocal(Types.Int, true);
         Items.Count = Number(Plain(Host.Local(count, Types.Int)));
         if (most is { } room) Items.Most = Number(Plain(Host.Local(room, Types.Int)));
-        var made = Opened(Inlined(item.Function, [.. item.Keeps, new Later(new LoadLocal(number, Types.Int))]));
+        var answer = Inlined(item.Function, [.. item.Keeps, new Later(new LoadLocal(number, Types.Int))]);
+        var made = ShapeOf(TypeOf(answer)) is ListShape ? Owned(answer) : Opened(answer);
+        if (made is Inner) _ = Refuse(Unsized);
         if (Wrong != null) return;
+        if (made is Own own) Items.Each = own.Count;
         if (most != null)
         {
             if (made is not OneOf either || either.Of[1] is not { } there) return;

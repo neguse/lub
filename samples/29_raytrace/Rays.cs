@@ -1,27 +1,6 @@
 // Sends rays through the tree of Tree.cs.
 using Lub;
 
-// The nodes that a ray still has to go to. S0 is the next one. A code has 30 bits, and the children of a node differ in one of them, so there are never more.
-record struct Stack(
-    int S0, int S1, int S2, int S3, int S4, int S5, int S6, int S7, int S8, int S9,
-    int S10, int S11, int S12, int S13, int S14, int S15, int S16, int S17, int S18, int S19,
-    int S20, int S21, int S22, int S23, int S24, int S25, int S26, int S27, int S28, int S29)
-{
-    public static readonly Stack Empty = new Stack(0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-
-    public Stack With(int next) => new Stack(
-        next, S0, S1, S2, S3, S4, S5, S6, S7, S8,
-        S9, S10, S11, S12, S13, S14, S15, S16, S17, S18,
-        S19, S20, S21, S22, S23, S24, S25, S26, S27, S28);
-
-    public Stack Less() => new Stack(
-        S1, S2, S3, S4, S5, S6, S7, S8, S9, S10,
-        S11, S12, S13, S14, S15, S16, S17, S18, S19, S20,
-        S21, S22, S23, S24, S25, S26, S27, S28, S29, 0);
-}
-
 // Where a ray goes through the plane of a triangle: how far away, and how much of B and of C is there. A has the rest.
 record struct Crossing(float Far, float B, float C)
 {
@@ -56,7 +35,8 @@ static class Rays
         var over = Vec3.One / ray.Dir;
         var (hit, far) = (-1, Endless);
         var at = tree.Nodes.Most - 1;
-        var (stack, waiting) = (Stack.Empty, 0);
+        // The nodes that the ray still has to go to. A code has 30 bits, and the children of a node differ in one of them, so there are never more
+        var (stack, waiting) = (Lists.Repeat(0, 30), 0);
         for (var step = 0; step < MostSteps; step++)
         {
             // One node or one face in each step. The GPU lets the rays next to each other take their steps together, and this keeps most of them busy
@@ -84,7 +64,7 @@ static class Rays
                 var right = Entry(node.RightBox, ray, over, far);
                 if (left < Endless && right < Endless)
                 {
-                    stack = stack.With(left <= right ? node.Right : node.Left);
+                    stack[waiting] = left <= right ? node.Right : node.Left;
                     waiting++;
                 }
                 if (left < Endless || right < Endless)
@@ -95,9 +75,8 @@ static class Rays
             }
             if (!isDone) continue;
             if (waiting == 0) break;
-            at = stack.S0;
-            stack = stack.Less();
             waiting--;
+            at = stack[waiting];
         }
         return hit;
     }

@@ -3,7 +3,7 @@ using Shapes;
 
 namespace Split;
 
-enum Known { Void, Bool, Int, Float, Two, Four, Image, Sampled, Pointer, Array, Struct, Function, IntValue, FloatValue, True, False, Uint, Word, Picture, Three, Ints, Numbers, List, Made, Slots }
+enum Known { Void, Bool, Int, Float, Two, Four, Image, Sampled, Pointer, Array, Struct, Function, IntValue, FloatValue, True, False, Uint, Word, Picture, Three, Ints, Numbers, List, Made, Slots, Places }
 record struct KnownKey(Known Kind, int A, int B);
 
 // Where a Break and a Continue go. A construct can only be left for the one around it, so one that goes further sets a flag and leaves the inner
@@ -174,6 +174,8 @@ class SpirvWriter
             // They stand behind the words, which are always there then
             case Known.List: return Keep(key, Resource($"list_{a}", Storage, Of(Known.Numbers), Stage.Textures.Count + 1 + a));
             case Known.Made: return Keep(key, Resource("items", Storage, Of(Known.Numbers), 0, true));
+            // So many of one type, for a list that the stage holds
+            case Known.Places: return Keep(key, Global(28, [a, Int(b)]));
             // The slots that the CPU sent: rows of four, as a hand-written shader has its numbers
             case Known.Slots:
                 var rows = Global(28, [Of(Known.Four), Int(Stage.Block())]);
@@ -256,7 +258,7 @@ class SpirvWriter
                 var at = values[x.Local];
                 return Stage.Locals[x.Local].IsOnce ? at : Make1(TypeOf(x.Type), 61, at);
             case LoadPart x: return x.Value is LoadLocal of && of.Local == 0 ? Make1(Of(Known.Float), 61, SlotAt(x.Part)) : Make2(Of(Known.Float), 81, Id(x.Value), x.Part);
-            case LoadItem x: return Make1(Of(Known.Float), 61, WordAt(Of(Known.Word), Id(x.At)));
+            case LoadItem x: return Make1(TypeOf(x.Type), 61, Stage.IsWord(x) ? WordAt(Of(Known.Word), Id(x.At)) : ItemAt(x.List, x.At));
             case Arithmetic x: return Calculated(x);
             case Negate x: return x.Number == NumberKind.Float ? Make1(Of(Known.Float), 127, Id(x.Of)) : Make1(Of(Known.Int), 126, Id(x.Of));
             case Convert x: return Converted(x);
@@ -289,6 +291,10 @@ class SpirvWriter
 
     // The pointer to one of the words.
     int WordAt(int words, int at) => Make(Of(Known.Pointer, Storage, Of(Known.Float)), 65, [words, Int(0), at]);
+
+    // The pointer to an item of a list that the stage holds.
+    int ItemAt(Expression list, Expression at) =>
+        list is LoadLocal x ? Make(Of(Known.Pointer, InFunction, TypeOf(x.Type)), 65, [values[x.Local], Id(at)]) : throw new Exception("this is not in a stage");
 
     // The pointer to a slot in its row of the block.
     int SlotAt(int slot) => Make(Of(Known.Pointer, Block, Of(Known.Float)), 65, [Of(Known.Slots), Int(0), Int(slot / 4), Int(slot % 4)]);
@@ -433,6 +439,10 @@ class SpirvWriter
                 var value = Id(x.Value);
                 if (Stage.Locals[x.Local].IsOnce) values[x.Local] = value;
                 else Put2(code, 62, values[x.Local], value);
+                break;
+            case StoreItem x:
+                var number = Id(x.Value);
+                Put2(code, 62, ItemAt(x.List, x.At), number);
                 break;
             case If x: WriteIf(x); break;
             case Loop x: WriteLoop(x); break;
@@ -584,7 +594,8 @@ class SpirvWriter
         for (var i = inputs; i < Stage.Locals.Count; i++)
         {
             if (Stage.Locals[i].IsOnce) continue;
-            var pointer = Of(Known.Pointer, InFunction, TypeOf(Stage.Locals[i].Type));
+            var type = TypeOf(Stage.Locals[i].Type);
+            var pointer = Of(Known.Pointer, InFunction, Stage.Locals[i].Places is { } places ? Of(Known.Places, type, places) : type);
             values[i] = New();
             Put3(variables, 59, pointer, values[i], InFunction);
         }

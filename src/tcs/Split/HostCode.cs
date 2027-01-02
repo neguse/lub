@@ -9,6 +9,7 @@ enum NodeKind
     Value, OfCase, List, Filled, Number, Call, External, Interface, Pair,
 }
 record struct NodeKey(NodeKind Kind, int A, int B, int C);
+record struct Repeated(int Item, int Count); // nodes of a list with the same item so many times
 
 // The expressions that the CPU calculates before a draw. What says the same has the same number, so nothing is calculated or sent twice.
 class HostCode
@@ -18,7 +19,7 @@ class HostCode
     public List<NodeKey> Keys = [];
     Dictionary<NodeKey, int> numbers = [];
     Dictionary<string, int> texts = [];
-    Dictionary<int, List<int>> children = []; // of a Value
+    Dictionary<int, List<int>> children = []; // of a Value and of a List
 
     int Add(NodeKind kind, int a, int b, int c, Expression node)
     {
@@ -53,6 +54,8 @@ class HostCode
 
     public bool? KnownBool(int node) => Keys[node].Kind == NodeKind.Bool ? Keys[node].A == 1 : null;
     public int? KnownInt(int node) => Keys[node].Kind == NodeKind.Int ? Keys[node].A : null;
+    public List<int>? KnownItems(int node) => Keys[node].Kind == NodeKind.List ? children[node] : null;
+    public Repeated? KnownRepeated(int node) => Keys[node].Kind == NodeKind.Filled && KnownInt(Keys[node].C) is { } count ? new Repeated(Keys[node].B, count) : null;
     public bool IsLiteral(int node) => Keys[node].Kind switch { NodeKind.Int or NodeKind.Float or NodeKind.Bool or NodeKind.Name => true, _ => false };
 
     // ---- What reads
@@ -60,8 +63,8 @@ class HostCode
     public int Local(int local, TypeId type) => Add(NodeKind.Local, local, 0, 0, new LoadLocal(local, type));
     public int Static(LoadStatic x) => Add(NodeKind.Static, x.Static, 0, 0, x);
     public int Field(int of, int field, TypeId type) => Add(NodeKind.Field, of, field, 0, new LoadField(Nodes[of], field, type));
-    public int Item(int list, int at, TypeId type) => Add(NodeKind.Item, list, at, 0, new LoadItem(Nodes[list], Nodes[at], type));
-    public int Count(int list) => Add(NodeKind.Count, list, 0, 0, new LoadCount(Nodes[list]));
+    public int Item(int list, int at, TypeId type) => KnownRepeated(list) is { } same ? same.Item : Add(NodeKind.Item, list, at, 0, new LoadItem(Nodes[list], Nodes[at], type));
+    public int Count(int list) => KnownRepeated(list) is { } same ? Int(same.Count) : Add(NodeKind.Count, list, 0, 0, new LoadCount(Nodes[list]));
     public int Part(int of, int part, TypeId type) => children.GetOrNull(of) is { } parts ? parts[part] : Add(NodeKind.Part, of, part, 0, new LoadPart(Nodes[of], part, type));
     public int Case(int of, int number, TypeId type) => Keys[of].Kind == NodeKind.OfCase ? Keys[of].C : Add(NodeKind.Case, of, number, 0, new LoadCase(Nodes[of], number, type));
     public int IsCase(int of, int number) => Keys[of].Kind == NodeKind.OfCase ? Bool(Keys[of].B == number) : Add(NodeKind.IsCase, of, number, 0, new IsCase(Nodes[of], number));
@@ -136,7 +139,13 @@ class HostCode
     }
 
     public int OfCase(int number, int of, TypeId type) => Add(NodeKind.OfCase, type.Number, number, of, new NewCase(number, Nodes[of], type));
-    public int List(List<int> items, TypeId type) => Add(NodeKind.List, type.Number, All(items), 0, new NewList(Each(items), type));
+    public int List(List<int> items, TypeId type)
+    {
+        var node = Add(NodeKind.List, type.Number, All(items), 0, new NewList(Each(items), type));
+        children[node] = items;
+        return node;
+    }
+
     public int Filled(int item, int count, TypeId type) => Add(NodeKind.Filled, type.Number, item, count, new NewFilled(Nodes[item], Nodes[count], type));
     public int Call(int function, List<int> arguments, TypeId type) => Add(NodeKind.Call, function, All(arguments), 0, new Call(function, Each(arguments), type));
     public int External(int external, List<int> arguments, TypeId type) => Add(NodeKind.External, external, All(arguments), 0, new CallExternal(external, Each(arguments), type));

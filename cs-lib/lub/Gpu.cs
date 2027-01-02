@@ -23,8 +23,8 @@ record struct GpuCorners<V>(GpuCode Code);
 record struct GpuPixels<V>(GpuCode Code);
 
 /// GPU が計算して持っている list。GPU で動く関数だけが読める。
-/// Buffer には item の数が順に並んでいるので、ゲームの shader からも読める。Most 個まで入る。
-record struct GpuList<T>(BufferRef Buffer, int Most, bool IsCounted, List<T> Items)
+/// Buffer には item の数が順に並んでいるので、ゲームの shader からも読める。Most 個まで入る。T が list のとき、どの item も Each 個の list になる。
+record struct GpuList<T>(BufferRef Buffer, int Most, bool IsCounted, List<T> Items, int Each = 0)
 {
     /// i 番目の item。
     public T At(int i) => Items[i];
@@ -36,6 +36,7 @@ record struct GpuList<T>(BufferRef Buffer, int Most, bool IsCounted, List<T> Ite
 static class Gpu
 {
     /// `count` より小さい番号ごとに、GPU が item を計算する。`key` は、ゲームの resource の中での list の名前。pass の外で呼ぶ。
+    /// item は `Lists.Repeat(0, 30)` のように、いくつ入るかが書いてある list でもよい。
     public static GpuList<T> Fill<T>(string key, int count, Func<int, T> item)
     {
         Split.KeepFill();

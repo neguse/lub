@@ -40,7 +40,7 @@ def passes(command, file):
 # What an implementation of WGSL need not take: more than 8192 bytes of variables in a function, and more than 127 braces in each other.
 def size(wgsl):
     body = wgsl[wgsl.index("\n@"):]
-    room = sum(16 if "vec4" in kind else 4 for kind in re.findall(r"\bvar \w+ : ([^=;]+)", body))
+    room = sum((16 if "vec4" in kind else 4) * int(places or 1) for kind, places in re.findall(r"\bvar \w+ : (?:array<)?([^=;,]+)(?:, (\d+)>)?", body))
     depth = most = 0
     for one in body:
         depth += (one == "{") - (one == "}")

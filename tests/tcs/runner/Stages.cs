@@ -231,6 +231,68 @@ static partial class Stages
     // A name of an enum that the GPU changes.
     const string Choosing = "var format = GfxPixelFormat.Rgba8; for (var i = 0; i < 3; i++) if (a > i) format = GfxPixelFormat.R8; return format == GfxPixelFormat.R8 ? 1 : 0;";
 
+    // A list that the function makes for itself: what it says about one, and what stands for that in each form. `v3` is the list, or the first number of its items.
+    static readonly (string Body, string Wgsl, string Msl, string Hlsl)[] made =
+    [
+        ("var all = Lists.Repeat(0, 30); all[a] = 7; return all[2];", "  var v3 : array<i32, 30>;\n", "  volatile int v3[30] = {};\n", "  int v3[30];\n"),
+        ("var all = Lists.Repeat(false, 3); all[a] = a > 7; return all[2] ? 1 : 0;", "  var v3 : array<bool, 3>;\n", "  volatile bool v3[3] = {};\n", "  bool v3[3];\n"),
+        ("List<Vec2> all = [new Vec2(a, 1), new Vec2(2, 3)]; return (int)all[a].X;", "  var v3 : array<f32, 2>;\n  var v4 : array<f32, 2>;\n", "  volatile float v3[2] = {};\n  volatile float v4[2] = {};\n", "  float v3[2];\n  float v4[2];\n"),
+        // C# stops where there is no item. Here it is the nearest one
+        ("var all = Lists.Repeat(0, 30); all[a] = 7; return all[2];", "= max(min(a, 29i), 0i);\n", "= max(min(a, 29), 0);\n", "= max(min(a, 29), 0);\n"),
+        ("var all = Lists.Repeat(0, 30); all[2] = a; return all[2];", "  v3[2i] = a;\n", "  v3[2] = a;\n", "  v3[2] = a;\n"),
+    ];
+
+    const string WithRoom = "Lists.Repeat(0, 30) makes a list of 30 at once, and its items can be set";
+
+    // What a function can not do with such a list, and what the error says of it.
+    static readonly (string Body, string Error)[] unmade =
+    [
+        ("List<int> all = []; all.Add(a); return all[0];", $"this list has no room for an item. {WithRoom}"),
+        ("List<int> all = [a]; all.Add(a); return all[0];", $"this changes how many items a list has. {WithRoom}"),
+        ("var all = Lists.Repeat(0, b); all[a] = 7; return all[2];", $"how many items this list has is not known when the shader is made. {WithRoom}"),
+        ("var all = Lists.Repeat(0, a); all[a] = 7; return all[2];", $"how many items this list has is not known when the shader is made. {WithRoom}"),
+        ("var all = Lists.Repeat(0, 3); if (b > 3) all = Lists.Repeat(1, 3); all[a] = 7; return all[2];", "a TinySystem.List<int> can not change there"),
+        ("return Changed(all, a);", "Game.Of changes something"),
+        ("var mine = all; mine[a] = 7; return mine[2];", "Game.Of changes something"),
+    ];
+
+    // The same for a function that answers a list, as an item of a list of the GPU.
+    static readonly (string Body, string Wgsl)[] answered =
+    [
+        ("var all = Lists.Repeat(0, 3); all[a] = 7; return all;", "    var start : i32 = a * 3i;\n"),
+        ("return [a, 2];", "    var start : i32 = a * 2i;\n"),
+        ("return [4, 5, 6, 7];", "    var start : i32 = a * 4i;\n"),
+    ];
+
+    static readonly string Inner = """
+        using Lub;
+        class Game : IGame
+        {
+            int frame = 0;
+            public void Init() { }
+            public void Frame(float dt)
+            {
+                frame++;
+                var near = Gpu.Fill("near", frame, i => Lists.Repeat(i, 5));
+                _ = Gpu.Fill("sums", frame, i => Sum(near.At(i)));
+            }
+
+            static int Sum(List<int> all)
+            {
+                var sum = 0;
+                foreach (var one in all) sum += one;
+                return sum;
+            }
+        }
+        """;
+
+    static readonly (string Body, string Error)[] unanswered =
+    [
+        ("return Lists.Repeat(a, b);", $"how many items this list has is not known when the shader is made. {WithRoom}"),
+        ("return all;", $"how many items this list has is not known when the shader is made. {WithRoom}"),
+        ("if (a > 3) return [a]; return [b];", "a TinySystem.List<int> can not go there"),
+    ];
+
     // The words that the CPU sends, where the function reads an int and a float of it: an int never is a float, and a float comes from its bits.
     static readonly (Form Form, string Int, string Float)[] words =
     [
@@ -660,6 +722,25 @@ static partial class Stages
     static string? Unchosen(Tcs tcs, Form form, string wanted) =>
         Item(tcs, form, "Of(a)", $"static int Of(int a) {{ {Choosing} }}") is var text && text.Contains(wanted) ? null : $"it has no {wanted} in\n{text}";
 
+    // A game with a list whose items a function with this body gives.
+    static string Making(string body, string type = "int") => Filling("Of(a, b)", $$"""
+        List<int> all = [1, 2, 3];
+        {{type}} Of(int a, int b) { {{body}} }
+        static int Changed(List<int> all, int a)
+        {
+            all[a] = 7;
+            return all[2];
+        }
+        """);
+
+    static string? Unmade(Tcs tcs, Form form, string body, string wanted, string type = "int") => Named(Of(tcs, [form], Making(body, type))[0]) is var text && text.Contains(wanted) ? null : $"{body} has no {wanted} in\n{text}";
+
+    static string? Unrefused(Tcs tcs, string body, string error, string type = "int")
+    {
+        if (Split(tcs, [Form.Wgsl], Making(body, type)) is not Refused refused) return $"{body} is taken";
+        return refused.Errors.Count == 1 && refused.Errors[0].Text.Split(" (")[0] == $"this runs on the GPU, but {error}" ? null : $"{body}: {refused.Errors[0].Text}\n  and not {error}";
+    }
+
     static string? Not(Tcs tcs, Form form, string code, string wanted) => Item(tcs, form, code) is var text && text.Contains(wanted) ? null : $"{code} is not {wanted} in\n{text}";
 
     // What is wrong when corners give the literals to the pixels, four of them together.
@@ -703,6 +784,14 @@ static partial class Stages
         // The first int is how many items there are
         ("the words that the CPU sends", tcs => First(words.Select(one => Of(tcs, [one.Form], Filling("a * b + (int)(a * x)"))[0] is var text && Regex.Count(text, one.Int) == 2 && Regex.Count(text, one.Float) == 1 ? null : text))),
         ("a name of an enum that changes", tcs => First(new[] { (Form.Wgsl, "  var v3 : i32;\n"), (Form.Msl, "  int v3 = 0;\n"), (Form.Hlsl, "  int v3 = 0;\n") }.Select(one => Unchosen(tcs, one.Item1, one.Item2)))),
+        ("a list that a function makes, in WGSL", tcs => First(made.Select(one => Unmade(tcs, Form.Wgsl, one.Body, one.Wgsl)))),
+        ("a list that a function makes, in MSL", tcs => First(made.Select(one => Unmade(tcs, Form.Msl, one.Body, one.Msl)))),
+        ("a list that a function makes, in HLSL", tcs => First(made.Select(one => Unmade(tcs, Form.Hlsl, one.Body, one.Hlsl)))),
+        ("items that are lists", tcs => First(answered.Select(one => Unmade(tcs, Form.Wgsl, one.Body, one.Wgsl, "List<int>")))),
+        // C# stops a loop over a list that gets longer meanwhile. None of these can, and a shader has no stop in the step of a loop
+        ("a loop over an item that is a list", tcs => Of(tcs, [Form.Wgsl], Inner)[1] is var text && text.Contains("loop {") && !text.Contains("flag") ? null : text),
+        ("items that can not be lists", tcs => First(unanswered.Select(one => Unrefused(tcs, one.Body, one.Error, "List<int>")))),
+        ("a list that a function can not make", tcs => First(unmade.Select(one => Unrefused(tcs, one.Body, one.Error)))),
         ("a loop in WGSL", tcs => Item(tcs, Form.Wgsl, "Search(a)", Loops) is var text && text.Contains(LoopsInWgsl) ? null : text),
         ("a loop in MSL", tcs => Item(tcs, Form.Msl, "Search(a)", Loops) is var text && text.Contains(LoopsLikeC("as_type<int>", "as_type<uint>")) ? null : text),
         ("a loop in HLSL", tcs => Item(tcs, Form.Hlsl, "Search(a)", Loops) is var text && text.Contains(LoopsLikeC("asint", "asuint")) ? null : text),
