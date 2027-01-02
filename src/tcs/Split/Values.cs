@@ -12,8 +12,10 @@ namespace Split;
 //   Stored  the same, when the items go over as they lie in memory
 //   Own     a list that the function makes itself and that the stage holds: each number of an item is a local with a place for every item. Two names for
 //           one list hold the same locals, so what is set through one of them is read through the other
+//   Inner   a list that is an item of a list of the GPU: the number in the buffer where its first item starts, and how many items it has, which
+//           the CPU knows
 //   Fun     a function that is handed over
-union Held(Once, Later, Parts, OneOf, Row, Stored, Own, Fun);
+union Held(Once, Later, Parts, OneOf, Row, Stored, Own, Inner, Fun);
 record struct Once(int Node, int When);
 record struct Later(Expression Of);
 record struct Parts(List<Held> Of, TypeId Type);
@@ -21,6 +23,7 @@ record struct OneOf(Held Case, List<Held?> Of, TypeId Type);
 record struct Row(int List, Expression At, int Path, int When, TypeId Type);
 record struct Stored(Expression At, int Place, TypeId Type); // At is the word where the item starts, Place a byte in it
 record struct Own(Held Item, int Count, TypeId Type);
+record struct Inner(int Buffer, Expression Start, Held Count, TypeId Type);
 record struct Fun(int Function, List<Held> Keeps);
 
 enum StageKind { Corners, Pixels, Items }
@@ -58,6 +61,7 @@ class Stage
     public Expression? Depth = null; // of a pixel that does not lie on its triangle
     public Expression? Count = null; // of items: how many there are to calculate
     public Expression? Most = null; // of items that are not all there: how many have room
+    public int Each = 0; // of items that are lists: how many items each of them has
 
     // Whether it is one of the words that the CPU sent, and not an item of a list that the stage holds.
     public static bool IsWord(LoadItem form) => form.List is LoadLocal x && x.Local == 0;

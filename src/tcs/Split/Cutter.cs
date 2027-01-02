@@ -147,6 +147,7 @@ class Cutter
         Row x => x.Type,
         Stored x => x.Type,
         Own x => x.Type,
+        Inner x => x.Type,
         Fun => Types.None,
     };
 
@@ -389,7 +390,7 @@ class Cutter
             case OneOf x: return new OneOf(Keep(x.Case), x.Of.Select(one => KeepOrNull(one)), x.Type);
             case Row x: return IsNumber(x.Type) ? new Later(KeptNumber(Column(x))) : x with { At = KeptNumber(x.At) };
             case Stored x: return IsNumber(x.Type) ? new Later(KeptNumber(Number(x))) : x with { At = KeptNumber(x.At) };
-            case Once or Own or Fun: return value;
+            case Once or Own or Inner or Fun: return value;
         }
         return value;
     }
@@ -888,9 +889,13 @@ class Cutter
         var buffer = BufferOf(list);
         if (Wrong != null) return Plain(Host.Nothing());
         var place = Inside(at, Calculate(ArithmeticOperator.Subtract, Number(PartOf(list, 1, Types.Int)), new IntLiteral(1)));
-        var start = KeptNumber(Calculate(ArithmeticOperator.Multiply, place, new IntLiteral(SizeOf(type))));
-        return NumbersAt(type, buffer, start, 0);
+        var start = KeptNumber(Calculate(ArithmeticOperator.Multiply, place, StrideOf(list, type)));
+        return ShapeOf(type) is ListShape ? new Inner(buffer, start, PartOf(list, 4, Types.Int), type) : NumbersAt(type, buffer, start, 0);
     }
+
+    // How many numbers an item has. The type of a list does not say how many items it has, so the list of the GPU around it says so.
+    Expression StrideOf(Held list, TypeId item) =>
+        ShapeOf(item) is ListShape inner ? Calculate(ArithmeticOperator.Multiply, Number(PartOf(list, 4, Types.Int)), new IntLiteral(SizeOf(inner.Item))) : new IntLiteral(SizeOf(item));
 
     // The number stands behind the last item that has room. It has counted on when there was no room left.
     Held CountOnGpu(Held list, Function count)
@@ -898,7 +903,7 @@ class Cutter
         var buffer = BufferOf(list);
         if (Wrong != null || ShapeOf(count.Locals[0].Type) is not ValueShape shape || ShapeOf(shape.Parts[3].Type) is not ListShape items) return Plain(Host.Nothing());
         var most = PartOf(list, 1, Types.Int);
-        var there = new Later(new CallExternal(Found.Least, [new Call(Found.ReadNumber, [new IntLiteral(buffer), Calculate(ArithmeticOperator.Multiply, Number(most), new IntLiteral(SizeOf(items.Item)))], Types.Int), Number(most)], Types.Int));
+        var there = new Later(new CallExternal(Found.Least, [new Call(Found.ReadNumber, [new IntLiteral(buffer), Calculate(ArithmeticOperator.Multiply, Number(most), StrideOf(list, items.Item))], Types.Int), Number(most)], Types.Int));
         return Select(PartOf(list, 2, Types.Bool), there, most);
     }
 
@@ -955,6 +960,9 @@ class Cutter
     {
         switch (value)
         {
+            case Own x:
+                for (var i = 0; i < x.Count; i++) AddNumbers(ItemAt(x.Item, new IntLiteral(i)), all);
+                return;
             case Parts x:
                 foreach (var part in x.Of) AddNumbers(part, all);
                 return;
@@ -1003,6 +1011,7 @@ class Cutter
                 {
                     Once counted => new Once(Host.Count(counted.Node), counted.When),
                     Own counted => Plain(Host.Int(counted.Count)),
+                    Inner counted => counted.Count,
                     _ => Refuse("a list inside of a list can not go there"),
                 };
             case LoadCase x: return CaseOf(Eval(x.Union), x.Case, x.Type);
@@ -1079,6 +1088,11 @@ class Cutter
     Held ItemOf(Held list, Held at, TypeId type)
     {
         if (list is Own own) return OwnItem(own, at);
+        if (list is Inner inner)
+        {
+            var nearest = Inside(at, Calculate(ArithmeticOperator.Subtract, Number(inner.Count), new IntLiteral(1)));
+            return NumbersAt(type, inner.Buffer, KeptNumber(Calculate(ArithmeticOperator.Add, inner.Start, Calculate(ArithmeticOperator.Multiply, nearest, new IntLiteral(SizeOf(type))))), 0);
+        }
         if (list is not Once from) return Refuse("a list inside of a list can not go there");
         if (at is Once x)
         {
@@ -1415,8 +1429,11 @@ class Cutter
         var number = NewLocal(Types.Int, true);
         Items.Count = Number(Plain(Host.Local(count, Types.Int)));
         if (most is { } room) Items.Most = Number(Plain(Host.Local(room, Types.Int)));
-        var made = Opened(Inlined(item.Function, [.. item.Keeps, new Later(new LoadLocal(number, Types.Int))]));
+        var answer = Inlined(item.Function, [.. item.Keeps, new Later(new LoadLocal(number, Types.Int))]);
+        var made = ShapeOf(TypeOf(answer)) is ListShape ? Owned(answer) : Opened(answer);
+        if (made is Inner) _ = Refuse(Unsized);
         if (Wrong != null) return;
+        if (made is Own own) Items.Each = own.Count;
         if (most != null)
         {
             if (made is not OneOf either || either.Of[1] is not { } there) return;

@@ -256,6 +256,43 @@ static partial class Stages
         ("var mine = all; mine[a] = 7; return mine[2];", "Game.Of changes something"),
     ];
 
+    // The same for a function that answers a list, as an item of a list of the GPU.
+    static readonly (string Body, string Wgsl)[] answered =
+    [
+        ("var all = Lists.Repeat(0, 3); all[a] = 7; return all;", "    var start : i32 = a * 3i;\n"),
+        ("return [a, 2];", "    var start : i32 = a * 2i;\n"),
+        ("return [4, 5, 6, 7];", "    var start : i32 = a * 4i;\n"),
+    ];
+
+    static readonly string Inner = """
+        using Lub;
+        class Game : IGame
+        {
+            int frame = 0;
+            public void Init() { }
+            public void Frame(float dt)
+            {
+                frame++;
+                var near = Gpu.Fill("near", frame, i => Lists.Repeat(i, 5));
+                _ = Gpu.Fill("sums", frame, i => Sum(near.At(i)));
+            }
+
+            static int Sum(List<int> all)
+            {
+                var sum = 0;
+                foreach (var one in all) sum += one;
+                return sum;
+            }
+        }
+        """;
+
+    static readonly (string Body, string Error)[] unanswered =
+    [
+        ("return Lists.Repeat(a, b);", $"how many items this list has is not known when the shader is made. {WithRoom}"),
+        ("return all;", $"how many items this list has is not known when the shader is made. {WithRoom}"),
+        ("if (a > 3) return [a]; return [b];", "a TinySystem.List<int> can not go there"),
+    ];
+
     // The words that the CPU sends, where the function reads an int and a float of it: an int never is a float, and a float comes from its bits.
     static readonly (Form Form, string Int, string Float)[] words =
     [
@@ -686,9 +723,9 @@ static partial class Stages
         Item(tcs, form, "Of(a)", $"static int Of(int a) {{ {Choosing} }}") is var text && text.Contains(wanted) ? null : $"it has no {wanted} in\n{text}";
 
     // A game with a list whose items a function with this body gives.
-    static string Making(string body) => Filling("Of(a, b)", $$"""
+    static string Making(string body, string type = "int") => Filling("Of(a, b)", $$"""
         List<int> all = [1, 2, 3];
-        int Of(int a, int b) { {{body}} }
+        {{type}} Of(int a, int b) { {{body}} }
         static int Changed(List<int> all, int a)
         {
             all[a] = 7;
@@ -696,12 +733,12 @@ static partial class Stages
         }
         """);
 
-    static string? Unmade(Tcs tcs, Form form, string body, string wanted) => Named(Of(tcs, [form], Making(body))[0]) is var text && text.Contains(wanted) ? null : $"{body} has no {wanted} in\n{text}";
+    static string? Unmade(Tcs tcs, Form form, string body, string wanted, string type = "int") => Named(Of(tcs, [form], Making(body, type))[0]) is var text && text.Contains(wanted) ? null : $"{body} has no {wanted} in\n{text}";
 
-    static string? Unrefused(Tcs tcs, string body, string error)
+    static string? Unrefused(Tcs tcs, string body, string error, string type = "int")
     {
-        if (Split(tcs, [Form.Wgsl], Making(body)) is not Refused refused) return $"{body} is taken";
-        return refused.Errors.Count == 1 && refused.Errors[0].Text.StartsWith($"this runs on the GPU, but {error} (") ? null : $"{body}: {refused.Errors[0].Text}\n  and not {error}";
+        if (Split(tcs, [Form.Wgsl], Making(body, type)) is not Refused refused) return $"{body} is taken";
+        return refused.Errors.Count == 1 && refused.Errors[0].Text.Split(" (")[0] == $"this runs on the GPU, but {error}" ? null : $"{body}: {refused.Errors[0].Text}\n  and not {error}";
     }
 
     static string? Not(Tcs tcs, Form form, string code, string wanted) => Item(tcs, form, code) is var text && text.Contains(wanted) ? null : $"{code} is not {wanted} in\n{text}";
@@ -750,6 +787,10 @@ static partial class Stages
         ("a list that a function makes, in WGSL", tcs => First(made.Select(one => Unmade(tcs, Form.Wgsl, one.Body, one.Wgsl)))),
         ("a list that a function makes, in MSL", tcs => First(made.Select(one => Unmade(tcs, Form.Msl, one.Body, one.Msl)))),
         ("a list that a function makes, in HLSL", tcs => First(made.Select(one => Unmade(tcs, Form.Hlsl, one.Body, one.Hlsl)))),
+        ("items that are lists", tcs => First(answered.Select(one => Unmade(tcs, Form.Wgsl, one.Body, one.Wgsl, "List<int>")))),
+        // C# stops a loop over a list that gets longer meanwhile. None of these can, and a shader has no stop in the step of a loop
+        ("a loop over an item that is a list", tcs => Of(tcs, [Form.Wgsl], Inner)[1] is var text && text.Contains("loop {") && !text.Contains("flag") ? null : text),
+        ("items that can not be lists", tcs => First(unanswered.Select(one => Unrefused(tcs, one.Body, one.Error, "List<int>")))),
         ("a list that a function can not make", tcs => First(unmade.Select(one => Unrefused(tcs, one.Body, one.Error)))),
         ("a loop in WGSL", tcs => Item(tcs, Form.Wgsl, "Search(a)", Loops) is var text && text.Contains(LoopsInWgsl) ? null : text),
         ("a loop in MSL", tcs => Item(tcs, Form.Msl, "Search(a)", Loops) is var text && text.Contains(LoopsLikeC("as_type<int>", "as_type<uint>")) ? null : text),
