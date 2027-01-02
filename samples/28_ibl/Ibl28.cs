@@ -41,7 +41,8 @@ class Ibl28 : IGame
     Vec3 eye = new Vec3(0, 2.7f, -10.5f);
     float yaw = 0;
     float pitch = 0;
-    float sunTurn = 0.6f;
+    // Behind the camera, so that every ball shows the sun: a point in the smooth ones, a wide glow in the rough ones
+    float sunTurn = -2.6f;
     Reading reading = Reading.Along;
 
     public void Init()

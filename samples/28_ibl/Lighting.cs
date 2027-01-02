@@ -166,10 +166,25 @@ static class Lighting
         var (normal, roughness) = (surface.Normal, MathUtil.Saturate(surface.Roughness));
         var ofEye = MathUtil.Saturate(normal.Dot(toEye));
         var share = Gpu.Sample(around.Share, new Vec2(ofEye, roughness));
-        var shine = Rgb(Sizes.Read(around.Shine, Directions.InSquare(MostMirrored(normal, toEye, roughness * roughness)), roughness * (Sizes.Count - 1)));
+        var shine = ShineFrom(around.Shine, MostMirrored(normal, toEye, roughness * roughness), roughness);
         var glow = Rgb(GlowSize.ReadOne(around.Glow, Directions.InSquare(normal), 0));
         return Together(surface, new Vec2(share.R, share.G), shine, glow);
     }
+
+    // The blurred surroundings in a direction, between the pictures for the next smaller and the next larger roughness.
+    // The sun in them gets darker by about the 4th power of the roughness, and the mean of two such numbers is far too bright. So the mean is that of
+    // their logarithms.
+    public static Vec3 ShineFrom(TextureRef shine, Vec3 toward, float roughness)
+    {
+        var level = roughness * (Sizes.Count - 1);
+        var sharper = Math.Clamp((int)level, 0, Sizes.Count - 2);
+        var at = Directions.InSquare(toward);
+        var (a, b) = (Sizes.ReadOne(shine, at, sharper), Sizes.ReadOne(shine, at, sharper + 1));
+        var part = level - sharper;
+        return new Vec3(Between(a.R, b.R, part), Between(a.G, b.G, part), Between(a.B, b.B, part));
+    }
+
+    static float Between(float a, float b, float part) => a * Math.Pow(Math.Max(b, 0.0001f) / Math.Max(a, 0.0001f), part);
 
     // Where most of the mirrored light comes from. The rougher a surface is, the more that leans from the mirrored direction toward the normal (a fit).
     static Vec3 MostMirrored(Vec3 normal, Vec3 toEye, float wide) =>
