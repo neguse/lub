@@ -23,7 +23,7 @@ public static class Leaks
 
     // Too slow on the CPU rasterizer to run by default (300 frames took from 18 seconds to more than 2 minutes). They have the label leak-slow, and run only when a person selects them
     private static readonly string[] Slow =
-        ["12_sfb", "14_sponza", "18_coin_pusher", "19_sdf", "22_tonton", "23_crane_game", "24_baseball", "25_bowling", "26_renderer3d"];
+        ["12_sfb", "14_sponza", "18_coin_pusher", "19_sdf", "22_tonton", "23_crane_game", "24_baseball", "25_bowling", "26_renderer3d", "27_many_lights"];
 
     // These run so many times as long, to be full behind half of it:
     // - 18_coin_pusher: the coins get more until frame 4500, and with them what the rasterizer holds
