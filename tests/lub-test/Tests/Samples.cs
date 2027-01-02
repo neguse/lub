@@ -10,7 +10,7 @@ public static class Samples
     private static int[] Pictures(string name) => name switch
     {
         // A frame of these takes seconds on the CPU
-        "14_sponza" => [1, 12],
+        "14_sponza" or "28_ibl" => [1, 12],
         "12_sfb" => [1, 20, 40],
         _ => [1, 20, 60, 100, 150],
     };

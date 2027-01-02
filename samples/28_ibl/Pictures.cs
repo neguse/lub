@@ -61,7 +61,11 @@ class Pictures
         {
             foreach (var word in pixel.Code.Words) number = With(number, Bits.OfFloat(word));
             foreach (var read in pixel.Code.Bindings)
-                if (read.Value is TextureRef other) number = With(With(number, other.Id), paintedFrom.GetOrNull(other) ?? 0);
+            {
+                // Nothing tells here whether a list is another one, so what reads a list is painted in every frame.
+                if (read.Value is not TextureRef other) return false;
+                number = With(With(With(number, other.Id), other.Version), paintedFrom.GetOrNull(other) ?? 0);
+            }
         }
         if (!App.JustLoaded() && paintedFrom.GetOrNull(texture) == number) return true;
         paintedFrom[texture] = number;
