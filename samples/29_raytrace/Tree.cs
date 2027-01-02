@@ -34,7 +34,7 @@ record struct Tree(GpuList<Node> Nodes, GpuList<Face> Faces);
 static class Trees
 {
     // So many levels of boxes are calculated in one list. With fewer there are more lists, and with more of them a box has to read more others.
-    const int Levels = 5;
+    const int Levels = 6;
 
     // `shape` are the same triangles, at the places that decide which of them stand together in the tree. They have to be between low and high.
     // Where it is the list of the triangles itself, the tree is always as good as new. Where it is a list that never changes, only the boxes are
