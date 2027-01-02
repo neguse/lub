@@ -19,7 +19,7 @@ static class Lighting
     public static readonly Levels GlowSize = new Levels(32, 1);
     public const int ShareSize = 64;
 
-    const int ShineSamples = 256;
+    const int ShineSamples = 512;
     const int ShareSamples = 256;
     // The picture of the sky that the glow is summed up from: 64 texels wide
     const int GlowFrom = 3;
@@ -93,7 +93,7 @@ static class Lighting
             // Each sample stands for a part of the sphere. It is read where a texel is as large as that, so that nothing between the samples is missed.
             var angle = 4 / (ShineSamples * Facing(normal.Dot(half), wide));
             var texels = angle * Sizes.Size * Sizes.Size / (4 * Math.PI);
-            sum += Rgb(Sizes.Read(sky, Directions.InSquare(toLight), 0.5f * Log2(Math.Max(texels, 1)) + 0.5f)) * cosine;
+            sum += Rgb(Sizes.Read(sky, Directions.InSquare(toLight), 0.5f * Log2(Math.Max(texels, 1)))) * cosine;
             all += cosine;
         }
         return Opaque(sum / all);
@@ -166,10 +166,14 @@ static class Lighting
         var (normal, roughness) = (surface.Normal, MathUtil.Saturate(surface.Roughness));
         var ofEye = MathUtil.Saturate(normal.Dot(toEye));
         var share = Gpu.Sample(around.Share, new Vec2(ofEye, roughness));
-        var shine = Rgb(Sizes.Read(around.Shine, Directions.InSquare((-toEye).Reflect(normal)), roughness * (Sizes.Count - 1)));
+        var shine = Rgb(Sizes.Read(around.Shine, Directions.InSquare(MostMirrored(normal, toEye, roughness * roughness)), roughness * (Sizes.Count - 1)));
         var glow = Rgb(GlowSize.ReadOne(around.Glow, Directions.InSquare(normal), 0));
         return Together(surface, new Vec2(share.R, share.G), shine, glow);
     }
+
+    // Where most of the mirrored light comes from. The rougher a surface is, the more that leans from the mirrored direction toward the normal (a fit).
+    static Vec3 MostMirrored(Vec3 normal, Vec3 toEye, float wide) =>
+        normal.Lerp((-toEye).Reflect(normal), (1 - wide) * (Math.Sqrt(1 - wide) + wide));
 
     static Vec3 Together(Surface surface, Vec2 share, Vec3 shine, Vec3 glow)
     {
@@ -178,36 +182,5 @@ static class Lighting
         // Light that hits a second tiny mirror on its way out is missing in `share`. It is the more the rougher the surface is, and it takes the color of a metal.
         var again = Vec3.One + mirrors * (1 / (share.X + share.Y) - 1);
         return shine * mirrored * again + glow * surface.Color * ((1 - surface.Metallic) * (Vec3.One - mirrored));
-    }
-
-    // The same without the pictures: the sum over many directions, for this pixel alone. It is what the pictures have to come close to.
-    public static Vec3 LitSlowly(Surface surface, Vec3 toEye, Vec3 sun, int samples)
-    {
-        var normal = surface.Normal;
-        var wide = Math.Max(surface.Roughness * surface.Roughness, 0.0001f);
-        var ofEye = Math.Max(normal.Dot(toEye), 0.001f);
-        var mirrors = Mirrors(surface);
-        var mirrored = Vec3.Zero;
-        var scattered = Vec3.Zero;
-        var share = Vec2.Zero;
-        for (var i = 0; i < samples; i++)
-        {
-            var half = FacingOf(i, samples, wide, normal);
-            var toLight = (-toEye).Reflect(half);
-            var ofLight = normal.Dot(toLight);
-            if (ofLight > 0)
-            {
-                var (ofHalf, edge) = (Math.Max(toEye.Dot(half), 0), Edge(Math.Max(toEye.Dot(half), 0)));
-                var weight = Unhidden(ofEye, ofLight, wide) * 4 * ofLight * ofHalf / normal.Dot(half);
-                mirrored += Sky.Light(toLight, sun) * (mirrors + (Vec3.One - mirrors) * edge) * weight;
-                share += new Vec2((1 - edge) * weight, edge * weight);
-            }
-            // For what is scattered, directions are taken as often as they stand above the surface
-            scattered += Sky.Light(Leaned(normal, Math.Sqrt((i + 0.5f) / samples), i * 2.39996323f), sun);
-        }
-        share /= samples;
-        var again = Vec3.One + mirrors * (1 / (share.X + share.Y) - 1);
-        var left = Vec3.One - (mirrors * share.X + Vec3.Splat(share.Y));
-        return mirrored / samples * again + scattered / samples * surface.Color * ((1 - surface.Metallic) * left);
     }
 }

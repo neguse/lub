@@ -4,8 +4,8 @@
 //
 // Run: lub samples/28_ibl/Ibl28.csproj
 // Left and Right turn the sun. Drag to look around, W A S D to move, E and Q to go up and down.
-// 1, 2 and 3 change how pixels read the materials far away. Space lights everything without the pictures, which takes long.
-// Words after --: sun=degrees, cam=yaw,pitch,x,y,z, reading=single (or levels, along), and slow for what Space does.
+// 1, 2 and 3 change how the pixels far away read the materials: watch the floor while you move.
+// Words after --: sun=degrees, cam=yaw,pitch,x,y,z, and reading=single (or levels, along).
 
 using Lub;
 using Lubx;
@@ -18,7 +18,7 @@ record struct Seen(Vec3 Place, Vec3 Normal, Vec2 Uv, Vec4 Tangent, float Gold);
 record struct SeenBall(Vec3 Place, Vec3 Normal, float Roughness, float Metallic);
 
 // What every pixel of a frame needs
-record struct Look(Mat4 ToScreen, Vec3 Eye, Vec3 Sun, Surroundings Around, Reading Reading, bool IsSlow);
+record struct Look(Mat4 ToScreen, Vec3 Eye, Vec3 Sun, Surroundings Around, Reading Reading);
 
 class Ibl28 : IGame
 {
@@ -32,9 +32,6 @@ class Ibl28 : IGame
 
     const int Avocados = 24;
 
-    // How many directions a pixel sums up when it does without the pictures
-    const int SlowSamples = 256;
-
     const float Fov = 45 * (Math.PI / 180);
 
     static readonly Vec3 Copper = new Vec3(0.95f, 0.64f, 0.54f);
@@ -46,14 +43,12 @@ class Ibl28 : IGame
     float pitch = 0;
     float sunTurn = 0.6f;
     Reading reading = Reading.Along;
-    bool isSlow = false;
 
     public void Init()
     {
         foreach (var word in App.Args())
         {
-            if (word == "slow") isSlow = true;
-            else if (word.Cut("=") is { } setting) Set(setting.Before, setting.After);
+            if (word.Cut("=") is { } setting) Set(setting.Before, setting.After);
             else Console.WriteLine($"unknown word: {word}");
         }
     }
@@ -103,7 +98,7 @@ class Ibl28 : IGame
         var (width, height) = Gfx.Size();
         var aspect = (float)width / height;
         var toScreen = Mat4.PerspectiveLh(Fov, aspect, 0.1f, 1000) * Mat4.LookAtLh(eye, eye + Forward(), Vec3.Up);
-        var look = new Look(toScreen, eye, sun, around, reading, isSlow);
+        var look = new Look(toScreen, eye, sun, around, reading);
 
         // Light has no end at 1, so the scene is drawn into a texture that has none, and brought to what a screen shows in the end
         var scene = Assets.RenderTarget("ibl/scene", width, height, GfxPixelFormat.Rgba16f);
@@ -130,7 +125,6 @@ class Ibl28 : IGame
         if (Input.KeyPressed(Key.Digit1)) reading = Reading.Single;
         if (Input.KeyPressed(Key.Digit2)) reading = Reading.Levels;
         if (Input.KeyPressed(Key.Digit3)) reading = Reading.Along;
-        if (Input.KeyPressed(Key.Space)) isSlow = !isSlow;
         if (Input.MouseDown())
         {
             var delta = Input.MouseDelta();
@@ -153,14 +147,6 @@ class Ibl28 : IGame
     Vec3 Forward() => new Vec3(Math.Sin(yaw) * Math.Cos(pitch), Math.Sin(pitch), Math.Cos(yaw) * Math.Cos(pitch));
 
     Vec3 Right() => new Vec3(Math.Cos(yaw), 0, -Math.Sin(yaw));
-
-    // ---- What a pixel of a thing sends to the eye
-
-    static Color Shaded(Surface surface, Vec3 place, Look look)
-    {
-        var toEye = (look.Eye - place).Normalize();
-        return Lighting.Opaque(look.IsSlow ? Lighting.LitSlowly(surface, toEye, look.Sun, SlowSamples) : Lighting.Lit(surface, toEye, look.Around));
-    }
 
     // ---- The balls
 
@@ -192,7 +178,8 @@ class Ibl28 : IGame
     static Color BallPixel(SeenBall seen, Look look)
     {
         var normal = seen.Normal.Normalize();
-        return Shaded(new Surface(Copper, Lighting.Widened(seen.Roughness, normal, 1), seen.Metallic, normal), seen.Place, look);
+        var surface = new Surface(Copper, Lighting.Widened(seen.Roughness, normal, 1), seen.Metallic, normal);
+        return Lighting.Opaque(Lighting.Lit(surface, (look.Eye - seen.Place).Normalize(), look.Around));
     }
 
     // ---- The avocados: two rows that go far away, the right one of gold
@@ -256,7 +243,8 @@ class Ibl28 : IGame
         var down = flat.Cross(right) * -seen.Tangent.W;
         var normal = (right * matter.Normal.X + down * matter.Normal.Y + flat * matter.Normal.Z).Normalize();
         var roughness = Lighting.Widened(matter.Roughness, flat, matter.Normal.Length());
-        return Shaded(new Surface(matter.Color.Lerp(Gold, seen.Gold), roughness, Math.Max(matter.Metallic, seen.Gold), normal), seen.Place, look);
+        var surface = new Surface(matter.Color.Lerp(Gold, seen.Gold), roughness, Math.Max(matter.Metallic, seen.Gold), normal);
+        return Lighting.Opaque(Lighting.Lit(surface, (look.Eye - seen.Place).Normalize(), look.Around));
     }
 
     // ---- The sky behind everything
