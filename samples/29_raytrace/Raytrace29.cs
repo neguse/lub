@@ -5,7 +5,7 @@
 // - Tree.cs: what finds them fast
 // - Rays.cs: how a ray goes through the tree
 // Run: lub samples/29_raytrace/Raytrace29.csproj
-// Words after --: detail=32 draws 102400 triangles (200 times the square of the number), trace begins with a ray for each pixel, refit keeps the nodes of the
+// Words after --: detail=10 draws 10000 triangles instead of 102400 (100 times the square of the number), trace begins with a ray for each pixel, refit keeps the nodes of the
 // tree and moves only the boxes, still stops the time, no-shadow and no-reflection leave these rays out, and times tells what the GPU takes for each frame.
 using Lub;
 using Lubx;
@@ -32,7 +32,7 @@ class Raytrace29 : IGame
     // The direction toward the sun
     static readonly Vec3 Sun = new Vec3(0.5f, 0.8f, -0.45f).Normalize();
 
-    int detail = 10;
+    int detail = 32;
     bool isTraced = false;
     bool isRefit = false;
     bool isStill = false;
