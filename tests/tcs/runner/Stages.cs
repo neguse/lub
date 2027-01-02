@@ -234,9 +234,9 @@ static partial class Stages
     // A list that the function makes for itself: what it says about one, and what stands for that in each form. `v3` is the list, or the first number of its items.
     static readonly (string Body, string Wgsl, string Msl, string Hlsl)[] made =
     [
-        ("var all = Lists.Repeat(0, 30); all[a] = 7; return all[2];", "  var v3 : array<i32, 30>;\n", "  int v3[30];\n", "  int v3[30];\n"),
-        ("var all = Lists.Repeat(false, 3); all[a] = a > 7; return all[2] ? 1 : 0;", "  var v3 : array<bool, 3>;\n", "  bool v3[3];\n", "  bool v3[3];\n"),
-        ("List<Vec2> all = [new Vec2(a, 1), new Vec2(2, 3)]; return (int)all[a].X;", "  var v3 : array<f32, 2>;\n  var v4 : array<f32, 2>;\n", "  float v3[2];\n  float v4[2];\n", "  float v3[2];\n  float v4[2];\n"),
+        ("var all = Lists.Repeat(0, 30); all[a] = 7; return all[2];", "  var v3 : array<i32, 30>;\n", "  int v3[30] = {};\n", "  int v3[30];\n"),
+        ("var all = Lists.Repeat(false, 3); all[a] = a > 7; return all[2] ? 1 : 0;", "  var v3 : array<bool, 3>;\n", "  bool v3[3] = {};\n", "  bool v3[3];\n"),
+        ("List<Vec2> all = [new Vec2(a, 1), new Vec2(2, 3)]; return (int)all[a].X;", "  var v3 : array<f32, 2>;\n  var v4 : array<f32, 2>;\n", "  float v3[2] = {};\n  float v4[2] = {};\n", "  float v3[2];\n  float v4[2];\n"),
         // C# stops where there is no item. Here it is the nearest one
         ("var all = Lists.Repeat(0, 30); all[a] = 7; return all[2];", "= max(min(a, 29i), 0i);\n", "= max(min(a, 29), 0);\n", "= max(min(a, 29), 0);\n"),
         ("var all = Lists.Repeat(0, 30); all[2] = a; return all[2];", "  v3[2i] = a;\n", "  v3[2] = a;\n", "  v3[2] = a;\n"),
