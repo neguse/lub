@@ -13,7 +13,7 @@ record struct Place(Vec3 At, Vec3 Normal, Vec3 Color, float Gloss);
 // The lowest and the highest x, y and z of a piece of what the camera sees.
 record struct Box(Vec3 Low, Vec3 High);
 
-// What the camera sees is cut into 16 x 9 x 24 clusters, which get deeper with the distance. For each of them the GPU finds the lamps that reach it,
+// What the camera sees is cut into 16 x 9 x 48 clusters, which get deeper with the distance. For each of them the GPU finds the lamps that reach it,
 // and a pixel asks only for the lamps of the cluster that it shows. A lamp is one bit of an int, so a cluster has one int, a word, for every 32 lamps.
 // That would be a test of every lamp for every cluster. So the GPU first finds the lamps of every block of 4 x 3 x 4 clusters, and a cluster tests only
 // those of its block.
@@ -22,7 +22,7 @@ record struct Clusters(Vec2 Lens, int Lamps)
 {
     const int Across = 16;
     const int Down = 9;
-    const int Deep = 24;
+    const int Deep = 48;
 
     const int BlockWidth = 4;
     const int BlockHeight = 3;
@@ -104,6 +104,8 @@ record struct Clusters(Vec2 Lens, int Lamps)
         return (layer * Down + (int)(uv.Y * Down)) * Across + (int)(uv.X * Across);
     }
 
+    public int Count(GpuList<int> words, int cluster) => Each(words, cluster, 0, (count, lamp) => count + 1);
+
     // Goes through the lamps of a cluster, from the first to the last: `next` gets what it gave for the lamp before, and the number of this one.
     public A Each<A>(GpuList<int> words, int cluster, A start, Func<A, int, A> next)
     {
@@ -142,8 +144,20 @@ static class Light
         return color * color;
     }
 
+    // The light of all lamps, one after the other.
+    public static Vec3 OfAll(Place place, GpuList<Lamp> lamps, int count)
+    {
+        var light = Vec3.Zero;
+        for (var i = 0; i < count; i++) light += Sent(place, lamps.At(i));
+        return light;
+    }
+
+    // The same light, from the lamps of one cluster alone.
+    public static Vec3 OfCluster(Place place, GpuList<Lamp> lamps, Clusters clusters, GpuList<int> words, int cluster) =>
+        clusters.Each(words, cluster, Vec3.Zero, (light, lamp) => light + Sent(place, lamps.At(lamp)));
+
     // What a place sends to the eye of the light of one lamp: scattered as from chalk, and a highlight.
-    public static Vec3 Sent(Place place, Lamp lamp)
+    static Vec3 Sent(Place place, Lamp lamp)
     {
         var way = lamp.At - place.At;
         var squared = way.LengthSq();
