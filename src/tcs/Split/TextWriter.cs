@@ -40,7 +40,11 @@ class TextWriter
         Finish();
         List<string> locals = [];
         // The first one stands for the words
-        for (var i = 1; i < Stage.Locals.Count; i++) locals.Add($"  {Declared(NameOf(i), TypeOf(Stage.Locals[i].Type), InputOrNull(i))}\n");
+        for (var i = 1; i < Stage.Locals.Count; i++)
+        {
+            var type = TypeOf(Stage.Locals[i].Type);
+            locals.Add($"  {(Stage.Locals[i].Places is { } places ? DeclaredList(NameOf(i), type, places) : Declared(NameOf(i), type, InputOrNull(i)))}\n");
+        }
         List<string> pieces = [.. Start(), .. Structs(), .. Functions(), Head(), .. locals, .. variables, .. code, "}"];
         return pieces.Join("");
     }
@@ -75,7 +79,7 @@ class TextWriter
             case BoolLiteral x: return x.Value ? "true" : "false";
             case LoadLocal x: return NameOf(x.Local);
             case LoadPart x: return IsSlot(x) ? FloatOfBits(SlotAt(x.Part)) : $"{Spell(x.Value)}{Part(x.Part)}";
-            case LoadItem x: return FloatOfBits(WordAt(x));
+            case LoadItem x: return Stage.IsWord(x) ? FloatOfBits(WordAt(x)) : ItemAt(x.List, x.At);
             case Arithmetic x: return Calculated(x);
             case Negate x: return x.Number == NumberKind.Float ? $"(-{Operands([x.Of])[0]})" : Opposite(x.Of);
             case Convert x: return Converted(x);
@@ -154,6 +158,8 @@ class TextWriter
     // that is so small that a GPU may take it for 0.
     string WordAt(LoadItem form) => $"{Stage.WordsName()}[{Spell(form.At)}]";
 
+    string ItemAt(Expression list, Expression at) => $"{Spell(list)}[{Spell(at)}]";
+
     // A slot is a part of what the CPU sent, the first local: an int in a row of four.
     static bool IsSlot(LoadPart form) => form.Value is LoadLocal of && of.Local == 0;
     string SlotAt(int slot) => $"{Stage.SlotsName()}[{Int(slot / 4)}]{Part(slot % 4)}";
@@ -209,7 +215,7 @@ class TextWriter
     string Called(CallExternal form)
     {
         var operation = Found.Operations[form.External];
-        if (operation.Native == Native.Bits && form.Arguments[0] is LoadItem x) return WordAt(x);
+        if (operation.Native == Native.Bits && form.Arguments[0] is LoadItem x && Stage.IsWord(x)) return WordAt(x);
         if (operation.Native == Native.Bits && form.Arguments[0] is LoadPart part && IsSlot(part)) return SlotAt(part.Part);
         var arguments = Operands(form.Arguments);
         return operation.Native switch
@@ -236,6 +242,7 @@ class TextWriter
         switch (form)
         {
             case StoreLocal x: Line($"{NameOf(x.Local)} = {Spell(x.Value)};"); break;
+            case StoreItem x: Line($"{ItemAt(x.List, x.At)} = {Spell(x.Value)};"); break;
             case If x: WriteIf(x); break;
             case Loop x: WriteLoop(x); break;
             case Break x: Leave(x.Loop, true); break;
@@ -390,6 +397,9 @@ class TextWriter
 
     // Without a value it is 0. WGSL sees to that itself. In a language like C it would hold anything.
     string Declared(string name, string type, string? value) => IsWgsl() ? $"var {name} : {type}{(value is { } first ? $" = {first}" : "")};" : $"{type} {name} = {value ?? "0"};";
+
+    // The stage sets every item before it reads one.
+    string DeclaredList(string name, string type, int places) => IsWgsl() ? $"var {name} : array<{type}, {places}>;" : $"{type} {name}[{places}];";
 
     // Each part of it gets its value on the lines that follow.
     string Empty(string name, string type) => IsWgsl() ? $"var {name} : {type};" : $"{type} {name};";

@@ -49,7 +49,7 @@ class Splitter
         List<Function> functions = [.. program.Functions];
         List<int> drawing = [];
         for (var i = 0; i < program.Functions.Count; i++)
-            if (Draws(program, i, IsOwn(program, files, i))) drawing.Add(i);
+            if (Draws(program, known, i, IsOwn(program, files, i))) drawing.Add(i);
         foreach (var i in drawing)
         {
             var before = wrong.Count;
@@ -98,11 +98,11 @@ class Splitter
     static bool IsForGpu(Program program, int function) => TakingOf(program, function) != Taking.Nothing;
 
     // Looks only at what is new.
-    bool Draws(Program program, int number, bool isOwn)
+    bool Draws(Program program, Found known, int number, bool isOwn)
     {
         var function = program.Functions[number];
         if (number < seen.Count && seen[number] == function) return draws[number];
-        var about = Facts.About(function, isOwn && AreNumbersSent, number < facts.Count ? facts[number] : null);
+        var about = Facts.About(function, isOwn && AreNumbersSent, known, number < facts.Count ? facts[number] : null);
         var does = !IsForGpu(program, number) && about.Calls.Any(call => IsForGpu(program, call));
         if (number == seen.Count)
         {

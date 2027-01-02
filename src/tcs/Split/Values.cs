@@ -10,14 +10,17 @@ namespace Split;
 //   OneOf   a union or a T?: which case it is, and what each case holds (null for a case without parts, and for an object that is known not to be there)
 //   Row     something in an item of a list that the CPU has, when only the GPU knows which item, and the numbers of an item go over one by one
 //   Stored  the same, when the items go over as they lie in memory
+//   Own     a list that the function makes itself and that the stage holds: each number of an item is a local with a place for every item. Two names for
+//           one list hold the same locals, so what is set through one of them is read through the other
 //   Fun     a function that is handed over
-union Held(Once, Later, Parts, OneOf, Row, Stored, Fun);
+union Held(Once, Later, Parts, OneOf, Row, Stored, Own, Fun);
 record struct Once(int Node, int When);
 record struct Later(Expression Of);
 record struct Parts(List<Held> Of, TypeId Type);
 record struct OneOf(Held Case, List<Held?> Of, TypeId Type);
 record struct Row(int List, Expression At, int Path, int When, TypeId Type);
 record struct Stored(Expression At, int Place, TypeId Type); // At is the word where the item starts, Place a byte in it
+record struct Own(Held Item, int Count, TypeId Type);
 record struct Fun(int Function, List<Held> Keeps);
 
 enum StageKind { Corners, Pixels, Items }
@@ -29,7 +32,8 @@ enum StageKind { Corners, Pixels, Items }
 // Items read the slots as the first items.
 // For corners the number of the corner and the number of the one of many follow, for pixels the numbers that come mixed and those that come as they
 // are, for items the number of the item.
-// A local holds one number, or the four of a Vec4. One that IsOnce gets its value once, before all that read it.
+// A local holds one number, or the four of a Vec4. One that IsOnce gets its value once, before all that read it. One with Places holds so many numbers,
+// which are read and set as the items of a list, always at a place that is there.
 // Each stage has words, lists and textures of its own, and is made without the other one: what a corner passes on are the numbers of its type in the
 // order of the type, whatever calculated them. So any corners go with any pixels of the same type, what changes in one of them leaves the other one
 // as it is, and two draws whose pixels do the same have the same shader for them.
@@ -55,6 +59,9 @@ class Stage
     public Expression? Count = null; // of items: how many there are to calculate
     public Expression? Most = null; // of items that are not all there: how many have room
 
+    // Whether it is one of the words that the CPU sent, and not an item of a list that the stage holds.
+    public static bool IsWord(LoadItem form) => form.List is LoadLocal x && x.Local == 0;
+
     // How many rows of four the block of the slots has.
     public int Block() => IsForItems() ? 0 : (Slots.Count + 3) / 4;
 
@@ -70,7 +77,7 @@ class Stage
     public string ListName(int number) => $"{Whose()}_list_{number}";
     string Whose() => Kind switch { StageKind.Corners => "corner", StageKind.Pixels => "pixel", StageKind.Items => "item" };
 }
-record struct StageLocal(TypeId Type, bool IsOnce);
+record struct StageLocal(TypeId Type, bool IsOnce, int? Places = null);
 
 // A list that the GPU reads at a place that it calculates. Either all of its memory goes over as it lies, or only what the GPU reads of an item: the
 // columns, as nodes over Item. ListOf in Cutter.cs says which.

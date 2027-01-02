@@ -4,6 +4,8 @@ using Shapes;
 
 namespace Split;
 
+record struct Copy(int To, int From); // between two locals
+
 // What a function says about itself, from its body alone.
 class Facts
 {
@@ -16,17 +18,31 @@ class Facts
     public bool CanStop = false;
     public List<int> Calls = [];
     public List<int> Externals = [];
-    HashSet<int> own = []; // the locals with a list that the body made itself
+    public HashSet<int> Changed = []; // the locals with a list that the body changes, through this local or through one that got the list from it
+    HashSet<int> repeats = []; // the functions that make a list
+    List<Copy> copies = [];
+    List<int> others = []; // the locals that get neither a list that is made there nor what another local of the body has
 
-    public static Facts About(Function function, bool areNumbersTaken, Facts? before)
+    public static Facts About(Function function, bool areNumbersTaken, Found found, Facts? before)
     {
         var taker = new Unnumbered { AreTaken = areNumbersTaken, HasPlaces = true };
         var now = taker.Of(function);
         var same = new Unnumbered { AreTaken = areNumbersTaken, HasPlaces = false }.Of(function);
-        if (before is { } old && SameIl.IsFunction(same, old.Same)) return new Facts { Of = function, Now = now, Same = old.Same, Values = taker.Values, Stores = old.Stores, IsChanging = old.IsChanging, CanStop = old.CanStop, Calls = old.Calls, Externals = old.Externals };
+        if (before is { } old && SameIl.IsFunction(same, old.Same)) return new Facts { Of = function, Now = now, Same = old.Same, Values = taker.Values, Stores = old.Stores, IsChanging = old.IsChanging, CanStop = old.CanStop, Calls = old.Calls, Externals = old.Externals, Changed = old.Changed };
         var facts = new Facts { Of = function, Now = now, Same = same, Values = taker.Values, Stores = Lists.Repeat(0, function.Locals.Count) };
+        facts.repeats = found.Repeats;
         facts.All(function.Body);
+        facts.Follow();
         return facts;
+    }
+
+    // Two locals with one list change together. The first one got it before the second, so going back once finds them all.
+    // A list that the body did not make is one that others can see.
+    void Follow()
+    {
+        for (var i = copies.Count - 1; i >= 0; i--)
+            if (Changed.Contains(copies[i].To)) Changed.Add(copies[i].From);
+        if (others.Any(local => Changed.Contains(local))) IsChanging = true;
     }
 
     // Whether one of the statements leaves the ones around it.
@@ -44,11 +60,12 @@ class Facts
         foreach (var statement in statements) One(statement.Form);
     }
 
-    bool IsOwn(Expression list) => list is LoadLocal x && own.Contains(x.Local);
+    bool IsMaking(Expression value) => value is NewList or NewFilled || value is Call x && repeats.Contains(x.Function);
 
     void Change(Expression list)
     {
-        if (!IsOwn(list)) IsChanging = true;
+        if (list is LoadLocal x && x.Local >= Of.ParameterCount) Changed.Add(x.Local);
+        else IsChanging = true;
         In(list);
     }
 
@@ -58,7 +75,8 @@ class Facts
         {
             case StoreLocal x:
                 Stores[x.Local] += 1;
-                if (x.Local >= Of.ParameterCount && x.Value is NewList or NewFilled) own.Add(x.Local);
+                if (x.Value is LoadLocal from && from.Local >= Of.ParameterCount) copies.Add(new Copy(x.Local, from.Local));
+                else if (!IsMaking(x.Value)) others.Add(x.Local);
                 In(x.Value);
                 break;
             case StoreStatic x:

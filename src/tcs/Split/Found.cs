@@ -29,6 +29,7 @@ class Found
     public required int Ddy;
     public required HashSet<int> Items; // the functions that read an item of a list of the GPU
     public required HashSet<int> Counts; // and those that tell how many there are
+    public required HashSet<int> Repeats; // Lists.Repeat, for each type of item
     public required int BitsOf; // externals
     public required int FloatOf;
     public required int Least;
@@ -53,9 +54,11 @@ class Found
         }
         HashSet<int> items = [];
         HashSet<int> counts = [];
+        HashSet<int> repeats = [];
         for (var i = 0; i < program.Functions.Count; i++)
         {
             var name = program.Functions[i].Name;
+            if (name.StartsWith("TinySystem.Lists.Repeat<")) repeats.Add(i);
             if (!name.StartsWith("Lub.GpuList<")) continue;
             if (name.EndsWith(">.At")) items.Add(i);
             if (name.EndsWith(">.Count")) counts.Add(i);
@@ -79,6 +82,7 @@ class Found
             Ddy = FunctionOf(program, "Lub.Gpu.Ddy") ?? -1,
             Items = items,
             Counts = counts,
+            Repeats = repeats,
             BitsOf = ExternalOf(program, "TinySystem_Bits_OfFloat"),
             FloatOf = ExternalOf(program, "TinySystem_Bits_ToFloat"),
             Least = ExternalOf(program, "TinySystem_Math_Min_int"),
