@@ -158,7 +158,10 @@ class TextWriter
     // that is so small that a GPU may take it for 0.
     string WordAt(LoadItem form) => $"{Stage.WordsName()}[{Spell(form.At)}]";
 
-    string ItemAt(Expression list, Expression at) => $"{Spell(list)}[{Spell(at)}]";
+    // In MSL the items are a part of a struct.
+    string ItemAt(Expression list, Expression at) => $"{Spell(list)}{Items()}[{Spell(at)}]";
+
+    string Items() => Form == Form.Msl ? ".at" : "";
 
     // A slot is a part of what the CPU sent, the first local: an int in a row of four.
     static bool IsSlot(LoadPart form) => form.Value is LoadLocal of && of.Local == 0;
@@ -399,7 +402,8 @@ class TextWriter
     string Declared(string name, string type, string? value) => IsWgsl() ? $"var {name} : {type}{(value is { } first ? $" = {first}" : "")};" : $"{type} {name} = {value ?? "0"};";
 
     // The stage sets every item before it reads one.
-    string DeclaredList(string name, string type, int places) => IsWgsl() ? $"var {name} : array<{type}, {places}>;" : $"{type} {name}[{places}];";
+    string DeclaredList(string name, string type, int places) =>
+        IsWgsl() ? $"var {name} : array<{type}, {places}>;" : Form == Form.Msl ? $"struct {{ {type} at[{places}]; }} {name} = {{}};" : $"{type} {name}[{places}];";
 
     // Each part of it gets its value on the lines that follow.
     string Empty(string name, string type) => IsWgsl() ? $"var {name} : {type};" : $"{type} {name};";
