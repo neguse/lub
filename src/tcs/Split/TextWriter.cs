@@ -381,7 +381,8 @@ class TextWriter
     {
         if (type == Types.Bool) return "bool";
         if (type == Types.Float) return IsWgsl() ? "f32" : "float";
-        if (type == Types.Int) return IsWgsl() ? "i32" : "int";
+        // So is the number of a name of an enum
+        if (type == Types.Int || type != Found.Four) return IsWgsl() ? "i32" : "int";
         return FourOf(Types.Float);
     }
 

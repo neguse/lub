@@ -228,6 +228,9 @@ static partial class Stages
         ("MathUtil.Radians(a)", " * 0x1.1df46ap-6f)", " * as_type<float>(0x3c8efa35u))", " * asfloat(0x3c8efa35u))"),
     ];
 
+    // A name of an enum that the GPU changes.
+    const string Choosing = "var format = GfxPixelFormat.Rgba8; for (var i = 0; i < 3; i++) if (a > i) format = GfxPixelFormat.R8; return format == GfxPixelFormat.R8 ? 1 : 0;";
+
     // The words that the CPU sends, where the function reads an int and a float of it: an int never is a float, and a float comes from its bits.
     static readonly (Form Form, string Int, string Float)[] words =
     [
@@ -654,6 +657,9 @@ static partial class Stages
     // What stands in front of the statements of a stage with one form.
     static string Front(string text) => Regex.Match(text, @"\A[^\n]*\n//\w+\n(.*?_main\([^{]*\{\n)", RegexOptions.Singleline).Groups[1].Value;
 
+    static string? Unchosen(Tcs tcs, Form form, string wanted) =>
+        Item(tcs, form, "Of(a)", $"static int Of(int a) {{ {Choosing} }}") is var text && text.Contains(wanted) ? null : $"it has no {wanted} in\n{text}";
+
     static string? Not(Tcs tcs, Form form, string code, string wanted) => Item(tcs, form, code) is var text && text.Contains(wanted) ? null : $"{code} is not {wanted} in\n{text}";
 
     // What is wrong when corners give the literals to the pixels, four of them together.
@@ -696,6 +702,7 @@ static partial class Stages
         ("C# in HLSL", tcs => First(spelled.Select(one => Not(tcs, Form.Hlsl, one.Code, one.Hlsl)))),
         // The first int is how many items there are
         ("the words that the CPU sends", tcs => First(words.Select(one => Of(tcs, [one.Form], Filling("a * b + (int)(a * x)"))[0] is var text && Regex.Count(text, one.Int) == 2 && Regex.Count(text, one.Float) == 1 ? null : text))),
+        ("a name of an enum that changes", tcs => First(new[] { (Form.Wgsl, "  var v3 : i32;\n"), (Form.Msl, "  int v3 = 0;\n"), (Form.Hlsl, "  int v3 = 0;\n") }.Select(one => Unchosen(tcs, one.Item1, one.Item2)))),
         ("a loop in WGSL", tcs => Item(tcs, Form.Wgsl, "Search(a)", Loops) is var text && text.Contains(LoopsInWgsl) ? null : text),
         ("a loop in MSL", tcs => Item(tcs, Form.Msl, "Search(a)", Loops) is var text && text.Contains(LoopsLikeC("as_type<int>", "as_type<uint>")) ? null : text),
         ("a loop in HLSL", tcs => Item(tcs, Form.Hlsl, "Search(a)", Loops) is var text && text.Contains(LoopsLikeC("asint", "asuint")) ? null : text),
