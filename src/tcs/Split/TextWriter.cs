@@ -399,7 +399,9 @@ class TextWriter
     string Declared(string name, string type, string? value) => IsWgsl() ? $"var {name} : {type}{(value is { } first ? $" = {first}" : "")};" : $"{type} {name} = {value ?? "0"};";
 
     // The stage sets every item before it reads one.
-    string DeclaredList(string name, string type, int places) => IsWgsl() ? $"var {name} : array<{type}, {places}>;" : $"{type} {name}[{places}];";
+    // The compiler of Metal loses what a function sets in an array of its own, for some of the ways to set it. With volatile it keeps every one.
+    string DeclaredList(string name, string type, int places) =>
+        IsWgsl() ? $"var {name} : array<{type}, {places}>;" : Form == Form.Msl ? $"volatile {type} {name}[{places}] = {{}};" : $"{type} {name}[{places}];";
 
     // Each part of it gets its value on the lines that follow.
     string Empty(string name, string type) => IsWgsl() ? $"var {name} : {type};" : $"{type} {name};";
