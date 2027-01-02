@@ -12,6 +12,8 @@ public static class Samples
         // A frame of these takes seconds on the CPU
         "14_sponza" or "28_ibl" => [1, 12],
         "12_sfb" => [1, 20, 40],
+        // Up to just after the key that gives each pixel its first ray
+        "29_raytrace" => [1, 20, 70],
         _ => [1, 20, 60, 100, 150],
     };
 
